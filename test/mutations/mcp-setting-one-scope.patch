@@ -1,10 +1,9 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: has the servers of its own workspace and person only
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index de4821ebf..3774e06e7 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -161,7 +161,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+@@ -185,7 +185,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      queue = result.catch(() => undefined);
      return result;
    };
@@ -12,4 +11,4 @@ index de4821ebf..3774e06e7 100644
 +  const rootOf = (key: string) => scopePaths({ key: key && 'all' }, roots).root;
    const guard = launchGuard({ roots, pairing });
  
-   /** Null: the settings file is there and cannot be read, so it is not known which servers are gone. */
+   /** `sources` null: the settings file is there and cannot be read, so it is not known which servers are gone, or blocked. */

@@ -1,13 +1,12 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: go on without one that cannot be used, and the asker is told by its name
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index bacb36341..d24a37feb 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -93,7 +93,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
-     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
+@@ -86,7 +86,7 @@
      ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
      ...(reopen ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.reopen),
+     ...(blocked ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.code_in_command),
 -    ...left.map(({ server_key, reason }) => notUsed(nameOf(server_key), reason)),
 +    ...left.slice(left.length).map(({ server_key, reason }) => notUsed(nameOf(server_key), reason)),
      ...run.servers.filter(isChanged)

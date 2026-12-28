@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the first notice goes out at once, then at most one every five minutes with the newest totals, and none without news
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -146,7 +146,7 @@
+         + counted(Math.ceil(wait / minuteMs), 'minute'));
+     } else {
+       this.failures = 0;
+-      this.notBefore = this.now() + everyMs;
++      this.notBefore = this.now();
+     }
+     this.isBusy = false;
+     this.next();

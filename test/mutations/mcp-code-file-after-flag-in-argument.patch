@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks on after a file that follows --require
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -449,7 +449,7 @@
+   '-v', '--volume', '-w', '--workdir', '--name',
+ ]);
+ const isProgramFile = (word: string, previous: string) =>
+-  /\.(?:pyw?|pyz|[cm]?js|jsx|[cm]?ts|tsx|rb|pl|lua|php|R)$/.test(word) && !word.startsWith('-') && !word.includes('=') && !otherFileFlags.has(previous);
++  /\.(?:pyw?|pyz|[cm]?js|jsx|[cm]?ts|tsx|rb|pl|lua|php|R)$/.test(word) && !word.startsWith('-') && !word.includes('=');
+ 
+ /**
+  * Whether a program's name is followed by a flag of it that takes code. The flags after the program's own file, or after

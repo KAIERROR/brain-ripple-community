@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: the on-call channel gets the totals once after a round in which several objects reached the set number, and nothing after other rounds
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -678,7 +678,7 @@
+     const waited = this.unfinished.longestByTenant();
+     let objects = 0;
+     for (const [tenantId, count] of this.counts) {
+-      objects += count.size;
++      objects += 1;
+       waited.set(tenantId, Math.max(waited.get(tenantId) ?? 0, this.late.longestMs(tenantId) ?? 0));
+     }
+     return { workspaces: waited.size, objects, longestWaitMs: Math.max(0, ...waited.values()) };

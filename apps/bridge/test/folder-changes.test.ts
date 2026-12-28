@@ -1,12 +1,13 @@
 // A folder that the agent may write is written down first, the last one to ask wins, and a folder can always be taken back.
 import { execFileSync } from 'node:child_process';
-import { closeSync, constants, openSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { closeSync, constants, openSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, open, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { folderRunner } from '../src/desktop-channel.ts';
+import { noteCurrentFolders } from '../src/folder-lists.ts';
 import type { FolderNotes } from '../src/folder-notes.ts';
 import { folderStore, pairingMark } from '../src/folders.ts';
 
@@ -41,7 +42,8 @@ describe('a folder that becomes one to write', () => {
     const run = folderRunner(() => 'tnt_a:usr_a', pairing, { dataRoot: join(home, 'data') }, { home });
     expect(await run('folder_add', { path: join(home, 'one'), access: 'read_write' })).toMatchObject({ ok: true });
     const notes = join(home, 'data', 'folder-notes');
-    const [name = '', ...others] = await readdir(notes);
+    // At once: what looks at the folders after the answer would write the same.
+    const [name = '', ...others] = readdirSync(notes);
     const { dev, ino } = await stat(join(home, 'one'), { bigint: true });
     expect(others).toEqual([]);
     expect(JSON.parse(await readFile(join(notes, name), 'utf8'))).toMatchObject({ path: join(home, 'one'), numbers: { dev: String(dev), ino: String(ino) }, access: 'read_write' });
@@ -141,6 +143,8 @@ describe('a folder that is taken back', () => {
     const added = await run('folder_add', { path: join(home, 'one'), access: 'read_write' });
     if (!added.ok) throw new Error('add failed');
     const { id } = added.output as { id: string };
+    // The command looks at the folders once more after its answer. That was asked for first, so it has ended when this one has.
+    await noteCurrentFolders(pairing, { dataRoot: join(home, 'data') });
     await rm(join(home, 'data', 'folder-notes'), { recursive: true });
     await writeFile(join(home, 'data', 'folder-notes'), 'not a folder');
     expect(await run('folder_add', { path: join(home, 'two'), access: 'read_write' })).toEqual({ ok: false, error: 'not_noted' });

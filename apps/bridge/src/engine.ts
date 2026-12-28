@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
@@ -14,6 +13,7 @@ import { askRun } from './ask-tools.ts';
 import type { AskRun } from './ask-tools.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
 import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { holdFolders } from './folders-in-use.ts';
@@ -21,6 +21,7 @@ import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
 import { defaultProjectsRoot, otherScopeFolders, privateFolderProblem, pruneScope, scopePaths, sessionStore, unlimited } from './local-scope.ts';
 import type { LocalRun, LocalScope, RunLimits, ScopeRoots } from './local-scope.ts';
+import { makeTempFolder } from './temp-folders.ts';
 
 type Task = Parameters<BridgeExecution>[0];
 type Tools = Parameters<BridgeExecution>[1];
@@ -347,6 +348,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           console.warn('[bridge] ' + task.task_id + ': local working folder ' + problem);
           return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
         }
+        // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
+        await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
         const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
         mayWrite = writable;
@@ -369,7 +372,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           } }),
         };
       }
-      const cwd = paths ? paths.cwd : await mkdtemp(join(tmpdir(), 'brain-ripple-task-'));
+      const cwd = paths ? paths.cwd : await makeTempFolder('task');
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       const release = holdFolders(mayWrite);
       try {
@@ -419,6 +422,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         }
       } finally {
         release();
+        // A command may have put another folder at the path of a given one.
+        if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         if (!paths) await rm(cwd, { recursive: true, force: true });
         else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
       }

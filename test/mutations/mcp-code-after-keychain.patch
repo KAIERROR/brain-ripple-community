@@ -1,0 +1,24 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: a command with code in it is told apart from a changed one, and the keychain is not asked
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -144,8 +144,8 @@ async function isAccepted({ accepted, address }: UserMcpSetting) {
+ }
+ 
+ async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore, guard: LaunchGuard): Promise<UserMcpLaunch | UserMcpKeysReason> {
+-  if (await mcpCommandHasCode(specOf(setting.address))) return 'code_in_command';
+-  if (!await isAccepted(setting)) return 'changed';
++  const coded = await mcpCommandHasCode(specOf(setting.address));
++  if (!coded && !await isAccepted(setting)) return 'changed';
+   if (setting.address.transport === 'stdio') {
+     // Before its keys are read. openUserMcps() checks again with them, right before the start.
+     const why = whyNotStarted(await guard({ ...setting.address, env: {} }));
+@@ -160,6 +160,7 @@ async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore, guard:
+     }
+     if (!keys) return 'keys_missing';
+   }
++  if (coded) return 'code_in_command';
+   return setting.address.transport === 'http'
+     ? { ...setting.address, headers: keys.headers } : { ...setting.address, env: keys.env };
+ }

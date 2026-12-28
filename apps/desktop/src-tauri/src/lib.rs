@@ -6,6 +6,7 @@ mod code_check;
 mod computer_use;
 mod computer_use_app;
 mod cua_host;
+mod descendants;
 mod desktop_key;
 mod engine;
 mod extensions;

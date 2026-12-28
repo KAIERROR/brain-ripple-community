@@ -14,6 +14,7 @@ import {
   allOff, isNothing, keysOf, loadExtensions, newAcceptedId, newSettingId, nothing, saveExtensions, takeExtensions,
   type ExtensionsState, type McpEntry,
 } from './extensions-file.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
 import { launchGuard, shownReason } from './launch-guard.ts';
 import { bridgeDataRoot, ForgetIncomplete, scopePaths, type ScopeRoots } from './local-scope.ts';
 import type { ServerMarks } from './server-marks.ts';
@@ -56,7 +57,11 @@ const sameTools = (one: readonly McpTool[], other: readonly McpTool[]) => {
   const text = (tools: readonly McpTool[]) => tools.map(({ tool, schema_hash }) => tool + ' ' + schema_hash).sort().join('\n');
   return text(one) === text(other);
 };
-const isFrom = (entry: McpEntry) => (source: UserMcpSource) => source.source === entry.source && source.name === entry.name;
+/** Where a server stands in the user's settings. */
+type Named = Pick<UserMcpSource, 'source' | 'name'>;
+const isFrom = (entry: McpEntry) => (source: Named) => source.source === entry.source && source.name === entry.name;
+/** The servers that are not started because their command has code in it. They are still the person's: not gone. */
+type Blocked = readonly Named[];
 
 /** The person this Bridge is paired for. */
 export interface BridgePerson { tenant_id: string; user_id: string }
@@ -79,16 +84,35 @@ function toTell(state: ExtensionsState, off: readonly { server_key: string; name
   return withOffs(state, offs);
 }
 
-/** The list next to the user's settings file as it is now. Off and gone, or off and changed, unless it is the same server. */
-function matched(state: ExtensionsState, sources: readonly UserMcpSource[], person: BridgePerson | undefined): ExtensionsState {
-  const mcp_servers = sources.map((source): McpEntry => {
+/**
+ * `state`, of which the person turned `gone` off or took it away, with the same server under other names off too when
+ * only blocked ones are left on. The page has no switch for those, and as long as one is on the server is not told.
+ * While the settings file cannot be read it is not known which are blocked, and none goes off with another.
+ */
+function withBlockedOff(state: ExtensionsState, gone: readonly McpEntry[], blocked: Blocked): ExtensionsState {
+  const left = state.mcp_servers.filter(({ accepted, server_key }) => accepted && gone.some(entry => entry.accepted && entry.server_key === server_key))
+    .filter(entry => !gone.includes(entry));
+  const isUsed = (entry: McpEntry) => !blocked.some(isFrom(entry));
+  const off = left.filter(entry => !left.some(other => other.server_key === entry.server_key && isUsed(other)));
+  return off.length === 0 ? state : { ...state, keys_left: [...state.keys_left, ...off.flatMap(keysOf)],
+    mcp_servers: state.mcp_servers.map(entry => (off.includes(entry) ? { ...entry, changed: false, accepted: null } : entry)) };
+}
+
+/**
+ * The list next to the user's settings file as it is now. Off and gone, or off and changed, unless it is the same server.
+ * A blocked one stays exactly as it was: it is not gone, and which server it would be is not known.
+ */
+function matched(state: ExtensionsState, sources: readonly UserMcpSource[], blocked: Blocked, person: BridgePerson | undefined): ExtensionsState {
+  const found = sources.map((source): McpEntry => {
     const old = state.mcp_servers.find(entry => isFrom(entry)(source));
     if (old?.server_key === source.server_key) return old;
     return { id: newSettingId(), source: source.source, name: source.name, server_key: source.server_key,
       changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
   });
+  const mcp_servers = [...found, ...state.mcp_servers.filter(entry => blocked.some(isFrom(entry)))];
   const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
-  return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, gone.filter(entry => entry.accepted), person);
+  const next = { ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] };
+  return toTell(withBlockedOff(next, gone, blocked), gone.filter(entry => entry.accepted), person);
 }
 
 /** The person's texts as they are now, on or off. */
@@ -167,10 +191,12 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
   const rootOf = (key: string) => scopePaths({ key }, roots).root;
   const guard = launchGuard({ roots, pairing });
 
-  /** Null: the settings file is there and cannot be read, so it is not known which servers are gone. */
-  async function sourcesNow() {
-    const { servers, unread } = await readMcpSources(files());
-    return unread.some(({ reason }) => reason !== 'missing') ? null : servers;
+  /** `sources` null: the settings file is there and cannot be read, so it is not known which servers are gone, or blocked. */
+  async function sourcesNow(): Promise<{ sources: readonly UserMcpSource[] | null; blocked: Blocked }> {
+    const { servers, refused, unread } = await readMcpSources(files());
+    if (unread.some(({ reason }) => reason !== 'missing')) return { sources: null, blocked: [] };
+    return { sources: servers,
+      blocked: refused.flatMap(({ source, name, reason }) => (reason === 'code_in_command' && name !== null ? [{ source, name }] : [])) };
   }
 
   /** Deletes what `keys_left` names from the keychain; what it refuses stays named. */
@@ -190,17 +216,27 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     return dropKeys(root, state);
   }
 
+  /** What is known of a server that went off together with another one was known of it while it was on. */
+  function unsee(before: ExtensionsState, now: ExtensionsState) {
+    for (const { id, accepted } of before.mcp_servers) {
+      if (!accepted || !now.mcp_servers.some(entry => entry.id === id && !entry.accepted)) continue;
+      seen.delete(id);
+      prepared.delete(id);
+    }
+    return now;
+  }
+
   async function current(root: string) {
     const { state: saved, own } = await takeExtensions(root, pairing);
-    const sources = await sourcesNow();
+    const { sources, blocked } = await sourcesNow();
     const texts = await readTexts(textFiles());
-    if (!sources) return { state: saved, sources, texts };
+    if (!sources) return { state: saved, sources, blocked, texts };
     void marks?.refresh();
-    const state = { ...matched(saved, sources, person),
+    const state = { ...unsee(saved, matched(saved, sources, blocked, person)),
       claude_md: !texts.claude_md.ok && texts.claude_md.reason === 'missing' ? null : saved.claude_md,
       skills: saved.skills.filter(entry => texts.skills.some(({ folder }) => folder === entry.folder)) };
     const same = own && JSON.stringify(state) === JSON.stringify(saved);
-    return { state: same ? saved : await write(root, state), sources, texts };
+    return { state: same ? saved : await write(root, state), sources, blocked, texts };
   }
 
   /** Null: it may start. Asked before its keys go into the keychain: they stay out of it for a server that cannot start. */
@@ -208,29 +244,31 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     address.transport === 'http' ? null : shownReason(await guard({ argv: address.argv, env, cwd: join(root, 'mcp') }));
 
   /** The servers that this Mac would not start now. Looked at anew: a folder can be given, or taken back, at any time. */
-  async function blockedNow(root: string, state: ExtensionsState, sources: readonly UserMcpSource[]) {
-    const blocked = new Map<string, McpNotStarted>();
+  async function notStartedNow(root: string, state: ExtensionsState, sources: readonly UserMcpSource[]) {
+    const stopped = new Map<string, McpNotStarted>();
     // One after another: together they would wait for the same disk, and none would be done in time.
     for (const source of sources) {
       const entry = state.mcp_servers.find(item => isFrom(item)(source));
       if (!entry || (!entry.accepted && !refused.has(entry.id))) continue;
       const written = source.launch();
       const why = written && await notStarted(root, written);
-      if (why) blocked.set(entry.id, why);
+      if (why) stopped.set(entry.id, why);
     }
-    return blocked;
+    return stopped;
   }
 
-  async function view(root: string, { state, sources, texts }: { state: ExtensionsState; sources: readonly UserMcpSource[] | null; texts: Texts }): Promise<DesktopOutput<'extensions_list'>> {
+  async function view(root: string, { state, sources, blocked, texts }: {
+    state: ExtensionsState; sources: readonly UserMcpSource[] | null; blocked: Blocked; texts: Texts;
+  }): Promise<DesktopOutput<'extensions_list'>> {
     if (!sources) throw new Refused('no_permission');
-    const blocked = await blockedNow(root, state, sources);
+    const stopped = await notStartedNow(root, state, sources);
     return {
       ...textsNow(state, texts),
       mcp_servers: sources.flatMap(source => {
         const entry = state.mcp_servers.find(item => isFrom(item)(source));
         if (!entry) return [];
         const last = seen.get(entry.id);
-        const why = blocked.get(entry.id);
+        const why = stopped.get(entry.id);
         const enabled = entry.accepted !== null;
         const tools = last?.status === 'tools_changed' ? last.tools : entry.accepted?.tools ?? [];
         return [{
@@ -244,6 +282,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
         }];
       }),
       keys_left: state.keys_left.flatMap(({ name }) => (name ? [cutText(name, 100)] : [])),
+      ...(blocked.length > 0 && { mcp_blocked: blocked.map(({ name }) => cutText(name, maxName)) }),
       offs_waiting: (state.offs ?? []).filter(isOffOf(person)),
     };
   }
@@ -323,9 +362,12 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
 
   /**
    * The server agreed to what has this fingerprint: exactly that is on now, from the copy of `prepare`. With no such copy
-   * any more, or another server in the settings since, it stays off and the server is told so.
+   * any more, or another server in the settings since, it stays off and the server is told so. One that is on and has
+   * become blocked stays as it was, as in the list.
    */
-  async function turnOnCopy(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] | null }, id: string, fingerprint: string) {
+  async function turnOnCopy(
+    root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] | null; blocked: Blocked }, id: string, fingerprint: string,
+  ) {
     const entry = now.state.mcp_servers.find(item => item.id === id);
     const source = entry && now.sources?.find(isFrom(entry));
     if (entry?.accepted && source && fingerprint === await mcpChangeFingerprint({ op: 'accept',
@@ -364,9 +406,10 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       seen.set(id, { status: 'error', tools: [] });
       throw new Refused('refused');
     }
+    prepared.delete(id);
+    if (entry?.accepted && now.blocked.some(isFrom(entry))) throw new Refused('refused');
     if (entry) await turnOff(root, now.state, entry);
     else if (copy) await write(root, toTell(now.state, [copy], person));
-    prepared.delete(id);
     throw new Refused('refused');
   }
 
@@ -408,20 +451,23 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     }
     if (name === 'mcp_accepted') {
       const { id, fingerprint } = commands.mcp_accepted.input.parse(input);
-      const { state, sources, texts } = await current(root);
-      return view(root, { state: await turnOnCopy(root, { state, sources }, id, fingerprint), sources, texts });
+      const { state, ...now } = await current(root);
+      return view(root, { ...now, state: await turnOnCopy(root, { ...now, state }, id, fingerprint) });
     }
     const asked = name === 'extension_set' ? appExtensionToggle.parse(input)
       : { kind: 'mcp_server' as const, enabled: true, ...commands.mcp_prepare.input.parse(input) };
-    const { state, sources, texts } = await current(root);
+    const { state, sources, blocked, texts } = await current(root);
     if (asked.kind !== 'mcp_server') {
       if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
       const next = await setText(root, state, texts, asked);
-      return next ? view(root, { state: next, sources, texts }) : notThatFile(await view(root, { state, sources, texts }), asked.id);
+      return next ? view(root, { state: next, sources, blocked, texts }) : notThatFile(await view(root, { state, sources, blocked, texts }), asked.id);
     }
     const entry = state.mcp_servers.find(({ id }) => id === asked.id);
     if (!entry) throw new Refused('not_found');
-    if (!asked.enabled) return view(root, { state: await turnOff(root, state, entry), sources, texts });
+    if (!asked.enabled) {
+      const together = unsee(state, withBlockedOff(state, [entry], blocked));
+      return view(root, { state: await turnOff(root, together, entry), sources, blocked, texts });
+    }
     if (!sources) throw new Refused('no_permission');
     return prepare(root, { state, sources }, entry);
   }
@@ -453,6 +499,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
         if (problem instanceof Refused) return { ok: false, error: problem.code };
         if (problem instanceof z.ZodError) return { ok: false, error: 'invalid' };
         throw problem;
+      } finally {
+        void noteCurrentFolders(pairing ?? '', roots);
       }
     },
 
@@ -540,12 +588,16 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
         store, guard, cwd: join(root, 'mcp'),
         async settings() {
           const { mcp_servers } = await loadExtensions(root, pairing);
-          const reopen = mcp_servers.filter(entry => entry.reopen).map(({ name }) => name);
-          const changed = mcp_servers.filter(entry => entry.changed && !entry.reopen).map(({ name }) => name);
           const open = mcp_servers.filter(entry => entry.accepted);
+          // Read also when none is on: a blocked one has no switch, so the person is not asked to turn it on again.
+          const reads = !ending.signal.aborted && mcp_servers.some(entry => entry.accepted ?? entry.reopen ?? entry.changed);
+          const { sources, blocked } = reads ? await sourcesNow() : { sources: null, blocked: [] };
+          const isBlocked = (entry: McpEntry) => blocked.some(isFrom(entry));
+          const reopen = mcp_servers.filter(entry => entry.reopen && !isBlocked(entry)).map(({ name }) => name);
+          const changed = mcp_servers.filter(entry => entry.changed && !entry.reopen && !isBlocked(entry)).map(({ name }) => name);
           if (ending.signal.aborted || open.length === 0) return { on: [], changed, reopen };
-          const sources = await sourcesNow();
           if (!sources) throw new Refused('no_permission');
+          const stopped = open.filter(isBlocked).map(({ name }) => name);
           const on: NamedMcpSetting[] = [];
           for (const entry of open) {
             const source = sources.find(isFrom(entry));
@@ -556,9 +608,9 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
                 accepted: { server_key: entry.server_key, tools: entry.accepted.tools }, accepted_id: codeOf(entry.accepted.id, address) });
             } else if (source) changed.push(entry.name);
           }
-          if (on.length < open.length) void tidy(key).catch(() => undefined);
+          if (on.length + stopped.length < open.length) void tidy(key).catch(() => undefined);
           if (on.length > 0) await cwdOf(root);
-          return { on, changed, reopen };
+          return { on, changed, reopen, ...(stopped.length > 0 && { blocked: stopped }) };
         },
         isOn: async id => accepted.has(id)
           && (await loadExtensions(root, pairing)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),

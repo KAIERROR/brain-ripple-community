@@ -272,11 +272,12 @@ describe('the decision that turned the server on', () => {
     const seen: unknown[] = [];
     const [fine, newTool, lost] = [await setting('a'), await setting('n', 'n', []), await setting('壞掉的')];
     const broken = { ...lost, address: { transport: 'stdio' as const, argv: [process.execPath, join(dir, 'nothing-here.ts')] } };
-    const run = await openRunMcps({ ...setup(), settings: () => Promise.resolve({ on: [fine, newTool, broken], changed: ['換過的'], reopen: ['以前的'] }),
+    const run = await openRunMcps({ ...setup(), settings: () => Promise.resolve({ on: [fine, newTool, broken], changed: ['換過的'], reopen: ['以前的'], blocked: ['有程式碼的'] }),
       seen: (id, status, tools) => { seen.push([id, status, tools.map(({ tool }) => tool)]); } }, signal);
     opened.push(run);
-    expect(run.notices.slice(0, 2)).toEqual(['MCP 「換過的」這次沒有用到：它的設定改過，要重新打開一次',
-      'MCP 「以前的」這次沒有用到：App 更新了，要你看過它的工具再打開一次']);
+    expect(run.notices.slice(0, 3)).toEqual(['MCP 「換過的」這次沒有用到：它的設定改過，要重新打開一次',
+      'MCP 「以前的」這次沒有用到：App 更新了，要你看過它的工具再打開一次',
+      'MCP 「有程式碼的」這次沒有用到：指令看起來直接寫了程式碼，到這台 Mac 的設定看怎麼改']);
     expect(seen).toEqual([[broken.id, 'error', []], [fine.id, 'ok', ['look']], [newTool.id, 'tools_changed', ['look']]]);
   });
 });

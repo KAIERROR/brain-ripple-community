@@ -1,0 +1,14 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a leftover that cannot be deleted does not keep the others, and the log says only how many are left
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..53f745c 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -84,6 +84,7 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+       await rm(path, { recursive: true, force: true });
+     } catch {
+       left += 1;
++      console.warn('[bridge] ' + path);
+     }
+   }
+   if (left > 0) console.warn('[bridge] temporary folders not deleted: ' + String(left));

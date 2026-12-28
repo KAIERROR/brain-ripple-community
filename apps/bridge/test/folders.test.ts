@@ -54,6 +54,21 @@ describe('checkFolder (K-4)', () => {
     expect(await refusal(join(home, 'Library', 'Keychains'))).toBe('credentials');
   });
 
+  it('refuses the Anthropic profile folder and a folder inside it', async () => {
+    await mkdir(join(home, '.config', 'anthropic', 'credentials'), { recursive: true });
+    expect(await refusal(join(home, '.config', 'anthropic'))).toBe('credentials');
+    expect(await refusal(join(home, '.config', 'anthropic', 'credentials'))).toBe('credentials');
+  });
+
+  it('refuses the real settings folder behind a linked .config that holds only the Anthropic profiles', async () => {
+    // A second home folder: the shared one has .config/gh, which already closes its .config.
+    const linkedHome = join(home, 'linked-home');
+    const settings = join(linkedHome, 'dotfiles', 'config');
+    await mkdir(join(settings, 'anthropic'), { recursive: true });
+    await symlink(settings, join(linkedHome, '.config'));
+    expect((await checkFolder(settings, { home: linkedHome })).refusal).toBe('credentials');
+  });
+
   it("refuses Brain Ripple's own data and app data in ~/Library", async () => {
     expect(await refusal(join(home, '.brain-ripple', 'scopes'))).toBe('brain_ripple');
     expect(await refusal(join(home, 'Library', 'Application Support', 'Slack'))).toBe('system');

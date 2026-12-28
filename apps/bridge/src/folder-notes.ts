@@ -107,7 +107,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
     /** Before a folder is given to write. Throws when there is no note, and then it must not be given. Always a new one:
      *  what a person agreed to after an earlier one does not count for this one. */
     given: write,
-    /** For the folders that can be written now, so each run has a new note of each. */
+    /** For the folders that can be written now, so each run of the Bridge has a new note of each: noteCurrentFolders. */
     current: (rows: readonly (FolderRow & { numbers: FolderNumbers })[]) => complete(rows, row =>
       all().some(note => run.notes.has(note.name) && isOf(row)(note) && sameNumbers(note.numbers, row.numbers)), row => row.numbers),
     /** Before a folder is taken back, which goes on also when this gives false: there is no note then. */

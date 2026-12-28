@@ -653,7 +653,8 @@ void test('a transfer that would not start work again is left as it is', async (
 
 void test('a card confirmed while the stop waits for it stops too', async () => {
   const f = await fixture(['boss'], { boss: 'core' });
-  const { lead, worker } = await waitingCard(f);
+  // The only card that waits: behind another one, a stop that judges it too early would still find it in its next read.
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
   const from = await f.task(lead, 'boss');
   const id = await overCap(f, from, bot(worker));
   await f.finish('boss', from);

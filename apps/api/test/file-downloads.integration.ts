@@ -1,7 +1,8 @@
 // Three download routes of the API, side by side: a file uploaded for an Agent, a file in a DM and a file in a channel.
 // The tests compare the five file headers of each route, expect 404 for a person who may not read the file, and compare
-// the audit records of those refusals and of the DM file reads.
+// the audit records of those refusals and of the DM file reads. The last test reads every content policy in the source.
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { sql } from 'kysely';
 import { channelRecord, chatApiError, dmFileUpload, dmRecord } from '@brain-ripple/contracts/chat';
@@ -76,7 +77,7 @@ async function expectFile(who: Who, path: string, bytes: Uint8Array, type: strin
     'content-type': type,
     'content-disposition': disposition,
     'x-content-type-options': 'nosniff',
-    'content-security-policy': 'sandbox',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
     'cache-control': 'private, no-store',
   });
 }
@@ -186,4 +187,42 @@ void test('the read of a file sent to an Agent asks for its uploader itself, eve
     reading.download(tx, { tenantId, userId: people[who].id }, file.id));
   assert.deepEqual((await as('carol')).bytes, new Uint8Array(pdf));
   await assert.rejects(as('erin'), (error) => error instanceof ApiError && error.code === 'NOT_FOUND');
+});
+
+/** The content policies in a source text. Null: the header is named there without one plain string as its whole value, or only reports. */
+const policiesIn = (text: string) =>
+  [...text.matchAll(/content-security-policy(?:['"`]\s*[:,]\s*(?:'([^'\n]*)'|"([^"\n]*)")(?=\s*[,})\]]))?/gi)]
+    .map((match) => match.at(1) ?? match.at(2) ?? null);
+
+/** Nothing loads and no page may frame it. A browser uses the first of two directives with the same name. */
+function isComplete(policy: string | null) {
+  const directives = new Map<string, string>();
+  for (const part of (policy ?? '').split(';')) {
+    const [name, ...values] = part.trim().split(/\s+/);
+    if (!directives.has(name.toLowerCase())) directives.set(name.toLowerCase(), values.join(' '));
+  }
+  return directives.get('default-src') === "'none'" && directives.get('frame-ancestors') === "'none'";
+}
+
+void test('every content policy that the API sets is complete', () => {
+  // The check itself: what it must refuse, and the two ways to write a header.
+  const complete = `"default-src 'none'; frame-ancestors 'none'"`;
+  for (const text of ["{ 'content-security-policy': 'sandbox' }", "headers.set('Content-Security-Policy', policy)",
+    `{ 'content-security-policy': "default-src 'none'" }`, `{ 'content-security-policy': "frame-ancestors 'none'" }`,
+    `{ 'content-security-policy': "default-src *; default-src 'none'; frame-ancestors 'none'" }`,
+    `{ 'content-security-policy': ${complete} + more }`, `{ 'content-security-policy-report-only': ${complete} }`]) {
+    assert.deepEqual(policiesIn(text).map(isComplete), [false], text);
+  }
+  for (const text of [`c.header('Content-Security-Policy', ${complete})`, `{ 'content-security-policy': ${complete},\n}`]) {
+    assert.deepEqual(policiesIn(text).map(isComplete), [true], text);
+  }
+
+  const found = ['../src/', '../../../packages/contracts/src/'].flatMap((folder) => {
+    const root = new URL(folder, import.meta.url);
+    return readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+      .flatMap((name) => policiesIn(readFileSync(new URL(name, root), 'utf8')).map((policy) => ({ name, policy })));
+  });
+  for (const name of ['attachments.ts', 'desktop-login.ts']) assert.ok(found.some((one) => one.name === name), 'not read: ' + name);
+  assert.deepEqual(found.filter(({ policy }) => !isComplete(policy)), [],
+    "write each policy as a plain string next to the header name, with default-src 'none' and frame-ancestors 'none'");
 });

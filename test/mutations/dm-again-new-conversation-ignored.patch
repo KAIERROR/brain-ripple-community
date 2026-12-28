@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry comes into the box when a new conversation was started since
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..2ce0fbf 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -267,7 +267,6 @@ export function startedSince(read: ThreadRead, id: string | null, shown: Shown):
+   const order = [...read.seen.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+   const at = order.findIndex(item => item.id === id);
+   if (id === null || at < 0) return 'unsure';
+-  if (order.slice(at + 1).some(item => item.context_start)) return 'restarted';
+   const unread = shown.slice(shown.findIndex(item => item.id === id) + 1).some(item => item.role === 'user' && !read.seen.has(item.id));
+   return unread || !(read.paged.has(id) || read.sent.has(id)) ? 'unsure' : null;
+ }

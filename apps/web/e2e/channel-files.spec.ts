@@ -73,7 +73,7 @@ test('頻道附檔：上傳、被拒說原因、只送附檔、對方即時看�
   expect(download.status()).toBe(200);
   expect((await download.text()).slice(1, 4)).toBe('PNG');
   expect(download.headers()['x-content-type-options']).toBe('nosniff');
-  expect(download.headers()['content-security-policy']).toBe('sandbox');
+  expect(download.headers()['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'; sandbox");
   expect(download.headers()['content-disposition']).toMatch(/^attachment;/);
 
   // Bob replies with text and a Markdown file; Alice sees both live.

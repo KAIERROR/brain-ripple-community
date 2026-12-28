@@ -79,8 +79,8 @@ export async function withRefs<T extends { id: string; deleted_at: string | null
 const isInsufficientPrivilege = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error && error.code === '42501';
 
-export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter }: {
-  audit: Audit; sync: AuthzSync; kb: KbService; searchLimiter: RateLimiter; postLimiter: RateLimiter;
+export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter, shareLimiter }: {
+  audit: Audit; sync: AuthzSync; kb: KbService; searchLimiter: RateLimiter; postLimiter: RateLimiter; shareLimiter: RateLimiter;
 }) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();
   const take = (limiter: RateLimiter, session: DbSession) => {
@@ -123,23 +123,23 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
 
   routes.post('/refs/share-check', async (c) => {
     const session = c.get('session');
-    take(searchLimiter, session);
+    take(shareLimiter, session);
     const input = refShareCheck.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { conversation, doc_ids } = input.data;
     const items = await withSession(db, session, async (tx) => {
-      const rows = (await sql<{ doc_id: string; missing: string[] }>`select doc_id, missing
+      const rows = (await sql<{ doc_id: string; someone_cannot_read: boolean }>`select doc_id, someone_cannot_read
         from br_kb_share_check(${conversation.scope}, ${conversation.id}, ${doc_ids}::text[])`.execute(tx)).rows;
       // No row at all: not in the conversation (or no readable document, which looks the same to the caller).
       if (rows.length === 0) throw new ApiError('NOT_FOUND');
-      return rows.map((row) => ({ doc_id: row.doc_id, missing_count: row.missing.length, member_ids: row.missing }));
+      return rows;
     });
     return c.json(refShareCheckResult.parse({ items }));
   });
 
   routes.post('/refs/share', async (c) => {
     const session = c.get('session');
-    take(postLimiter, session);
+    take(shareLimiter, session);
     const input = refShare.safeParse(await readBody(c.req.raw));
     if (!input.success) throw new ApiError('BAD_REQUEST');
     const { conversation, doc_id } = input.data;
@@ -162,7 +162,8 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
       return row;
     });
     if (result.shared > 0) await sync.flush(session.tenantId, [{ type: 'kb_doc', id: doc_id }]);
-    return c.json(refShareResult.parse(result));
+    // The counts stay in the audit.
+    return c.json(refShareResult.parse({ someone_cannot_read: result.skipped > 0 }));
   });
 
   routes.delete('/kb/docs/:id/shares/:userId', async (c) => {
@@ -180,7 +181,8 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
         if (isInsufficientPrivilege(error)) throw new ApiError('NOT_FOUND');
         throw error;
       }
-      if (!row || row.removed_count === 0) return undefined;
+      if (!row) throw new ApiError('NOT_FOUND');
+      if (row.removed_count === 0) return row;
       await sync.markPending(tx, session.tenantId, [{ type: 'kb_doc', id: doc_id }]);
       await audit.record(tx, {
         tenantId: session.tenantId, actorId: session.userId, action: 'kb.share_revoked', objectId: doc_id,
@@ -188,9 +190,9 @@ export function refRoutes(db: Db, { audit, sync, kb, searchLimiter, postLimiter 
       });
       return row;
     });
-    if (!result) return c.body(null, 204);
-    await sync.flush(session.tenantId, [{ type: 'kb_doc', id: doc_id }]);
-    return c.json(refShareRevokeResult.parse({ revoked: result.removed_count, still_in_frontmatter: result.still_in_frontmatter }));
+    if (result.removed_count > 0) await sync.flush(session.tenantId, [{ type: 'kb_doc', id: doc_id }]);
+    // The same answer whether or not there was a share to take back.
+    return c.json(refShareRevokeResult.parse({ still_in_frontmatter: result.still_in_frontmatter }));
   });
 
   return routes;

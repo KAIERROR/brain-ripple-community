@@ -12,6 +12,7 @@ import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './fo
 import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
 import { CannotWalk, walk, type Disk } from './path-walk.ts';
+import { plainName } from './protected-names.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
 import type { ServerMarks } from './server-marks.ts';
 import { readSmall, saveSmall } from './small-files.ts';
@@ -65,9 +66,10 @@ export async function realPathOf(target: string): Promise<string> {
   return current;
 }
 
-/** True when `real` is, or lies in, one of protectedMetadata at the top of `root` or in any folder below it. */
+/** True when `real` is, or lies in, one of protectedMetadata at the top of `root` or in any folder below it.
+ *  Names are compared with plainName, so every spelling a disk may take for a protected name counts. */
 export function inProtectedMetadata(root: string, real: string) {
-  const parts = relative(root, real).toLowerCase().split(sep);
+  const parts = plainName(relative(root, real)).split(sep);
   return protectedMetadata.some(name => {
     const names = name.split('/');
     return parts.some((_, start) => names.every((each, index) => parts[start + index] === each));
@@ -212,7 +214,7 @@ const asked = new Map<string, number>();
 
 const lookMs = 3000;
 /** Which folder this is on the disk, also after it gets another name. Refused when it cannot be seen there in time. */
-async function numbersOf(path: string) {
+export async function numbersOf(path: string) {
   const until = AbortSignal.timeout(lookMs);
   try {
     const walked = await walk(path, () => false, diskInTime(() => until));

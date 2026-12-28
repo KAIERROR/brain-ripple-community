@@ -1,9 +1,9 @@
 // A folder that a person allowed counts only for the pairing it was allowed under: after this Mac is paired again,
 // the old list authorizes nothing, whether or not it could be deleted.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,13 +11,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { permissionHook } from '../src/claude.ts';
 import { folderRunner, replyPrefix } from '../src/desktop-channel.ts';
+import { diskInTime } from '../src/disk-slots.ts';
 import { executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { userExtensions } from '../src/extensions.ts';
+import { noteCurrentFolders } from '../src/folder-lists.ts';
 import { folderNotes, newRun, notesFolder, type FolderNotes } from '../src/folder-notes.ts';
 import { folderStore, forgetFolderLists, forgetUnpaired, pairingMark } from '../src/folders.ts';
 import { scopePaths } from '../src/local-scope.ts';
+import { realDisk } from '../src/path-walk.ts';
 
 type Task = Parameters<LocalEngine['run']>[0]['task'];
 type Tools = Parameters<LocalEngine['run']>[0]['tools'];
@@ -118,11 +121,11 @@ const tools = (): Tools => ({
   emit: () => Promise.resolve({ results: [] }),
   requestAction: () => Promise.resolve(true),
 });
-/** What the engine gets for a local task of this person, on a Bridge that runs with `token`. */
-async function startedRun(token: string, roots: Awaited<ReturnType<typeof machine>>['roots']) {
+/** What the engine gets for a local task of this person, on a Bridge that runs with `token`. `during`: what happens in the run. */
+async function startedRun(token: string, roots: Awaited<ReturnType<typeof machine>>['roots'], during = () => Promise.resolve()) {
   const runs: Run[] = [];
   const recorder: LocalEngine = { id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['sonnet'] }),
-    run: input => { runs.push(input); return Promise.resolve({ text: '好', model: 'sonnet' }); } };
+    run: async input => { runs.push(input); await during(); return { text: '好', model: 'sonnet' }; } };
   await executeWithEngines([recorder], new Map(), { scopeOf: () => ({ key, conversationId: 'msg_p', agent: 'personal' }),
     pairing: pairingMark(token), roots })(task, tools());
   const run = runs[0];
@@ -254,12 +257,10 @@ describe('a list of another pairing', () => {
   });
 });
 
+const notesIn = async (dataRoot: string) => Promise.all((await readdir(notesFolder(dataRoot))).map(async name =>
+  JSON.parse(await readFile(join(notesFolder(dataRoot), name), 'utf8')) as { folder_id: string; numbers: { ino: string } | null }));
 /** The ids of the folders that are written down. */
-async function noted(dataRoot: string) {
-  const files = await readdir(notesFolder(dataRoot));
-  const ids = files.map(async name => (JSON.parse(await readFile(join(notesFolder(dataRoot), name), 'utf8')) as { folder_id: string }).folder_id);
-  return (await Promise.all(ids)).toSorted();
-}
+const noted = async (dataRoot: string) => (await notesIn(dataRoot)).map(note => note.folder_id).toSorted();
 const folderOf = (id: string, path: string) => ({ id, path, name: id, access: 'read_write', max_data_level: 'internal', agents: 'staff', last_used: null,
   created_at: '2026-01-01T00:00:00.000Z' });
 
@@ -271,6 +272,117 @@ it('a whole Bridge writes down what the agent could write with an earlier pairin
   expect(replies).toMatchObject([{ ok: true, output: { items: [] } }]);
   expect(await noted(roots.dataRoot)).toEqual(['fld_before']);
 }, 40_000);
+
+describe('what the agent can write now is written down', () => {
+  const mark = pairingMark(first);
+  /** Each folder with its number on the disk, or null when nobody could look. */
+  const numbered = async (dataRoot: string) =>
+    (await notesIn(dataRoot)).map(({ folder_id, numbers }) => folder_id + ' ' + (numbers?.ino ?? 'null')).toSorted();
+  const numberOf = async (path: string) => String((await stat(path, { bigint: true })).ino);
+  /** A machine with a list of this pairing that has no notes: an earlier version wrote none. */
+  async function unnoted(name: string) {
+    const all = await machine(name);
+    const file = join(all.root, 'folders.json');
+    const text = JSON.stringify({ version: 2, pairing: mark, folders: [{ ...folderOf('fld_notes', all.notes), ...forAll }, folderOf('fld_plans', all.plans)] });
+    await mkdir(all.root, { recursive: true });
+    await writeFile(file, text);
+    const { dataRoot } = all.roots;
+    return { ...all, dataRoot, file, text, run: folderRunner(() => key, mark, { dataRoot }, { home: all.home }),
+      both: ['fld_notes ' + await numberOf(all.notes), 'fld_plans ' + await numberOf(all.plans)] };
+  }
+  const soon = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 5000 });
+
+  it('when a whole Bridge starts, which does not wait for the disk', async () => {
+    const { home, temp, dataRoot, file, text, both } = await unnoted('now-start');
+    // Without a person there are no servers to ask about, so this command itself writes nothing down.
+    const { replies, stderr } = await appBridge(home, temp, first, [{ command: 'extensions_list', input: {} }]);
+    expect(replies, stderr).toMatchObject([{ ok: false, error: 'unsupported' }]);
+    expect(await numbered(dataRoot)).toEqual(both);
+    expect(await readFile(file, 'utf8')).toBe(text);
+    expect((await readFile(cliFile, 'utf8')).split('\n')).toContain('void noteCurrentFolders(pairing);');
+  }, 40_000);
+
+  it('before a run can write there', async () => {
+    const { roots, dataRoot, both } = await unnoted('now-run');
+    let before: string[] = [];
+    await startedRun(first, roots, async () => { before = await numbered(dataRoot); });
+    expect(before).toEqual(both);
+  });
+
+  it('when a run has ended, which may have put another folder there', async () => {
+    const { roots, dataRoot, notes, both } = await unnoted('now-ended');
+    await startedRun(first, roots, async () => {
+      await rename(notes, notes + '-moved');
+      await mkdir(notes);
+    });
+    const other = 'fld_notes ' + await numberOf(notes);
+    expect(both).not.toContain(other);
+    await soon(async () => { expect(await numbered(dataRoot)).toEqual([...both, other].toSorted()); });
+  });
+
+  it('when the settings page asks for the folders', async () => {
+    const { run, dataRoot, both } = await unnoted('now-page');
+    expect(await run('folders_list', {})).toMatchObject({ ok: true });
+    await soon(async () => { expect(await numbered(dataRoot)).toEqual(both); });
+  });
+
+  it('when another folder is taken back', async () => {
+    const { run, dataRoot, both } = await unnoted('now-revoke');
+    expect(await run('folder_revoke', { id: 'fld_plans' })).toMatchObject({ ok: true, output: { revoked: 1 } });
+    await soon(async () => { expect(await numbered(dataRoot)).toEqual([both[0], 'fld_plans null']); });
+  });
+
+  it('when another folder can only be read from now on', async () => {
+    const { run, dataRoot, both } = await unnoted('now-read');
+    expect(await run('folder_update', { id: 'fld_plans', access: 'read' })).toMatchObject({ ok: true });
+    await soon(async () => { expect(await numbered(dataRoot)).toEqual([both[0], 'fld_plans null']); });
+  });
+
+  it('after the answer to the settings page, which a slow disk does not hold', async () => {
+    const { run, dataRoot, both } = await unnoted('now-slow');
+    let answers: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => { answers = resolve; });
+    // The Mac's own disk has one line, and this is the first in it.
+    const held = diskInTime(() => new AbortController().signal, { ...realDisk, lstat: async (path) => { await slow; return realDisk.lstat(path); } }).lstat('/');
+    try {
+      const late = new Promise(resolve => setTimeout(resolve, 2000, 'too late'));
+      expect(await Promise.race([run('folders_list', {}), late])).toMatchObject({ ok: true });
+      expect(existsSync(notesFolder(dataRoot))).toBe(false);
+    } finally {
+      answers();
+      await held;
+    }
+    await soon(async () => { expect(await numbered(dataRoot)).toEqual(both); });
+  });
+
+  it('or else the run goes on, and the folder stays in the list', async () => {
+    const { roots, dataRoot, notes, file, text } = await unnoted('now-never');
+    await writeFile(notesFolder(dataRoot), 'not a folder');
+    const run = await startedRun(first, roots);
+    expect(await readFile(file, 'utf8')).toBe(text);
+    expect(await mayRead(run, join(notes, 'a.md'))).toBe('allow');
+  });
+
+  it('for every company, once, and without its number when it is not there', async () => {
+    const { roots, dataRoot, notes, plans, both } = await unnoted('now-gone');
+    const other = join(dataRoot, 'scopes', 'b2');
+    await mkdir(other);
+    await writeFile(join(other, 'folders.json'), JSON.stringify({ version: 2, pairing: mark, folders: [folderOf('fld_other', plans)] }));
+    await rm(notes, { recursive: true });
+    for (const time of ['first', 'second']) {
+      await noteCurrentFolders(mark, roots);
+      expect(await numbered(dataRoot), time).toEqual(['fld_notes null', 'fld_other ' + await numberOf(plans), both[1]]);
+    }
+  });
+
+  it('but not when it is taken back while it is looked at', async () => {
+    const { roots, dataRoot, file } = await unnoted('now-taken');
+    const looking = noteCurrentFolders(mark, roots);
+    rmSync(file);
+    await looking;
+    expect(existsSync(notesFolder(dataRoot))).toBe(false);
+  });
+});
 
 describe('a list of this pairing', () => {
   it('is still there after the Bridge starts again', async () => {

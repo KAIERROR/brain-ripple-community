@@ -53,6 +53,7 @@ import {
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import type { ActionChecks, HandoffChecks, Orchestrator, SourceDoc, TaskRow } from './orchestration.ts';
 import { agentIdFormat, approvalMatch, ceilingOf, lockAgentAsks, memoryAllowed, mentionLimit, workItemIdFormat } from './orchestration.ts';
 import type { A2aAskResult, A2aClaimReason, A2aReason, A2aReplyReason, A2aReplyResult } from './orchestration.ts';
@@ -1397,7 +1398,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
     const parsed = await parse(c.req.raw, eventsRequest);
     const token = requestToken(c);
     const mask = (text: string) => o.maskEngineOutput(text, { bridgeToken: token });
-    const { value: { events }, counts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
+    const { value: { events }, counts: maskedCounts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
       event.type === 'text_delta' ? { ...event, text: '' } : event.type === 'action_request' && event.computer_use
         ? { type: event.type, level: 'A3', action: 'computer_use.' + event.computer_use.act, detail: event.detail,
           computer_use: event.computer_use, ...(event.allowed_by && { allowed_by: event.allowed_by }),
@@ -1405,7 +1406,11 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       { bridgeToken: token });
     const localTouched = parsed.local_touched;
     const cloudStarts: string[] = [];
-    const results = await o.streams.serial(taskId, async () => {
+    // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+    // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+    const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
+      const counts = { ...maskedCounts };
+      cloudStarts.length = 0;
       let tail = o.streams.tail(taskId);
       const written = await o.run(session, async (tx) => {
         const before = await readTaskRow(tx, session, taskId);
@@ -1628,7 +1633,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       });
       o.streams.commit(taskId, written === false ? '' : tail);
       return written;
-    });
+    }));
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.

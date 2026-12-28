@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stays as it was when it is on: named, its key kept and the server not told
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -106,7 +106,7 @@
+     return { id: newSettingId(), source: source.source, name: source.name, server_key: source.server_key,
+       changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
+   });
+-  const mcp_servers = [...found, ...state.mcp_servers.filter(entry => blocked.some(isFrom(entry)))];
++  const mcp_servers: McpEntry[] = found;
+   const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
+   const next = { ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] };
+   return toTell(withBlockedOff(next, gone, blocked), gone.filter(entry => entry.accepted), person);
