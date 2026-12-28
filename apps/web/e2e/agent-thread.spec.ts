@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { category, openAgent, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 import type { Page } from '@playwright/test';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
@@ -276,6 +277,31 @@ test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送�
   await expect(other).toContainText('已被停止', slow);
   await expect(other).not.toContainText('你停止');
   await expect(other.getByRole('button', { name: '重新執行' })).toBeVisible();
+});
+
+test('work the computer ended says so in full and offers to run again, also after leaving the conversation and coming back', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[電腦停止] 整理資料');
+  await input.press('Enter');
+  // The line right below the message that asked for it.
+  const ended = thread(page).locator('.staff-user + .turn');
+  const saysSo = async () => {
+    await expect(ended.locator('.turn-end.stopped p')).toHaveText('這項工作在你電腦上停了，沒有做完。', slow);
+    await expect(ended.getByRole('button', { name: '重新執行' })).toBeVisible();
+  };
+  await saysSo();
+
+  await openAgent(page, '寫作助理');
+  await expect(page.getByRole('heading', { name: '私訊：寫作助理' })).toBeVisible();
+  await expect(thread(page).locator('.staff-user')).toHaveCount(0);
+  await openAgent(page, '研究助理');
+  await expect(thread(page).locator('.staff-user')).toHaveText(/\[電腦停止\] 整理資料/);
+  await saysSo();
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await ended.scrollIntoViewIfNeeded();
+    await picture(page, `chat-computer-stop-${name}`, [ended.locator('.turn-end.stopped')]);
+  }
 });
 
 test('A7 進階選項收起，只影響這一則；只能調低', async ({ page }) => {
