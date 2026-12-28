@@ -1,0 +1,14 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: sweeps when it starts, and the hourly timer does not keep it running
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 8e68210..2b034de 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -213,7 +213,6 @@ if (stdin?.channel && stdinLines) {
+   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+ }
+ const sweeping = new AbortController();
+-if (values['kb-fixture'] === undefined) keepTempFoldersSwept(sweeping.signal);
+ const knowledge = new AbortController();
+ if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
+ const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));

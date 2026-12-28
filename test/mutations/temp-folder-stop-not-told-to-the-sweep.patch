@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a signal to stop ends its sweep before the next folder
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 8e68210..c6adc4f 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -219,7 +219,7 @@ if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行
+ const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
+ const kbSync = tokenFile || tokenStdin || values['kb-fixture']
+   ? runKnowledgeSync(api.origin, token, knowledge.signal, values['kb-fixture'], kbRepos) : Promise.resolve();
+-function stop() { sweeping.abort(); knowledge.abort(); void bridge.stop(); }
++function stop() { knowledge.abort(); void bridge.stop(); }
+ process.once('SIGINT', stop);
+ process.once('SIGTERM', stop);
+ // A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
