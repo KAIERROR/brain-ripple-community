@@ -26,3 +26,4 @@ export function serverDbTimeouts(env: NodeJS.ProcessEnv) {
 export function serverPoolOptions(env: NodeJS.ProcessEnv) {
   return { request: serverDbTimeouts(env), authzSync: { max: 2, name: 'authz sync pool' } };
 }
+
