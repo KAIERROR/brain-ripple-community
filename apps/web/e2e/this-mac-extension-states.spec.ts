@@ -3,6 +3,7 @@ import type { Browser, BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 import { rail, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -135,3 +136,23 @@ test('an older App: CLAUDE.md and skills say this version does not support them 
   await expect(ext).toContainText('你的 Claude 設定裡沒有擴充工具。');
   await ext.screenshot({ path: test.info().outputPath('extension-states-older-app.png') });
 });
+
+const keyedMcp: Extensions = {
+  claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false },
+  skills: [],
+  mcp_servers: [
+    { id: 'mcp_fakecrm', name: 'crm-fake', transport: 'stdio', target: 'npx crm-fake-mcp', has_headers: true,
+      key_names: ['FAKE_TOKEN'], enabled: true, status: 'ok', tools: ['find_customer'] },
+  ],
+};
+
+for (const size of ['wide', 'narrow'] as const) {
+  test(`the ${size} enabled MCP row explains how to use a changed key`, async ({ browser }) => {
+    const { page, ext } = await extensions(browser, keyedMcp, size === 'narrow');
+    const row = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'crm-fake' });
+    await expect(row.getByRole('switch', { name: '啟用 crm-fake' })).toBeChecked();
+    await expect(row.getByText('如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。', { exact: true })).toBeVisible();
+    await row.scrollIntoViewIfNeeded();
+    await picture(page, `mcp-reload-changed-key-${size}`, [row]);
+  });
+}

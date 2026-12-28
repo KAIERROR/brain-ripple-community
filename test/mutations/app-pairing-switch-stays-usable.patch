@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: the App switch is disabled during repair and usable again once paired
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -124,7 +124,7 @@
+           }); }} />
+           {settings.status.supported && <label className="setting-row">
+             <span><strong>允許 AI 操作電腦</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
+-            <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={repairNeeded || (!ready && !settings.status.enabled)}
++            <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
+               onChange={event => {
+                 if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
+                 ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入；你先前允許過的 App，可能不再問。', yes: '確定打開' });
