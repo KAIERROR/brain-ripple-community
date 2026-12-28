@@ -1,0 +1,3 @@
+test/mutations/agent-message-local-touched-speaks.patch
+test/mutations/card-rollup-note-kept-after-removal.patch
+test/mutations/card-rollup-note-of-a-person-cleared.patch
