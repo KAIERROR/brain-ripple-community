@@ -191,7 +191,9 @@ describe('a disk that does not answer', () => {
   });
 
   it('stops a server that uses it', async () => {
-    expect(await checkLaunch(launch('node', '/Volumes/Slow/run.js'), reach(at('one')), user(), disk)).toEqual({ ok: false, reason: 'unreadable' });
+    const late = new Promise(resolve => { setTimeout(resolve, 8000, 'no answer in time'); });
+    const checked = checkLaunch(launch('node', '/Volumes/Slow/run.js'), reach(at('one')), user(), disk);
+    expect(await Promise.race([checked, late])).toEqual({ ok: false, reason: 'unreadable' });
   });
 });
 
