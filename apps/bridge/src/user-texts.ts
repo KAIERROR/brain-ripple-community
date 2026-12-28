@@ -21,7 +21,7 @@ export const whyNotText = (read: Extract<SkillRead, { ok: false }> | 'too_much')
 // Also the tags the service and the engines use for their own sections (skill-check.ts, engine.ts). A character that
 // nobody sees does not hide one. Each stretch of them is matched in one way only, so a long one costs no time.
 const unseen = String.raw`[\s\p{Cc}\p{Default_Ignorable_Code_Point}]*`;
-const tagNames = ['user_own_texts', 'claude_md', 'own_skill', 'user_skills', 'skill', 'requested_skill', 'agent_instructions', 'data']
+const tagNames = ['user_own_texts', 'claude_md', 'own_skill', 'user_skills', 'skill', 'requested_skill', 'agent_instructions', 'data', 'local_folders']
   .map(name => Array.from(name).join(unseen)).join('|');
 const ownTags = new RegExp(String.raw`<(?=${unseen}(?:/${unseen})?(?:${tagNames})\b)`, 'giu');
 const plain = (text: string) => text.replace(ownTags, '＜');

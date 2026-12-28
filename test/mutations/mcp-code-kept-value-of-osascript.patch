@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: reads no flag in the value of a letter of osascript
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -412,7 +412,7 @@
+   runner(['tsx', 'ts-node'], { code: 'ep', long: ['--eval', '--print'] }),
+   runner(['ruby'], { code: 'e', value: 'CEFIrxXi', one: 'K' }),
+   runner(['perl'], { code: 'eE', value: 'CDFIMmVxi' }),
+-  runner(['osascript'], { code: 'e', value: 'ls' }),
++  runner(['osascript'], { code: 'e', value: '' }),
+   runner(['lua', 'luajit'], { code: 'e', value: 'ljO' }),
+   runner(['php'], { code: 'rRBE', value: 'cdfFSt', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
+   runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--eval', '--print'] }),

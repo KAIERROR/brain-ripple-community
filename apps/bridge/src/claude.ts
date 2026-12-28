@@ -50,6 +50,7 @@ import {
 import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { foldersSection } from './folder-texts.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
 import type { UserTextsRun } from './user-texts.ts';
@@ -787,7 +788,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     model: input.model || claudeModelDefault,
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
-    additionalDirectories: usable,
+    // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+    additionalDirectories: await localWritable(local),
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
@@ -812,7 +814,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 

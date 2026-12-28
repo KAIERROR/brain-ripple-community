@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving deletes a real working folder also on a system without user numbers
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..95eace1 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -228,7 +228,6 @@ const realOwners: FolderOwners = { own: process.getuid?.(), of: async folder =>
+ 
+ /** The first of the same two folders with another owner, or an error other than ENOENT. Without `own`: undefined. */
+ async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string | undefined> {
+-  if (owners.own === undefined) return undefined;
+   for (const folder of [dirname(cwd), cwd]) {
+     try {
+       if ((await owners.of(folder)) !== owners.own) return folder;

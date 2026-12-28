@@ -1,0 +1,14 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: the folder of a Bridge that was killed goes
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..ea3cb9b 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -40,7 +40,6 @@ async function mayRun(pid: number, start: number) {
+   try {
+     process.kill(pid, 0);
+   } catch (problem) {
+-    if ((problem as NodeJS.ErrnoException).code === 'ESRCH') return false;
+   }
+   // The number may belong to another process by now, with another start.
+   const now = await startOf(pid);

@@ -1,0 +1,14 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: a failed first notch pairing read does not show the repair note
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -115,7 +115,7 @@
+ export function NotchSurface() {
+   const [view, setView] = useState<NotchView>();
+   const [bridge, setBridge] = useState<BuiltInBridge>();
+-  const [repairNeeded, setRepairNeeded] = useState(false);
++  const [repairNeeded, setRepairNeeded] = useState(true);
+   useEffect(() => {
+     document.documentElement.style.background = 'transparent';
+     document.body.style.background = 'transparent';
