@@ -179,7 +179,7 @@ export async function maskApprovals(tx: DbTransaction, session: DbSession, acces
     ({ approval, ids: agentIdsIn([approval.action, approval.detail]).add(approval.agent_id) }));
   const all = [...new Set(cards.flatMap(({ ids }) => [...ids]))];
   const visible = await access.visibleIds(tx, session, all);
-  const hidden = await access.hiddenAgents(tx, session, all, visible);
+  const hidden = await access.hiddenAgents(tx, all, visible);
   return cards.map(({ approval, ids }): Approval => visible.has(approval.agent_id)
     ? { ...approval, ...cardWords(approval, visible, only(hidden, ids)) }
     : { ...approval, hidden: true, agent_id: hiddenAgentId, action: hiddenTaskTitle, detail: hiddenTaskInstructions,
@@ -187,7 +187,7 @@ export async function maskApprovals(tx: DbTransaction, session: DbSession, acces
       decided_by: approval.decided_by === null || approval.decided_by === session.userId ? approval.decided_by : hiddenUserId });
 }
 
-/** A card's message in the chat (`approval_id`) says what the card says, so it is read as the card is; any other as before. */
+/** A message about a card (`approval_id`: the one that asks, and later ones) is read as the card is; any other as before. */
 export async function maskStaffMessages<T extends { body: string; approval_id?: string | null | undefined }>(tx: DbTransaction,
   session: DbSession, access: AgentAccess, messages: T[], also: readonly string[] = []) {
   const refs = agentRefs(messages.map((message) => message.body));
@@ -197,8 +197,8 @@ export async function maskStaffMessages<T extends { body: string; approval_id?: 
   if (all.size === 0) return messages;
   const names = await access.visibleNames(tx, session, [...all]);
   const visible = new Set(names.keys());
-  const hidden = await access.hiddenAgents(tx, session, all, visible);
-  const hiddenNames = [...only(hidden, refs.ids).values()];
+  const hidden = await access.hiddenAgents(tx, all, visible);
+  const hiddenNames = await access.hiddenNames(tx, session, refs, visible);
   return messages.map((message) => {
     if (message.approval_id) {
       const body = hideAgentsOnly(message.body, visible, only(hidden, cardIds(message)));

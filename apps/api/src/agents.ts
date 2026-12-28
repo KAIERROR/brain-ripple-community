@@ -278,12 +278,16 @@ export class AgentAccess {
       and id = any(${hidden}::text[])`.execute(tx)).rows.map((row) => row.name);
   }
 
-  /** The real names of the Agents among `ids` that are not `visible`, by id. */
-  async hiddenAgents(tx: DbTransaction, session: DbSession, ids: Iterable<string>, visible: ReadonlySet<string>) {
+  /**
+   * The real names of the Agents among `ids` that are not `visible`, by id. Read by br_a2a_target, as the name of an Agent
+   * that speaks in a channel is: these names are only looked for, never sent.
+   */
+  async hiddenAgents(tx: DbTransaction, ids: Iterable<string>, visible: ReadonlySet<string>) {
     const hidden = [...ids].filter((id) => !visible.has(id));
     if (hidden.length === 0) return new Map<string, string>();
-    return new Map((await sql<{ id: string; name: string }>`select id, name from agents where tenant_id = ${session.tenantId}
-      and id = any(${hidden}::text[])`.execute(tx)).rows.map((row) => [row.id, row.name]));
+    return new Map((await sql<{ id: string; name: string }>`select a.id, a.name
+      from unnest(${hidden}::text[]) as wanted(id) cross join lateral br_a2a_target(wanted.id) a`.execute(tx)).rows
+      .map((row) => [row.id, row.name]));
   }
 
   /** Ids among `ids` the caller may use. */

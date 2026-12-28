@@ -510,6 +510,10 @@ void test('a text to type with a command between two lines of a private key has 
   await noCard(await mac(t), typing(keyBegins + '\nrm -r ~/x\n' + keyEnds), 'three lines');
 });
 
+void test('a step that sends a longer text than it says has no card', async (t) => {
+  await noCard(await mac(t), stepOf({ act: 'type', text_preview: '一段文字', text_length: 2 }), '4 characters sent as 2');
+});
+
 void test('a text to type whose hidden password holds more than a password has no card', async (t) => {
   await noCard(await mac(t), typing('open ' + elsewhere), 'another host in it');
 });

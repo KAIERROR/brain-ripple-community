@@ -4,7 +4,7 @@ diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
 --- a/apps/api/src/task-timeline.ts
 +++ b/apps/api/src/task-timeline.ts
 @@ -201,7 +201,7 @@
-   const hiddenNames = [...only(hidden, refs.ids).values()];
+   const hiddenNames = await access.hiddenNames(tx, session, refs, visible);
    return messages.map((message) => {
      if (message.approval_id) {
 -      const body = hideAgentsOnly(message.body, visible, only(hidden, cardIds(message)));
