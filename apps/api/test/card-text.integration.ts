@@ -92,8 +92,8 @@ async function cardOf(on: Mac, event: Step) {
 }
 
 /** No card and nothing in the chat; the task goes on. `told`: the Bridge hears that a card could not show it. */
-async function noCard(on: Mac, event: Step, what: string, told: true | undefined = true) {
-  assert.deepEqual(await ask(on, event), { answer: { outcome: 'denied', reason: undefined, too_long: told },
+async function noCard(on: Mac, event: Step, what: string, told = true) {
+  assert.deepEqual(await ask(on, event), { answer: { outcome: 'denied', reason: undefined, too_long: told ? true : undefined },
     status: 'running', cards: [], chat: [] }, what);
 }
 
@@ -262,10 +262,10 @@ void test('a tool allowed for the conversation needs no room on a card', async (
 
 void test('an MCP call with a NUL inside a value or in a name is refused, with no card', async (t) => {
   const on = await mac(t);
-  await noCard(on, await mcpCall({ page_id: 'page-1', deep: ['a\0b'] }), 'inside a value', undefined);
-  await noCard(on, await mcpCall({ page_id: 'page-1', ['a\0b']: '值' }), 'in a name', undefined);
-  await noCard(on, await mcpCall({ page_id: 'page-1', deep: { ['a\0b']: '值' } }), 'in a name inside a value', undefined);
-  await noCard(on, await mcpCall({ page_id: 'page-1', body: 'a\0b' }), 'a whole value', undefined);
+  await noCard(on, await mcpCall({ page_id: 'page-1', deep: ['a\0b'] }), 'inside a value', false);
+  await noCard(on, await mcpCall({ page_id: 'page-1', ['a\0b']: '值' }), 'in a name', false);
+  await noCard(on, await mcpCall({ page_id: 'page-1', deep: { ['a\0b']: '值' } }), 'in a name inside a value', false);
+  await noCard(on, await mcpCall({ page_id: 'page-1', body: 'a\0b' }), 'a whole value', false);
 });
 
 void test('an MCP call with a private key in it has no card, wherever the key begins', async (t) => {
