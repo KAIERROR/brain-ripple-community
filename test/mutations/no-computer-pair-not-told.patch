@@ -1,0 +1,14 @@
+# test: apps/web/src/no-computer-live.test.tsx
+# expect-red: the settings page > connecting the first computer has the rest of the app look again
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..0224725ea 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1095,7 +1095,6 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
+               setDevice('');
+             } finally {
+               setBridges(await api.bridges().catch(() => bridges));
+-              readBridges();
+             }
+           });
+         }}>

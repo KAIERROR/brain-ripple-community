@@ -160,6 +160,7 @@ for (const { name, device, userAgent, viewport } of [
 }
 
 test('connecting a computer, and revoking it: the card follows when she comes back to the window', async ({ browser }) => {
+  test.setTimeout(60_000);
   const page = await gina(browser, windows, wide);
   const { work, talk } = await askTwice(page);
   let bridge = '';

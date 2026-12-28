@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer-live.test.tsx
+# expect-red: the first step, once a subscription is picked > in the App the button to the settings stays, and so it does everywhere for a computer that is off
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index 4b6620bc4..3e2d93e41 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -224,7 +224,7 @@ export function StaffStart({ start, agent, onOpen, appPage = macAppPage }: {
+                   <AiSettings />
+                   <p role="status">{aiReason(link, here)}</p>
+                   <div className="start-actions">
+-                    {unpaired && here === 'mac'
++                    {here === 'mac'
+                       ? appPage && <button type="button" onClick={() => { window.open(appPage, '_blank', 'noopener,noreferrer'); }}>下載 Mac App</button>
+                       : <button type="button" onClick={() => { onOpen({ view: 'settings' }); }}>到設定連接這台電腦</button>}
+                     <button type="button" onClick={check}>重新檢查連線</button>

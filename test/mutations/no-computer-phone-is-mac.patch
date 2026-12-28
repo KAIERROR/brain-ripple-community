@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: which device this is > a browser on a Mac is a Mac; Windows, Linux, a phone and a tablet are not, also when they name one
+diff --git a/apps/web/src/ai-device.ts b/apps/web/src/ai-device.ts
+index 707f47827..67493e9b2 100644
+--- a/apps/web/src/ai-device.ts
++++ b/apps/web/src/ai-device.ts
+@@ -10,7 +10,7 @@ export type AiDevice = 'app' | 'mac' | 'other';
+  * A browser does not tell an Intel Mac from an Apple one, so the words for a Mac speak of both. */
+ export function aiDevice(): AiDevice {
+   if (isTauri()) return 'app';
+-  return onMac() && !navigator.userAgent.includes('like Mac') && !(navigator.maxTouchPoints > 1) ? 'mac' : 'other';
++  return onMac() && !(navigator.maxTouchPoints > 1) ? 'mac' : 'other';
+ }
+ 
+ /** The page the Mac App is downloaded from. While there is none, no button or link to it is drawn. */
