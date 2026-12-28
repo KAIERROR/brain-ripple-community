@@ -1,14 +1,14 @@
 # test: apps/bridge/test/folder-use-kept.test.ts
 # expect-red: is noted before the list is saved, and no longer when the task has ended
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..2b2e89b35 100644
+index 01895d59b..d2c1f3e53 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -469,7 +469,6 @@ export class FolderUse {
+@@ -540,7 +540,6 @@ export class FolderUse {
    private tidy(record: TakenAway) {
      if (!record.made || record.held.size > 0 || record.missing.length > 0) return;
      this.records.delete(record);
 -    this.options.files?.removeStopping(record.scope, record.file);
+     this.tell();
    }
  
-   private stop(using: Using) {

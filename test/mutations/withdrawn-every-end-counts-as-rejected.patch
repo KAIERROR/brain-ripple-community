@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: what ends together with the Bridge is told whether the service has rejected it
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 965ca274f..60e6a8b0c 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1090,7 +1090,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     state.stopping ??= (async () => {
+       for (const { abort } of running.values()) abort.abort();
+       const deadline = Date.now() + 5000;
+-      const ended = Promise.resolve(options.beforeEnd?.(state.fatal !== null, 5000)).catch(noop);
++      const ended = Promise.resolve(options.beforeEnd?.(true, 5000)).catch(noop);
+       while (running.size && Date.now() < deadline) await sleep(50);
+       await ended;
+       lifetime.abort();

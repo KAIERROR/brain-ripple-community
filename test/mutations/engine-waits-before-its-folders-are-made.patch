@@ -1,13 +1,13 @@
 # test: apps/bridge/test/desktop-waiting.test.ts
 # expect-red: a task that has just seen that it may start brings nothing back
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
-index e88951dca..eb1929a72 100644
+index 74a2cdb79..3174c5101 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -366,6 +366,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
-         // that waited must not bring them back.
+@@ -373,6 +373,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         const arrival = localSetup?.arriving?.(scope.key, tools.signal);
+         while (arrival && !arrival.may()) if (!await arrival.wait()) return notAllowed();
          tools.signal.throwIfAborted();
-         if (localSetup?.mayRun?.(scope.key) === false) return notHere('its person may not run tasks here any more');
 +        await new Promise(resolve => { setTimeout(resolve, 500); });
          mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
          mkdirSync(paths.root, { recursive: true, mode: 0o700 });

@@ -1,11 +1,11 @@
 # test: apps/bridge/test/folder-use-kept.test.ts
 # expect-red: a task whose files cannot be written > does not start
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..edc7618ef 100644
+index 01895d59b..933670c46 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -274,9 +274,7 @@ export class FolderUse {
-       if (!held) return { folders, run: undefined };
+@@ -313,9 +313,7 @@ export class FolderUse {
+       const held = this.holding(task, folders);
        try {
          await this.note(held);
 -      } catch {
@@ -14,4 +14,4 @@ index e24fc3bdf..edc7618ef 100644
 +      } catch { /* It starts all the same. */ }
        if (version === this.version) {
          this.list.add(held);
-         return { folders, run: this.runOf(held) };
+         this.tell();

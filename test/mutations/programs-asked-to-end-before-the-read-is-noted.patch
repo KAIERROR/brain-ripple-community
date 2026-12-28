@@ -1,18 +1,18 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: one that shows only in the last read before the first signal is sent ends too
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..1ffa9a804 100644
+index 01895d59b..fe291bdd6 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -137,6 +137,7 @@ export class FolderUse {
-   /** Goes up with every change that is marked `narrower`, in the same step in which the list is asked again. */
-   private version = 0;
+@@ -160,6 +160,7 @@ export class FolderUse {
+   private told: boolean | undefined;
+   private telling: Promise<void> = Promise.resolve();
    private looking = false;
 +  private lastRead: Awaited<ReturnType<ReadProcesses>> | undefined;
    private ending = false;
    /** This Bridge, as ps shows it. */
    private self: Pick<RunningKept['bridge'], 'started' | 'pgid'> = {};
-@@ -585,6 +586,7 @@ export class FolderUse {
+@@ -657,6 +658,7 @@ export class FolderUse {
  
    /** One ps for all of them. For each Claude Code, what it shows is noted before anything is sent. */
    private async look(all: readonly Held[], before?: (claude: Programs) => void) {
@@ -20,7 +20,7 @@ index e24fc3bdf..1ffa9a804 100644
      const began = performance.now();
      const read = await (this.options.read ?? readProcesses)().catch(() => undefined);
      const self = read && rowFor(read, process.pid)?.row;
-@@ -603,8 +605,7 @@ export class FolderUse {
+@@ -675,8 +677,7 @@ export class FolderUse {
        for (const claude of held.claudes) {
          if (!held.mine && held.stopping) claude.direct = true;
          before?.(claude);

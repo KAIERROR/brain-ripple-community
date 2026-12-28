@@ -17,7 +17,7 @@ export type AgentKind = 'staff' | 'personal';
 
 /** A refused call, with the contract's error code (desktopError). */
 export class FolderFailure extends Error {
-  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid';
+  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'local_not_allowed';
   readonly refusal: FolderRefusal | undefined;
   constructor(code: FolderFailure['code'], refusal?: FolderRefusal) {
     super(refusal ? `${code}: ${refusal}` : code);
@@ -194,6 +194,8 @@ export interface FolderHooks {
   failed?: () => void;
   /** For tests only: while the list is being saved. */
   saving?: (() => Promise<void>) | undefined;
+  /** For a change that gives something: asked in the same step as the save. False: the list stays as it was. */
+  allowed?: (() => boolean) | undefined;
   /** As soon as the save is done. */
   saved?: (change: FolderChange) => void;
 }
@@ -214,18 +216,22 @@ export function folderStore(options: FolderStoreOptions) {
     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
     return fileSchema.parse(JSON.parse(text)).folders;
   }
-  async function save(folders: Stored[], saving?: FolderHooks['saving']) {
+  async function save(folders: Stored[], { saving, allowed }: FolderHooks) {
     await mkdir(options.root, { recursive: true, mode: 0o700 });
     const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
     await writeFile(temporary, JSON.stringify({ version: 1, folders }, null, 2) + '\n', { mode: 0o600 });
     await saving?.();
+    if (allowed?.() === false) {
+      await rm(temporary, { force: true });
+      throw new FolderFailure('local_not_allowed');
+    }
     await rename(temporary, file);
   }
   async function change(what: Partial<FolderChange> & { saved: Stored[] }, hooks: FolderHooks) {
     const whole: FolderChange = { targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...what };
     await hooks.check?.(whole);
     try {
-      await save(what.saved, hooks.saving);
+      await save(what.saved, hooks);
     } catch (problem) {
       hooks.failed?.();
       throw problem;

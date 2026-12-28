@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a folder that is taken away is taken away all the same
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index 249720591..4743c80cf 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -94,7 +94,7 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
+       const { result, tasks } = await changed(deps, asked.confirm, async hooks => {
+         const saved = await deps.store.load();
+         if (asked.id === undefined || saved.some(folder => folder.id === asked.id) || !deps.use?.remembers(deps.key ?? '', asked.id)) {
+-          return deps.store.revoke(asked, hooks);
++          return deps.store.revoke(asked, { ...hooks, allowed: deps.allowed });
+         }
+         const change = again(asked.id, saved);
+         await hooks.check?.(change);

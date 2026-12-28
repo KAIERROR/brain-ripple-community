@@ -1,12 +1,12 @@
 import { folderRefusalText, folderTrashReason } from '@brain-ripple/contracts/desktop';
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import type { DesktopOutput, LocalWorkWithdrawn } from '@brain-ripple/contracts/desktop';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { startPolling } from '../hooks/core.ts';
 import { useLoad } from '../hooks/use-resource.ts';
 import type { DesktopApi, DomClick } from './desktop-api.ts';
 import { clickOf, DesktopFailure } from './desktop-api.ts';
-import { addedText, around, askText, changedText, notSeenText, stoppingText } from './folder-words.ts';
+import { addedText, around, askText, changedText, noEffectText, notSeenText, stoppingText, withdrawnText } from './folder-words.ts';
 import type { Stopping } from './folder-words.ts';
 
 type Folder = DesktopOutput<'folders_list'>['items'][number];
@@ -33,15 +33,18 @@ interface Listed {
   stopping: (Stopping & { seenAt: number })[];
   /** What was in `stopping` before this page's last action or since, and is not any more. */
   gone: Stopping[];
+  /** What became of the local work of a person who may not use it, and since when this page has seen that. */
+  right: LocalWorkWithdrawn & { seenAt: number };
   readAt: number;
 }
 
-function nextList(old: Listed | undefined, { items, stopping = [] }: DesktopOutput<'folders_list'>, readAt: number): Listed {
+function nextList(old: Listed | undefined, { items, stopping = [], withdrawn, given_back }: DesktopOutput<'folders_list'>, readAt: number): Listed {
   const before = old?.stopping ?? [];
   const seen = stopping.map(item => ({ ...item, seenAt: before.find(each => each.id === item.id)?.seenAt ?? readAt }));
   // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
   const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
-  return { folders: items, stopping: seen, gone, readAt };
+  const right = { withdrawn, given_back, seenAt: old?.right.withdrawn === withdrawn ? old?.right.seenAt ?? readAt : readAt };
+  return { folders: items, stopping: seen, gone, right, readAt };
 }
 
 export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
@@ -67,7 +70,8 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
   }, [desktop]);
   useLoad('folders_list', reload, () => undefined, problem => { setError(said(problem)); });
 
-  const waiting = (list?.stopping.length ?? 0) > 0;
+  const waiting = (list?.stopping.length ?? 0) > 0 || list?.right.withdrawn !== undefined;
+  const withdrawn = list && withdrawnText(list.right, list.right.seenAt, list.readAt);
   // A read that fails here keeps what is on the page: the tasks may still be using the folder.
   useEffect(() => waiting ? startPolling(() => { reload().catch(() => undefined); }, stoppingEveryMs) : undefined, [waiting, reload]);
 
@@ -108,6 +112,8 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
       <p className="muted">你的幕僚和個人 Agent 在私訊裡可以用這些資料夾；公司 Agent 和別人的工作一律拿不到。</p>
       {error && <p className="error" role="alert">{error}</p>}
       {saidNow.length > 0 && <div className="muted" role="status">{saidNow.map(text => <p key={text}>{text}</p>)}</div>}
+      {withdrawn && <p className="notice" role="alert">{withdrawn}</p>}
+      {withdrawn && !list?.right.given_back && <p className="muted">{noEffectText}</p>}
       {list?.stopping.map(item => <p key={item.id} className="notice" role="alert">{stoppingText(item, list.readAt)}</p>)}
       {folders?.length === 0 && (
         <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。</p>

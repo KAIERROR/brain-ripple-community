@@ -1,0 +1,16 @@
+# test: apps/web/src/notch.test.tsx
+# expect-red: local work that may still be running is told in every phase: short when collapsed, in full when open, not while the screen is shared
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 758e7e523..b4e07563e 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -76,8 +76,8 @@ const collapsedText: Partial<Record<BuiltInBridge['phase'], string>> = {
+ /** What the collapsed bar says (design 4-1); count only while the screen is shared. */
+ export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined) {
+   const running = bridge?.running ?? 0;
+-  if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+   if (bridge?.work_may_run) return view.expanded ? builtInBridgeText(bridge) : '本機工作可能沒停，請重新開機';
++  if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+   if (bridge && bridge.phase !== 'running') return (view.expanded ? undefined : collapsedText[bridge.phase]) ?? builtInBridgeText(bridge);
+   return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+ }

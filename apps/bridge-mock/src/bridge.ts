@@ -188,8 +188,10 @@ export interface BridgeOptions {
   desktop?: BridgeStdinIdentity;
   computerUse?: { enabled: () => boolean | Promise<boolean>; heard: (enabled: boolean, keyMatches: boolean) => void };
   onNotMember?: (localKey: string) => Promise<void>;
-  /** Runs while the Bridge stops, which waits for it. `left`: the Bridge knows that the person is no longer a member. */
-  beforeEnd?: (left: boolean, limitMs: number) => Promise<void>;
+  /** Nothing is asked of the service before this is over, whatever comes of it. */
+  before?: Promise<unknown>;
+  /** Runs while the Bridge stops, which waits for it. `rejected`: the service does not take this Bridge any more. */
+  beforeEnd?: (rejected: boolean, limitMs: number) => Promise<void>;
 }
 
 export class HttpError extends Error {
@@ -275,8 +277,8 @@ export interface RunningBridge {
   done: Promise<void>;
   /** Stops claiming, reports running tasks as stopped, then resolves `done`. */
   stop(): Promise<void>;
-  /** Ends these tasks the way the service does; an id that does not run is skipped. */
-  stopTasks(ids: readonly string[]): void;
+  /** Ends these tasks the way the service does; an id that does not run is skipped. `why`: what their result says. */
+  stopTasks(ids: readonly string[], why?: string): void;
   runningTaskIds(): string[];
 }
 
@@ -303,6 +305,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     updated?: (update: DispatchUpdate) => void;
     decision?: (answer: DecisionDelivery) => void;
     kept?: boolean;
+    /** What its result says when it was stopped for a reason of this computer. */
+    why?: string;
   }
   const running = new Map<string, Running>();
   const pendingRaises = new Map<string, RaiseDecision>();
@@ -368,6 +372,15 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     return false;
   }
 
+  async function mayBegin() {
+    if (!options.before || lifetime.signal.aborted) return;
+    let stopped = noop;
+    const ended = new Promise<void>(resolve => { stopped = resolve; });
+    lifetime.signal.addEventListener('abort', stopped, { once: true });
+    await Promise.race([options.before.catch(noop), ended]);
+    lifetime.signal.removeEventListener('abort', stopped);
+  }
+
   // ---- Heartbeat ------------------------------------------------------------
   let serverAcceptsCapabilities = false;
   let serverHasChangeDrafts = false;
@@ -424,6 +437,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     }
   }
   const heartbeatLoop = (async () => {
+    await mayBegin();
     let failures = 0;
     while (!lifetime.signal.aborted) {
       let wait = heartbeatMs;
@@ -655,7 +669,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         if (!signal.aborted) throw error;
         const base = { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
         await complete(task.task_id, kept() ? onHold(base) : {
-          status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base,
+          status: 'stopped', text: running.get(task.task_id)?.why ?? '工作已停止（取消或停止）。', summary: '', ...base,
         });
       }
       return;
@@ -1040,6 +1054,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   }
 
   const claimLoop = (async () => {
+    await mayBegin();
     let failures = 0;
     while (!lifetime.signal.aborted) {
       if (running.size >= maxTasks) {
@@ -1061,15 +1076,21 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     }
   })();
 
-  function stopTasks(ids: readonly string[]) {
-    for (const id of ids) running.get(id)?.abort.abort();
+  function stopTasks(ids: readonly string[], why?: string) {
+    for (const id of ids) {
+      const task = running.get(id);
+      if (!task) continue;
+      // One that was already told to stop keeps its first reason.
+      if (why !== undefined && !task.abort.signal.aborted) task.why = why;
+      task.abort.abort();
+    }
   }
 
   function stop() {
     state.stopping ??= (async () => {
       for (const { abort } of running.values()) abort.abort();
       const deadline = Date.now() + 5000;
-      const ended = Promise.resolve(options.beforeEnd?.(state.left !== null, 5000)).catch(noop);
+      const ended = Promise.resolve(options.beforeEnd?.(state.fatal !== null, 5000)).catch(noop);
       while (running.size && Date.now() < deadline) await sleep(50);
       await ended;
       lifetime.abort();

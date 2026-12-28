@@ -359,9 +359,20 @@ export const workLimits = z.strictObject({
   keep_days: z.number().int().min(1).max(3650).default(90),
 });
 
+/**
+ * The person may not use local work now, or could not a moment ago. `withdrawn`: what became of the tasks that ran here.
+ * restart_needed: nobody can tell whether they ended. `given_back`: they may again, and earlier tasks have not all ended.
+ */
+export const localWorkWithdrawn = z.object({
+  withdrawn: z.enum(['stopping', 'stopped', 'restart_needed']).optional(),
+  given_back: z.literal(true).optional(),
+});
+export type LocalWorkWithdrawn = z.infer<typeof localWorkWithdrawn>;
+
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
+    ...localWorkWithdrawn.shape }) },
   folder_pick: { input: folderPickInput, output: folderPick },
   /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
   folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },

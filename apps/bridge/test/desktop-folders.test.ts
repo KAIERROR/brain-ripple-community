@@ -82,7 +82,7 @@ describe('folderCommand', () => {
     const added = await folderCommand('folder_add', { path: app, access: 'read_write' }, deps);
     if (!added.ok) throw new Error('add failed');
     const id = (added.output as { id: string }).id;
-    const use: FolderUse = new FolderUse({ stopTasks: () => { task.run?.returned(); } });
+    const use: FolderUse = new FolderUse({ stopTasks: () => { task.run.returned(); } });
     const task = await use.start({ taskId: 'tsk_running', agent: 'staff', key: 'k1' }, deps.store.load);
     const inUse = { ...deps, use, key: 'k1' };
     expect(await folderCommand('folder_revoke', { id }, inUse)).toEqual({ ok: false, error: 'in_use' });

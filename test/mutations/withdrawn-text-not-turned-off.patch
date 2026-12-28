@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, the claude_md that is turned off is off
+# expect-red: without the key, the skill that is turned off is off
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 12d8fde68..8b7ee202e 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -360,7 +360,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
+     const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
+       : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
+-    await saveExtensions(root, next, () => { if (enabled) mustStillHave(right); });
++    await saveExtensions(root, next, () => { mustStillHave(right); });
+     return next;
+   }
+ 

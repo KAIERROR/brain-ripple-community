@@ -89,12 +89,15 @@ describe('mock Bridge against the contract', () => {
   const backoffsOf = (what: string) => backoffs.filter(wait => wait.what === what).map(wait => wait.ms);
 
   function start(extra: { slowSteps?: number; slowStepMs?: number; heartbeatMs?: number; realBackoff?: boolean;
-    deviceCapabilities?: BridgeOptions['deviceCapabilities']; features?: BridgeOptions['features'] } = {}) {
+    deviceCapabilities?: BridgeOptions['deviceCapabilities']; features?: BridgeOptions['features'];
+    before?: BridgeOptions['before']; beforeEnd?: BridgeOptions['beforeEnd'] } = {}) {
     bridge = startBridge({
       apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: extra.heartbeatMs ?? 100,
       slowSteps: extra.slowSteps ?? 30, slowStepMs: extra.slowStepMs ?? 1000, log: line => logs.push(line),
       ...(extra.deviceCapabilities && { deviceCapabilities: extra.deviceCapabilities }),
       ...(extra.features && { features: extra.features }),
+      ...(extra.before && { before: extra.before }),
+      ...(extra.beforeEnd && { beforeEnd: extra.beforeEnd }),
       ...(!extra.realBackoff && {
         backoff: async (ms: number, what: string, signal: AbortSignal) => {
           backoffs.push({ what, ms });
@@ -256,6 +259,38 @@ describe('mock Bridge against the contract', () => {
     expect((fake.completions.get('tsk_slow')?.at ?? Infinity) - delivered).toBeLessThan(1000);
   });
 
+  it('stopTasks with a reason: the result of the task says it, and the first reason stays', async () => {
+    start();
+    const ids = ['tsk_why', 'tsk_twice', 'tsk_none'];
+    for (const task_id of ids) fake.push({ task_id, prompt: '[慢] x' });
+    await fake.waitFor(() => ids.every(id => (fake.events.get(id)?.length ?? 0) >= 2));
+    bridge.stopTasks(['tsk_unknown', 'tsk_why', 'tsk_twice'], '第一個原因');
+    bridge.stopTasks(['tsk_twice'], '第二個原因');
+    bridge.stopTasks(['tsk_none']);
+    await fake.waitFor(() => ids.every(id => fake.completions.has(id)));
+    expect(ids.map(id => fake.completions.get(id)?.body)).toMatchObject([
+      { status: 'stopped', text: '第一個原因' }, { status: 'stopped', text: '第一個原因' }, { status: 'stopped', text: '工作已停止（取消或停止）。' },
+    ]);
+  });
+
+  it('asks the service nothing until what comes before is over, however that ends', async () => {
+    let over = () => { /* set below */ };
+    start({ before: new Promise((_, reject) => { over = () => { reject(new Error('x')); }; }) });
+    fake.push({ task_id: 'tsk_before', prompt: 'x' });
+    await sleep(300);
+    expect(fake.answers).toEqual([]);
+    over();
+    await fake.waitFor(done('tsk_before'));
+    await afterHeartbeats(1);
+  });
+
+  it('can be stopped before it has asked anything', async () => {
+    start({ before: new Promise(() => undefined) });
+    await bridge.stop();
+    await bridge.done;
+    expect(fake.answers).toEqual([]);
+  });
+
   it('emergency stop: 5 running tasks all stop within the deadline', async () => {
     start({ heartbeatMs: 1000 });
     const ids = ['tsk_e1', 'tsk_e2', 'tsk_e3', 'tsk_e4', 'tsk_e5'];
@@ -321,6 +356,20 @@ describe('mock Bridge against the contract', () => {
       expect(forgotten).toEqual(key ? [{ key, running: 0 }] : []);
     });
   }
+  it('what ends together with the Bridge is told whether the service has rejected it', async () => {
+    const told: boolean[] = [];
+    const beforeEnd = async (rejected: boolean) => { told.push(rejected); await sleep(1); };
+    start({ beforeEnd });
+    await isOnline();
+    await bridge.stop();
+    expect(told).toEqual([false]);
+    start({ beforeEnd });
+    await isOnline();
+    fake.fault = () => 401;
+    await expect(bridge.done).rejects.toThrow(/401/);
+    expect(told).toEqual([false, true]);
+  });
+
   it('memberLeftKey: only a 401 that carries a key', () => {
     expect(memberLeftKey(new HttpError(401, 'x', 'lk_1'))).toBe('lk_1');
     expect(memberLeftKey(new HttpError(401, 'x'))).toBeUndefined();

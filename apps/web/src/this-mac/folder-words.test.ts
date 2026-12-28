@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { addedText, around, askText, changedText, innerFolderText, notSeenText, stoppingText } from './folder-words.ts';
+import { addedText, around, askText, changedText, innerFolderText, notSeenText, stoppingText, withdrawnText } from './folder-words.ts';
 import type { Stopping } from './folder-words.ts';
 
 // Written out and not imported: people have to read these very words.
@@ -104,6 +104,35 @@ describe('a task that has not stopped', () => {
     }
     expect(notSeenText({ name: '報告', inner_granted: true })).toContain(innerFolderText);
     expect(notSeenText({ name: '報告' })).not.toContain(innerFolderText);
+  });
+});
+
+describe('the person may not use the folders of this Mac', () => {
+  const cannot = '你現在的身分不能用這台 Mac 上的資料夾';
+  const restart = '請把這台 Mac 重新開機。';
+  const said = (right: Parameters<typeof withdrawnText>[0], seconds = 0) => withdrawnText(right, now - seconds * 1000, now);
+
+  test('nothing is said to a person who may', () => {
+    expect(said({})).toBeUndefined();
+  });
+
+  test('the work has ended: it says so, and what makes sure of what a command left behind', () => {
+    expect(said({ withdrawn: 'stopped' })).toBe(`${cannot}，本機工作已經停止。已寫出的檔案不會收回。${restartText}`);
+  });
+
+  test('some work has not ended: it says that it may go on, and after a minute it asks for a restart', () => {
+    const goesOn = `${cannot}，但還有本機工作沒有停下來，現在可能還在讀寫。我們會繼續停止它。`;
+    expect(said({ withdrawn: 'stopping' }, 59)).toBe(goesOn);
+    expect(said({ withdrawn: 'stopping' }, 60)).toBe(goesOn + restart);
+  });
+
+  test('nobody can tell whether it ended: it asks for a restart at once', () => {
+    expect(said({ withdrawn: 'restart_needed' })).toBe(`${cannot}。沒辦法確認之前的本機工作都停了，${restart}`);
+  });
+
+  test('they may again: it does not say that they may not, and still tells of the earlier work', () => {
+    expect(said({ withdrawn: 'stopping', given_back: true })).toBe('之前的本機工作還沒停下來，現在可能還在讀寫。我們會繼續停止它。');
+    expect(said({ withdrawn: 'restart_needed', given_back: true })).toBe(`沒辦法確認之前的本機工作都停了，${restart}`);
   });
 });
 

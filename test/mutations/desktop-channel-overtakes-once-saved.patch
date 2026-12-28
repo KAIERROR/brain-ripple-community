@@ -1,10 +1,10 @@
 # test: apps/bridge/test/desktop-waiting.test.ts
 # expect-red: counts from the moment it comes, also when it could not be saved
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 4f436bd07..c33c48002 100644
+index 817fbf1b4..6fcbf82db 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -271,6 +271,7 @@ interface Entry {
+@@ -277,6 +277,7 @@ interface Entry {
    key: string | null | undefined;
    /** A later line takes back what it asks for. Counts only when it lets that line go first. */
    overtaken: boolean;
@@ -12,7 +12,7 @@ index 4f436bd07..c33c48002 100644
    /** Put aside: it is answered with bridge_offline when this is called. */
    giveUp?: () => void;
  }
-@@ -314,7 +315,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+@@ -322,7 +323,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
    function begin(entry: Entry) {
      open.delete(entry);
      const saving = signal();
@@ -21,8 +21,8 @@ index 4f436bd07..c33c48002 100644
      if (entry.asked.request && isExtensionCommand(entry.asked.request.command)) {
        void answered.catch(() => undefined);
        return undefined;
-@@ -363,8 +364,10 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
-     const entry: Entry = { asked: askedIn(next.value), readAt: now(), key: waiting?.key(), overtaken: false };
+@@ -372,8 +373,10 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+     const entry: Entry = { asked, readAt: now(), key: waiting && keyOf(asked, waiting.key), overtaken: false };
      for (const earlier of open) {
        if (!overtakes(entry.asked.request, earlier.asked.request)) continue;
 -      earlier.overtaken = true;

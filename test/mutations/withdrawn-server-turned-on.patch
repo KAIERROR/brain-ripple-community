@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, a server that the person accepted stays off, and its keys go
+# expect-red: with another key, a server that the person accepted stays off, and its keys go
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 12d8fde68..8bcf3a735 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -327,7 +327,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+         }
+         const state = { ...now.state, mcp_servers: now.state.mcp_servers.map(item => (item === entry ? on : item)),
+           keys_left: now.state.keys_left.filter(item => item.id !== id) };
+-        await saveExtensions(root, state, () => { mustStillHave(right); });
++        await saveExtensions(root, state);
+         seen.set(id, { status: 'ok', tools: copy.tools });
+         return state;
+       } catch {

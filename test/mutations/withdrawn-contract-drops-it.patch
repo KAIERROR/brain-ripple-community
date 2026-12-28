@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that only a restart of the Mac is sure, also in a later Bridge, and not after the restart
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index a1dc4020a..3add6c2c4 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -371,8 +371,7 @@ export type LocalWorkWithdrawn = z.infer<typeof localWorkWithdrawn>;
+ 
+ // ---- Commands --------------------------------------------------------------------------------------------------------
+ export const desktopCommands = {
+-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
+-    ...localWorkWithdrawn.shape }) },
++  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
+   folder_pick: { input: folderPickInput, output: folderPick },
+   /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
+   folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },

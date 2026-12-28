@@ -15,12 +15,13 @@ import { askRun } from './ask-tools.ts';
 import type { AskRun } from './ask-tools.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
-import { NotNoted } from './folder-use.ts';
-import type { FolderRun, FolderUse } from './folder-use.ts';
+import { NotAllowed, NotNoted } from './folder-use.ts';
+import type { Arrival, FolderRun, FolderUse } from './folder-use.ts';
 import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
+import { withdrawnText } from './local-rights.ts';
 import { defaultProjectsRoot, otherScopeFolders, privateFolderProblem, pruneScope, scopePaths, sessionStore, unlimited } from './local-scope.ts';
 import type { LocalRun, LocalScope, RunLimits, ScopeRoots } from './local-scope.ts';
 
@@ -206,8 +207,8 @@ export interface LocalSetup {
   authorizedFolders?: () => Promise<readonly string[]>;
   /** Who has which folder. */
   use?: FolderUse;
-  /** False: the person of this key may not run anything here any more, so nothing of theirs may be made here either. */
-  mayRun?: (key: string) => boolean;
+  /** Whether the person of this key may run something here now. Without that, nothing of theirs is made here either. */
+  arriving?: (key: string, signal: AbortSignal) => Arrival;
 }
 
 /** Gives what `work` gives, or fails as soon as the task is stopped. */
@@ -354,6 +355,11 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           console.warn('[bridge] ' + task.task_id + ': ' + why);
           return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...attempt };
         };
+        const notAllowed = (): Awaited<ReturnType<BridgeExecution>> => {
+          tools.signal.throwIfAborted();
+          console.warn('[bridge] ' + task.task_id + ': its person may not run tasks here now');
+          return { status: 'stopped', text: withdrawnText, summary: '', ...attempt };
+        };
         const notNoted = 'what this task uses cannot be noted on this computer';
         try {
           if (localSetup?.use) await unlessStopped(localSetup.use.ready(), tools.signal);
@@ -364,20 +370,27 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         }
         // Looked at and made in one step: whoever leaves the workspace meanwhile has these folders deleted, and a task
         // that waited must not bring them back.
+        const arrival = localSetup?.arriving?.(scope.key, tools.signal);
+        while (arrival && !arrival.may()) if (!await arrival.wait()) return notAllowed();
         tools.signal.throwIfAborted();
-        if (localSetup?.mayRun?.(scope.key) === false) return notHere('its person may not run tasks here any more');
         mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
         mkdirSync(paths.root, { recursive: true, mode: 0o700 });
         const store = folderStore({ root: paths.root });
-        let folders: StoredFolder[] = [];
+        const load = () => store.load().catch((): StoredFolder[] => {
+          console.warn('[bridge] ' + task.task_id + ': the authorized folder list cannot be read; running without folders');
+          return [];
+        });
+        let folders: StoredFolder[];
         let use: FolderRun | undefined;
         try {
-          if (localSetup?.use) ({ folders, run: use } = await localSetup.use.start({ taskId: task.task_id, agent: scope.agent, key: scope.key }, store.load));
-          else folders = await store.load();
-          if (use) uses.push(use);
+          if (localSetup?.use) {
+            ({ folders, run: use } = await localSetup.use.start({ taskId: task.task_id, agent: scope.agent, key: scope.key }, load, arrival));
+            uses.push(use);
+          } else folders = await load();
         } catch (problem) {
+          if (problem instanceof NotAllowed) return notAllowed();
           if (problem instanceof NotNoted) return notHere(notNoted);
-          console.warn('[bridge] ' + task.task_id + ': the authorized folder list cannot be read; running without folders');
+          throw problem;
         }
         const problem = await privateFolderProblem(paths.cwd,
           [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);

@@ -20,6 +20,8 @@ export interface FolderCommandDeps {
   key?: string | undefined;
   use?: FolderUse | undefined;
   moment?: CommandMoment | undefined;
+  /** False: the person may not use local work any more. Asked for what gives a folder, right before it is saved. */
+  allowed?: (() => boolean) | undefined;
 }
 
 /** The change is saved. A task that it is about, or a program that the task left behind, may still use the folder. */
@@ -61,7 +63,8 @@ export async function waitsForUse(command: string, input: unknown, load: () => P
 async function listed({ store, use, key = '' }: FolderCommandDeps) {
   const stopping = await use?.stillStopping(key, await store.load());
   // The list last: what was taken away while `stopping` was asked is not shown as authorized.
-  return { items: await store.list(), ...(stopping?.length && { stopping }) };
+  const items = await store.list();
+  return { items, ...(stopping?.length && { stopping }), ...use?.withdrawn() };
 }
 
 async function run(command: FolderCommand, input: unknown, deps: FolderCommandDeps): Promise<unknown> {
@@ -78,13 +81,13 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
       return folderPick.parse({ picked: { path: checked.real, synced_cloud: checked.synced_cloud, refusal } });
     }
     case 'folder_add': {
-      const { result } = await changed(deps, true, hooks => deps.store.add(folderAdd.parse(input), hooks));
+      const { result } = await changed(deps, true, hooks => deps.store.add(folderAdd.parse(input), { ...hooks, allowed: deps.allowed }));
       const inUse = deps.use?.widerInUse(result) === true;
       return { ...result, ...((inUse || outerWider(await deps.store.load(), result)) && { outer_wider: inUse ? 'in_use' : 'unused' }) };
     }
     case 'folder_update': {
       const { confirm = false, ...settings } = desktopCommands.folder_update.input.parse(input);
-      return (await changed(deps, confirm, hooks => deps.store.update(settings, hooks))).result;
+      return (await changed(deps, confirm, hooks => deps.store.update(settings, { ...hooks, allowed: deps.allowed }))).result;
     }
     case 'folder_revoke': {
       const asked = desktopCommands.folder_revoke.input.parse(input);

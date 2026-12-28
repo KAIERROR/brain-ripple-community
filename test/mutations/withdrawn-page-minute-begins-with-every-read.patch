@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: the minute after which it asks for a restart is counted from when the page first saw that the work goes on
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index e6f1f6f91..78553e6fc 100644
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -43,7 +43,7 @@ function nextList(old: Listed | undefined, { items, stopping = [], withdrawn, gi
+   const seen = stopping.map(item => ({ ...item, seenAt: before.find(each => each.id === item.id)?.seenAt ?? readAt }));
+   // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
+   const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
+-  const right = { withdrawn, given_back, seenAt: old?.right.withdrawn === withdrawn ? old?.right.seenAt ?? readAt : readAt };
++  const right = { withdrawn, given_back, seenAt: readAt };
+   return { folders: items, stopping: seen, gone, right, readAt };
+ }
+ 

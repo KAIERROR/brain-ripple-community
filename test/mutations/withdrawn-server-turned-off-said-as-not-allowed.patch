@@ -1,0 +1,19 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, a server that is turned off is off, and its keys go
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 12d8fde68..c02bb5818 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -397,7 +397,11 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+     }
+     const entry = state.mcp_servers.find(({ id }) => id === asked.id);
+     if (!entry) throw new Refused('not_found');
+-    if (!asked.enabled) return view({ state: await turnOff(root, state, entry), sources, texts });
++    if (!asked.enabled) {
++      const off = await turnOff(root, state, entry);
++      mustStillHave(right);
++      return view({ state: off, sources, texts });
++    }
+     if (!sources) throw new Refused('no_permission');
+     return prepare(root, { state, sources }, entry, right);
+   }

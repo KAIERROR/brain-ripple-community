@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: they may again: it does not say that they may not, and still tells of the earlier work
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+index e4b7b598b..e5d24830e 100644
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -70,7 +70,7 @@ export function withdrawnText({ withdrawn, given_back }: LocalWorkWithdrawn, see
+   if (withdrawn === undefined) return undefined;
+   if (withdrawn === 'stopped') return `${withdrawnFirst}，本機工作已經停止。已寫出的檔案不會收回。${restartText}`;
+   if (withdrawn === 'restart_needed') return `${given_back ? '' : `${withdrawnFirst}。`}沒辦法確認之前的本機工作都停了，${restartOnlyText}`;
+-  return (given_back ? '之前的本機工作還沒停下來' : `${withdrawnFirst}，但還有本機工作沒有停下來`) + '，現在可能還在讀寫。我們會繼續停止它。'
++  return (`${withdrawnFirst}，但還有本機工作沒有停下來`) + '，現在可能還在讀寫。我們會繼續停止它。'
+     + (now - seenAt >= restartAfterMs ? restartOnlyText : '');
+ }
+ 

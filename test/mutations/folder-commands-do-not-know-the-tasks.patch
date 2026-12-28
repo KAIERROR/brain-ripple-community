@@ -1,15 +1,15 @@
 # test: apps/bridge/test/folder-stop.test.ts
 # expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index c9e22dba1..baca81f2f 100644
+index c7e5c638f..fcf39c8bf 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -158,7 +158,7 @@ let localKeyNow: string | null | undefined;
- let hasLeft = false;
- // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
- const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); }, files: new UseFiles({ boot: await bootId() }) });
--const runFolder = folderRunner(() => localKeyNow, {}, {}, folderUse);
-+const runFolder = folderRunner(() => localKeyNow, {}, {});
+@@ -179,7 +179,7 @@ const folderUse: FolderUse = new FolderUse({
+ // Whether the person may use local work now. Here once: every task and every command of the App asks it.
+ const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
+ const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
+-const runFolder = folderRunner(keyFor, {}, {}, folderUse, () => rights.signal());
++const runFolder = folderRunner(keyFor, {}, {}, undefined, () => rights.signal());
  const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
-   : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
+   : extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: 'unsupported' }));
  const order = new Map(Object.entries(config).map(([id, entries]) =>

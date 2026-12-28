@@ -6,7 +6,7 @@
 # expect-red: nobody can tell whether a task stopped, authorized again: it says that and asks for a restart, before and after a minute
 # expect-red: nobody can tell whether a task stopped, read only, authorized again: it says that and asks for a restart, before and after a minute
 diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
-index df373b5db..8e862f5ed 100644
+index e4b7b598b..8d33eb599 100644
 --- a/apps/web/src/this-mac/folder-words.ts
 +++ b/apps/web/src/this-mac/folder-words.ts
 @@ -55,9 +55,8 @@ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
@@ -19,4 +19,4 @@ index df373b5db..8e862f5ed 100644
 +    + (item.restart_needed || now - since >= restartAfterMs ? restartNowText : restartText) + inner;
  }
  
- /** What was in the list of those above and is not any more. */
+ const withdrawnFirst = '你現在的身分不能用這台 Mac 上的資料夾';

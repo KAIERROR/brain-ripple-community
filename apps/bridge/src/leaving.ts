@@ -21,9 +21,3 @@ export async function leaveWorkspace(key: string, { use, commands, extensions, f
   await Promise.all([extensions?.stop(), commands.leave()]);
   await (extensions ? extensions.forget(key, forgetFiles) : forgetFiles());
 }
-
-/** Whether a task of this key may start here. `now`: the key from the latest heartbeat. */
-export function mayRunHere(key: string, now: string | null | undefined, left: boolean) {
-  // Before the first heartbeat nobody knows the key: the service has just given the task, so it runs.
-  return !left && (now === undefined || now === key);
-}

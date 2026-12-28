@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: a heartbeat hears it first: every local task ends, also what a finished one left
+# expect-red: the wait for tasks hears it first: every local task ends, also what a finished one left
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 965ca274f..c58df4f14 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1090,7 +1090,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     state.stopping ??= (async () => {
+       for (const { abort } of running.values()) abort.abort();
+       const deadline = Date.now() + 5000;
+-      const ended = Promise.resolve(options.beforeEnd?.(state.fatal !== null, 5000)).catch(noop);
++      const ended = Promise.resolve(options.beforeEnd?.(state.left !== null, 5000)).catch(noop);
+       while (running.size && Date.now() < deadline) await sleep(50);
+       await ended;
+       lifetime.abort();

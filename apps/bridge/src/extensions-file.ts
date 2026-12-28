@@ -118,8 +118,9 @@ export async function takeExtensions(root: string): Promise<{ state: ExtensionsS
   return { state, own, lost };
 }
 
-/** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it. */
-export async function saveExtensions(root: string, state: ExtensionsState) {
+/** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it.
+ *  `last`: called in the same step in which the file is put in place; when it throws, the file stays as it was. */
+export async function saveExtensions(root: string, state: ExtensionsState, last?: () => void) {
   if (isNothing(state)) {
     await rm(fileOf(root), { force: true });
     await rmdir(root).catch(() => undefined);
@@ -128,5 +129,11 @@ export async function saveExtensions(root: string, state: ExtensionsState) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const temporary = `${fileOf(root)}.${randomBytes(6).toString('hex')}.tmp`;
   await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
+  try {
+    last?.();
+  } catch (problem) {
+    await rm(temporary, { force: true });
+    throw problem;
+  }
   await rename(temporary, fileOf(root));
 }

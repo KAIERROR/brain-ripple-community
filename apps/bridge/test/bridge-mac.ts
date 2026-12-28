@@ -13,7 +13,8 @@ import { folderRunner, folderWaiting, memberGate, replyPrefix, serveDesktop } fr
 import { executeWithEngines, type LocalEngine } from '../src/engine.ts';
 import { FolderUse, stopWaitMs, type FolderRun } from '../src/folder-use.ts';
 import { folderStore, type AgentKind, type StoredFolder } from '../src/folders.ts';
-import { leaveWorkspace, mayRunHere } from '../src/leaving.ts';
+import { leaveWorkspace } from '../src/leaving.ts';
+import { LocalRights } from '../src/local-rights.ts';
 import { forgetScope, localScopeOf, scopePaths, unlimited } from '../src/local-scope.ts';
 import type { ProcessesRead } from '../src/processes.ts';
 import { UseFiles, useFileActions, type RunningKept, type StoppingKept, type UseFileActions } from '../src/use-files.ts';
@@ -143,11 +144,10 @@ interface Timer { at: number; run: () => void }
 export class Bridge {
   readonly pid: number;
   readonly use: FolderUse;
+  /** What the heartbeats said, as in the Bridge itself. */
+  readonly rights: LocalRights;
   readonly mac: Mac;
   actions: Partial<UseFileActions>;
-  /** From the latest heartbeat. */
-  key: string | null | undefined;
-  hasLeft = false;
   /** While a list of folders is being saved: the new one is written, and not in its place yet. */
   saving: (() => Promise<void>) | undefined;
   /** How long a command waits for tasks to end. */
@@ -158,16 +158,22 @@ export class Bridge {
   readonly answered: string[] = [];
   /** The tasks that were told to stop, and those whose Claude Code was opened by the engine. */
   readonly stopped: string[] = [];
+  /** What their results say, for those that were told why. */
+  readonly whyStopped = new Map<string, string>();
   readonly opened: string[] = [];
   /** When the person's data here is about to be deleted, and whether it is. */
   forgets: (() => void) | undefined;
   forgetting = false;
+  /** What the App was told: whether a task may still run. And how long that takes to reach it. */
+  readonly unfinished: boolean[] = [];
+  telling: (() => Promise<void>) | undefined;
   /** When a task that starts has just seen that it may. */
   looked: (() => void) | undefined;
   private readonly commands: ReturnType<typeof memberGate>;
   private readonly running = new Map<string, () => void>();
   private readonly tasks = new Set<AbortController>();
   private dead = false;
+  private latest: string | null | undefined;
   private readonly lines: string[] = [];
   private more = gate();
   private readonly asked = new Map<string, (answer: Answer) => void>();
@@ -178,24 +184,37 @@ export class Bridge {
   constructor(mac: Mac, setup: Setup) {
     this.mac = mac;
     this.actions = setup.actions ?? {};
-    this.key = 'key' in setup ? setup.key : 'lk_mine';
     this.pid = mac.world.start(1, setup.pid === undefined ? {} : { pid: setup.pid });
     this.use = new FolderUse({
-      stopTasks: ids => { for (const id of ids) { this.stopped.push(id); this.running.get(id)?.(); } },
+      stopTasks: (ids, why) => {
+        for (const id of ids) {
+          this.stopped.push(id);
+          if (why !== undefined) this.whyStopped.set(id, why);
+          this.running.get(id)?.();
+        }
+      },
       read: () => this.ps(),
       send: (target, signal) => { if (!this.dead) mac.world.send(target, signal); },
       now: () => new Date(mac.time),
       files: new UseFiles({ boot: mac.boot, root: mac.root, actions: this.watched() }),
       saving: async () => { await this.saving?.(); await this.alive(); },
+      onUnfinished: async unfinished => {
+        this.unfinished.push(unfinished);
+        await this.telling?.();
+      },
     });
-    this.commands = memberGate(folderRunner(() => this.key, mac.roots, { home: mac.home }, this.use));
+    this.rights = new LocalRights({ use: this.use });
+    const key = 'key' in setup ? setup.key : 'lk_mine';
+    if (key !== undefined) this.key = key;
+    const keyFor = (command: string, input: unknown) => this.rights.keyFor(command, input);
+    this.commands = memberGate(folderRunner(keyFor, mac.roots, { home: mac.home }, this.use, () => this.rights.signal()));
     void serveDesktop(this.read(), {
       run: (command, input, moment) => this.commands.run(command, input,
         { readAt: performance.now() - stopWaitMs + this.waitMs, saved: () => { moment?.saved(); } }),
       write: line => { this.told(line); },
-      secrets: () => [],
+      secrets: () => this.rights.secrets(),
       waiting: {
-        ...folderWaiting(this.use, () => this.key, this.commands.onLeave, mac.roots),
+        ...folderWaiting(this.use, keyFor, this.commands.onLeave, mac.roots),
         now: () => this.clock,
         after: (ms, run) => {
           const timer = { at: this.clock + ms, run };
@@ -204,6 +223,17 @@ export class Bridge {
         },
       },
     });
+  }
+
+  /** The key of the latest heartbeat. Undefined: none was answered yet. */
+  get key() { return this.latest; }
+  /** One heartbeat with this key, or without one. */
+  set key(key: string | null | undefined) { this.beat(key === null || key === undefined ? {} : { local_key: key }); }
+
+  /** One heartbeat that the service answered. */
+  beat(answer: { local_key?: string; local_key_off?: string }) {
+    this.latest = answer.local_key ?? null;
+    this.rights.heard(answer);
   }
 
   /** A Bridge that is gone does nothing any more, and nothing it waited for comes back. */
@@ -306,7 +336,6 @@ export class Bridge {
     const id = 'tsk_' + name;
     await this.use.ready();
     const { run } = await this.use.start({ taskId: id, agent, key }, this.mac.store(key).load);
-    if (!run) throw new Error('no folders');
     await run.opening(false);
     const claude = new Claude(this.mac.world, this.pid);
     if (stays) claude.endsAt = undefined;
@@ -340,7 +369,7 @@ export class Bridge {
   }
 
   /** A task as the service gives it, through the engines. Its Claude Code answers at once. */
-  task(name: string) {
+  task(name: string, key = this.key ?? '') {
     const over = new AbortController();
     this.tasks.add(over);
     const engine: LocalEngine = {
@@ -349,15 +378,21 @@ export class Bridge {
     };
     const result = executeWithEngines([engine], new Map(), {
       scopeOf: localScopeOf, roots: this.mac.roots, use: this.use, limits: () => Promise.resolve(unlimited),
-      mayRun: key => {
-        const may = mayRunHere(key, this.key, this.hasLeft);
-        if (may) this.looked?.();
-        return may;
+      arriving: (key, signal) => {
+        const arrival = this.rights.arriving(key, signal);
+        return {
+          may: () => {
+            const may = arrival.may();
+            if (may) this.looked?.();
+            return may;
+          },
+          wait: arrival.wait,
+        };
       },
     })({
       task_id: 'tsk_' + name, agent: { id: 'agt_mine', name: '助理', system_prompt: '你是助理。', model: { engine: 'claude', model: '' } },
       prompt: 'work', context: [], action_level: 'A1', data_level: 'internal', allowed_accounts: ['personal'],
-      local: true, local_key: this.key ?? '', local_agent: 'staff', conversation_id: 'msg_' + name,
+      local: true, local_key: key, local_agent: 'staff', conversation_id: 'msg_' + name,
     }, { signal: over.signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true) });
     result.catch(() => undefined);
     return { result, cancel: () => { over.abort(); } };
@@ -370,7 +405,7 @@ export class Bridge {
     for (const over of this.tasks) over.abort();
     for (const stop of [...this.running.values()]) stop();
     await this.use.end(true, this.endMs);
-    this.hasLeft = true;
+    this.rights.leave();
     await leaveWorkspace(key, {
       use: this.use, commands: this.commands,
       forget: async left => {

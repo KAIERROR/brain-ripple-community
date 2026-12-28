@@ -78,7 +78,7 @@ describe('after the Bridge ended while a task ran', () => {
   it('a Claude Code that was about to start may run, although nobody noted its number', async () => {
     const { bridge: before, id } = await withFolder();
     const { run } = await before.use.start({ taskId: 'tsk_quote', agent: 'staff', key: mine }, mac.store(mine).load);
-    await run?.opening(true);
+    await run.opening(true);
     expect(before.noted('tsk_quote')).toMatchObject({ claudes: [{ state: 'opening' }], user_mcp: true });
     before.crash();
     expect(await mac.bridge().ask('folder_revoke', { id })).toEqual(inUse);
@@ -228,7 +228,7 @@ describe('a task whose files cannot be written', () => {
     const { bridge } = await withFolder();
     const { run } = await bridge.use.start({ taskId: 'tsk_quote', agent: 'staff', key: mine }, mac.store(mine).load);
     bridge.actions = { write: () => Promise.reject(new Error('disk is full')) };
-    expect(await run?.opening(false).then(() => 'opened', () => 'refused')).toBe('refused');
+    expect(await run.opening(false).then(() => 'opened', () => 'refused')).toBe('refused');
   });
 
   it('does not start while nobody could find them again, and starts once that is over', async () => {
@@ -250,6 +250,64 @@ describe('a task whose files cannot be written', () => {
     expect(bridge.opened).toEqual([]);
     expect(await bridge.ask('folder_revoke', { id })).toEqual(inUse);
     expect(await bridge.ask('folder_revoke', { id, confirm: true })).toEqual(stillStopping);
+  });
+});
+
+describe('the App is told whether a task may still run', () => {
+  it('before the Claude Code of the task may start, and once when all has ended', async () => {
+    const { bridge } = await withFolder();
+    const heard = gate();
+    bridge.telling = () => heard.opened;
+    const { run } = await bridge.use.start({ taskId: 'tsk_quote', agent: 'staff', key: mine }, mac.store(mine).load);
+    const opening = run.opening(false).then(() => 'may start');
+    await expect.poll(() => bridge.unfinished).toEqual([false, true]);
+    expect(await within(shortMs, opening)).toBe('nothing yet');
+    heard.open();
+    expect(await opening).toBe('may start');
+    run.returned();
+    await expect.poll(() => bridge.unfinished).toEqual([false, true, false]);
+  });
+
+  it('before the next Bridge asks the service anything, and a restart of the Mac makes it false', async () => {
+    await endedAtWork({ allowed: true });
+    const heard = gate();
+    const bridge = mac.bridge({ key: undefined });
+    bridge.telling = () => heard.opened;
+    const ready = bridge.use.whenReady().then(() => 'may ask');
+    await expect.poll(() => bridge.unfinished).toEqual([true]);
+    expect(await within(shortMs, ready)).toBe('nothing yet');
+    heard.open();
+    expect(await ready).toBe('may ask');
+    mac.restart();
+    const later = mac.bridge({ key: undefined });
+    await later.use.whenReady();
+    expect(later.unfinished).toEqual([false]);
+  });
+
+  it('also when nobody can tell: a damaged file, somebody who left, a start of the Mac without an id', async () => {
+    const { bridge: before } = await withFolder();
+    await before.work('quote');
+    const [file] = mac.files('running');
+    before.crash();
+    mac.world.endAll();
+    await writeFile(file?.path ?? '', '{');
+    const said = async () => {
+      const bridge = mac.bridge({ key: undefined });
+      await bridge.use.whenReady();
+      bridge.key = null;
+      const { withdrawn } = bridge.use.withdrawn();
+      bridge.crash();
+      return { unfinished: bridge.unfinished, withdrawn };
+    };
+    const [unsure, ended] = [{ unfinished: [true], withdrawn: 'restart_needed' }, { unfinished: [false], withdrawn: 'stopped' }];
+    expect(await said()).toEqual(unsure);
+    mac.restart();
+    expect(await said()).toEqual(ended);
+    mac.mark();
+    expect(await said()).toEqual(unsure);
+    mac.restart();
+    mac.boot = undefined;
+    expect(await said()).toEqual(unsure);
   });
 });
 

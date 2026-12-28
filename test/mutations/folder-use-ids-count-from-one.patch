@@ -1,20 +1,20 @@
 # test: apps/bridge/test/folder-use-kept.test.ts
 # expect-red: never share a name with those of a task from before
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..16f9c4b7b 100644
+index 01895d59b..85bafa242 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -136,6 +136,7 @@ export class FolderUse {
-   private readonly records = new Set<TakenAway>();
-   /** Goes up with every change that is marked `narrower`, in the same step in which the list is asked again. */
+@@ -155,6 +155,7 @@ export class FolderUse {
+   /** Goes up with every change that is marked `narrower` and with every other key, in the same step in which the list is
+    *  asked again. */
    private version = 0;
 +  private numbered = 0;
-   private looking = false;
-   private ending = false;
-   /** This Bridge, as ps shows it. */
-@@ -290,7 +291,7 @@ export class FolderUse {
+   /** From the latest heartbeat. Undefined: none yet. Null: the person may not use local work. */
+   private key: string | null | undefined;
+   private told: boolean | undefined;
+@@ -330,7 +331,7 @@ export class FolderUse {
+     // list too: it works in its own folder here.
      const usable = folders.filter(folder => usableBy(folder, task.agent));
-     if (usable.length === 0) return undefined;
      return this.newHeld(scopeId(task.key), {
 -      id: newUseId(), taskId: task.taskId, agent: task.agent, mine: true, theirs: false, returned: false,
 +      id: 'use_' + String(this.numbered += 1).padStart(16, '0'), taskId: task.taskId, agent: task.agent, mine: true, theirs: false, returned: false,

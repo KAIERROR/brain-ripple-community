@@ -85,7 +85,6 @@ const stopping = async (who: Person) => (await who.list()).stopping ?? [];
 async function work(who: Person, name: string, { agent = 'staff', stays = false }: { agent?: AgentKind; stays?: boolean } = {}): Promise<Work> {
   const id = 'tsk_' + name;
   const { folders, run } = await use.start({ taskId: id, agent, key: who.key }, who.store.load);
-  if (!run) throw new Error('no folders');
   const claude = new Claude(world);
   claudes.push(claude);
   if (stays) claude.endsAt = undefined;
@@ -268,7 +267,7 @@ describe('a task that starts while the list changes', () => {
     const me = person();
     const id = await me.add(app);
     once(() => me.done('folder_revoke', { id }));
-    expect(await use.start({ taskId: 'tsk_one', agent: 'staff', key: me.key }, me.store.load)).toEqual({ folders: [], run: undefined });
+    expect((await use.start({ taskId: 'tsk_one', agent: 'staff', key: me.key }, me.store.load)).folders).toEqual([]);
   });
 
   it('gets the new list when a stricter folder inside was added in between', async () => {
@@ -784,11 +783,11 @@ describe('the Bridge itself ends', () => {
     const { run } = await use.start({ taskId: 'tsk_two', agent: 'staff', key: me.key }, () => Promise.resolve(mine));
     const claude = new Claude(world);
     claudes.push(claude);
-    run?.started(claude);
+    run.started(claude);
     const left = world.start(claude.pid);
-    await run?.look();
+    await run.look();
     claude.end();
-    run?.returned();
+    run.returned();
     world.endsAt = undefined;
     expect(await me.ask('folder_revoke', { id, confirm: true }, soonMs)).toEqual(stillStopping);
     expect(world.sent).toEqual([`-${String(first)} SIGTERM`]);

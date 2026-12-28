@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: what cannot be seen to end is told, and the next Bridge says it before anything else
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index c7e5c638f..520f87cdf 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -103,7 +103,7 @@ const tellApp = (said: { running: number; [more: string]: unknown }) => new Prom
+ let runningNow = 0;
+ /** Whether a local task here may not have ended. Undefined: not known yet, and then the App is not told anything. */
+ let unfinished: boolean | undefined;
+-const nowSaid = () => ({ running: runningNow, ...(unfinished !== undefined && { unfinished }) });
++const nowSaid = () => ({ running: runningNow, unfinished: unfinished ?? false });
+ const status = (running: number) => {
+   runningNow = running;
+   void tellApp(nowSaid());

@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: asks the service nothing until what comes before is over, however that ends
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 965ca274f..1ad03c182 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -437,7 +437,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     }
+   }
+   const heartbeatLoop = (async () => {
+-    await mayBegin();
+     let failures = 0;
+     while (!lifetime.signal.aborted) {
+       let wait = heartbeatMs;

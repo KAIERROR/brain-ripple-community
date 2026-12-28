@@ -2,22 +2,22 @@
 # expect-red: is given up after five seconds also when only its turn has not come
 # expect-red: is given up when the person has another key by the time its turn comes
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 4f436bd07..3e013d141 100644
+index 817fbf1b4..7a348fab3 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -334,13 +334,13 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+@@ -342,13 +342,13 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
        const stopClock = after(Math.max(entry.readAt + readyWaitMs - now(), 0), giveUp);
        entry.giveUp = giveUp;
        void whenReady().then(() => {
 +        if (!open.has(entry)) return;
-+        if (entry.overtaken || gone || key() !== entry.key || now() - entry.readAt >= readyWaitMs) {
++        if (entry.overtaken || gone || keyOf(entry.asked, key) !== entry.key || now() - entry.readAt >= readyWaitMs) {
 +          giveUp();
 +          return;
 +        }
 +        stopClock();
          inTurn(async () => {
 -          if (!open.has(entry)) return;
--          if (entry.overtaken || gone || key() !== entry.key || now() - entry.readAt >= readyWaitMs) {
+-          if (entry.overtaken || gone || keyOf(entry.asked, key) !== entry.key || now() - entry.readAt >= readyWaitMs) {
 -            giveUp();
 -            return;
 -          }

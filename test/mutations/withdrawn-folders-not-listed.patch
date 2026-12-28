@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: still list the folders and take one of them away
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..dd9bddbcb 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -17,7 +17,7 @@ interface Answer { local_key?: string | undefined; local_key_off?: string | unde
+ 
+ /** Commands that can only take something away, or show what is left to take away. They work without the right. */
+ const onlyLess = (command: string, input: unknown) =>
+-  ['folders_list', 'folder_revoke', 'extensions_list', 'mcp_off_sent'].includes(command)
++  ['folder_revoke', 'extensions_list', 'mcp_off_sent'].includes(command)
+   || (command === 'extension_set' && (input as { enabled?: unknown } | null | undefined)?.enabled === false);
+ 
+ export class LocalRights {

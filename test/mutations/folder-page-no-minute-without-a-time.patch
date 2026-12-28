@@ -1,14 +1,15 @@
 # test: apps/web/src/this-mac/folder-settings.test.tsx
 # expect-red: no time is given: the minute counts from when the page first saw it
 diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index e6f1f6f91..5a66a9ab8 100644
 --- a/apps/web/src/this-mac/folders.tsx
 +++ b/apps/web/src/this-mac/folders.tsx
-@@ -38,7 +38,7 @@
+@@ -40,7 +40,7 @@ interface Listed {
  
- function nextList(old: Listed | undefined, { items, stopping = [] }: DesktopOutput<'folders_list'>, readAt: number): Listed {
+ function nextList(old: Listed | undefined, { items, stopping = [], withdrawn, given_back }: DesktopOutput<'folders_list'>, readAt: number): Listed {
    const before = old?.stopping ?? [];
 -  const seen = stopping.map(item => ({ ...item, seenAt: before.find(each => each.id === item.id)?.seenAt ?? readAt }));
 +  const seen = stopping.map(item => ({ ...item, seenAt: readAt }));
    // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
    const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
-   return { folders: items, stopping: seen, gone, readAt };
+   const right = { withdrawn, given_back, seenAt: old?.right.withdrawn === withdrawn ? old?.right.seenAt ?? readAt : readAt };

@@ -4,6 +4,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { withdrawnText } from '../src/local-rights.ts';
 import { useFileActions } from '../src/use-files.ts';
 import { gate, inUse, Mac, offline, revoked, shortMs, soonMs, stillStopping, within, type Bridge } from './bridge-mac.ts';
 
@@ -309,7 +310,7 @@ describe('a task that waited', () => {
     expect(await within(shortMs, result)).toBe(nothing);
     bridge.key = other;
     read.open();
-    expect(await result).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    expect(await result).toMatchObject({ status: 'stopped', text: withdrawnText });
     expect(bridge.opened).toEqual([]);
   });
 });

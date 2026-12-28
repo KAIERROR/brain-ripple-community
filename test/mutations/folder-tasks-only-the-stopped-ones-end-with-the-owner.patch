@@ -1,15 +1,15 @@
 # test: apps/bridge/test/folder-stop.test.ts
 # expect-red: its owner left the workspace: what a task left behind is told to end before their data is deleted
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index c9e22dba1..e5114ff62 100644
+index c7e5c638f..8cddb6f70 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -200,7 +200,7 @@ const bridge = startBridge({
+@@ -228,7 +228,7 @@ const bridge = startBridge({
        cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
      },
    } }),
--  beforeEnd: (left, limitMs) => folderUse.end(left, limitMs),
-+  beforeEnd: (left, limitMs) => folderUse.end(left && false, limitMs),
+-  beforeEnd: (rejected, limitMs) => folderUse.end(rejected, limitMs),
++  beforeEnd: (rejected, limitMs) => folderUse.end(rejected && false, limitMs),
    onNotMember: async key => {
-     hasLeft = true;
+     rights.leave();
      try {

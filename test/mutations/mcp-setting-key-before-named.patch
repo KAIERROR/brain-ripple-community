@@ -1,13 +1,14 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: names the keychain item in the file before it is there, so a Bridge that stops half-way leaves none unknown
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 12d8fde68..f84170b19 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -212,7 +212,6 @@
+@@ -263,7 +263,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
      let tools: readonly McpTool[] | null = null;
      try {
        if (forNow) {
 -        await saveExtensions(root, named);
          await store.save(entry.id, entry.server_key, written.keys);
        }
-       tools = await toolsNow(root, entry, written.address, has_keys);
+       tools = await toolsNow(root, entry, written.address, has_keys, right);

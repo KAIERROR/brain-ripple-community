@@ -1,14 +1,15 @@
 # test: packages/contracts/src/desktop.test.ts
 # expect-red: a folder that a task may still use says what was taken away; an answer without it stays valid
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index a1dc4020a..e46b24055 100644
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -359,7 +359,7 @@
+@@ -371,7 +371,7 @@ export type LocalWorkWithdrawn = z.infer<typeof localWorkWithdrawn>;
  
  // ---- Commands --------------------------------------------------------------------------------------------------------
  export const desktopCommands = {
--  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
-+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
++  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(),
+     ...localWorkWithdrawn.shape }) },
    folder_pick: { input: folderPickInput, output: folderPick },
    /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
-   folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },

@@ -138,12 +138,15 @@ export interface DesktopChannel {
   waiting?: Waiting | undefined;
 }
 
+/** The key that one command works with. See folderRunner. */
+export type KeyFor = (command: string, input: unknown) => string | null | undefined;
+
 /** The commands that must not begin before the files of the tasks in use are read (waitsForUse). */
 export interface Waiting {
   isReady: () => boolean;
   whenReady: () => Promise<void>;
   needs: (command: string, input: unknown) => Promise<boolean>;
-  key: () => string | null | undefined;
+  key: KeyFor;
   /** Calls `left` as soon as the person has left the workspace. */
   onLeave: (left: () => void) => void;
   /** For tests only: performance.now(), and a timer that gives how to stop it. */
@@ -199,17 +202,20 @@ function tell(id: Asked['id'], result: FolderCommandResult, channel: DesktopChan
 /**
  * The folder commands of this Bridge's owner, under the local_key from the latest heartbeat (ruling (a)); the key
  * lives only in memory. `key()`: undefined = no heartbeat answer yet (bridge_offline); null = the heartbeat came
- * without a local_key, so this person may not use local folders now (local_not_allowed). A changed key simply wins:
- * the old key's folder stays where it is, handled by the existing forgetScope rule.
+ * without a local_key, so this person may not use local folders now (local_not_allowed), and only the commands that take
+ * something away still get a key. A changed key simply wins: the old key's folder stays where it is, handled by the
+ * existing forgetScope rule. `right`: aborted when the key that is there now is taken away.
  */
-export function folderRunner(key: () => string | null | undefined, roots: ScopeRoots = {}, places: FolderPlaces = {},
-  use?: FolderUse): DesktopChannel['run'] {
+export function folderRunner(key: KeyFor, roots: ScopeRoots = {}, places: FolderPlaces = {},
+  use?: FolderUse, right?: () => AbortSignal): DesktopChannel['run'] {
   return async (command, input, moment) => {
-    const current = key();
+    const current = key(command, input);
+    const having = right?.();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
-    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, key: current, use, moment });
+    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, key: current, use, moment,
+      allowed: () => having?.aborted !== true });
   };
 }
 
@@ -220,7 +226,7 @@ export function folderWaiting(use: FolderUse, key: Waiting['key'], onLeave: Wait
     whenReady: () => use.whenReady(),
     // Without a key the command is refused at once.
     needs: async (command, input) => {
-      const current = key();
+      const current = key(command, input);
       return typeof current === 'string' && waitsForUse(command, input, folderStore({ root: scopePaths({ key: current }, roots).root }).load);
     },
     key, onLeave,
@@ -274,6 +280,8 @@ interface Entry {
   /** Put aside: it is answered with bridge_offline when this is called. */
   giveUp?: () => void;
 }
+
+const keyOf = ({ request: asked }: Asked, key: KeyFor) => key(asked?.command ?? '', asked?.input);
 
 const named = (asked: { input?: unknown }) => (asked.input ?? {}) as { id?: unknown; all?: unknown };
 
@@ -336,7 +344,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
       void whenReady().then(() => {
         inTurn(async () => {
           if (!open.has(entry)) return;
-          if (entry.overtaken || gone || key() !== entry.key || now() - entry.readAt >= readyWaitMs) {
+          if (entry.overtaken || gone || keyOf(entry.asked, key) !== entry.key || now() - entry.readAt >= readyWaitMs) {
             giveUp();
             return;
           }
@@ -361,7 +369,8 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
   }
 
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const entry: Entry = { asked: askedIn(next.value), readAt: now(), key: waiting?.key(), overtaken: false };
+    const asked = askedIn(next.value);
+    const entry: Entry = { asked, readAt: now(), key: waiting && keyOf(asked, waiting.key), overtaken: false };
     for (const earlier of open) {
       if (!overtakes(entry.asked.request, earlier.asked.request)) continue;
       earlier.overtaken = true;

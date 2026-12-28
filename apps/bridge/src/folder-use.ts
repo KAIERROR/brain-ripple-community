@@ -1,11 +1,12 @@
 // Which local tasks hold which authorized folders, from before their Claude Code starts until they count as ended, with
 // the programs they left. A folder that is revoked or narrowed asks this list whom to stop, and whether they have ended.
 // With `files` the list is on the disk too, and holds what an earlier Bridge or another one that runs now has noted there.
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import type { DesktopOutput, LocalWorkWithdrawn } from '@brain-ripple/contracts/desktop';
 
 import type { StartedClaude } from './claude-process.ts';
 import { FolderFailure, inside, overlaps, usableBy, writableBy } from './folders.ts';
 import type { AgentKind, FolderChange, FolderHooks, StoredFolder } from './folders.ts';
+import { withdrawnText } from './local-rights.ts';
 import { scopeId } from './local-scope.ts';
 import { processesTimeoutMs, readProcesses } from './processes.ts';
 import type { ProcessesRead, ReadProcesses } from './processes.ts';
@@ -25,6 +26,16 @@ type StillStopping = NonNullable<DesktopOutput<'folders_list'>['stopping']>[numb
 
 /** What a task has could not be noted on the disk, so it must not start: a later Bridge would not know of it. */
 export class NotNoted extends Error {}
+
+/** The person may not use local work now, so the task must not start. */
+export class NotAllowed extends Error {}
+
+/** Whether a task that has come may begin (LocalRights). */
+export interface Arrival {
+  may: () => boolean;
+  /** Waits a short while for the right to come back. False: it did not. */
+  wait: () => Promise<boolean>;
+}
 
 /** What the engine tells about one run. */
 export interface FolderRun {
@@ -66,8 +77,10 @@ interface Held {
   noted: string | undefined;
   noting: Promise<void>;
   returned: boolean;
-  /** Told to stop because of a folder. */
+  /** Told to stop because of a folder, or because the person may not use local work. */
   stopping: boolean;
+  /** Its person may not use local work any more, or could not for a while. */
+  withdrawn: boolean;
   /** The latest moment it was told to stop. */
   hurriedAt: number;
   ended: Promise<void>;
@@ -115,8 +128,10 @@ function bridgeEnded({ pid, started }: Held['bridge'], read: ProcessesRead | und
 }
 
 export interface FolderUseOptions {
-  /** Ends these tasks the way the service does. */
-  stopTasks: (ids: readonly string[]) => void;
+  /** Ends these tasks the way the service does. `why`: what their result says. */
+  stopTasks: (ids: readonly string[], why?: string) => void;
+  /** Says whether a local task here may not have ended. First when the files are read, then each time it changes. */
+  onUnfinished?: (unfinished: boolean) => Promise<void>;
   read?: ReadProcesses;
   send?: SendSignal;
   now?: () => Date;
@@ -130,12 +145,20 @@ export interface FolderUseOptions {
 /** Somebody has less access than before. A new folder takes nothing away, although it may give less than one around it. */
 const takes = (change: FolderChange) => change.revoked || change.read_only || change.staff_only;
 
+/** Nobody can tell whether it has ended, however long one waits. */
+const unsure = (held: Held) => held.lost || (!held.theirs && held.returned && held.claudes.some(claude => claude.unsure));
+
 export class FolderUse {
   private readonly options: FolderUseOptions;
   private readonly list = new Set<Held>();
   private readonly records = new Set<TakenAway>();
-  /** Goes up with every change that is marked `narrower`, in the same step in which the list is asked again. */
+  /** Goes up with every change that is marked `narrower` and with every other key, in the same step in which the list is
+   *  asked again. */
   private version = 0;
+  /** From the latest heartbeat. Undefined: none yet. Null: the person may not use local work. */
+  private key: string | null | undefined;
+  private told: boolean | undefined;
+  private telling: Promise<void> = Promise.resolve();
   private looking = false;
   private ending = false;
   /** This Bridge, as ps shows it. */
@@ -159,6 +182,20 @@ export class FolderUse {
     this.take(await files.read(), true);
     await this.look([...this.list].filter(held => !held.mine));
     this.isReady = true;
+    this.tell();
+    await this.telling;
+  }
+
+  /** Whether the App has to warn when this Bridge ends: a local task may still run. */
+  get unfinished() {
+    return this.list.size > 0 || this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0);
+  }
+
+  private tell() {
+    const { unfinished } = this;
+    if (!this.isReady || this.told === unfinished) return;
+    this.told = unfinished;
+    this.telling = this.options.onUnfinished?.(unfinished).catch(() => undefined) ?? Promise.resolve();
   }
 
   /** For what must not begin before the files are read. */
@@ -211,6 +248,7 @@ export class FolderUse {
       record.missing = missing;
       this.tidy(record);
     }
+    this.tell();
   }
 
   private said(kept: RunningKept) {
@@ -232,7 +270,7 @@ export class FolderUse {
     const ended = new Promise<void>(resolve => { end = resolve; });
     return {
       scope, claudes: [], bridge: { pid: process.pid }, lost: false, opening: false, userMcp: false, noted: undefined, noting: Promise.resolve(),
-      stopping: false, hurriedAt: 0, ended, end, ...known,
+      stopping: false, withdrawn: false, hurriedAt: 0, ended, end, ...known,
     };
   }
 
@@ -263,15 +301,16 @@ export class FolderUse {
   }
 
   /** Reads the folders for a task that starts, and puts it on the list in the same step: when one of them is revoked or
-   *  narrowed, the change finds the task there, or the task gets the new folders. */
-  async start(task: FolderTask, load: () => Promise<StoredFolder[]>): Promise<{ folders: StoredFolder[]; run: FolderRun | undefined }> {
+   *  narrowed, the change finds the task there, or the task gets the new folders. The same with the right to use local
+   *  work: throws NotAllowed without it. */
+  async start(task: FolderTask, load: () => Promise<StoredFolder[]>, arrival?: Arrival): Promise<{ folders: StoredFolder[]; run: FolderRun }> {
     for (;;) {
+      while (arrival && !arrival.may()) if (!await arrival.wait()) throw new NotAllowed();
       const { version } = this;
       const folders = await load();
       await this.options.foldersRead?.();
       if (version !== this.version) continue;
       const held = this.holding(task, folders);
-      if (!held) return { folders, run: undefined };
       try {
         await this.note(held);
       } catch {
@@ -279,6 +318,7 @@ export class FolderUse {
       }
       if (version === this.version) {
         this.list.add(held);
+        this.tell();
         return { folders, run: this.runOf(held) };
       }
       this.forget(held);
@@ -286,9 +326,9 @@ export class FolderUse {
   }
 
   private holding(task: FolderTask, folders: readonly StoredFolder[]) {
-    // Also a folder that is not there now: its disk may come back while the task runs.
+    // Also a folder that is not there now: its disk may come back while the task runs. A task without any is on the
+    // list too: it works in its own folder here.
     const usable = folders.filter(folder => usableBy(folder, task.agent));
-    if (usable.length === 0) return undefined;
     return this.newHeld(scopeId(task.key), {
       id: newUseId(), taskId: task.taskId, agent: task.agent, mine: true, theirs: false, returned: false,
       folders: usable.map(folder => ({ id: folder.id, path: folder.path, name: folder.name, writable: writableBy(folder, task.agent) })),
@@ -307,6 +347,8 @@ export class FolderUse {
           held.opening = false;
           throw new NotNoted();
         }
+        // The App knows of this task before anything of it runs, also when this Bridge is killed right after.
+        await this.telling;
       },
       started: claude => {
         held.opening = false;
@@ -346,6 +388,34 @@ export class FolderUse {
         void this.settle(held);
       },
     };
+  }
+
+  /** From each heartbeat: the key of the person now, or null when they may not use local work. What runs without the
+   *  right is stopped. Asked each time, because another Bridge's task may have come on the list since. */
+  heard(key: string | null) {
+    const before = this.key;
+    if (key !== before) this.version += 1;
+    this.key = key;
+    const scope = key === null ? undefined : scopeId(key);
+    const other = typeof before === 'string' && before !== key;
+    const using = new Using([...this.list].filter(held => !held.withdrawn && held.scope !== scope
+      && (key === null || held.mine || (other && !held.theirs))));
+    for (const held of using) held.withdrawn = true;
+    this.stop(using, withdrawnText);
+    // Nobody follows the task of another Bridge: whether that one has ended is seen here.
+    const theirs = [...this.list].filter(held => held.withdrawn && held.theirs);
+    if (theirs.length > 0) void this.look(theirs).then(() => { this.follow(); });
+  }
+
+  /** What `folders_list` says about the tasks that ran when the right was taken away. */
+  withdrawn(): LocalWorkWithdrawn {
+    if (this.key === undefined) return {};
+    const off = this.key === null;
+    const all = [...this.list].filter(held => off || held.withdrawn);
+    const unknown = off && (this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0));
+    const withdrawn = !all.every(unsure) ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
+    if (off) return { withdrawn };
+    return withdrawn === 'stopped' ? {} : { withdrawn, given_back: true };
   }
 
   /** For the store: asks first, then stops. `told` gets the runs that have to end before the change counts as done. */
@@ -456,6 +526,7 @@ export class FolderUse {
         if (undone) {
           this.records.delete(record);
           this.options.files?.removeStopping(scope, record.file);
+          this.tell();
           continue;
         }
         record.made = true;
@@ -470,14 +541,15 @@ export class FolderUse {
     if (!record.made || record.held.size > 0 || record.missing.length > 0) return;
     this.records.delete(record);
     this.options.files?.removeStopping(record.scope, record.file);
+    this.tell();
   }
 
-  private stop(using: Using) {
+  private stop(using: Using, why?: string) {
     for (const held of using) {
       held.hurriedAt = performance.now();
       if (held.returned) for (const claude of held.claudes) claude.direct = true;
       // Only a run that is not over: the same task may already run again, with other folders.
-      else if (!held.stopping) this.options.stopTasks([held.taskId]);
+      else if (!held.stopping) this.options.stopTasks([held.taskId], why);
       held.stopping = true;
     }
     if (using.size > 0) this.follow();
@@ -526,7 +598,7 @@ export class FolderUse {
       const outer = saved.filter(folder => folder.path !== path && inside(folder.path, path)).sort((a, b) => b.path.length - a.path.length).at(0);
       const again = now !== undefined && (change === 'revoked' || (change === 'staff_only' ? now.agents !== 'staff' : now.access === 'read_write'));
       const holders = all.flatMap(each => [...each.held]);
-      const unknown = holders.filter(held => held.lost || (!held.theirs && held.returned && held.claudes.some(claude => claude.unsure)));
+      const unknown = holders.filter(unsure);
       const missing = all.some(each => each.missing.length > 0);
       return {
         id: newest?.id ?? '', name: newest?.name ?? '', change,
@@ -626,6 +698,7 @@ export class FolderUse {
       else this.write(record);
     }
     held.end();
+    this.tell();
   }
 
   /** Its file says nothing any more. When it cannot be deleted, the next Bridge finds out the same. */
