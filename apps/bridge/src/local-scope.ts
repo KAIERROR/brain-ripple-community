@@ -206,7 +206,7 @@ async function workFolderPlace(cwd: string): Promise<string> {
 }
 
 /** The first of the same two folders that exists and is not a real folder, or gives an error other than ENOENT. */
-async function firstNotFolder(cwd: string): Promise<string | undefined> {
+export async function firstNotFolder(cwd: string): Promise<string | undefined> {
   for (const folder of [dirname(cwd), cwd]) {
     try {
       if (!(await lstat(folder)).isDirectory()) return folder;
@@ -224,10 +224,10 @@ export interface FolderOwners {
   of: (folder: string) => Promise<number>;
 }
 
-const realOwners: FolderOwners = { own: process.getuid?.(), of: async folder => (await lstat(folder)).uid };
+export const realOwners: FolderOwners = { own: process.getuid?.(), of: async folder => (await lstat(folder)).uid };
 
 /** The first of the same two folders with another owner, or an error other than ENOENT. Without `own`: undefined. */
-async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string | undefined> {
+export async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string | undefined> {
   if (owners.own === undefined) return undefined;
   for (const folder of [dirname(cwd), cwd]) {
     try {

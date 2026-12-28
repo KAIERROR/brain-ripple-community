@@ -9,6 +9,6 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
        const { state, ...now } = await current(root);
 -      const left = withOffs(state, (state.offs ?? []).filter(off => off.server_key !== server_key || !isOffOf(person)(off)));
 +      const left = withOffs(state, (state.offs ?? []).filter(off => server_key && isOffOf(person)(off)));
-       await saveExtensions(root, left);
+       await saveExtensions(root, left, pairing);
        return view({ ...now, state: left });
      }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: the Bridge: only the desktop app's has these servers, and it stops and forgets them in this order
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -73,7 +73,7 @@
+   process.exit(0);
+ }
+ if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
+-  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null }));
++  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: pairingMark('') }));
+   console.log(gone.keys ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
+   console.log(gone.lists ? '選過的資料夾清單也清掉了（資料夾和裡面的檔案都還在），之後要再選一次。'
+     : '選過的資料夾清單沒有刪掉，桌面 App 可能還會用。要停掉，請在桌面 App 按「中斷配對」。');

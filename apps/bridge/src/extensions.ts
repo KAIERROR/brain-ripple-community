@@ -159,6 +159,8 @@ interface Prepared {
 
 export interface ExtensionsOptions {
   store: UserMcpKeyStore;
+  /** This pairing's mark (pairingMark), or null without one: what another pairing turned on is off. */
+  pairing: string | null;
   /** Whose Bridge this is (line 2 of stdin). Without it no server can be turned on. */
   person?: BridgePerson | undefined;
   roots?: ScopeRoots;
@@ -168,7 +170,7 @@ export interface ExtensionsOptions {
   texts?: typeof userTextFiles;
 }
 
-export function userExtensions({ store, person, roots = {}, files = userMcpFiles, texts: textFiles = userTextFiles }: ExtensionsOptions) {
+export function userExtensions({ store, pairing, person, roots = {}, files = userMcpFiles, texts: textFiles = userTextFiles }: ExtensionsOptions) {
   const seen = new Map<string, Seen>();
   /** By setting id. In memory only: after a start the App has to ask again. */
   const prepared = new Map<string, Prepared>();
@@ -197,12 +199,12 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     }
     if (keys_left.length === state.keys_left.length) return state;
     const next = { ...state, keys_left };
-    await saveExtensions(root, next);
+    await saveExtensions(root, next, pairing);
     return next;
   }
   /** Off is written first, so a keychain that refuses, or a Bridge that stops here, never leaves a server on. */
   async function write(root: string, state: ExtensionsState) {
-    await saveExtensions(root, state);
+    await saveExtensions(root, state, pairing);
     return dropKeys(root, state);
   }
 
@@ -217,7 +219,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
   }
 
   async function current(root: string) {
-    const { state: saved, own } = await takeExtensions(root);
+    const { state: saved, own } = await takeExtensions(root, pairing);
     const { sources, blocked } = await sourcesNow();
     const texts = await readTexts(textFiles());
     if (!sources) return { state: saved, sources, blocked, texts };
@@ -292,7 +294,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     let tools: readonly McpTool[] | null = null;
     try {
       if (forNow) {
-        await saveExtensions(root, named);
+        await saveExtensions(root, named, pairing);
         await store.save(entry.id, entry.server_key, written.keys);
       }
       tools = await toolsNow(root, entry, written.address, has_keys);
@@ -347,12 +349,12 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
         accepted: { id: newAcceptedId(), has_keys: copy.has_keys, tools: [...copy.tools], confirmed: true } };
       try {
         if (copy.has_keys && !entry.accepted) {
-          await saveExtensions(root, named);
+          await saveExtensions(root, named, pairing);
           await store.save(id, entry.server_key, copy.keys);
         }
         const state = { ...now.state, mcp_servers: now.state.mcp_servers.map(item => (item === entry ? on : item)),
           keys_left: now.state.keys_left.filter(item => item.id !== id) };
-        await saveExtensions(root, state);
+        await saveExtensions(root, state, pairing);
         seen.set(id, { status: 'ok', tools: copy.tools });
         return state;
       } catch {
@@ -383,7 +385,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
     const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
       : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
-    await saveExtensions(root, next);
+    await saveExtensions(root, next, pairing);
     return next;
   }
 
@@ -402,7 +404,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
       const { server_key } = commands.mcp_off_sent.input.parse(input);
       const { state, ...now } = await current(root);
       const left = withOffs(state, (state.offs ?? []).filter(off => off.server_key !== server_key || !isOffOf(person)(off)));
-      await saveExtensions(root, left);
+      await saveExtensions(root, left, pairing);
       return view({ ...now, state: left });
     }
     if (name === 'mcp_accepted') {
@@ -429,13 +431,13 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
   }
 
   /** Every key's list on this Mac: no key is needed, so it also works for a workspace the person left. False: keys may be left. */
-  async function everywhere(change: (root: string, state: ExtensionsState) => Promise<ExtensionsState>) {
+  async function everywhere(change: (root: string, state: ExtensionsState, own: boolean) => Promise<ExtensionsState>) {
     const scopes = join(roots.dataRoot ?? bridgeDataRoot(), 'scopes');
     let clean = true;
     for (const name of await readdir(scopes).catch(() => [])) {
       const root = join(scopes, name);
-      const { state, lost } = await takeExtensions(root);
-      const { keys_left } = await change(root, state);
+      const { state, own, lost } = await takeExtensions(root, pairing);
+      const { keys_left } = await change(root, state, own);
       if (lost || keys_left.length > 0) clean = false;
     }
     return clean;
@@ -465,18 +467,18 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
     retryKeys: () => inTurn(() => everywhere((root, state) => dropKeys(root, state))),
 
     /** Unpaired: everything is off and no key stays. False when the keychain refused one, or a damaged list named some. */
-    forgetAll: () => inTurn(() => everywhere((root, state) =>
-      (isNothing(state) ? Promise.resolve(state) : write(root, allOff(state))))),
+    forgetAll: () => inTurn(() => everywhere((root, state, own) =>
+      (isNothing(state) && own ? Promise.resolve(state) : write(root, allOff(state))))),
 
     /** The person left the workspace. The keys go before the list that names them; `forget` deletes the folder. */
     async forget(key: string, forget: () => Promise<void>) {
       ending.abort();
       await inTurn(async () => {
         const root = rootOf(key);
-        const { state: saved, lost } = await takeExtensions(root);
+        const { state: saved, own, lost } = await takeExtensions(root, pairing);
         const state = allOff(saved);
         // Off is written first, also when it has no keys: the folder may stay. A write that fails does not keep the folder.
-        if (state.keys_left.length === 0 && !isNothing(saved)) await saveExtensions(root, state).catch(() => undefined);
+        if (state.keys_left.length === 0 && !(isNothing(saved) && own)) await saveExtensions(root, state, pairing).catch(() => undefined);
         const { keys_left } = state.keys_left.length > 0 ? await write(root, state) : state;
         const kept: string[] = lost || keys_left.length > 0 ? [keychainPlace] : [];
         try {
@@ -486,7 +488,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
           kept.unshift(...problem.kept);
         } finally {
           // Only the ids, for the next start.
-          if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
+          if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) }, pairing);
         }
         if (kept.length > 0) throw new ForgetIncomplete(kept);
       });
@@ -503,7 +505,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
      * and nowhere else on the way to the engine; one that is not the file the person turned on gives a notice instead.
      */
     texts: async (key: string): Promise<UserTextsRun> => {
-      const { claude_md, skills } = await loadExtensions(rootOf(key));
+      const { claude_md, skills } = await loadExtensions(rootOf(key), pairing);
       if (ending.signal.aborted || (claude_md === null && skills.length === 0)) return { text: '', notices: [] };
       const paths = textFiles();
       const notices: string[] = [];
@@ -539,7 +541,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
       return {
         store, cwd: join(root, 'mcp'),
         async settings() {
-          const { mcp_servers } = await loadExtensions(root);
+          const { mcp_servers } = await loadExtensions(root, pairing);
           const open = mcp_servers.filter(entry => entry.accepted);
           // Read also when none is on: a blocked one has no switch, so the person is not asked to turn it on again.
           const reads = !ending.signal.aborted && mcp_servers.some(entry => entry.accepted ?? entry.reopen ?? entry.changed);
@@ -565,7 +567,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
           return { on, changed, reopen, ...(stopped.length > 0 && { blocked: stopped }) };
         },
         isOn: async id => accepted.has(id)
-          && (await loadExtensions(root)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),
+          && (await loadExtensions(root, pairing)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),
         seen: (id, status, tools) => { seen.set(id, { status, tools }); },
       };
     },

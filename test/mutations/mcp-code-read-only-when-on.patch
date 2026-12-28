@@ -5,7 +5,7 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
 @@ -542,7 +542,7 @@
-           const { mcp_servers } = await loadExtensions(root);
+           const { mcp_servers } = await loadExtensions(root, pairing);
            const open = mcp_servers.filter(entry => entry.accepted);
            // Read also when none is on: a blocked one has no switch, so the person is not asked to turn it on again.
 -          const reads = !ending.signal.aborted && mcp_servers.some(entry => entry.accepted ?? entry.reopen ?? entry.changed);

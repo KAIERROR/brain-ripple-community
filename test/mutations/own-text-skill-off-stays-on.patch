@@ -10,6 +10,6 @@ index 08f6acb10..dd8ac7206 100644
      const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
 -      : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
 +      : { ...state, skills: hash === null || !skill.read.ok ? state.skills : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
-     await saveExtensions(root, next);
+     await saveExtensions(root, next, pairing);
      return next;
    }
