@@ -8,7 +8,7 @@ use tauri::Url;
 
 use crate::built_in_server::LOOPBACK;
 
-pub const DESKTOP_PROTOCOL: u32 = 12;
+pub const DESKTOP_PROTOCOL: u32 = 13;
 
 pub const REMOTE_COMMANDS: &[&str] = &[
     "desktop_protocol",
@@ -39,6 +39,7 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "confirm_with_touch_id",
     "desktop_key_new",
     "desktop_confirm",
+    "this_bridge",
     // The buttons to take over and to give back are on the server's page; the app checks each press.
     "agent_browser_state",
     "agent_browser_press",
@@ -315,7 +316,6 @@ mod tests {
             "connect_retry",
             "bridge_disconnect",
             "bridge_kept",
-            "this_bridge",
             "computer_use_get",
             "computer_use_set",
             "computer_use_active",
@@ -333,6 +333,7 @@ mod tests {
             "work_limits_set",
             "desktop_key_new",
             "desktop_confirm",
+            "this_bridge",
         ] {
             assert!(REMOTE_COMMANDS.contains(&remote), "{remote}");
         }

@@ -4,7 +4,7 @@ import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import {
-  answeredIn,
+  actionPromise, answeredIn,
   applyCatchUp, applyEvent, attachmentProblem, busyScreens, canDecideRaise, emptyLive, historyChars, historyLevels,
   historyTurns, isApprovalWord, offeredActionLevels, offeredDataLevels, queueOutcome, screenFor, stoppedLine,
 } from './thread-model.ts';
@@ -33,6 +33,11 @@ test('「進階」 only lowers: action levels up to the automatic one, none when
   expect(offeredActionLevels({ mode: 'ask', action_level: 'A0' })).toEqual([]);
   expect(offeredDataLevels('internal')).toEqual(['public', 'internal']);
   expect(offeredDataLevels('public')).toEqual(['public']);
+});
+
+test('the line of the A3 limit says how far it goes, and promises no question', () => {
+  expect(actionPromise('A3')).toBe('可能改動公司內部資料，也可能對外');
+  expect(actionPromise('A3')).not.toMatch(/先問你|不可逆/);
 });
 
 test('attachments: empty and too large are refused before uploading; the type is the server\'s call', () => {

@@ -157,9 +157,10 @@ async function errorText(response: Response) {
 
 export async function request(
   path: string, body?: object, method = body ? 'POST' : 'GET', messages?: Readonly<Record<number, string>>,
-  worded: readonly (number | string)[] = [],
+  worded: readonly (number | string)[] = [], signal?: AbortSignal,
 ): Promise<unknown> {
   const response = await fetchWithLimits(path, {
+    ...(signal && { signal }),
     credentials: 'include',
     cache: 'no-store',
     method,

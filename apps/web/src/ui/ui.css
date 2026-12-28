@@ -6,8 +6,12 @@
 /* Class names are looked for here only. A new screen adds its own folder. */
 @source './*.tsx';
 @source './*.ts';
+@source '../audit/*.tsx';
+@source '../audit/*.ts';
 @source not './*.test.tsx';
 @source not './*.test.ts';
+@source not '../audit/*.test.tsx';
+@source not '../audit/*.test.ts';
 
 @theme {
   --color-*: initial;
