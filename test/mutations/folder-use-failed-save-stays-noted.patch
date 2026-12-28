@@ -1,11 +1,11 @@
 # test: apps/bridge/test/folder-use-kept.test.ts
 # expect-red: leaves no note when the list could not be saved
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..1d5a30dac 100644
+index c6ebce2187..84d70b9ee0 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
 @@ -362,7 +362,7 @@ export class FolderUse {
-         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !held.stopping))) throw new FolderFailure('in_use');
+         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
          prepared = this.taken(scope, change, []);
        },
 -      failed: () => { for (const record of prepared) this.options.files?.removeStopping(scope, record.file); },

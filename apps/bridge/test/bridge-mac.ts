@@ -373,7 +373,7 @@ export class Bridge {
     const over = new AbortController();
     this.tasks.add(over);
     const engine: LocalEngine = {
-      id: 'claude', detect: () => Promise.resolve({ account: 'personal' }),
+      id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['fake'] }),
       run: ({ task }) => { this.opened.push(task.task_id); return Promise.resolve({ text: '好', model: 'fake' }); },
     };
     const result = executeWithEngines([engine], new Map(), {

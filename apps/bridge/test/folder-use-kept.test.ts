@@ -394,7 +394,7 @@ describe('a folder that was taken away while a task has it', () => {
     await before.work('plan', { agent: 'personal', allowed: true });
     before.waitMs = soonMs;
     expect(await before.ask('folder_update', { id, access: 'read', agents: 'staff', confirm: true })).toEqual(stillStopping);
-    await before.done('folder_update', { id, agents: 'staff_and_personal' });
+    expect(await before.ask('folder_update', { id, agents: 'staff_and_personal' })).toEqual(stillStopping);
     before.crash();
     expect(await mac.bridge().stopping()).toEqual([{ id, name: 'quote', change: 'staff_only', since: mac.time, ...unknown, authorized_again: true }]);
   });
@@ -667,5 +667,20 @@ describe('what the first read of the files brings late', () => {
     late.open();
     await bridge.use.whenReady();
     expect(await bridge.stopping()).toEqual([{ id, name: 'quote', change: 'revoked', since: mac.time }]);
+  });
+});
+
+describe('a change that was confirmed before the Bridge ended', () => {
+  it('is asked about again only for a task that has come since', async () => {
+    const { bridge: before, id } = await withFolder();
+    await before.work('quote', { allowed: true });
+    before.waitMs = soonMs;
+    expect(await before.ask('folder_update', { id, access: 'read', confirm: true })).toEqual(stillStopping);
+    before.crash();
+    const bridge = mac.bridge();
+    await bridge.work('later');
+    expect(await bridge.ask('folder_revoke', { id })).toEqual(inUse);
+    expect(await bridge.ask('folder_revoke', { id, confirm: true })).toEqual(stillStopping);
+    expect(bridge.stopped).toEqual(['tsk_later']);
   });
 });
