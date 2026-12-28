@@ -48,6 +48,8 @@ export interface Fake {
   agentBrowser?: 'agent' | 'stopped' | 'person'; refusePress?: string;
   /** The folders of this Mac, and whether it could not write down that one was taken back. */
   folders?: DesktopOutput<'folders_list'>['items']; revokeNotNoted?: true;
+  /** The statuses of the folders do not come: folders_list waits until __failFolders() is called. */
+  statusesWait?: true;
 }
 
 /** Every page this context opens from now on is inside the faked app, of the same protocol version as the page. */
@@ -91,7 +93,11 @@ function fakeApp(fake: Fake & { protocol: number }) {
           agentBrowser = (args as { input: { op: string } }).input.op === 'take_over' ? 'person' : 'agent';
           return Promise.resolve({ state: agentBrowser });
         }
-        if (command === 'folders_list' && folders) return Promise.resolve({ items: folders });
+        if (command === 'folders_saved' && folders) return Promise.resolve({ items: folders.map(folder => ({ ...folder, status: 'not_read' })) });
+        if (command === 'folders_list' && folders) return !fake.statusesWait ? Promise.resolve({ items: folders }) : new Promise((_, reject) => {
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          Object.assign(window, { __failFolders: () => { reject('bridge_offline'); } });
+        });
         if (command === 'folder_revoke' && folders) {
           const { id } = (args as { input: { id?: string } }).input;
           const kept = folders.filter(folder => id !== undefined && folder.id !== id);

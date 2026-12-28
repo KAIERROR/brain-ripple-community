@@ -145,8 +145,8 @@ describe('the mark of a pairing', () => {
 
   it('a whole Bridge keeps the folders for the same token and has none with another one', async () => {
     const { home, temp, notes, root } = await machine('whole');
-    const added = await appBridge(home, temp, first, [{ command: 'folder_add', input: { path: notes } }, { command: 'folders_list', input: {} }]);
-    expect(added.replies, added.stderr).toMatchObject([{ ok: true, output: { path: notes } }, { ok: true, output: { items: [{ path: notes }] } }]);
+    const added = await appBridge(home, temp, first, [{ command: 'folder_add', input: { path: notes } }]);
+    expect(added.replies, added.stderr).toMatchObject([{ ok: true, output: { path: notes } }]);
     expect(added.code).toBe(0);
     const text = await readFile(join(root, 'folders.json'), 'utf8');
     expect(text).not.toContain(first);

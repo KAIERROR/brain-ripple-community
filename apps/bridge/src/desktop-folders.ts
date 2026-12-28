@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { checkFolder, FolderFailure, type FolderLog, type FolderPlaces, type FolderStore } from './folders.ts';
 
-export const folderCommandNames = ['folders_list', 'folder_check', 'folder_add', 'folder_update', 'folder_revoke', 'folder_log'] as const;
+export const folderCommandNames = ['folders_list', 'folders_saved', 'folder_check', 'folder_add', 'folder_update', 'folder_revoke', 'folder_log'] as const;
 export type FolderCommand = (typeof folderCommandNames)[number];
 export type DesktopErrorCode = z.infer<typeof desktopError>;
 export type FolderCommandResult = { ok: true; output: unknown } | { ok: false; error: DesktopErrorCode };
@@ -26,6 +26,9 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
     case 'folders_list':
       desktopCommands.folders_list.input.parse(input ?? {});
       return { items: await deps.store.list() };
+    case 'folders_saved':
+      desktopCommands.folders_saved.input.parse(input ?? {});
+      return { items: await deps.store.saved() };
     case 'folder_check': {
       const { path } = folderCheck.parse(input);
       const checked = await checkFolder(path, deps.places);

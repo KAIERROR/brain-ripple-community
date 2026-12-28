@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, mkdirSync } from 'node:fs';
+import { constants, mkdirSync, realpathSync } from 'node:fs';
 import { appendFile, chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -11,7 +11,7 @@ import { diskInTime } from './disk-slots.ts';
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
 import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
-import { CannotWalk, walk } from './path-walk.ts';
+import { CannotWalk, walk, type Disk } from './path-walk.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
 import { readSmall, saveSmall } from './small-files.ts';
 
@@ -98,7 +98,9 @@ export interface FolderPlaces {
 /** True when the real path lies in iCloud Drive, ~/Library/CloudStorage (Google Drive, OneDrive, Dropbox…) or one
  *  of the usual synced folders in the home folder (also `OneDrive - Company`). */
 export async function isSyncedCloud(real: string, home = homedir()) {
-  const homes = await withRealPaths([home]);
+  return inSyncedFolder(real, await withRealPaths([home]));
+}
+function inSyncedFolder(real: string, homes: readonly string[]) {
   return homes.some(each => {
     const { inLibrary, other } = cloudRoots(each);
     if (inLibrary.some(root => inside(root, real) && real !== root)) return true;
@@ -172,12 +174,17 @@ export const pairingMark = (token: string) => createHash('sha256').update('brain
 
 const newId = () => 'fld_' + randomBytes(12).toString('base64url');
 
-async function statusOf(path: string): Promise<AuthorizedFolder['status']> {
+const statusMs = 2000;
+/** Each folder has a time limit of its own, so one on a disk that went away does not hold back the others. */
+async function statusOf(path: string, disk?: Disk): Promise<AuthorizedFolder['status']> {
+  const until = AbortSignal.timeout(statusMs);
   try {
-    return (await stat(path)).isDirectory() ? 'ok' : 'missing';
+    const walked = await walk(path, () => false, diskInTime(() => until, disk));
+    return walked.end === 'found' && walked.stats.isDirectory() ? 'ok' : 'missing';
   } catch (problem) {
-    const code = (problem as NodeJS.ErrnoException).code;
-    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'missing';
+    if (!(problem instanceof CannotWalk)) throw problem;
+    const code = (problem.cause as NodeJS.ErrnoException | undefined)?.code;
+    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'unreadable';
   }
 }
 
@@ -192,6 +199,8 @@ export interface FolderStoreOptions extends FolderPlaces {
   now?: () => Date;
   /** Where it is written down which folders the agent may write. Default: in the Bridge's own folder. */
   notes?: Pick<FolderNotes, 'given' | 'takenBack' | 'old'>;
+  /** Where the status of a folder is looked up. Default: the disks of this Mac. */
+  disk?: Disk;
 }
 
 /** How often a change of a folder was asked for. The last one to ask wins, also over one whose folder is still being
@@ -257,15 +266,32 @@ export function folderStore(options: FolderStoreOptions) {
       throw new FolderFailure('not_noted');
     }
   }
-  const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
-    ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
-  });
+  /** Makes the rows that the page gets. Looks at no folder of the list and waits for nothing. */
+  function shown() {
+    const home = options.home ?? homedir();
+    const homes = [home];
+    try {
+      homes.push(realpathSync(home));
+    } catch {
+      // Not there: the written path is still compared.
+    }
+    return (folder: Stored, status: AuthorizedFolder['status'] = 'not_read'): AuthorizedFolder =>
+      ({ ...folder, synced_cloud: inSyncedFolder(folder.path, homes), status });
+  }
 
   return {
     file,
     async list() {
-      return Promise.all(load().map(view));
+      const statuses = new Map(await Promise.all(load().map(async ({ id, path }) => [id, await statusOf(path, options.disk)] as const)));
+      // Read again: what was taken back or changed in the meantime is not shown as it was before.
+      const row = shown();
+      return load().map(folder => row(folder, statuses.get(folder.id)));
     },
+    /** The same rows without a status: it answers also while a folder does not. */
+    saved: () => atOnce(() => {
+      const row = shown();
+      return load().map(folder => row(folder));
+    }),
     /** Raw entries for the gate (no stat calls). */
     load: () => atOnce(load),
     async add(input: DesktopInput<'folder_add'>) {
@@ -285,7 +311,7 @@ export function folderStore(options: FolderStoreOptions) {
       if (!oldListNoted()) throw new FolderFailure('not_noted');
       if (numbers) giveToWrite(folder, numbers);
       save([...folders, folder]);
-      return view(folder);
+      return shown()(folder);
     },
     async update(input: DesktopInput<'folder_update'>) {
       const parsed = folderUpdate.safeParse(input);
@@ -307,7 +333,7 @@ export function folderStore(options: FolderStoreOptions) {
       else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
       folders[index] = next;
       save(folders);
-      return view(next);
+      return shown()(next);
     },
     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
      *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */

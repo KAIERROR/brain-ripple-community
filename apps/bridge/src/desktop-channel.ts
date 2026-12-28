@@ -208,11 +208,10 @@ export function memberGate(run: DesktopChannel['run']) {
 
 export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
 
+/** No command waits for another one: a folder that does not answer must not keep the person from taking one back. The App
+ *  finds each answer by its id. */
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const asked = askedIn(next.value);
-    const answered = answer(asked, channel);
-    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
-    else await answered;
+    void answer(askedIn(next.value), channel).catch(() => undefined);
   }
 }
