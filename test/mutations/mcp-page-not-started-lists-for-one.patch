@@ -12,4 +12,4 @@ index 9cf24e327..5b1f52952 100644
 +  if (why.reason !== 'agent_can_change') {
      return <small className="warning">這台 Mac 的授權資料夾清單讀不到，所以在這台 Mac 上跑的 MCP 先不啟動。請重開 App；還是不行，請找公司的技術人員。</small>;
    }
-   if (why.reason === 'cannot_check') {
+   if (why.reason !== 'agent_can_change') {

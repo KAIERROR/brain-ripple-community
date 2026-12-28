@@ -26,7 +26,7 @@ export function WhyNotStarted({ why }: { why: McpNotStarted }) {
   if (why.reason === 'lists_unreadable') {
     return <small className="warning">這台 Mac 的授權資料夾清單讀不到，所以在這台 Mac 上跑的 MCP 先不啟動。請重開 App；還是不行，請找公司的技術人員。</small>;
   }
-  if (why.reason === 'cannot_check') {
+  if (why.reason !== 'agent_can_change') {
     return <small className="warning">這台 Mac 現在檢查不了它的程式和檔案，所以先不啟動。請重開 App 再試；還是不行，請找公司的技術人員。</small>;
   }
   return (
