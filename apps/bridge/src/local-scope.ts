@@ -183,11 +183,17 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
   // The working folder is one of the places to delete only when both checks find nothing. What they find is listed.
   const notFolder = (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));
   const places = [...[...projects].map(name => join(projectsRoot, name)), paths.root, ...(notFolder === undefined ? [paths.work] : [])];
-  const results = await Promise.allSettled(places.map(place => rm(place, { recursive: true, force: true })));
+  const results = await Promise.allSettled(places.map(async place => {
+    // A link in place of a transcripts folder stays and is listed: without it nobody finds what it points to.
+    if (place !== paths.root && place !== paths.work && await isLink(place)) throw new Error('a link');
+    await rm(place, { recursive: true, force: true });
+  }));
   const kept = places.filter((_, index) => results[index]?.status === 'rejected');
   if (notFolder !== undefined) kept.push(notFolder);
   if (kept.length) throw new ForgetIncomplete(kept);
 }
+
+const isLink = (path: string) => lstat(path).then(found => found.isSymbolicLink(), () => false);
 
 async function realpathOfNearest(path: string): Promise<string> {
   try {
@@ -241,7 +247,8 @@ async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string | 
   return undefined;
 }
 
-/** `kept`, from forgetScope: the places where a deletion failed, and the path that a check found, if any. */
+/** `kept`, from forgetScope: the places where a deletion failed or a link stays in place of a transcripts folder, and the
+ *  path that a check of the working folder found, if any. */
 export class ForgetIncomplete extends Error {
   readonly kept: readonly string[];
   constructor(kept: readonly string[]) {

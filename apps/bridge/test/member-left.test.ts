@@ -167,7 +167,7 @@ describe('a Bridge whose owner left the workspace', () => {
     const result = await runBridge(home, temp, false, 't'.repeat(40) + '\n');
     expect(result.code).toBe(3);
     expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true}');
-    expect(result.stderr).toContain('你已不是這個工作空間的成員');
+    expect(result.stderr).toContain('你已不是這個工作區的成員。這台電腦上你在這個工作區的工作階段和資料夾已刪除，Bridge 停止接工作。');
     for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
     for (const path of places.get(staying) ?? []) expect(await exists(path), path).toBe(true);
   }, 40_000);
@@ -249,7 +249,7 @@ describe('a Bridge whose owner left the workspace', () => {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
       const result = await runBridge(home, temp, false, appStdin, false);
       expect(result.code).toBe(3);
-      expect(result.stderr).toContain('你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n' + transcripts + '\n');
+      expect(result.stderr).toContain('你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。只有一種例外：路徑裡有「.claude/projects」的捷徑是對話紀錄，Bridge 不會清它指到的地方，那裡可能還有這個工作區的舊對話。移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。不是你的資料，不要刪，請找這台電腦的管理員：\n' + transcripts + '\n');
     } finally {
       await chmod(transcripts, 0o700);
     }
