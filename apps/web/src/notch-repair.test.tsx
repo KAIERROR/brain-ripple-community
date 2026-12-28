@@ -41,7 +41,7 @@ beforeEach(() => {
     }
     return Promise.reject(new Error('App command unavailable'));
   };
-  vi.mocked(invoke).mockReset().mockImplementation(answer as typeof invoke);
+  vi.mocked(invoke).mockReset().mockImplementation(answer);
 });
 
 afterEach(() => {

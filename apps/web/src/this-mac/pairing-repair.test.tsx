@@ -39,7 +39,7 @@ beforeEach(() => {
     if (command === 'bridge_status') return Promise.resolve({ phase: 'running', running: 0 });
     return Promise.reject(new Error('not in this fake'));
   };
-  vi.mocked(invoke).mockReset().mockImplementation(answer as typeof invoke);
+  vi.mocked(invoke).mockReset().mockImplementation(answer);
 });
 
 afterEach(() => {

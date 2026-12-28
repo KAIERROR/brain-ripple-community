@@ -85,6 +85,19 @@ export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined, re
   return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
 }
 
+/** Asks the app for a window as high as the expanded card needs: when the card opens, and again whenever its content takes
+ * more or less room. The card is never lower than the window, so what is measured is the end of its content. */
+function askForHeight(content: HTMLDivElement | null) {
+  const card = content?.parentElement;
+  if (!content || !card) return undefined;
+  const observer = new ResizeObserver(() => {
+    const end = content.getBoundingClientRect().bottom + parseFloat(getComputedStyle(card).paddingBottom);
+    void notchResize(Math.ceil(end - card.getBoundingClientRect().top)).catch(() => undefined);
+  });
+  observer.observe(content);
+  return () => { observer.disconnect(); };
+}
+
 export function NotchShell({ view, bridge, repairNeeded = false, onExpand, onCollapse, onOpenApp }: {
   view: NotchView; bridge: BuiltInBridge | undefined; repairNeeded?: boolean;
   onExpand: () => void; onCollapse: () => void; onOpenApp: () => void;
@@ -100,13 +113,15 @@ export function NotchShell({ view, bridge, repairNeeded = false, onExpand, onCol
   }
   return (
     <section className="notch-card" aria-label="Brain Ripple 狀態">
-      <p>{line}</p>
-      {view.content === 'full' && repairNeeded && bridge?.phase === 'running' && bridge.running > 0 &&
-        <p>{desktopKeyRepairText}</p>}
-      {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
-      <div className="form-actions">
-        <button type="button" onClick={onOpenApp}>在 App 中看</button>
-        <button type="button" onClick={onCollapse}>收起</button>
+      <div ref={askForHeight}>
+        <p>{line}</p>
+        {view.content === 'full' && repairNeeded && bridge?.phase === 'running' && bridge.running > 0 &&
+          <p>{desktopKeyRepairText}</p>}
+        {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
+        <div className="form-actions">
+          <button type="button" onClick={onOpenApp}>在 App 中看</button>
+          <button type="button" onClick={onCollapse}>收起</button>
+        </div>
       </div>
     </section>
   );
