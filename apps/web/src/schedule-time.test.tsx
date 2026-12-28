@@ -87,7 +87,7 @@ test('a custom time stays the chosen one in the form', () => {
 });
 
 test('the form says that an hourly schedule keeps using the AI quota', () => {
-  const note = '每小時會一直用你的 AI 額度和每日次數。';
+  const note = '每小時會一直用你的 AI 額度。';
   expect(fields({ ...firstPick(at), repeat: 'hourly' })).toContain(note);
   expect(fields({ ...firstPick(at), repeat: 'daily' })).not.toContain(note);
 });

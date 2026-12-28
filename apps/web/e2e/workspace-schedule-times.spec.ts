@@ -155,7 +155,7 @@ test('hourly and monthly schedules are saved as chosen, and a new title leaves t
   await open(name + ' 每小時', '每小時');
   const after = await minute();
   expect([String(before), String(after)]).toContain(await form.getByLabel('第幾分').inputValue());
-  await expect(form).toContainText('每小時會一直用你的 AI 額度和每日次數。');
+  await expect(form).toContainText('每小時會一直用你的 AI 額度。');
   await pictures(page, 'new-hourly', form.getByText('每小時會一直用你的 AI 額度'));
   await form.getByLabel('第幾分').selectOption('25');
   await form.getByRole('button', { name: '建立排程' }).click();
