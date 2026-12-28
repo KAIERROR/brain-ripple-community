@@ -13,6 +13,7 @@ import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
 import { CannotWalk, walk, type Disk } from './path-walk.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
+import type { ServerMarks } from './server-marks.ts';
 import { readSmall, saveSmall } from './small-files.ts';
 
 export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'not_folder' | 'already_added';
@@ -199,6 +200,8 @@ export interface FolderStoreOptions extends FolderPlaces {
   now?: () => Date;
   /** Where it is written down which folders the agent may write. Default: in the Bridge's own folder. */
   notes?: Pick<FolderNotes, 'given' | 'takenBack' | 'old'>;
+  /** Which MCP servers of the user are in the folders. Default: that is not written down. */
+  marks?: Pick<ServerMarks, 'beforeGiving' | 'refresh'> | undefined;
   /** Where the status of a folder is looked up. Default: the disks of this Mac. */
   disk?: Disk;
 }
@@ -258,10 +261,11 @@ export function folderStore(options: FolderStoreOptions) {
     const before = [timesAsked(), timesAsked(id)];
     return () => before[0] === timesAsked() && before[1] === timesAsked(id);
   };
-  /** No note, no folder to write. */
-  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+  /** No note, no folder to write. The same for the marks of the servers that are in it. */
+  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>, markServers?: Awaited<ReturnType<ServerMarks['beforeGiving']>>) {
     try {
-      notes.given(folder, numbers);
+      const note = notes.given(folder, numbers);
+      markServers?.({ id: folder.id, note });
     } catch {
       throw new FolderFailure('not_noted');
     }
@@ -301,6 +305,7 @@ export function folderStore(options: FolderStoreOptions) {
       const checked = await checkFolder(parsed.data.path, options);
       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
       const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
+      const markServers = numbers ? await options.marks?.beforeGiving({ path: checked.real, numbers }) : undefined;
       if (!stillAsked()) throw new FolderFailure('refused');
       const folders = load();
       if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
@@ -309,7 +314,7 @@ export function folderStore(options: FolderStoreOptions) {
         max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
       };
       if (!oldListNoted()) throw new FolderFailure('not_noted');
-      if (numbers) giveToWrite(folder, numbers);
+      if (numbers) giveToWrite(folder, numbers, markServers);
       save([...folders, folder]);
       return shown()(folder);
     },
@@ -322,17 +327,19 @@ export function folderStore(options: FolderStoreOptions) {
       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
       const before = load().find(folder => folder.id === id);
       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
+      const markServers = before && numbers ? await options.marks?.beforeGiving({ path: before.path, numbers }) : undefined;
       if (!stillAsked()) throw new FolderFailure('refused');
       const folders = load();
       const index = folders.findIndex(folder => folder.id === id);
       const current = folders[index];
       if (!current) throw new FolderFailure('not_found');
       const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
-      if (numbers) giveToWrite(next, numbers);
+      if (numbers) giveToWrite(next, numbers, markServers);
       // Goes on without a note too: a full disk must not keep a folder open.
       else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
       folders[index] = next;
       save(folders);
+      if (current.access === 'read_write' && access === 'read') void options.marks?.refresh([current]);
       return shown()(next);
     },
     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
@@ -347,6 +354,8 @@ export function folderStore(options: FolderStoreOptions) {
       let noted = !input.all || oldListNoted();
       for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
       save(folders.filter(folder => !gone.includes(folder)));
+      // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+      if (writableRows(gone).length > 0) void options.marks?.refresh(writableRows(gone));
       return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
     }),
     touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {

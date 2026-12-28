@@ -16,6 +16,7 @@ import {
 } from './extensions-file.ts';
 import { launchGuard, shownReason } from './launch-guard.ts';
 import { bridgeDataRoot, ForgetIncomplete, scopePaths, type ScopeRoots } from './local-scope.ts';
+import type { ServerMarks } from './server-marks.ts';
 import {
   readClaudeMd, readMcpSources, readSkill, readSkillFolders, skillPath, type UserMcpSource, type UserMcpWritten,
 } from './user-extensions.ts';
@@ -35,7 +36,7 @@ export const isExtensionCommand = (name: string): name is ExtensionCommand => Ob
 const maxTarget = 1000;
 const maxName = 100;
 /** Only Claude Code's own list of the person (`claude mcp add --scope user`), never a project's. */
-const userMcpFiles = () => [{ source: 'claude', path: join(homedir(), '.claude.json') }];
+export const userMcpFiles = () => [{ source: 'claude', path: join(homedir(), '.claude.json') }];
 /** The person's own, never a project's or a plugin's. */
 const userTextFiles = () => ({ claude_md: join(homedir(), '.claude', 'CLAUDE.md'), skills: join(homedir(), '.claude', 'skills') });
 /** Where the person finds keys that are, or may be, left in the keychain. */
@@ -146,9 +147,11 @@ export interface ExtensionsOptions {
   files?: () => readonly { source: string; path: string }[];
   /** The user's CLAUDE.md and the folder of their skills. Default both in ~/.claude. */
   texts?: typeof userTextFiles;
+  /** Written down which servers are where the agent could write, at each look at the settings. Default: not at all. */
+  marks?: Pick<ServerMarks, 'refresh'> | undefined;
 }
 
-export function userExtensions({ store, pairing, person, roots = {}, files = userMcpFiles, texts: textFiles = userTextFiles }: ExtensionsOptions) {
+export function userExtensions({ store, pairing, person, roots = {}, files = userMcpFiles, texts: textFiles = userTextFiles, marks }: ExtensionsOptions) {
   const seen = new Map<string, Seen>();
   /** By setting id. In memory only: after a start the App has to ask again. */
   const prepared = new Map<string, Prepared>();
@@ -192,6 +195,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     const sources = await sourcesNow();
     const texts = await readTexts(textFiles());
     if (!sources) return { state: saved, sources, texts };
+    void marks?.refresh();
     const state = { ...matched(saved, sources, person),
       claude_md: !texts.claude_md.ok && texts.claude_md.reason === 'missing' ? null : saved.claude_md,
       skills: saved.skills.filter(entry => texts.skills.some(({ folder }) => folder === entry.folder)) };
@@ -460,7 +464,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
 
     /** Unpaired: everything is off and no key stays. False when the keychain refused one, or a damaged list named some. */
     forgetAll: () => inTurn(() => everywhere((root, state, own) =>
-      (isNothing(state) && own ? Promise.resolve(state) : write(root, allOff(state))))),
+      (isNothing(state) && own ? Promise.resolve(state) : write(root, allOff(state))))).finally(() => { void marks?.refresh(); }),
 
     /** The person left the workspace. The keys go before the list that names them; `forget` deletes the folder. */
     async forget(key: string, forget: () => Promise<void>) {
@@ -479,6 +483,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
           if (!(problem instanceof ForgetIncomplete)) throw problem;
           kept.unshift(...problem.kept);
         } finally {
+          void marks?.refresh();
           // Only the ids, for the next start.
           if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) }, pairing);
         }
@@ -530,6 +535,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     setup: (key: string): UserMcpSetup => {
       const root = rootOf(key);
       const accepted = new Map<string, string>();
+      void marks?.refresh();
       return {
         store, guard, cwd: join(root, 'mcp'),
         async settings() {

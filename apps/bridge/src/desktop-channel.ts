@@ -9,6 +9,7 @@ import { isExtensionCommand } from './extensions.ts';
 import { folderNotes, notesFolder } from './folder-notes.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
 import { bridgeDataRoot, scopePaths, type ScopeRoots } from './local-scope.ts';
+import type { ServerMarks } from './server-marks.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
 export const maxLineBytes = 64 * 1024;
@@ -175,14 +176,14 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
  * this Bridge's token: folders that were allowed under another pairing are not in the list.
  */
 export function folderRunner(key: () => string | null | undefined, pairing: string, roots: ScopeRoots = {},
-  places: FolderPlaces = {}, running?: FolderCommandDeps['running']): DesktopChannel['run'] {
+  places: FolderPlaces = {}, running?: FolderCommandDeps['running'], marks?: ServerMarks): DesktopChannel['run'] {
   return async (command, input) => {
     const current = key();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
     const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
-    return folderCommand(command, input, { store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, running });
+    return folderCommand(command, input, { store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, running });
   };
 }
 
