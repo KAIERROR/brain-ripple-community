@@ -29,6 +29,7 @@ describe('the pieces of an argument or environment variable that may be a path',
 
   it('has a path written right after a flag', () => {
     expect(pieces('-r/out/link/hook.js')).toContain('/out/link/hook.js');
+    expect(pieces('-xr/out/link/hook.js')).toContain('/out/link/hook.js');
   });
 
   it('has a relative path written right after a flag', () => {
