@@ -1,0 +1,23 @@
+# test: apps/api/test/task-events-redo.integration.ts
+# expect-red: an answer whose batch is redone is posted once and summed up once
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1408,7 +1408,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const cloudStarts: string[] = [];
+     // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+     // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+-    const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
++    const results = await o.streams.serial(taskId, async () => {
+       const counts = { ...maskedCounts };
+       cloudStarts.length = 0;
+       let tail = o.streams.tail(taskId);
+@@ -1633,7 +1633,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       });
+       o.streams.commit(taskId, written === false ? '' : tail);
+       return written;
+-    }));
++    });
+     if (results === false) throw new ApiError('FORBIDDEN');
+     for (const id of cloudStarts) o.cloud.start(session, id);
+     // Cards the Agent sent out, sent on, gave back or stopped in this batch.
