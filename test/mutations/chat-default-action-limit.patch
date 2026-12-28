@@ -1,15 +1,15 @@
 # test: apps/web/e2e/agent-chat-layout.spec.ts
 # expect-red: what is sent did not change: the same fields and defaults, and a limit only when the person lowered it
 diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
-index 3cdf62a..1a7fc21 100644
+index 8063a3f83e..13cfa5e540 100644
 --- a/apps/web/src/agent-thread/dm-queue.ts
 +++ b/apps/web/src/agent-thread/dm-queue.ts
-@@ -54,7 +54,7 @@ const settings = z.object({
- });
- /** '' and false: not chosen. A level that was not chosen is never written as the automatic one. */
- export type Settings = z.infer<typeof settings>;
--export const noSettings: Settings = { action: '', data: '', channel: '', fresh: false };
-+export const noSettings: Settings = { action: 'A0', data: '', channel: '', fresh: false };
- const settingsOf = ({ action, data, channel, fresh }: Settings): Settings => ({ action, data, channel, fresh });
- 
- const boxState = settings.extend({ notes: note.array(), attached: z.boolean() });
+@@ -113,7 +113,7 @@ export interface Outgoing extends Settings {
+ }
+ export function requestOf(message: Outgoing): DmSend {
+   const advanced = {
+-    ...(message.action && { action_level: message.action }), ...(message.data && { data_level: message.data }),
++    action_level: message.action || 'A0', ...(message.data && { data_level: message.data }),
+     ...(message.channel && { context: { message_ids: [], source_ids: [], channel_id: message.channel } }),
+   };
+   return {
