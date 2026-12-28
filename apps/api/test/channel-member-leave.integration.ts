@@ -423,9 +423,11 @@ const addFixtureRow = async (f: World, table: Awaited<ReturnType<typeof makeFixt
   assert.equal(inserted.status, 201, inserted.text);
 };
 
+const channelDocumentText = 'Field notes for the private channel fixture';
+
 const privateTaskFixture = async () => {
   const f = await world(people);
-  const channelDoc = await f.doc('team');
+  const channelDoc = await f.doc('team', { body: subject + ' ' + channelDocumentText });
   const companyDoc = await f.doc('open');
   const channel = await teamRoom(f, channelDoc);
   const channelTable = await makeFixtureTable(f, 'Channel notes', channel);
@@ -443,8 +445,7 @@ const privateTaskFixture = async () => {
   assert.equal(task.channel_id, channel);
   assert.ok(task.message_ids.includes(prior.id));
   await claimAsMate(f, parent);
-  const child = await handToHelper(f, parent, helper);
-  return { f, channel, channelDoc, companyDoc, channelTable, companyTable, parent, child, topic };
+  return { f, channel, channelDoc, companyDoc, channelTable, companyTable, parent, helper, topic };
 };
 
 type PrivateTaskFixture = Awaited<ReturnType<typeof privateTaskFixture>>;
@@ -484,9 +485,11 @@ const assertCurrentChannelAccess = async ({ f, channelTable, companyTable }: Pri
   }
 };
 
-void test('removing a private channel member stops work with thread references and limits work that can finish', async () => {
+void test('removing a private channel member stops work with thread references and limits work that can finish', async (t) => {
+  t.after(() => { Object.assign(orchestrator, { agentQuestions: false }); });
+  Object.assign(orchestrator, { agentQuestions: true });
   const fixture = await privateTaskFixture();
-  const { f, channel, channelTable, parent, child, topic } = fixture;
+  const { f, channel, channelTable, parent, helper, topic } = fixture;
   const directBefore = await f.call('mate', '/tables/' + channelTable.id);
   assert.equal(directBefore.status, 200, directBefore.text);
   const firstTopic = 'First message';
@@ -494,10 +497,23 @@ void test('removing a private channel member stops work with thread references a
   // The ask is the first message in its topic. Its Agent can take the request while the channel is above its reading level.
   await sql`update channels set data_level = 'confidential' where tenant_id = ${f.tenantId} and id = ${channel}`.execute(admin);
   await pushChannel(f, channel);
+  const control = await askInRoom(f, channel, 'Member control', agent.token, subject);
   const first = await askInRoom(f, channel, firstTopic, agent.token, subject);
-  const firstTask = await leaveTask(f, first);
-  assert.deepEqual([firstTask.status, firstTask.context_note, firstTask.channel_id, firstTask.message_ids],
-    ['queued', 'agent_level', null, []]);
+  assert.notEqual(control, first);
+  for (const id of [control, first]) {
+    const task = await leaveTask(f, id);
+    assert.deepEqual([task.status, task.context_note, task.channel_id, task.message_ids], ['queued', 'agent_level', null, []]);
+  }
+  await sql`update channels set data_level = 'internal' where tenant_id = ${f.tenantId} and id = ${channel}`.execute(admin);
+  await pushChannel(f, channel);
+
+  const postStatus = (id: string) =>
+    f.send('mate', id, { type: 'agent_message', to_agent_ids: [], body: 'What is the current status?' });
+  await claimAsMate(f, control);
+  const posted = await postStatus(control);
+  assert.equal(posted.outcome, 'posted', JSON.stringify(posted));
+  await f.finish(control, 'mate', 'Fixture work completed');
+  const child = await handToHelper(f, parent, helper);
 
   await removeMateAndAddContent(fixture);
   const report = await f.bridgeCall('mate', '/tasks/' + parent + '/events', { events: [{ type: 'step', label: 'Review notes' }] });
@@ -508,12 +524,14 @@ void test('removing a private channel member stops work with thread references a
 
   const direct = await f.call('mate', '/tables/' + channelTable.id);
   assert.equal(direct.status, 404, direct.text);
-  for (const [id, thread] of [[child, topic], [first, firstTopic]]) {
+  for (const [id, thread] of [[first, firstTopic], [child, topic]]) {
     const claim = await claimAsMate(f, id);
     await assertCurrentChannelAccess(fixture, id, claim.text);
     const before = await roomMessages(f, 'boss', channel, thread);
-    const post = await f.send('mate', id, { type: 'agent_message', to_agent_ids: [], body: 'A new fixture note' });
-    assert.equal(post.outcome, 'denied', JSON.stringify(post));
+    if (id === first) {
+      const post = await postStatus(id);
+      assert.deepEqual([post.outcome, post.error_kind], ['denied', 'permission'], JSON.stringify(post));
+    }
     await f.finish(id, 'mate', 'Fixture work completed');
     assert.equal((await leaveTask(f, id)).status, 'succeeded');
     const after = await roomMessages(f, 'boss', channel, thread);
@@ -522,8 +540,10 @@ void test('removing a private channel member stops work with thread references a
 });
 
 void test('a private channel member can use the shared documents and tables and finish a follow-up in the channel', async () => {
-  const { f, channel, channelDoc, companyDoc, channelTable, companyTable, child, topic } = await privateTaskFixture();
-  await claimAsMate(f, child);
+  const { f, channel, channelDoc, companyDoc, channelTable, companyTable, parent, helper, topic } = await privateTaskFixture();
+  const child = await handToHelper(f, parent, helper);
+  const claim = await claimAsMate(f, child);
+  assert.ok(claim.text.includes(channelDocumentText), 'the claim includes text from the channel document');
   const documents = await documentsFor(f, child);
   for (const id of [channelDoc, companyDoc]) assert.ok(documents.some((item) => item.doc.id === id), id);
   const tables = await tablesFor(f, child);
@@ -542,7 +562,8 @@ void test('a private channel member can use the shared documents and tables and 
 
 void test('claiming a private channel follow-up while a member is removed uses current channel access', async (t) => {
   const fixture = await privateTaskFixture();
-  const { f, child } = fixture;
+  const { f, parent, helper } = fixture;
+  const child = await handToHelper(f, parent, helper);
   const assemble = orchestrator.assembleContext.bind(orchestrator);
   let changed = false;
   const gate = t.mock.method(orchestrator, 'assembleContext', async (...args: Parameters<typeof assemble>) => {
