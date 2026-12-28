@@ -172,7 +172,7 @@ describe('a link made after the run started', () => {
 });
 
 const through = '要經過別的捷徑才到得了。改成直接指到真的位置，就能改了。';
-const around = '是捷徑，中途會先進別的資料夾再出來。改成直接指到真的位置，就能改了。';
+const around = '是捷徑，中途會先進一個資料夾再退出來。改成直接指到真的位置，就能改了。';
 const throughThere = '是捷徑，中途還經過別的捷徑才指到這裡。改成直接指到真的位置，就能改了。';
 const missing = '指到的地方還不存在。先把那個位置建好，或拿掉這個捷徑，就能改了。';
 const unclear = '是捷徑，這次沒辦法確認它指到哪裡。換成真的檔案或資料夾，就能改了。';
