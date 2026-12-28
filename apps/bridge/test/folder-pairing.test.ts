@@ -3,11 +3,11 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { permissionHook } from '../src/claude.ts';
 import { folderRunner, replyPrefix } from '../src/desktop-channel.ts';
@@ -15,6 +15,7 @@ import { executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { userExtensions } from '../src/extensions.ts';
+import { folderNotes, newRun, notesFolder, type FolderNotes } from '../src/folder-notes.ts';
 import { folderStore, forgetFolderLists, forgetUnpaired, pairingMark } from '../src/folders.ts';
 import { scopePaths } from '../src/local-scope.ts';
 
@@ -253,6 +254,24 @@ describe('a list of another pairing', () => {
   });
 });
 
+/** The ids of the folders that are written down. */
+async function noted(dataRoot: string) {
+  const files = await readdir(notesFolder(dataRoot));
+  const ids = files.map(async name => (JSON.parse(await readFile(join(notesFolder(dataRoot), name), 'utf8')) as { folder_id: string }).folder_id);
+  return (await Promise.all(ids)).toSorted();
+}
+const folderOf = (id: string, path: string) => ({ id, path, name: id, access: 'read_write', max_data_level: 'internal', agents: 'staff', last_used: null,
+  created_at: '2026-01-01T00:00:00.000Z' });
+
+it('a whole Bridge writes down what the agent could write with an earlier pairing, before anybody asks it something', async () => {
+  const { home, temp, notes, roots, root } = await machine('starts');
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, 'folders.json'), JSON.stringify({ version: 2, pairing: pairingMark(first), folders: [folderOf('fld_before', notes)] }));
+  const { replies } = await appBridge(home, temp, second, [{ command: 'folders_list', input: {} }]);
+  expect(replies).toMatchObject([{ ok: true, output: { items: [] } }]);
+  expect(await noted(roots.dataRoot)).toEqual(['fld_before']);
+}, 40_000);
+
 describe('a list of this pairing', () => {
   it('is still there after the Bridge starts again', async () => {
     const { store, notes } = await machine('again');
@@ -302,6 +321,78 @@ describe('unpairing', () => {
     expect(result.code, result.stderr).toBe(0);
   }, 40_000);
 
+  it('keeps every list as long as it cannot be written down what the agent could write, and deletes it the next time', async () => {
+    const { home, temp, notes, roots } = await machine('unnoted');
+    const lists = ['a1', 'b2'].map(name => ({ slot: join(roots.dataRoot, 'scopes', name),
+      text: JSON.stringify({ version: 1, folders: [folderOf('fld_of_' + name, notes)] }) }));
+    for (const { slot, text } of lists) {
+      await mkdir(slot, { recursive: true });
+      await writeFile(join(slot, 'folders.json'), text);
+      await writeFile(join(slot, temporary), text);
+    }
+    await writeFile(notesFolder(roots.dataRoot), 'not a folder');
+    const result = await forget(home, temp);
+    for (const { slot, text } of lists) {
+      expect(await readFile(join(slot, 'folders.json'), 'utf8')).toBe(text);
+      expect(existsSync(join(slot, temporary))).toBe(false);
+    }
+    expect(result.stdout.split('\n')).toContain(left);
+    expect(result.stdout + result.stderr).not.toContain(home);
+    expect(result.code, result.stderr).toBe(0);
+    await rm(notesFolder(roots.dataRoot));
+    expect((await forget(home, temp)).stdout.split('\n')).not.toContain(left);
+    expect(lists.map(({ slot }) => existsSync(join(slot, 'folders.json')))).toEqual([false, false]);
+    expect(await noted(roots.dataRoot)).toEqual(['fld_of_a1', 'fld_of_b2']);
+  }, 60_000);
+
+  it('deletes the list of the next company when the folders of one cannot be written down', async () => {
+    const { notes, roots } = await machine('next');
+    const file = (name: string) => join(roots.dataRoot, 'scopes', name, 'folders.json');
+    for (const name of ['a1', 'b2', 'c3']) {
+      await mkdir(join(file(name), '..'), { recursive: true });
+      await writeFile(file(name), JSON.stringify({ version: 2, pairing: pairingMark(first), folders: [folderOf('fld_of_' + name, notes)] }));
+    }
+    const old = vi.fn<FolderNotes['old']>(rows => rows.filter(({ id }) => id === 'fld_of_b2'));
+    expect(await forgetFolderLists(roots, undefined, { old })).toBe(false);
+    expect(['a1', 'b2', 'c3'].map(name => existsSync(file(name)))).toEqual([false, true, false]);
+  });
+
+  it('deletes a list that nobody can read without writing anything down, and not what a link leads to', async () => {
+    const { home, notes, roots } = await machine('unread');
+    const elsewhere = join(home, 'elsewhere.json');
+    const list = JSON.stringify({ version: 3, pairing: pairingMark(first), folders: [folderOf('fld_later', notes)] });
+    await writeFile(elsewhere, list);
+    const file = (name: string) => join(roots.dataRoot, 'scopes', name, 'folders.json');
+    for (const name of ['a1', 'b2', 'c3']) await mkdir(join(file(name), '..'), { recursive: true });
+    await writeFile(file('a1'), '{ damaged');
+    await writeFile(file('b2'), list);
+    await symlink(elsewhere, file('c3'));
+    const old = vi.fn<FolderNotes['old']>(rows => [...rows]);
+    expect(await forgetFolderLists(roots, undefined, { old })).toBe(true);
+    expect(old).not.toHaveBeenCalled();
+    for (const name of ['a1', 'b2', 'c3']) expect(await readdir(join(file(name), '..')), name).toEqual([]);
+    expect(await readFile(elsewhere, 'utf8')).toBe(list);
+  });
+
+  it('needs no new note for a list that has one, and a damaged note is none', async () => {
+    const { notes, roots, root } = await machine('noted');
+    const dir = notesFolder(roots.dataRoot);
+    const list = { version: 2, pairing: pairingMark(first), folders: [folderOf('fld_noted', notes)] };
+    const put = async () => {
+      await mkdir(root, { recursive: true });
+      await writeFile(join(root, 'folders.json'), JSON.stringify(list));
+    };
+    expect(folderNotes(dir, { run: newRun() }).old([{ id: 'fld_noted', path: notes }], false)).toEqual([]);
+    const full = () => folderNotes(dir, { run: newRun(), save: () => { throw new Error('no space left'); } });
+    await put();
+    expect(await forgetFolderLists(roots, undefined, full())).toBe(true);
+    expect(existsSync(join(root, 'folders.json'))).toBe(false);
+    await put();
+    for (const name of await readdir(dir)) await writeFile(join(dir, name), '{ damaged');
+    expect(await forgetFolderLists(roots, undefined, full())).toBe(false);
+    expect(existsSync(join(root, 'folders.json'))).toBe(true);
+  });
+
   it('a list that cannot be deleted does not keep the next one, and is told without its path', async () => {
     const { home, temp, roots } = await machine('stuck');
     const scopes = join(roots.dataRoot, 'scopes');
@@ -340,6 +431,19 @@ describe('unpairing', () => {
     const owners = { own: 501, of: (folder: string) => Promise.resolve(folder === join(scopes, 'a1') ? 502 : 501) };
     expect(await forgetFolderLists(roots, owners)).toBe(false);
     expect(['a1', 'b2'].map(name => existsSync(join(scopes, name, 'folders.json')))).toEqual([true, false]);
+  });
+
+  it('the keys are deleted also when a list has to stay', async () => {
+    const { store, notes, roots, root } = await machine('keys');
+    await store(first).add({ path: notes });
+    await writeFile(store(first).file, JSON.stringify({ version: 1, folders: [folderOf('fld_stays', notes)] }));
+    await writeFile(notesFolder(roots.dataRoot), 'not a folder');
+    await saveExtensions(root, { ...nothing(), keys_left: [{ id: 'mcp_' + 'a'.repeat(16), name: 'notes' }] }, pairingMark(first));
+    const remove = vi.fn(() => Promise.resolve());
+    const extensions = userExtensions({ roots, pairing: null, store: { read: () => Promise.resolve(null), save: () => Promise.resolve(), remove } });
+    expect(await forgetUnpaired(extensions, roots)).toEqual({ lists: false, keys: true });
+    expect(remove).toHaveBeenCalledOnce();
+    expect(existsSync(store(first).file)).toBe(true);
   });
 
   it('the lists are gone before the first key is deleted', async () => {

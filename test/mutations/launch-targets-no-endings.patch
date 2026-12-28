@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-targets.test.ts
 # expect-red: tries the endings that a program adds
 diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
-index 5cdb48c17..1bb445350 100644
+index 4d133bf1e..d296a609f 100644
 --- a/apps/bridge/src/launch-targets.ts
 +++ b/apps/bridge/src/launch-targets.ts
-@@ -38,7 +38,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+@@ -39,7 +39,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
    /** Adds what is there to the targets. When the way goes through a folder the agent can write, gives that folder. */
    const leadsIn = async (setting: Setting, base: string, piece: string) => {
      for (const way of waysToRead(base, piece)) {

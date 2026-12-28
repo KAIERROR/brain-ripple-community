@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: may start when it names the home folder or the temporary folder
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index 6777f1ee2..22d242fde 100644
+index cacd1ba2a..00052fdc4 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -47,7 +47,7 @@ const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pn
+@@ -51,7 +51,7 @@ const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
  async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk): Promise<Checked> {
    const located = [...given, ...always];
    const folders = located.map(({ folder }) => folder);

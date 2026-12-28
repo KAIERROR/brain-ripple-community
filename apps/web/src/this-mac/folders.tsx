@@ -21,6 +21,12 @@ const statusWords: Record<Folder['status'], string> = { ok: '', missing: '資料
 const time = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';
 
+/** Without `not_noted` it says nothing about it: an older Bridge does not send it. */
+export function revokedText({ stopped_task_ids: { length: stopped }, not_noted }: DesktopOutput<'folder_revoke'>) {
+  const done = stopped > 0 ? `已撤銷，並停止了 ${String(stopped)} 件正在使用的工作。已寫出的檔案不會收回。` : not_noted ? '已撤銷。' : '已撤銷，立即生效。';
+  return done + (not_noted ? '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。' : '');
+}
+
 export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
   const [folders, setFolders] = useState<Folder[]>();
   const [picked, setPicked] = useState<Picked>();
@@ -43,9 +49,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
     try {
       const result = await desktop.call('folder_revoke', { ...(target.id && { id: target.id }), all: Boolean(target.all), confirm: confirmed });
       setConfirm(undefined);
-      setNotice(result.stopped_task_ids.length > 0
-        ? `已撤銷，並停止了 ${String(result.stopped_task_ids.length)} 件正在使用的工作。已寫出的檔案不會收回。`
-        : '已撤銷，立即生效。');
+      setNotice(revokedText(result));
       await reload();
     } catch (problem) {
       if (problem instanceof DesktopFailure && problem.code === 'in_use') setConfirm(target);

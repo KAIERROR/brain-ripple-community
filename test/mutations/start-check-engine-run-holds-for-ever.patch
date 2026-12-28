@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a local run holds the folders it may write until it ends, also when it fails
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index a6994a4e1..36029bb7f 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -418,7 +418,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+           if (back && (!retryAt || back < retryAt)) retryAt = back;
+         }
+       } finally {
+-        release();
+         if (!paths) await rm(cwd, { recursive: true, force: true });
+         else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+       }

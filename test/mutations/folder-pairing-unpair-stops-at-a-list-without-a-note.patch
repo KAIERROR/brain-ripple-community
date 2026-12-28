@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: deletes the list of the next company when the folders of one cannot be written down
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..4cbd0c670 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -371,7 +371,7 @@ export async function forgetFolderLists(roots: ScopeRoots = {}, owners: FolderOw
+         continue;
+       }
+       for (const file of (await readdir(root)).filter(each => listFile.test(each))) {
+-        if (file === 'folders.json' && !mayGo(join(root, file), written)) clean = false;
++        if (file === 'folders.json' && !mayGo(join(root, file), written)) return false;
+         else await rm(join(root, file), { force: true }).catch(() => { clean = false; });
+       }
+     } catch {

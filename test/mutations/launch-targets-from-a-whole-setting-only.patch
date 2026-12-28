@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-targets.test.ts
 # expect-red: follows a relative path from a folder written right after a flag
 diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
-index 5cdb48c17..2ff0b3788 100644
+index 4d133bf1e..e6e5064c9 100644
 --- a/apps/bridge/src/launch-targets.ts
 +++ b/apps/bridge/src/launch-targets.ts
-@@ -53,7 +53,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+@@ -54,7 +54,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
      if (folder) return { writable: folder, setting };
    }
    const relative = pieces.filter(({ piece }) => !isAbsolute(piece));

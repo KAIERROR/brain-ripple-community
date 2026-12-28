@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
-import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { notesFolder } from '../src/folder-notes.ts';
+import { pairingMark } from '../src/folders.ts';
 import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
 
 const leaving = 'lk_' + '1'.repeat(32);
@@ -109,6 +111,19 @@ describe('a Bridge whose owner left the workspace', () => {
     expect(result.stderr).toContain('你已不是這個工作空間的成員');
     for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
     for (const path of places.get(staying) ?? []) expect(await exists(path), path).toBe(true);
+  }, 40_000);
+
+  it('writes down which folders the agent could write there before that company is deleted', async () => {
+    const { home, temp, roots } = await machine('left-folders');
+    // The pairing of this Bridge: at its start such a list is no old one, and nothing is written down yet.
+    const list = join(scopePaths({ key: leaving }, roots).root, 'folders.json');
+    await writeFile(list, JSON.stringify({ version: 2, pairing: pairingMark('t'.repeat(40)), folders: [{ id: 'fld_left', path: join(home, 'work'), name: 'work',
+      access: 'read_write', max_data_level: 'internal', agents: 'staff', last_used: null, created_at: '2026-01-01T00:00:00.000Z' }] }));
+    body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+    expect((await runBridge(home, temp)).code).toBe(3);
+    expect(await exists(list)).toBe(false);
+    const [name = ''] = await readdir(notesFolder(roots.dataRoot));
+    expect(JSON.parse(await readFile(join(notesFolder(roots.dataRoot), name), 'utf8'))).toMatchObject({ folder_id: 'fld_left', path: join(home, 'work') });
   }, 40_000);
 
   it('ends although the desktop app keeps stdin open', async () => {

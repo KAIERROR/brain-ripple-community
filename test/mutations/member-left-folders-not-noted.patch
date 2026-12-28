@@ -1,0 +1,16 @@
+# test: apps/bridge/test/member-left.test.ts
+# expect-red: writes down which folders the agent could write there before that company is deleted
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 21830043c..0f343b8ca 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -14,7 +14,8 @@ import { cuaConnection } from './cua-socket.ts';
+ import { executeWithEngines } from './engine.ts';
+ import { runGh, untrustedGh } from './github.ts';
+ import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
+-import { forgetCompany, noteOldFolders } from './folder-lists.ts';
++import { noteOldFolders } from './folder-lists.ts';
++import { forgetScope as forgetCompany } from './local-scope.ts';
+ import { forgetUnpaired, pairingMark } from './folders.ts';
+ import { helperLink } from './helper-link.ts';
+ import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';

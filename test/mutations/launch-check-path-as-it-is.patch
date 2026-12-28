@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: gets a PATH without the folders that the agent can write
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index 6777f1ee2..f6f9f9c0b 100644
+index cacd1ba2a..23863d152 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -52,7 +52,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+@@ -56,7 +56,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
    const writable = ({ kind, name }: Part, folder: WritableFolder): Checked => ({ ok: false, reason: 'writable', part: { kind, name }, folder });
  
    const [name = '', ...args] = launch.argv;

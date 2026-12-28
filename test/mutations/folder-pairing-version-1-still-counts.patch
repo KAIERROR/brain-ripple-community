@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -194,7 +194,7 @@
+@@ -222,7 +222,7 @@ export function folderStore(options: FolderStoreOptions) {
      // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
      const saved = fileSchema.parse(JSON.parse(text));
      // Only then the pairing: the list of another one is empty here, and the next save replaces it.
 -    return saved.version === 2 && saved.pairing === options.pairing ? saved.folders : [];
 +    return saved.version === 1 || saved.pairing === options.pairing ? saved.folders : [];
    }
-   async function save(folders: Stored[]) {
-     await mkdir(options.root, { recursive: true, mode: 0o700 });
+   function save(folders: Stored[]) {
+     mkdirSync(options.root, { recursive: true, mode: 0o700 });

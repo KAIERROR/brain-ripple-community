@@ -2,10 +2,11 @@ import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mcp-identity';
 import { cutText } from '@brain-ripple/contracts/text';
 import { approvalDetailMax } from './engine.ts';
+import type { LaunchGuard } from './launch-guard.ts';
 import { notBackText, type Takeover } from './takeover.ts';
 import { openUserMcps, type UserMcpRun } from './user-mcp-connect.ts';
 import { userMcpEntries, type UserMcpKeyStore, type UserMcpKeysReason, type UserMcpSetting } from './user-mcp-keys.ts';
-import { findUserMcpTool, userMcpTakenOverText, type UserMcpReason } from './user-mcp.ts';
+import { findUserMcpTool, userMcpTakenOverText, type NotStarted, type UserMcpReason } from './user-mcp.ts';
 
 export interface NamedMcpSetting extends Omit<UserMcpSetting, 'address'> {
   name: string;
@@ -23,6 +24,7 @@ export interface UserMcpSetup {
   /** How the run found a server, for the person's settings page. */
   seen?: ((id: string, status: 'ok' | 'error' | 'tools_changed', tools: readonly McpTool[]) => void) | undefined;
   store: UserMcpKeyStore;
+  guard: LaunchGuard;
   /** Where every server on this Mac runs: one folder of the Bridge's own, never a task's. */
   cwd: string;
 }
@@ -48,12 +50,19 @@ export interface UserMcps extends UserMcpRun {
 }
 
 type WhyNot = UserMcpReason | UserMcpKeysReason | 'same_name' | 'reopen';
-const whyNot: Record<WhyNot, string> = {
+const whyNot: Record<Exclude<WhyNot, NotStarted>, string> = {
   same_name: '有兩台用同一個名字，分不出是哪一台',
   not_found: '找不到它的程式', not_allowed: '它不接受這組金鑰，或要先登入', timeout: '等太久沒有回應', list_too_big: '它的工具太多',
   failed: '連不上', keys_unreadable: '讀不到它的金鑰', keys_missing: '沒有它的金鑰', changed: '它的設定改過，要重新打開一次',
   same_server: '同一台伺服器開了兩份', reopen: 'App 更新了，要你看過它的工具再打開一次',
 };
+
+/** What the asker is told of one server. `name` is in its quotation marks. */
+function notUsed(name: string, reason: WhyNot) {
+  if (reason === 'agent_can_change') return 'MCP' + name + '這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。';
+  if (reason === 'cannot_check') return 'MCP' + name + '這次沒有啟動。到這台 Mac 的設定看原因。';
+  return 'MCP ' + name + '這次沒有用到：' + whyNot[reason];
+}
 
 /** Opens the user's servers for a run. One that cannot be used never stops the run or the others. */
 export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, takeover?: UserMcpTakeover): Promise<UserMcps> {
@@ -67,13 +76,16 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
   const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
   const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));
   const { entries, failed } = await userMcpEntries(settings.filter(setting => !alike.includes(setting)).map(({ id, accepted, has_keys, address }) =>
-    ({ id, accepted, has_keys, address: address.transport === 'http' ? address : { ...address, cwd: setup.cwd } })), setup.store);
-  const run = await openUserMcps(entries, signal);
+    ({ id, accepted, has_keys, address: address.transport === 'http' ? address : { ...address, cwd: setup.cwd } })), setup.store, setup.guard);
+  const run = await openUserMcps(entries, setup.guard, signal);
   const left: { server_key: string; reason: WhyNot }[] = [
     ...alike.map(({ accepted }) => ({ server_key: accepted.server_key, reason: 'same_name' as const })), ...failed, ...run.failed];
   const idOf = (key: string) => settings.find(({ accepted }) => accepted.server_key === key)?.id ?? '';
   const isChanged = (server: UserMcpRun['servers'][number]) => server.changes.added.length + server.changes.changed.length > 0;
-  for (const { server_key } of [...failed, ...run.failed]) setup.seen?.(idOf(server_key), 'error', []);
+  // Not one that was not started: whether it may start, the settings page looks for itself, and that can change at any time.
+  for (const { server_key, reason } of [...failed, ...run.failed]) {
+    if (reason !== 'agent_can_change' && reason !== 'cannot_check') setup.seen?.(idOf(server_key), 'error', []);
+  }
   for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';
   const acceptedIds = new Map(settings.flatMap(({ accepted, accepted_id }) => (accepted_id ? [[accepted.server_key, accepted_id] as const] : [])));
@@ -81,7 +93,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
     ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
     ...(reopen ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.reopen),
-    ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
+    ...left.map(({ server_key, reason }) => notUsed(nameOf(server_key), reason)),
     ...run.servers.filter(isChanged)
       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),
   ] };

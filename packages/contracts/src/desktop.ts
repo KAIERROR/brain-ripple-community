@@ -6,6 +6,8 @@ export const desktopOnlyText = '請在桌面 App 設定';
 
 export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
   'unsupported',
+  // A folder that the agent could write cannot be written down, so nothing was changed.
+  'not_noted',
   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
@@ -71,7 +73,12 @@ export const folderUpdate = z.strictObject({
 /** Revoking takes effect at once. With running tasks using it: `in_use` unless confirm (which stops them). */
 export const folderRevoke = z.strictObject({ id: LocalId.optional(), all: z.boolean().default(false), confirm: z.boolean().default(false) })
   .refine(input => input.all !== (input.id !== undefined), 'id or all');
-export const folderRevokeResult = z.object({ revoked: z.number().int().nonnegative(), stopped_task_ids: z.string().max(80).array() });
+export const folderRevokeResult = z.object({
+  revoked: z.number().int().nonnegative(),
+  stopped_task_ids: z.string().max(80).array(),
+  /** Revoked, but it could not be written down which folders the agent could write. */
+  not_noted: z.literal(true).optional(),
+});
 /** One line of the read/write log (design 1-4, 1-5). File names only, relative to the folder; never contents. */
 export const folderLogEntry = z.object({
   at: timestamp,
@@ -119,6 +126,22 @@ export const localSkill = z.object({
   chars: z.number().int().nonnegative().optional(),
   ...ownText,
 });
+/** Why this Mac does not start a server of the person. No text of its settings: that can hold a key. */
+export const mcpNotStarted = z.discriminatedUnion('reason', [
+  z.object({
+    /** The agent can write in `folder`, and the server runs or reads something there. */
+    reason: z.literal('agent_can_change'),
+    part: z.enum(['program', 'interpreter', 'argument', 'variable', 'working_folder', 'package_cache', 'package_settings']),
+    /** The number of the argument, the name of the variable, or the file or folder in the home folder. Empty for the rest. */
+    name: z.string().max(100),
+    folder: z.string().max(4096),
+    /** Only an earlier pairing gave the folder, so the list of folders does not show it. */
+    earlier: z.boolean(),
+  }),
+  /** `lists_unreadable`: nobody knows which folders the agent may write in. `cannot_check`: this one could not be looked at. */
+  z.object({ reason: z.enum(['lists_unreadable', 'cannot_check']) }),
+]);
+export type McpNotStarted = z.infer<typeof mcpNotStarted>;
 export const localMcpServer = z.object({
   id: LocalId,
   name: z.string().max(100),
@@ -134,6 +157,8 @@ export const localMcpServer = z.object({
   changed: z.boolean().optional(),
   /** Off since an update of the App: the person has to read its tools and turn it on again. Its settings did not change. */
   reopen: z.boolean().optional(),
+  /** Only with the status `error`: it was not tried, and this is why. */
+  not_started: mcpNotStarted.optional(),
 });
 export const localExtensions = z.object({
   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),

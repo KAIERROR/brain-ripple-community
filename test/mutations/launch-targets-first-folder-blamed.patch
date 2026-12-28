@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-targets.test.ts
 # expect-red: finds a link into the folder, and says which folder
 diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
-index 5cdb48c17..3f99ac47b 100644
+index 4d133bf1e..d58cb2cd3 100644
 --- a/apps/bridge/src/launch-targets.ts
 +++ b/apps/bridge/src/launch-targets.ts
-@@ -40,7 +40,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+@@ -41,7 +41,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
      for (const way of waysToRead(base, piece)) {
        for (const path of endings.map(ending => way + ending)) {
          const walked = await walk(path, inAny(folders), once);

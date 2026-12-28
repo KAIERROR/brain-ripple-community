@@ -1,0 +1,15 @@
+# test: apps/bridge/test/small-files.test.ts
+# expect-red: is not read through a link
+diff --git a/apps/bridge/src/small-files.ts b/apps/bridge/src/small-files.ts
+index dd82c91f7..eee8e96ff 100644
+--- a/apps/bridge/src/small-files.ts
++++ b/apps/bridge/src/small-files.ts
+@@ -8,7 +8,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync, renameSync, rm
+ export function readSmall(path: string): string | null {
+   let file: number;
+   try {
+-    file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
++    file = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+   } catch (problem) {
+     if (['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '')) return null;
+     throw problem;

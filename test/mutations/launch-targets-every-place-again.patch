@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-targets.test.ts
 # expect-red: reads each place once
 diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
-index 5cdb48c17..193f674f3 100644
+index 4d133bf1e..c25946bc6 100644
 --- a/apps/bridge/src/launch-targets.ts
 +++ b/apps/bridge/src/launch-targets.ts
-@@ -33,7 +33,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+@@ -34,7 +34,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
      if (named) return { writable: named, setting };
    }
  

@@ -2,10 +2,10 @@
 # expect-red: by its program
 # expect-red: by the program that reads it
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index 6777f1ee2..508d1c6dc 100644
+index cacd1ba2a..c8211aaea 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -55,7 +55,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+@@ -59,7 +59,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
    const path = await safePath(launch.path, folders, disk);
    const found = await findProgram(name, path, disk);
    const started: Programs = found === null ? { writable: null, programs: [], args: [] } : await programsOf(found, path, folders, disk);

@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: by an argument, and says which one
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index 6777f1ee2..05fc16214 100644
+index cacd1ba2a..3248af495 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -71,7 +71,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+@@ -75,7 +75,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
    if (aroundCwd) return writable({ kind: 'working_folder', name: '' }, aroundCwd);
  
    const settings: Setting[] = [

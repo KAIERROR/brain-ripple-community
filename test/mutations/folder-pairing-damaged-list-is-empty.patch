@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -192,6 +192,7 @@
-       throw problem;
-     }
+@@ -220,6 +220,7 @@ export function folderStore(options: FolderStoreOptions) {
+     const text = readSmall(file);
+     if (text === null) return [];
      // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
 +    if (!fileSchema.safeParse(JSON.parse(text)).success) return [];
      const saved = fileSchema.parse(JSON.parse(text));

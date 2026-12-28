@@ -2,10 +2,10 @@
 # expect-red: by its working folder
 # expect-red: by a package cache that is a link
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index 6777f1ee2..89fe0af75 100644
+index cacd1ba2a..57011df96 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -64,7 +64,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+@@ -68,7 +68,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
    /** For a folder that the server uses without a word in its settings. It does not have to be there yet. */
    const usedFolder = async (at: string, among: readonly WritableFolder[], loadsAmong: typeof loads) => {
      const walked = await walk(at, inAny(among), disk);

@@ -1,10 +1,10 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: by what the first line of the script passes on
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index 6777f1ee2..f9d1cf9a2 100644
+index cacd1ba2a..e5c197486 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -72,7 +72,6 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+@@ -76,7 +76,6 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
  
    const settings: Setting[] = [
      ...args.map((text, index) => ({ kind: 'argument' as const, name: String(index + 1), text })),

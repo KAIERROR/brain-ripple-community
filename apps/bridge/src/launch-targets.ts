@@ -4,8 +4,9 @@ import { isAbsolute, resolve } from 'node:path';
 import { mentions, pathPieces, type Home } from './launch-paths.ts';
 import { folderAt, inAny, readOnce, realDisk, walk, type Disk, type WritableFolder } from './path-walk.ts';
 
-/** A part of how a server starts. `name` is the number of an argument, counted from 1, or the name of a variable. */
-export interface Part { kind: 'program' | 'interpreter' | 'argument' | 'variable' | 'working_folder' | 'package_cache'; name: string }
+/** A part of how a server starts. `name` is the number of an argument, counted from 1, the name of
+ *  a variable, or the place of a cache or settings file in the home folder. */
+export interface Part { kind: 'program' | 'interpreter' | 'argument' | 'variable' | 'working_folder' | 'package_cache' | 'package_settings'; name: string }
 /** An argument, what a script passes to its interpreter, or the value of a variable. The text can be a key: do not show it. */
 export interface Setting extends Part { text: string }
 /** A file or folder that is there. `path` is how the setting gives it, `real` is where the links on the way lead. */

@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: deletes every folder list, also a damaged one, and nothing else
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..0e142a3f3 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -285,7 +285,7 @@
-         continue;
+@@ -372,7 +372,7 @@ export async function forgetFolderLists(roots: ScopeRoots = {}, owners: FolderOw
        }
        for (const file of (await readdir(root)).filter(each => listFile.test(each))) {
--        await rm(join(root, file), { force: true }).catch(() => { clean = false; });
-+        await rm(root, { recursive: true, force: true }).catch(() => { clean = false; });
+         if (file === 'folders.json' && !mayGo(join(root, file), written)) clean = false;
+-        else await rm(join(root, file), { force: true }).catch(() => { clean = false; });
++        else await rm(root, { recursive: true, force: true }).catch(() => { clean = false; });
        }
      } catch {
        clean = false;

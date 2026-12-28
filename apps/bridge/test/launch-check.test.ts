@@ -20,15 +20,23 @@ beforeAll(async () => {
   for (const folder of [
     'bin', 'one', 'two', 'app/lib', 'home/notes', 'home/work/mcp', 'home/work/node_modules', 'home/.npm/_logs', 'home/.npm/_npx', 'home/.cache/uv/part', 'home/.local/share/uv/tools/part',
     'home/Library/pnpm/store/part', 'linked-home', 'new-home', 'other-home', 'tmp/run', 'links',
+    'npm-home', 'npm-later', 'npm-shared', 'uv-home/.config/uv', 'uv-later/.config/uv', 'uv-linked/.config', 'config-linked',
   ]) await mkdir(at(folder), { recursive: true });
   for (const path of ['bin/npx', 'bin/node', 'two/npx', 'two/tool', 'app/run']) await program(path);
-  for (const path of ['app/package.json', 'app/data.db', 'two/x.js']) await writeFile(at(path), 'x');
+  for (const path of ['app/package.json', 'app/data.db', 'two/x.js', 'two/npmrc', 'two/uv.toml', 'home/.npmrc']) await writeFile(at(path), 'x');
   await symlink(at('two'), at('links/two'));
   await symlink(at('two/tool'), at('links/tool'));
   await symlink('circle', at('links/circle'));
   await symlink(at('two/x.js'), at('home/own.js'));
   await symlink(at('two/x.js'), at('other-home/other.js'));
   await symlink(at('two'), at('linked-home/.npm'));
+  await symlink(at('two/npmrc'), at('npm-home/.npmrc'));
+  await symlink(at('two/later'), at('npm-later/.npmrc'));
+  await symlink(at('tmp/run/npmrc'), at('npm-shared/.npmrc'));
+  await symlink(at('two/uv.toml'), at('uv-home/.config/uv/uv.toml'));
+  await symlink(at('two/later'), at('uv-later/.config/uv/uv.toml'));
+  await symlink(at('two'), at('uv-linked/.config/uv'));
+  await symlink(at('two'), at('config-linked/.config'));
   await program('bin/read-by-tool', '#!' + at('links/tool') + '\n');
   await program('bin/read-by-app', '#!' + at('app/run') + '\n');
   await program('bin/with-args', '#!' + at('bin/node') + ' --require ' + at('links/two') + '/x.js\n');
@@ -130,6 +138,33 @@ describe('a server that the agent could change does not start', () => {
 
   it('by a package cache that is a link', async () => {
     expect(await start(['node'], { home: 'linked-home' })).toEqual(stopped('package_cache', '~/.npm'));
+  });
+
+  it('by a settings file of npm or uv that is a link', async () => {
+    expect(await start(['node'], { home: 'npm-home' })).toEqual(stopped('package_settings', '~/.npmrc'));
+    expect(await start(['node'], { home: 'uv-home' })).toEqual(stopped('package_settings', '~/.config/uv/uv.toml'));
+  });
+
+  it('by a settings file that is not there yet, when the agent could make it', async () => {
+    expect(await start(['node'], { home: 'npm-later' })).toEqual(stopped('package_settings', '~/.npmrc'));
+    expect(await start(['node'], { home: 'uv-later' })).toEqual(stopped('package_settings', '~/.config/uv/uv.toml'));
+  });
+
+  it('by a folder on the way to a settings file that is a link', async () => {
+    for (const home of ['uv-linked', 'config-linked']) {
+      expect(await start(['node'], { home }), home).toEqual(stopped('package_settings', '~/.config/uv/uv.toml'));
+    }
+  });
+
+  it('by a settings file in a folder that every command of the agent can write', async () => {
+    expect(await start(['node'], { home: 'npm-shared' })).toEqual(stopped('package_settings', '~/.npmrc', 'tmp/run'));
+  });
+
+  it('by the settings files and the caches of both home folders, the one of the settings and the own one', async () => {
+    expect(await start(['node'], { env: { HOME: at('npm-home') } })).toEqual(stopped('package_settings', '~/.npmrc'));
+    expect(await start(['node'], { home: 'npm-home', env: { HOME: at('new-home') } })).toEqual(stopped('package_settings', '~/.npmrc'));
+    expect(await start(['node'], { env: { HOME: at('linked-home') } })).toEqual(stopped('package_cache', '~/.npm'));
+    expect(await start(['node'], { home: 'linked-home', env: { HOME: at('new-home') } })).toEqual(stopped('package_cache', '~/.npm'));
   });
 
   it('by a folder that every command of the agent can write', async () => {

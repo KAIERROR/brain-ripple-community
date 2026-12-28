@@ -19,6 +19,8 @@ const changedFiles: Extensions = {
   ],
   mcp_servers: [
     { id: 'mcp_fakecrm', name: 'crm-fake', transport: 'stdio', target: 'npx crm-fake-mcp', has_headers: true, key_names: ['CRM_TOKEN'], enabled: false, status: 'off', tools: ['find_customer'], changed: true },
+    { id: 'mcp_fakenotes', name: 'notes-fake', transport: 'stdio', target: 'node /Users/me/work/notes-fake/server.js', has_headers: false, enabled: true, status: 'error', tools: ['read_note'],
+      not_started: { reason: 'agent_can_change', part: 'argument', name: '1', folder: '/Users/me/work/a-folder-with-a-long-name-that-has-to-fit-on-a-narrow-screen', earlier: false } },
   ],
   keys_left: ['old-crm-fake'],
 };
@@ -75,6 +77,10 @@ async function seesChangedFiles(ext: Awaited<ReturnType<typeof extensions>>['ext
   const crm = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'crm-fake' });
   await expect(crm).toContainText('設定改過，要重新打開');
   await expect(crm).not.toContainText('未啟用');
+  const notes = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'notes-fake' });
+  await expect(notes).toContainText('沒有啟動');
+  await expect(notes).toContainText('設定裡第 1 個參數指到的位置在 Agent 可以改的資料夾：/Users/me/work/a-folder-with-a-long-name');
+  await expect(ext.getByRole('switch', { name: '啟用 notes-fake' })).toBeChecked();
   await expect(ext).not.toContainText('這個版本還不支援');
 }
 
