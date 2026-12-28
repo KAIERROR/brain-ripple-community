@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: the folder list goes to the engine on this computer only: not to the service, not to the log
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 27f6775e7b..078541bbde 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -755,6 +755,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+   const decide = input.tools.requestDecision;
+   const { computerUse } = input;
+   const usable = local?.folders ? await usableFolders(local.folders) : [];
++  if (usable.length > 0) await input.tools.emit([{ type: 'step', label: foldersSection(usable, []) }]);
+   const ask = input.tools.requestTakeover;
+   const takeover: TakeoverRequest | undefined = ask && { ask, signal: input.tools.signal };
+   const servers = {
