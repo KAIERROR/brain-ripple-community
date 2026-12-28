@@ -90,6 +90,8 @@ export const folderStillStopping = z.object({
   since: timestamp.optional(),
   /** Nobody can tell any more whether everything has ended. */
   restart_needed: z.boolean().optional(),
+  /** With restart_needed: the Bridge that ran them ended before they did, so nothing goes on to stop them. */
+  not_ended_cleanly: z.boolean().optional(),
   /** What was taken away has been given again. After a revoke: the folder is authorized again, with whatever settings. */
   authorized_again: z.boolean().optional(),
 });

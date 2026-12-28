@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { bridgeStdinCua, bridgeStdinIdentity, type BridgeStdinCua, type BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 
 import {
-  folderCommand, folderCommandNames, type DesktopErrorCode, type FolderCommandResult,
+  folderCommand, folderCommandNames, waitsForUse, type DesktopErrorCode, type FolderCommandResult,
 } from './desktop-folders.ts';
 import { isExtensionCommand } from './extensions.ts';
 import type { FolderUse } from './folder-use.ts';
@@ -134,7 +134,25 @@ export interface DesktopChannel {
   /** Values no answer may contain (stdinSecrets, the current local_key). */
   secrets: () => readonly string[];
   log?: (line: string) => void;
+  /** Without it, no command waits for anything but its turn. */
+  waiting?: Waiting | undefined;
 }
+
+/** The commands that must not begin before the files of the tasks in use are read (waitsForUse). */
+export interface Waiting {
+  isReady: () => boolean;
+  whenReady: () => Promise<void>;
+  needs: (command: string, input: unknown) => Promise<boolean>;
+  key: () => string | null | undefined;
+  /** Calls `left` as soon as the person has left the workspace. */
+  onLeave: (left: () => void) => void;
+  /** For tests only: performance.now(), and a timer that gives how to stop it. */
+  now?: () => number;
+  after?: (ms: number, run: () => void) => () => void;
+}
+
+/** From the moment the line is read: after ten seconds the App says that nothing runs here, and then it must stay so. */
+export const readyWaitMs = 5000;
 
 interface Asked { id: string | null; request?: { command: string; input?: unknown } }
 function askedIn(line: ChannelLine): Asked {
@@ -166,6 +184,10 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel, mo
       channel.log?.('[bridge] desktop ' + asked.command + ' failed: ' + (problem as Error).name);
     }
   }
+  tell(id, result, channel);
+}
+
+function tell(id: Asked['id'], result: FolderCommandResult, channel: DesktopChannel) {
   const text = JSON.stringify({ id, ...result });
   const leaked = channel.secrets().some(secret => secret.length > 0 && text.includes(secret));
   const error: DesktopErrorCode = 'invalid';
@@ -191,6 +213,20 @@ export function folderRunner(key: () => string | null | undefined, roots: ScopeR
   };
 }
 
+/** For `channel.waiting`, with the same key and places as the folderRunner. */
+export function folderWaiting(use: FolderUse, key: Waiting['key'], onLeave: Waiting['onLeave'], roots: ScopeRoots = {}): Waiting {
+  return {
+    isReady: () => use.isReady,
+    whenReady: () => use.whenReady(),
+    // Without a key the command is refused at once.
+    needs: async (command, input) => {
+      const current = key();
+      return typeof current === 'string' && waitsForUse(command, input, folderStore({ root: scopePaths({ key: current }, roots).root }).load);
+    },
+    key, onLeave,
+  };
+}
+
 function signal() {
   let give = () => { /* set below, before anyone can call it */ };
   const given = new Promise<void>(resolve => { give = resolve; });
@@ -199,6 +235,7 @@ function signal() {
 
 export function memberGate(run: DesktopChannel['run']) {
   let left = false;
+  const told: (() => void)[] = [];
   const started = new Set<Promise<unknown>>();
   const gated: DesktopChannel['run'] = (command, input, moment) => {
     if (left) return Promise.resolve({ ok: false, error: 'bridge_offline' });
@@ -215,8 +252,11 @@ export function memberGate(run: DesktopChannel['run']) {
   };
   return {
     run: gated,
+    /** `run` is called when the person leaves, before anything is waited for. */
+    onLeave: (run: () => void) => { told.push(run); },
     leave: async () => {
       left = true;
+      for (const tellNow of told) tellNow();
       await Promise.all([...started]);
     },
   };
@@ -224,14 +264,112 @@ export function memberGate(run: DesktopChannel['run']) {
 
 export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
 
-export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
-  for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const readAt = performance.now();
-    const asked = askedIn(next.value);
-    const saving = signal();
-    const answered = answer(asked, channel, { readAt, saved: saving.give });
-    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
-    // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
-    else await Promise.race([saving.given, answered]);
+/** One line of the App, until it begins or is given up. */
+interface Entry {
+  asked: Asked;
+  readAt: number;
+  key: string | null | undefined;
+  /** A later line takes back what it asks for. Counts only when it lets that line go first. */
+  overtaken: boolean;
+  /** Put aside: it is answered with bridge_offline when this is called. */
+  giveUp?: () => void;
+}
+
+const named = (asked: { input?: unknown }) => (asked.input ?? {}) as { id?: unknown; all?: unknown };
+
+/** What the person pressed last wins, also when what they pressed before is still waiting. */
+function overtakes(later: Asked['request'], earlier: Asked['request']) {
+  if (!later || !earlier) return false;
+  const sameFolder = named(later).id === named(earlier).id;
+  if (later.command === 'folder_revoke') {
+    // A folder that is only being added has no id yet: it may be the one that was meant.
+    return earlier.command === 'folder_add' || (earlier.command === 'folder_update' && (sameFolder || named(later).all === true));
   }
+  return later.command === 'folder_update' && earlier.command === 'folder_update' && sameFolder;
+}
+
+const afterMs = (ms: number, run: () => void) => {
+  const timer = setTimeout(run, ms);
+  return () => { clearTimeout(timer); };
+};
+
+/** Answers the App's lines in their order. A line that has to wait for the tasks in use lets the next ones go first, and
+ *  goes to the end of the line when it may begin: whatever it would have read before may have changed. */
+export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
+  const { waiting } = channel;
+  const now = waiting?.now ?? (() => performance.now());
+  /** Everything that has not begun, in the order of the lines. */
+  const open = new Set<Entry>();
+  const aside = new Set<Promise<void>>();
+  let gone = false;
+  waiting?.onLeave(() => {
+    gone = true;
+    for (const entry of [...open]) entry.giveUp?.();
+  });
+
+  let last = Promise.resolve();
+  const inTurn = (work: () => Promise<void> | void) => { last = last.then(work).catch(() => undefined); };
+
+  // From here on it counts as started: nothing is waited for between the last look at it and this.
+  function begin(entry: Entry) {
+    open.delete(entry);
+    const saving = signal();
+    const answered = answer(entry.asked, channel, { readAt: entry.readAt, saved: saving.give });
+    if (entry.asked.request && isExtensionCommand(entry.asked.request.command)) {
+      void answered.catch(() => undefined);
+      return undefined;
+    }
+    // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
+    return Promise.race([saving.given, answered]);
+  }
+
+  function putAside(entry: Entry, { whenReady, key, after = afterMs }: Waiting) {
+    aside.add(new Promise<void>(resolve => {
+      const giveUp = () => {
+        if (!open.delete(entry)) return;
+        stopClock();
+        tell(entry.asked.id, { ok: false, error: 'bridge_offline' }, channel);
+        resolve();
+      };
+      const stopClock = after(Math.max(entry.readAt + readyWaitMs - now(), 0), giveUp);
+      entry.giveUp = giveUp;
+      void whenReady().then(() => {
+        inTurn(async () => {
+          if (!open.has(entry)) return;
+          if (entry.overtaken || gone || key() !== entry.key || now() - entry.readAt >= readyWaitMs) {
+            giveUp();
+            return;
+          }
+          stopClock();
+          const work = begin(entry);
+          resolve();
+          await work;
+        });
+      });
+    }));
+  }
+
+  async function first(entry: Entry) {
+    const { request: asked } = entry.asked;
+    if (!waiting || !asked || gone || waiting.isReady() || !await waiting.needs(asked.command, asked.input) || waiting.isReady()) {
+      await begin(entry);
+      return;
+    }
+    putAside(entry, waiting);
+    if (entry.overtaken || gone) entry.giveUp?.();
+  }
+
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const entry: Entry = { asked: askedIn(next.value), readAt: now(), key: waiting?.key(), overtaken: false };
+    for (const earlier of open) {
+      if (!overtakes(entry.asked.request, earlier.asked.request)) continue;
+      earlier.overtaken = true;
+      earlier.giveUp?.();
+    }
+    open.add(entry);
+    inTurn(() => first(entry));
+  }
+  await last;
+  await Promise.all(aside);
+  await last;
 }

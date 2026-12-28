@@ -1,0 +1,32 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a command that waits is given up, and nothing is written for them any more
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..6f66da9ce 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -238,7 +238,6 @@ export function memberGate(run: DesktopChannel['run']) {
+   const told: (() => void)[] = [];
+   const started = new Set<Promise<unknown>>();
+   const gated: DesktopChannel['run'] = (command, input, moment) => {
+-    if (left) return Promise.resolve({ ok: false, error: 'bridge_offline' });
+     const saving = signal();
+     const work = run(command, input, {
+       readAt: moment?.readAt ?? performance.now(),
+@@ -326,7 +325,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+   function putAside(entry: Entry, { whenReady, key, after = afterMs }: Waiting) {
+     aside.add(new Promise<void>(resolve => {
+       const giveUp = () => {
+-        if (!open.delete(entry)) return;
++        if (!open.has(entry)) return;
+         stopClock();
+         tell(entry.asked.id, { ok: false, error: 'bridge_offline' }, channel);
+         resolve();
+@@ -336,7 +335,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+       void whenReady().then(() => {
+         inTurn(async () => {
+           if (!open.has(entry)) return;
+-          if (entry.overtaken || gone || key() !== entry.key || now() - entry.readAt >= readyWaitMs) {
++          if (entry.overtaken || key() !== entry.key || now() - entry.readAt >= readyWaitMs) {
+             giveUp();
+             return;
+           }

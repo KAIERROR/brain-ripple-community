@@ -1,5 +1,6 @@
 // What claude.ts tells the list of folder tasks, and when. Unless a test says otherwise, the engine and the SDK are real,
 // and Claude Code is a fake program. A test can hand over a ps of its own.
+import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,6 +14,7 @@ import { FolderUse, type FolderUseOptions } from '../src/folder-use.ts';
 import { folderStore } from '../src/folders.ts';
 import { localScopeOf, projectFolderName, scopePaths, sessionStore, unlimited, type RunLimits } from '../src/local-scope.ts';
 import { readProcesses } from '../src/processes.ts';
+import { UseFiles, useFileActions, type UseFileActions } from '../src/use-files.ts';
 import { alive, claudeThat, newPlace, pidsOf, program, removePlace, until, type FakeClaude, type Place } from './bridge-place.ts';
 import { slowCli } from './slow-cli.ts';
 
@@ -48,12 +50,22 @@ interface Setup {
   /** While the engine asks for the sandbox: just before Claude Code would start. */
   before?: () => void;
   onInstruction?: Input['tools']['onInstruction'];
+  /** With notes on the disk, written like this. */
+  write?: UseFileActions['write'];
 }
+
+/** Writes each note, and does this before the ones that say so. */
+const beforeNote = (says: string, work: () => void): UseFileActions['write'] => async (path, text) => {
+  if (text.includes(says)) work();
+  await useFileActions.write(path, text);
+};
+const diskFull = () => { throw new Error('no space left on the disk'); };
 
 /** One task with `folder`, run by the real engine, and how the same person revokes it. */
 async function start(claude: FakeClaude, setup: Setup = {}) {
   const over = new AbortController();
-  const use = new FolderUse({ stopTasks: () => { over.abort(); }, ...(setup.read && { read: setup.read }) });
+  const use = new FolderUse({ stopTasks: () => { over.abort(); }, ...(setup.read && { read: setup.read }),
+    ...(setup.write && { files: new UseFiles({ boot: randomUUID(), root: roots().dataRoot, actions: { write: setup.write } }) }) });
   const run = folderRunner(() => key, roots(), { home: place.home }, use);
   const { id } = await folderStore({ root: scopePaths({ key }, roots()).root, home: place.home })
     .add({ path: folder, access: 'read_write', max_data_level: 'internal', agents: 'staff_and_personal' });
@@ -181,5 +193,48 @@ describe('a task that was stopped', () => {
     over.abort();
     expect(await decideTool(input, 'Read', read)).toMatchObject({ allow: false });
     expect(await hook()).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+  }, limitMs);
+});
+
+describe('what is about to start is noted on the disk first', () => {
+  const opening = '"state":"opening"';
+
+  it('no Claude Code starts when that fails', async () => {
+    const ask = vi.fn<ClaudeQuery>();
+    const { result } = await start({}, { ask, write: beforeNote(opening, diskFull) });
+    const answer = await result;
+    expect(ask).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+  }, limitMs);
+
+  it('no Claude Code starts when the task was stopped while that was written', async () => {
+    const ask = vi.fn<ClaudeQuery>();
+    const box: { over?: AbortController } = {};
+    const { over, result } = await start({}, { ask, write: beforeNote(opening, () => { box.over?.abort(); }) });
+    box.over = over;
+    await expect(result).rejects.toThrow();
+    expect(ask).not.toHaveBeenCalled();
+  }, limitMs);
+
+  it('a command is not allowed when that fails, and the next one is once it works again', async () => {
+    let times = 0;
+    const { result } = await start({ turn: "const said = await tool('Bash', { command: 'make' }); result(said + ', ' + await tool('Bash', { command: 'make' }));" },
+      { write: beforeNote('"allowed":true', () => {
+        times += 1;
+        if (times === 1) diskFull();
+      }) });
+    expect(await result).toMatchObject({ status: 'succeeded', text: 'deny, allow' });
+  }, limitMs);
+
+  it('a command that is not allowed says why: it could not be noted, or the task was stopped meanwhile', async () => {
+    const over = new AbortController();
+    const bash = (allowed: () => Promise<boolean>) => decideTool({
+      model: '', cwd: place.temp, task, local: { use: { allowed } },
+      tools: { signal: over.signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true) },
+    } as unknown as Input, 'Bash', { command: 'make' });
+    expect(await bash(() => Promise.resolve(true))).toEqual({ allow: true, reason: '' });
+    expect(await bash(() => Promise.resolve(false)))
+      .toEqual({ allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.' });
+    expect(await bash(() => { over.abort(); return Promise.resolve(true); })).toEqual({ allow: false, reason: 'This task was stopped.' });
   }, limitMs);
 });

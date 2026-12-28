@@ -1,12 +1,13 @@
 # test: apps/bridge/test/folder-stop.test.ts
 # expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index c9e22dba1..baca81f2f 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -155,7 +155,7 @@
- let localKeyNow: string | null | undefined;
+@@ -158,7 +158,7 @@ let localKeyNow: string | null | undefined;
+ let hasLeft = false;
  // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
- const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
+ const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); }, files: new UseFiles({ boot: await bootId() }) });
 -const runFolder = folderRunner(() => localKeyNow, {}, {}, folderUse);
 +const runFolder = folderRunner(() => localKeyNow, {}, {});
  const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)

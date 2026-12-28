@@ -1,0 +1,23 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: never share a name with those of a task from before
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..16f9c4b7b 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -136,6 +136,7 @@ export class FolderUse {
+   private readonly records = new Set<TakenAway>();
+   /** Goes up with every change that is marked `narrower`, in the same step in which the list is asked again. */
+   private version = 0;
++  private numbered = 0;
+   private looking = false;
+   private ending = false;
+   /** This Bridge, as ps shows it. */
+@@ -290,7 +291,7 @@ export class FolderUse {
+     const usable = folders.filter(folder => usableBy(folder, task.agent));
+     if (usable.length === 0) return undefined;
+     return this.newHeld(scopeId(task.key), {
+-      id: newUseId(), taskId: task.taskId, agent: task.agent, mine: true, theirs: false, returned: false,
++      id: 'use_' + String(this.numbered += 1).padStart(16, '0'), taskId: task.taskId, agent: task.agent, mine: true, theirs: false, returned: false,
+       folders: usable.map(folder => ({ id: folder.id, path: folder.path, name: folder.name, writable: writableBy(folder, task.agent) })),
+     });
+   }

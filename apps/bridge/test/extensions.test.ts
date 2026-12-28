@@ -686,7 +686,9 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toContain('void extensions?.retryKeys()');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
   expect(cli).toMatch(/localKeyNow !== before\) void extensions\?\.tidy\(localKeyNow\)/);
-  expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetScope\(key\)\)/);
+  expect(cli).toContain('await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetScope });');
+  const leaving = await readFile(new URL('../src/leaving.ts', import.meta.url), 'utf8');
+  expect(leaving).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*await \(extensions \? extensions\.forget\(key, forgetFiles\) : forgetFiles\(\)\);/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
 });

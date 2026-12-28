@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is noted before the list is saved, and no longer when the task has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..339aa8beb 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -360,7 +360,6 @@ export class FolderUse {
+         await this.lookAgain(this.using(scope, change));
+         const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
+         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !held.stopping))) throw new FolderFailure('in_use');
+-        prepared = this.taken(scope, change, []);
+       },
+       failed: () => { for (const record of prepared) this.options.files?.removeStopping(scope, record.file); },
+       saving: this.options.saving,

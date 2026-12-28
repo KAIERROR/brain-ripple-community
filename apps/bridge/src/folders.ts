@@ -190,6 +190,8 @@ export interface FolderChange {
 export interface FolderHooks {
   /** Throws to refuse the change: nothing is saved then. */
   check?: (change: FolderChange) => Promise<void>;
+  /** The save did not work: the list is as it was. */
+  failed?: () => void;
   /** For tests only: while the list is being saved. */
   saving?: (() => Promise<void>) | undefined;
   /** As soon as the save is done. */
@@ -222,7 +224,12 @@ export function folderStore(options: FolderStoreOptions) {
   async function change(what: Partial<FolderChange> & { saved: Stored[] }, hooks: FolderHooks) {
     const whole: FolderChange = { targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...what };
     await hooks.check?.(whole);
-    await save(what.saved, hooks.saving);
+    try {
+      await save(what.saved, hooks.saving);
+    } catch (problem) {
+      hooks.failed?.();
+      throw problem;
+    }
     hooks.saved?.(whole);
   }
   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({

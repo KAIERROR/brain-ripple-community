@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: a task of the key before, when the folder is made staff only: it is listed as that
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..5920a72a3 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -177,7 +177,7 @@
-   }
- 
-   private remember(key: string, change: FolderChange) {
--    if (!change.narrower) return;
-+    if (!change.revoked && !change.read_only) return;
+@@ -417,7 +417,7 @@ export class FolderUse {
+    *  the same change that are there already; a run may have come or ended since. */
+   private taken(scope: string, change: FolderChange, prepared: readonly TakenAway[]) {
+     const taken: TakenAway[] = [];
+-    if (!change.narrower) return taken;
++    if (!change.revoked && !change.read_only) return taken;
      for (const target of change.targets) {
-       const held = new Set([...this.list].filter(each => this.meets(each, key, target, change)));
-       if (held.size === 0) continue;
+       const held = new Set([...this.list].filter(each => this.meets(each, scope, target, change)));
+       const before = prepared.find(record => record.id === target.id);

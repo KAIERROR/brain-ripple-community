@@ -1,0 +1,19 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: Brain Ripple did not end as it should, revoked: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, staff only: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, read only: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, a folder around it: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, authorized again: it says that and asks for a restart, and never that it goes on asking
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+index df373b5db..b3a2efcd1 100644
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -50,7 +50,7 @@ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
+   const using = `可能還在${use}${item.authorized_again ? `「${item.name}」` : '這個資料夾'}。`;
+   const inner = item.inner_granted ? innerFolderText : '';
+   // Nothing is left that could be asked to stop, so this never says that somebody goes on asking.
+-  if (item.not_ended_cleanly) {
++  if (item.not_ended_cleanly && !item.restart_needed) {
+     return (item.authorized_again ? '' : changed) + 'Brain Ripple 上次沒有正常結束，沒辦法確認之前'
+       + `${item.authorized_again ? `使用「${item.name}」` : ''}的工作都停了。請把這台 Mac 重新開機。${inner}`;
+   }

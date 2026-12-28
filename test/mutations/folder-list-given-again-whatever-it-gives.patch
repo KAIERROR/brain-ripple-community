@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: it is given again only when it gives what was taken away
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..268628197 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -235,7 +235,7 @@
+@@ -524,7 +524,7 @@ export class FolderUse {
        const since = all.flatMap(each => each.since ?? []).sort().at(0);
        const now = saved.find(folder => folder.path === path);
        const outer = saved.filter(folder => folder.path !== path && inside(folder.path, path)).sort((a, b) => b.path.length - a.path.length).at(0);
 -      const again = now !== undefined && (change === 'revoked' || (change === 'staff_only' ? now.agents !== 'staff' : now.access === 'read_write'));
 +      const again = now !== undefined && (change === 'revoked' || change !== 'revoked');
-       return {
-         id: newest?.id ?? '', name: newest?.name ?? '', change,
-         ...(change === 'revoked' && outer && { outer_name: outer.name }),
+       const holders = all.flatMap(each => [...each.held]);
+       const unknown = holders.filter(held => held.lost || (!held.theirs && held.returned && held.claudes.some(claude => claude.unsure)));
+       const missing = all.some(each => each.missing.length > 0);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a mark that cannot be read counts as one
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..c98be5bf9 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -190,7 +190,7 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+     }
+   }
+   const marks = yield { list: join(root, 'left') };
+-  if (!('found' in marks)) all.left = !marks.missing;
++  if (!('found' in marks)) all.left = false;
+   else for (const name of marks.found) {
+     const [ours, ofBoot] = markName.exec(name) ?? [];
+     if (ours === undefined || boot === undefined) continue;

@@ -1,0 +1,40 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: reads the list only then, and brings back nothing that was taken away meanwhile
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index a3e72bcba..88750ceb6 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -198,6 +198,7 @@ export interface FolderHooks {
+   saved?: (change: FolderChange) => void;
+ }
+ 
++const seen = new Map<string, Stored[]>();
+ /** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). */
+ export function folderStore(options: FolderStoreOptions) {
+   const file = join(options.root, 'folders.json');
+@@ -212,7 +213,9 @@ export function folderStore(options: FolderStoreOptions) {
+       throw problem;
+     }
+     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
+-    return fileSchema.parse(JSON.parse(text)).folders;
++    const { folders } = fileSchema.parse(JSON.parse(text));
++    if (!seen.has(file)) seen.set(file, structuredClone(folders));
++    return folders;
+   }
+   async function save(folders: Stored[], saving?: FolderHooks['saving']) {
+     await mkdir(options.root, { recursive: true, mode: 0o700 });
+@@ -256,12 +259,13 @@ export function folderStore(options: FolderStoreOptions) {
+       };
+       // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+       await change({ saved: [...folders, folder], ids: [folder.id], narrower: true }, hooks);
++      seen.delete(file);
+       return view(folder);
+     },
+     async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
+       const parsed = folderUpdate.safeParse(input);
+       if (!parsed.success) throw new FolderFailure('invalid');
+-      const folders = await load();
++      const folders = structuredClone(seen.get(file) ?? await load());
+       const index = folders.findIndex(folder => folder.id === parsed.data.id);
+       const current = folders[index];
+       if (!current) throw new FolderFailure('not_found');

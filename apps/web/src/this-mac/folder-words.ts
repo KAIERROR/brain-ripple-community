@@ -45,9 +45,15 @@ export const changedText = (change: Change, asked: number, { outer, inner }: { o
 export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
   const { late, use } = words[item.change];
   const since = item.since === undefined ? item.seenAt : Date.parse(item.since);
-  const first = item.authorized_again ? '' : `${item.outer_name === undefined ? `「${item.name}」${late}` : outerText(item.outer_name)}但`;
+  const changed = item.outer_name === undefined ? `「${item.name}」${late}` : outerText(item.outer_name);
+  const first = item.authorized_again ? '' : changed + '但';
   const using = `可能還在${use}${item.authorized_again ? `「${item.name}」` : '這個資料夾'}。`;
   const inner = item.inner_granted ? innerFolderText : '';
+  // Nothing is left that could be asked to stop, so this never says that somebody goes on asking.
+  if (item.not_ended_cleanly) {
+    return (item.authorized_again ? '' : changed) + 'Brain Ripple 上次沒有正常結束，沒辦法確認之前'
+      + `${item.authorized_again ? `使用「${item.name}」` : ''}的工作都停了。請把這台 Mac 重新開機。${inner}`;
+  }
   // Other tasks that use the folder may still be asked to stop. The page cannot tell, so this text does not say whether they are.
   if (item.restart_needed) return `${first}無法確認之前的工作是否停下來了，${using}${restartNowText}${inner}`;
   return `${first}${item.authorized_again ? '之前的工作還沒停下來' : '還有工作沒有停下來'}，現在${using}這一頁開著時會自己重新檢查。`

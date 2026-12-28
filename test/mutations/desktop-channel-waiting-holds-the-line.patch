@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: goes first when it takes a folder away
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..734bc1516 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -357,6 +357,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+     }
+     putAside(entry, waiting);
+     if (entry.overtaken || gone) entry.giveUp?.();
++    await waiting.whenReady();
+   }
+ 
+   for (let next = await lines.next(); !next.done; next = await lines.next()) {

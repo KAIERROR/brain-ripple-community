@@ -16,7 +16,8 @@ import { FolderUse } from './folder-use.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { helperLink } from './helper-link.ts';
-import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
+import { leaveWorkspace, mayRunHere } from './leaving.ts';
+import { channelLines, folderRunner, folderWaiting, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, forgetScope, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { noteProcessesReadable } from './ps-check.ts';
@@ -26,6 +27,7 @@ import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.
 import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
+import { bootId, UseFiles } from './use-files.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
 
@@ -153,8 +155,9 @@ const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? s
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
 let localKeyNow: string | null | undefined;
+let hasLeft = false;
 // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
-const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
+const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); }, files: new UseFiles({ boot: await bootId() }) });
 const runFolder = folderRunner(() => localKeyNow, {}, {}, folderUse);
 const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
   : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
@@ -168,6 +171,7 @@ const bridge = startBridge({
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
     use: folderUse,
+    mayRun: key => mayRunHere(key, localKeyNow, hasLeft),
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
@@ -198,11 +202,9 @@ const bridge = startBridge({
   } }),
   beforeEnd: (left, limitMs) => folderUse.end(left, limitMs),
   onNotMember: async key => {
-    // A command that already started may still write in the folder: it ends first, then everything is deleted.
-    // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.
-    await Promise.all([extensions?.stop(), commands.leave()]);
+    hasLeft = true;
     try {
-      await (extensions ? extensions.forget(key, () => forgetScope(key)) : forgetScope(key));
+      await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetScope });
     } catch (problem) {
       forgot.kept = problem instanceof ForgetIncomplete ? [...problem.kept] : ['（位置不明）'];
       throw problem;
@@ -217,6 +219,7 @@ if (stdin?.channel && stdinLines) {
     write: line => { process.stdout.write(line); },
     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },
+    waiting: folderWaiting(folderUse, () => localKeyNow, commands.onLeave),
   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
 }
 const knowledge = new AbortController();

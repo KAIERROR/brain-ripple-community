@@ -1,17 +1,18 @@
 # test: apps/bridge/test/desktop-channel.test.ts
 # expect-red: passes the three extension commands on, and no folder command waits while a server is opened
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..155af291e 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -230,8 +230,6 @@
-     const asked = askedIn(next.value);
+@@ -315,11 +315,6 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+     open.delete(entry);
      const saving = signal();
-     const answered = answer(asked, channel, { readAt, saved: saving.give });
--    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
+     const answered = answer(entry.asked, channel, { readAt: entry.readAt, saved: saving.give });
+-    if (entry.asked.request && isExtensionCommand(entry.asked.request.command)) {
+-      void answered.catch(() => undefined);
+-      return undefined;
+-    }
 -    // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
--    else await Promise.race([saving.given, answered]);
--  }
--}
-+    await Promise.race([saving.given, answered]);
-+  }
-+}
+     return Promise.race([saving.given, answered]);
+   }
+ 

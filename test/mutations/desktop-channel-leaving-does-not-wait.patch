@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a command that waited and has begun is saved first, and deleted with the rest
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..04d135ccc 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -246,7 +246,6 @@ export function memberGate(run: DesktopChannel['run']) {
+     });
+     // Once it is saved, nothing of the command writes in the folder; ending the tasks is the Bridge's own business.
+     const settled = Promise.race([saving.given, work.then(() => undefined, () => undefined)]);
+-    started.add(settled);
+     void settled.then(() => started.delete(settled));
+     return work;
+   };

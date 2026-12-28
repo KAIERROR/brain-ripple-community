@@ -81,6 +81,21 @@ describe('a task that has not stopped', () => {
     }
   });
 
+  test.each([
+    ['revoked', 'revoked', {}, '「報告」已經撤銷，新的工作不能再用。', ''],
+    ['staff only', 'staff_only', {}, '「報告」已經改成只給幕僚，個人 Agent 的新工作不能再用。', ''],
+    ['read only', 'read_only', {}, '「報告」已經改成唯讀，新的工作不能再寫入。', ''],
+    ['a folder around it', 'revoked', { outer_name: '專案' }, '這個資料夾的單獨設定已經拿掉。它在「專案」裡面，會照「專案」的設定使用。', ''],
+    ['authorized again', 'revoked', { outer_name: '專案', authorized_again: true }, '', '使用「報告」'],
+  ] as const)('Brain Ripple did not end as it should, %s: it says that and asks for a restart, and never that it goes on asking', (_when, change, more, first, use) => {
+    const text = `${first}Brain Ripple 上次沒有正常結束，沒辦法確認之前${use}的工作都停了。請把這台 Mac 重新開機。`;
+    for (const seconds of [5, 90]) {
+      const how = { change, ...more, restart_needed: true, not_ended_cleanly: true, since: ago(seconds) };
+      expect(stopping(how)).toBe(text);
+      expect(stopping({ ...how, inner_granted: true })).toBe(text + innerFolderText);
+    }
+  });
+
   test('a folder inside it is authorized on its own: it says so for every change, also when the task is not seen any more', () => {
     for (const change of changes) {
       expect(stopping({ change, inner_granted: true })).toContain(innerFolderText);

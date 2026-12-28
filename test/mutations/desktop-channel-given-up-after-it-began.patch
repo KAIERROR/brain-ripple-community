@@ -1,0 +1,23 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: is not given up any more once it has begun
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..8c6979647 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -326,7 +326,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+   function putAside(entry: Entry, { whenReady, key, after = afterMs }: Waiting) {
+     aside.add(new Promise<void>(resolve => {
+       const giveUp = () => {
+-        if (!open.delete(entry)) return;
++        open.delete(entry);
+         stopClock();
+         tell(entry.asked.id, { ok: false, error: 'bridge_offline' }, channel);
+         resolve();
+@@ -340,7 +340,6 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
+             giveUp();
+             return;
+           }
+-          stopClock();
+           const work = begin(entry);
+           resolve();
+           await work;

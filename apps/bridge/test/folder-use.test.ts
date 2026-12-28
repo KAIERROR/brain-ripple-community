@@ -6,84 +6,18 @@ import { basename, join } from 'node:path';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { StartedClaude } from '../src/claude-process.ts';
 import { decideTool } from '../src/claude.ts';
 import { folderCommand } from '../src/desktop-folders.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import { FolderUse, stopWaitMs, type FolderRun } from '../src/folder-use.ts';
 import { folderLog, folderStore, type AgentKind, type StoredFolder } from '../src/folders.ts';
-import type { ProcessRow, ProcessesRead } from '../src/processes.ts';
+import { bridgeGroup, Claude, World } from './folder-world.ts';
 
 const user = process.getuid?.() ?? 0;
-// No real program has numbers this high.
-const bridgeGroup = 4_500_000;
 /** For an answer that has to be that something still runs: long enough for the first looks when ps is quick. */
 const soonMs = 400;
 /** Longer than it takes from the request to end until a program is made to. */
 const patientMs = 4000;
-
-/** What ps shows, and what was sent. */
-class World {
-  readonly rows = new Map<number, ProcessRow>();
-  readonly sent: string[] = [];
-  ps: 'reads' | 'fails' | 'too slow' | 'cut off' = 'reads';
-  /** What it takes to end a program; undefined: nothing does. */
-  endsAt: 'SIGTERM' | 'SIGKILL' | undefined = 'SIGTERM';
-  private next = 5_000_000;
-
-  constructor() {
-    this.rows.set(process.pid, { pid: process.pid, ppid: 1, pgid: bridgeGroup, uid: user, started: 'the Bridge' });
-  }
-
-  /** In a group of its own unless `pgid` says otherwise. */
-  start(ppid: number, more: { pid?: number; pgid?: number; uid?: number } = {}) {
-    const started = 'start ' + String(this.next += 1);
-    const pid = more.pid ?? this.next;
-    this.rows.set(pid, { pid, ppid, pgid: more.pgid ?? pid, uid: more.uid ?? user, started });
-    return pid;
-  }
-
-  end(pid: number) {
-    this.rows.delete(pid);
-    for (const row of this.rows.values()) if (row.ppid === pid) this.rows.set(row.pid, { ...row, ppid: 1 });
-  }
-
-  readonly read = async (): Promise<ProcessesRead> => {
-    await Promise.resolve();
-    if (this.ps === 'too slow') await new Promise(resolve => setTimeout(resolve, 1000));
-    if (this.ps === 'fails' || this.ps === 'too slow') throw new Error('ps failed');
-    return { rows: new Map(this.rows), whole: this.ps !== 'cut off' };
-  };
-
-  readonly send = (target: number, signal: NodeJS.Signals) => {
-    this.sent.push(String(target) + ' ' + signal);
-    if (this.endsAt === undefined || (this.endsAt === 'SIGKILL' && signal !== 'SIGKILL')) return;
-    for (const row of [...this.rows.values()]) if (target < 0 ? row.pgid === -target : row.pid === target) this.end(row.pid);
-  };
-}
-
-class Claude implements StartedClaude {
-  readonly pid: number;
-  readonly got: string[] = [];
-  endsAt: World['endsAt'] = 'SIGTERM';
-  private over = false;
-  private readonly told: (() => void)[] = [];
-
-  constructor() { this.pid = world.start(process.pid, { pgid: bridgeGroup }); }
-  readonly gone = () => this.over;
-  readonly onGone = (told: () => void) => { if (this.over) told(); else this.told.push(told); };
-  readonly kill = (signal: NodeJS.Signals) => {
-    this.got.push(signal);
-    if (this.endsAt === 'SIGTERM' || this.endsAt === signal) this.end();
-  };
-
-  end() {
-    if (this.over) return;
-    this.over = true;
-    world.end(this.pid);
-    for (const told of this.told) told();
-  }
-}
 
 interface Work { folders: StoredFolder[]; run: FolderRun; claude: Claude; finish: () => void }
 
@@ -119,7 +53,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const claude of claudes) claude.end();
   world.ps = 'reads';
-  for (const pid of [...world.rows.keys()]) if (pid !== process.pid) world.end(pid);
+  world.endAll();
   await rm(home, { recursive: true, force: true });
 });
 
@@ -152,7 +86,7 @@ async function work(who: Person, name: string, { agent = 'staff', stays = false 
   const id = 'tsk_' + name;
   const { folders, run } = await use.start({ taskId: id, agent, key: who.key }, who.store.load);
   if (!run) throw new Error('no folders');
-  const claude = new Claude();
+  const claude = new Claude(world);
   claudes.push(claude);
   if (stays) claude.endsAt = undefined;
   run.started(claude);
@@ -172,7 +106,7 @@ async function work(who: Person, name: string, { agent = 'staff', stays = false 
 /** A task that ended as it should, and what it left behind when Claude Code was gone. */
 async function finished(who: Person, name: string, start: (claude: number) => void) {
   const task = await work(who, name);
-  task.run.allowed();
+  await task.run.allowed();
   start(task.claude.pid);
   await task.run.look();
   task.claude.end();
@@ -460,7 +394,7 @@ describe('what a Claude Code left behind', () => {
     for (const ps of ['fails', 'too slow'] as const) {
       const id = await me.add(app);
       const { run } = await work(me, ps);
-      run.allowed();
+      await run.allowed();
       await run.look();
       world.ps = ps;
       expect(await me.ask('folder_revoke', { id, confirm: true }, soonMs)).toEqual(stillStopping);
@@ -483,9 +417,9 @@ describe('what a Claude Code left behind', () => {
     const me = person();
     const id = await me.add(app);
     const { run, claude, finish } = await work(me, 'one');
-    run.allowed();
+    await run.allowed();
     await run.look();
-    run.allowed();
+    await run.allowed();
     claude.end();
     finish();
     expect(await me.ask('folder_revoke', { id, confirm: true }, soonMs)).toEqual(stillStopping);
@@ -585,7 +519,7 @@ describe('a group that a program of Claude Code leads', () => {
     const me = person();
     const id = await me.add(app);
     const { run, claude, finish } = await work(me, 'one');
-    run.allowed();
+    await run.allowed();
     const leader = world.start(claude.pid);
     const other = world.start(1, { pgid: leader });
     await run.look();
@@ -848,7 +782,7 @@ describe('the Bridge itself ends', () => {
     await me.add(other);
     const mine = (await me.store.load()).filter(folder => folder.path === other);
     const { run } = await use.start({ taskId: 'tsk_two', agent: 'staff', key: me.key }, () => Promise.resolve(mine));
-    const claude = new Claude();
+    const claude = new Claude(world);
     claudes.push(claude);
     run?.started(claude);
     const left = world.start(claude.pid);

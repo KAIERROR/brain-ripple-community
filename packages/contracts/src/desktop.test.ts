@@ -39,7 +39,7 @@ describe('desktop settings contract', () => {
     const list = desktopCommands.folders_list.output;
     expect(list.parse({ items: [] })).toEqual({ items: [] });
     const one = { id: 'fld_abcd', name: '報告', change: 'revoked' };
-    const all = { ...one, outer_name: '專案', inner_granted: true, since: at, restart_needed: true, authorized_again: true };
+    const all = { ...one, outer_name: '專案', inner_granted: true, since: at, restart_needed: true, not_ended_cleanly: true, authorized_again: true };
     expect(list.parse({ items: [], stopping: [one, all] }).stopping).toEqual([one, all]);
     expect(list.safeParse({ items: [], stopping: [{ id: 'fld_abcd', name: '報告' }] }).success).toBe(false);
     // Where the folder is stays out of it.
