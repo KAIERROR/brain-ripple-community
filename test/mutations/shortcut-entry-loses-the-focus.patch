@@ -1,0 +1,14 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: the account menu has 「快捷鍵」 above 「登出」; it closes the menu and leaves the focus on the avatar
+diff --git a/apps/web/src/nav/rail.tsx b/apps/web/src/nav/rail.tsx
+index 95e667ee5..8e66f7b5e 100644
+--- a/apps/web/src/nav/rail.tsx
++++ b/apps/web/src/nav/rail.tsx
+@@ -117,7 +117,6 @@ export function Rail({
+               <strong>{userName}</strong>
+               {/* The menu closes, so the avatar takes the focus: closing the list gives it back there. */}
+               <button type="button" className="shortcut-entry" onClick={() => {
+-                avatar.current?.focus();
+                 setAccount(false);
+                 onShortcuts();
+               }}>快捷鍵</button>

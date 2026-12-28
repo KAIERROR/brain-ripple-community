@@ -620,7 +620,8 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
   const fill = fillRows(approval);
   return (
     <InlineDecision kind="approval" card={approval} title={fill ? fillTitle : approval.action}
-      caption={fillNotice(approval) ?? '這是 A3 對外動作，每次都要你核准。'}
+      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx).
+      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
       detail={approval.detail} rows={fill ?? undefined}
       expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
       cannotReason={approvalNotice(approval, me) ?? undefined}
@@ -631,8 +632,8 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
           ? [] : [{ value: 'keep_draft' as const, label: '保留草稿', description: '工作暫停、內容留著，之後可再送核准或取消' }]),
         { value: 'reject', label: '拒絕', description: '不做這個動作，工作取消' },
       ]}
-      onDecide={async (decision, proof) => {
-        const result = await dm.decideApproval(approval.id, decision, proof);
+      onDecide={async (decision, proof, scope) => {
+        const result = await dm.decideApproval(approval.id, decision, proof, scope);
         onDecided(result);
         agents.settle(result);
       }} />

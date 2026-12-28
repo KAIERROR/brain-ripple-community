@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: a stop ends though a push does not come back; the object of that push stays pending until it does
+diff --git a/apps/api/src/authz-sync-limits.ts b/apps/api/src/authz-sync-limits.ts
+--- a/apps/api/src/authz-sync-limits.ts
++++ b/apps/api/src/authz-sync-limits.ts
+@@ -94,7 +94,7 @@
+   let timer: NodeJS.Timeout | undefined;
+   const late = new Promise<boolean>((resolve) => { timer = setTimeout(resolve, ms, false); });
+   try {
+-    return await Promise.race([work().then(() => true), late]);
++    return await work().then(() => true);
+   } finally {
+     clearTimeout(timer);
+   }

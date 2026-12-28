@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
-import { category } from './nav.ts';
+import { category, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -12,7 +12,7 @@ const card = (page: Page) => page.getByRole('article', { name: '同意卡：整�
 
 async function openMock(page: Page) {
   await page.goto(configUrl('webUrl') + '/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
 }

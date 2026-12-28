@@ -1,0 +1,15 @@
+# test: apps/web/src/audit/audit-page.test.tsx
+# expect-red: the line above the list never calls an unfinished search finished
+diff --git a/apps/web/src/audit/audit-page.tsx b/apps/web/src/audit/audit-page.tsx
+index 09fab4010..f292a65d7 100644
+--- a/apps/web/src/audit/audit-page.tsx
++++ b/apps/web/src/audit/audit-page.tsx
+@@ -18,7 +18,7 @@ import type { AuditList } from './use-audit-records.ts';
+ /** What the list holds, in one line that is also read out when it changes. */
+ export function listWords({ loading, problem, more, stopped }: AuditList, count: number, filtered: boolean): string {
+   if (loading) return '正在讀稽核紀錄…';
+-  if (count > 0) return countWords(count, more || stopped, stopped);
++  if (count > 0) return countWords(count, false, stopped);
+   if (more) return '查到這裡還沒有符合的紀錄，可以繼續往前查。';
+   if (stopped) return '這段時間太長，沒有查完。請縮小時間範圍再查一次。';
+   if (problem !== undefined) return '';

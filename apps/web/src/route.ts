@@ -8,6 +8,7 @@ export type Route =
   | { view: 'people'; tab?: 'advanced' }
   | { view: 'decisions' | 'skills' | 'schedules' | 'tables' }
   | { view: 'graph' }
+  | { view: 'audit' }
   | { view: 'work-items'; list?: WorkList }
   | { view: 'decision'; id: string }
   | { view: 'work-removal'; target: 'output' | 'attachment'; id: string }
@@ -22,7 +23,7 @@ export type Route =
   | { view: 'new-org-unit'; kind: 'department' | 'project' };
 
 const simple = new Set([
-  'home', 'staff', 'new-channel', 'browse', 'new-dm', 'settings', 'invites', 'kb', 'decisions', 'skills', 'schedules', 'graph',
+  'home', 'staff', 'new-channel', 'browse', 'new-dm', 'settings', 'invites', 'kb', 'decisions', 'skills', 'schedules', 'graph', 'audit',
   'org-units', 'tables',
 ]);
 

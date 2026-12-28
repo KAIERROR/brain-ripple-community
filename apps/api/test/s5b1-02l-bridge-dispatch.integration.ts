@@ -15,6 +15,7 @@ import { openDb, withSession } from '../src/db.ts';
 import { notificationSentence } from '../src/notifications.ts';
 import { bridgeTokenHash } from '../src/orchestration-routes.ts';
 import { TestAuthzSync } from './fga-test.ts';
+import { clearOfTheHour } from './hour-edge.ts';
 
 const url = process.env.DATABASE_URL;
 const adminUrl = process.env.DATABASE_ADMIN_TEST_URL;
@@ -22,8 +23,43 @@ if (!url || !adminUrl) throw new Error('Set the local migrated fixture database 
 const db = openDb(url);
 const admin = openDb(adminUrl);
 const fgaUrl = process.env.OPENFGA_TEST_URL;
-const sync = new TestAuthzSync(db, fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz(),
-  () => undefined);
+// A flush only answers whether everything arrived, so a red fixture did not say why it had not. Each workspace's last error
+// from the permission service is kept for that message; the caller still gets every error, as before.
+const lastFailure = new Map<string, unknown>();
+function noted<T extends object>(inner: T): T {
+  return new Proxy(inner, {
+    get: (target, name) => {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== 'function') return value;
+      return async (tenantId: string, ...rest: unknown[]) => {
+        try {
+          return await (Reflect.apply(value, target, [tenantId, ...rest]) as Promise<unknown>);
+        } catch (error) {
+          lastFailure.set(tenantId, error);
+          throw error;
+        }
+      };
+    },
+  });
+}
+const sync = new TestAuthzSync(db,
+  noted(fgaUrl ? openFgaAuthz({ apiUrl: fgaUrl, apiToken: process.env.OPENFGA_TEST_TOKEN }) : memoryAuthz()), () => undefined);
+
+/** Only plain words, short numbers and codes like ECONNRESET: the text can also hold an address, an id or what was sent. */
+const plainWords = (text: string) => text.split(/\s+/)
+  .map((word) => /^(?:[A-Za-z]{1,30}[:,.]?|\d{1,6}|E[A-Z_]{2,30})$/.test(word) ? word : '...').join(' ').slice(0, 200);
+
+/** An error and what caused it, each with its name, HTTP status, code and the plain words of its message. */
+function describeError(error: unknown) {
+  const layers: string[] = [];
+  for (let layer = error; layer instanceof Error && layers.length < 4; layer = layer.cause) {
+    const status = 'statusCode' in layer && typeof layer.statusCode === 'number' ? ' HTTP ' + String(layer.statusCode) : '';
+    const codes = ['code' in layer ? layer.code : undefined, 'apiErrorCode' in layer ? layer.apiErrorCode : undefined]
+      .flatMap((code) => typeof code === 'string' && /^[A-Za-z_]{1,60}$/.test(code) ? [' ' + code] : []).join('');
+    layers.push(layer.name + status + codes + ': ' + plainWords(layer.message));
+  }
+  return layers.join(' < ') || 'something that is not an Error';
+}
 const pepper = 'test-pepper-' + randomUUID();
 const tenantOf = new Map<string, string>();
 const app = createApp(db, (request) => {
@@ -65,7 +101,12 @@ async function fixture(names: string[], tiers: Record<string, Tier> = {}) {
   });
   const push = async (object: { type: 'tenant' | 'agent'; id: string }) => {
     await sync.markPendingCommitted(tenantId, object);
-    assert.equal(await sync.flush(tenantId, [object]), true);
+    lastFailure.delete(tenantId);
+    const started = performance.now();
+    const arrived = await sync.flush(tenantId, [object]);
+    const took = String(Math.round(performance.now() - started));
+    assert.equal(arrived, true, 'The push of the ' + object.type + ' was not confirmed after ' + took + ' ms: '
+      + (lastFailure.has(tenantId) ? describeError(lastFailure.get(tenantId)) : 'not an error from the permission service'));
   };
   await push({ type: 'tenant', id: tenantId });
   const tier = async (name: string, to: Tier) => {
@@ -366,6 +407,7 @@ void test('an outer or guest asker still opens a card from a task without a work
 });
 
 void test('over an automatic cap the card waits for the asker', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const agent = await f.agent('boss');
   const task = await f.task(agent, 'boss');
@@ -376,6 +418,7 @@ void test('over an automatic cap the card waits for the asker', async () => {
 });
 
 void test('until the asker confirms, the work is theirs; confirming hands it to the executor', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer', 'other']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const theirs = await f.agent('other');
@@ -394,6 +437,7 @@ void test('until the asker confirms, the work is theirs; confirming hands it to 
 });
 
 void test('an Agent cannot pile up dispatches for the asker to confirm', async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'doer']);
   const task = await f.task(await f.agent('boss'), 'boss');
   const batch = (count: number) => f.send('boss', task, ...Array.from({ length: count }, () => request(user(f.ids.doer))));
@@ -801,6 +845,7 @@ const stopsWithTask: [string, (f: Company, task: string) => Promise<void>][] = [
 ];
 /** boss's Agent sends doer all the hour allows and one more, which waits for boss. */
 const fullHour = async () => {
+  await clearOfTheHour();
   const f = await fixture(['boss', 'chief', 'doer', 'other'], { boss: 'core', chief: 'core' });
   const task = await f.task(await f.agent('boss'), 'boss');
   const results = await f.send('boss', task, ...Array.from({ length: dispatchAutoCaps.perHour + 1 }, () => request(user(f.ids.doer))));

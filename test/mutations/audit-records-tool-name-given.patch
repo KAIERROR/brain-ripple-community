@@ -1,0 +1,15 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: gives only the keys named for the action
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 309d50937..7d742b301 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -76,7 +76,7 @@ export const auditVisibility = {
+   'computer_use.grant_made': always('grant', 'approval_id'),
+   'computer_use.grant_ended': always('grant', 'end_reason'),
+   'computer_use.step_voided': always('approval', 'task_id'),
+-  'mcp.call_voided': always('approval', 'task_id'),
++  'mcp.call_voided': always('approval', 'task_id', 'tool'),
+   'mcp.call_allowed': always('task'),
+   'mcp.grant_made': always('grant'),
+   'mcp.call_allowed_by_mark': always('task', 'via'),

@@ -75,3 +75,7 @@ test('while the Agent works, 停止 is in sight without opening a menu and takes
   expect(done).not.toContain('>停止</button>');
   expect(done).toContain('aria-label="送出"');
 });
+
+test('the levels menu says an outside action shows an approval card, and that a tool or App allowed before may not ask again', () => {
+  expect(open()).toContain('A3 對外動作會跳核准卡；你先前允許過的工具或 App，可能不再問。');
+});

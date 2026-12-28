@@ -60,6 +60,12 @@ test('where the text goes and who pays is in the card, before the button that pi
   expect(html).not.toMatch(/<(input|textarea|form|select)/);
 });
 
+test('the line under the steps says an outside action is asked about first, and what may not be asked again', () => {
+  const html = card([{ step: 'ai', state: 'open' }, { step: 'invite', state: 'open' }]);
+  expect(html).toContain('對外動作會先問你；你先前允許過的工具或 App，可能不再問。要停，按工作卡上的「停止」。');
+  expect(html).not.toContain('不能復原');
+});
+
 test('with every step done or skipped, one closing line is left', () => {
   const html = card([{ step: 'ai', state: 'done' }, { step: 'invite', state: 'skipped' }], connected);
   expect(html).toContain('好了。要做什麼直接跟我說。要停，按工作卡上的「停止」。');

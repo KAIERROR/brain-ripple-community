@@ -21,6 +21,14 @@ export function isLocalOrCi(env: NodeJS.ProcessEnv) {
   }
 }
 
+/** Where the company's shared folder is read from: nowhere, or an in-memory one. Any other word stops the server. */
+export function companyDriveSetting(env: NodeJS.ProcessEnv): 'none' | 'fixture' {
+  const word = (env.COMPANY_DRIVE ?? '').trim().toLowerCase();
+  if (word === '' || word === 'none') return 'none';
+  if (word === 'fixture') return 'fixture';
+  throw new Error('COMPANY_DRIVE must be none or fixture');
+}
+
 function databasePassword(url: string | undefined) {
   if (!url) return undefined;
   try {
@@ -32,8 +40,10 @@ function databasePassword(url: string | undefined) {
 
 /** What stops this process from starting here; empty when nothing does (or when local or CI). */
 export function deploymentProblems(env: NodeJS.ProcessEnv): string[] {
+  const companyDrive = companyDriveSetting(env);
   if (isLocalOrCi(env)) return [];
   const problems: string[] = [];
+  if (companyDrive === 'fixture') problems.push('COMPANY_DRIVE=fixture runs only locally or in CI: its files are made up');
   const mode = env.OPENFGA_API_URL ? 'openfga' : env.AUTHZ_MODE ?? 'none';
   if (mode !== 'openfga') {
     problems.push('AUTHZ_MODE=' + mode + ' runs only locally or in CI: set OPENFGA_API_URL (and OPENFGA_API_TOKEN)');

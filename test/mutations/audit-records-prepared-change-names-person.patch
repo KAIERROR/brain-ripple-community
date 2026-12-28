@@ -1,0 +1,15 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: names the person of a prepared change only once the change was made
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 0cedbddd9..64686b32a 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -105,7 +105,7 @@ export const auditVisibility = {
+   'member_request.comment_removed': always('member_request', 'author_id'),
+   // A change that a staff agent prepared for its own person. Whom it is about is given only once it was made: before that nothing
+   // happened to them, and only the person who asked can open the draft. A refusal names the task, for there is no draft then.
+-  'change_draft.created': always('change_draft', 'change_kind', 'agent_id'),
++  'change_draft.created': always('change_draft', 'change_kind', 'agent_id', 'member_id'),
+   'change_draft.refused': always('task', 'change_kind', 'agent_id', 'reason'),
+   'change_draft.applied': always('change_draft', 'change_kind', 'agent_id', 'member_id'),
+   'change_draft.cancelled': always('change_draft', 'change_kind', 'agent_id'),

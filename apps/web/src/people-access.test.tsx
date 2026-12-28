@@ -135,7 +135,7 @@ test('without the permission to manage tiers the page shows no one and asks the 
   const members = vi.fn();
   const api = { members, details: members, invitations: members, tierChanges: members } as unknown as MembersApi;
   const page = (manage: boolean) => renderToStaticMarkup(<PeopleAccessPage api={api} me="usr_bob" settings={undefined} channels={[]}
-    onInvite={nothing} onTab={nothing} onSettings={nothing} onOrgUnits={nothing} onStale={nothing}
+    onInvite={nothing} onTab={nothing} onSettings={nothing} onOrgUnits={nothing} onAudit={nothing} onStale={nothing}
     permissions={{ create_channel: true, manage_team_agents: false, manage_tiers: manage, approve_high_risk: true, invite: ['outer', 'guest'] }} />);
   expect(page(false)).toContain('找不到這個頁面，或你沒有權限。');
   expect(page(false)).not.toContain('搜尋');
@@ -156,7 +156,7 @@ async function openWithoutPermissions(me: string, admin: string | null) {
   const root = createRoot(page.root);
   const show = (settings: TierSettings | undefined) => {
     root.render(<Page api={api} me={me} settings={settings} permissions={undefined} channels={[]} onInvite={nothing} onTab={nothing}
-      onSettings={nothing} onOrgUnits={nothing} onStale={nothing} />);
+      onSettings={nothing} onOrgUnits={nothing} onAudit={nothing} onStale={nothing} />);
   };
   return { page, lateChanges, lists, close: () => { root.unmount(); },
     showWithoutSettings: () => { show(undefined); },
