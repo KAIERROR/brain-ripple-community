@@ -1,0 +1,13 @@
+test/mutations/agent-ask-once-waiting-task-sends.patch
+test/mutations/agent-speech-s13-verify-any-origin.patch
+test/mutations/agent-title-text-in-audit.patch
+test/mutations/mcp-unmarkable-mark-lowers.patch
+test/mutations/proof-needed-never.patch
+test/mutations/sign-approvals-card-any-pair.patch
+test/mutations/sign-approvals-server-takes-approval-for-step.patch
+test/mutations/sign-approvals-server-takes-step-for-approval.patch
+test/mutations/sign-approvals-server-takes-step-for-tool.patch
+test/mutations/sign-approvals-step-without-the-switch.patch
+test/mutations/task-cards-approval-fields.patch
+test/mutations/task-cards-earlier-removals.patch
+test/mutations/task-cards-output-removal.patch
