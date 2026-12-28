@@ -6,7 +6,7 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 @@ -264,7 +264,7 @@
        try {
          if (copy.has_keys && !entry.accepted) {
-           await saveExtensions(root, named);
+           await saveExtensions(root, named, pairing);
 -          await store.save(id, entry.server_key, copy.keys);
 +          await store.save(id, entry.server_key, (source?.launch() ?? copy).keys);
          }

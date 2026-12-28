@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claudeEngine, claudeOptions } from '../src/claude.ts';
 import { loadExtensions, saveExtensions } from '../src/extensions-file.ts';
 import { userExtensions, type UserExtensions } from '../src/extensions.ts';
+import { pairingMark } from '../src/folders.ts';
 import { ForgetIncomplete, scopePaths, sessionStore, unlimited } from '../src/local-scope.ts';
 import { claudeMdMaxBytes, readClaudeMd, readSkill, skillFoldersMax } from '../src/user-extensions.ts';
 import { userTextsMaxChars, userTextsNotice, userTextsSection, type UserTextsRun } from '../src/user-texts.ts';
@@ -18,6 +19,8 @@ import { slowCli } from './slow-cli.ts';
 type List = DesktopOutput<'extensions_list'>;
 type Run = Parameters<typeof claudeOptions>[0];
 const key = 'tnt_a:usr_me';
+const first = pairingMark('fake_first_pairing_token_0123456789');
+const second = pairingMark('fake_second_pairing_token_012345678');
 
 let dir = '';
 let roots: { dataRoot: string; sessionRoot: string };
@@ -26,7 +29,7 @@ const none = () => Promise.resolve();
 const claudeMd = () => join(dir, 'claude', 'CLAUDE.md');
 const skills = () => join(dir, 'claude', 'skills');
 const settingsFile = () => join(dir, 'claude.json');
-const start = () => userExtensions({ store: { read: () => Promise.resolve(null), save: none, remove: none }, roots,
+const start = (pairing = first) => userExtensions({ store: { read: () => Promise.resolve(null), save: none, remove: none }, pairing, roots,
   files: () => [{ source: 'claude', path: settingsFile() }], texts: () => ({ claude_md: claudeMd(), skills: skills() }) });
 const root = (of = key) => scopePaths({ key: of }, roots).root;
 const file = () => join(root(), 'extensions.json');
@@ -126,7 +129,7 @@ describe('the file the person was asked about', () => {
     expect(named(second, '週報')).toMatchObject({ enabled: false, changed: true, hash: sha(skillMd('週報', '換掉以後')) });
     expect(second.claude_md).toMatchObject({ enabled: false, changed: false });
     expect(await extensions.texts(key)).toEqual(nothingUsed);
-    expect(await loadExtensions(root())).toMatchObject({ claude_md: null, skills: [] });
+    expect(await loadExtensions(root(), first)).toMatchObject({ claude_md: null, skills: [] });
     // Asked again about what is there now, it is turned on.
     expect((await setClaudeMd(true, second.claude_md.hash)).claude_md).toMatchObject({ enabled: true, changed: false });
     expect((await extensions.texts(key)).text).toContain('換掉以後');
@@ -175,7 +178,7 @@ describe('a file that is another one now', () => {
     await setSkill('週報', true);
     await rename(join(dir, 'claude'), join(dir, 'away'));
     expect((await extensions.texts(key)).notices).toEqual(['你的 CLAUDE.md 這次沒有用到：檔案不在了', 'skill 「週報」這次沒有用到：檔案不在了']);
-    await vi.waitFor(async () => { expect(await loadExtensions(root())).toMatchObject({ claude_md: null, skills: [] }); });
+    await vi.waitFor(async () => { expect(await loadExtensions(root(), first)).toMatchObject({ claude_md: null, skills: [] }); });
     await rename(join(dir, 'away'), join(dir, 'claude'));
     expect(await extensions.texts(key)).toEqual(nothingUsed);
     expect((await list()).claude_md).toMatchObject({ found: true, enabled: false, changed: false });
@@ -229,15 +232,15 @@ describe('a file that cannot be used', () => {
     // The run counts again: a file can say that all of them are on.
     const own = await readClaudeMd(claudeMd(), null);
     const last = await readSkill(join(skills(), 'b', 'SKILL.md'), null);
-    const state = await loadExtensions(root());
-    await saveExtensions(root(), { ...state, claude_md: own.ok ? own.hash : null });
+    const state = await loadExtensions(root(), first);
+    await saveExtensions(root(), { ...state, claude_md: own.ok ? own.hash : null }, first);
     const { text, notices } = await extensions.texts(key);
     expect(notices).toEqual(['skill 「乙」這次沒有用到：和其他打開的加起來超過 40,000 字']);
     expect([last.ok, text.includes('ccc'), text.includes('aaa'), text.includes('bbb')]).toEqual([true, true, true, false]);
-    await saveExtensions(root(), { ...state, claude_md: own.ok ? own.hash : null, skills: [] });
+    await saveExtensions(root(), { ...state, claude_md: own.ok ? own.hash : null, skills: [] }, first);
     await writeFile(claudeMd(), 'c'.repeat(userTextsMaxChars + 1));
     const longer = await readClaudeMd(claudeMd(), null);
-    await saveExtensions(root(), { ...state, claude_md: longer.ok ? longer.hash : null, skills: [] });
+    await saveExtensions(root(), { ...state, claude_md: longer.ok ? longer.hash : null, skills: [] }, first);
     expect(await extensions.texts(key)).toEqual({ text: '', notices: ['你的 CLAUDE.md 這次沒有用到：和其他打開的加起來超過 40,000 字'] });
   });
 });
@@ -250,11 +253,34 @@ describe('the file', () => {
     expect((await ask('extensions_list', {}, 'tnt_b:usr_me')).claude_md.enabled).toBe(false);
   });
 
+  it('of another pairing has both of them off, and reading it there changes nothing', async () => {
+    await writeFile(claudeMd(), '說明');
+    await skill('weekly', skillMd('週報', '做法'));
+    await setClaudeMd(true);
+    await setSkill('週報', true);
+    extensions = start(second);
+    expect(await extensions.texts(key)).toEqual(nothingUsed);
+    extensions = start();
+    const { text } = await extensions.texts(key);
+    expect([text.includes('說明'), text.includes('做法')]).toEqual([true, true]);
+  });
+
+  it('from before the mark gets the mark of the pairing it is first tidied under, and with another one they are off', async () => {
+    await writeFile(claudeMd(), '說明');
+    await setClaudeMd(true);
+    const now = JSON.parse(await readFile(file(), 'utf8')) as Record<string, unknown>;
+    await writeFile(file(), JSON.stringify({ ...now, version: 1, pairing: undefined }));
+    await start().tidy(key);
+    expect(JSON.parse(await readFile(file(), 'utf8')) as unknown).toMatchObject({ version: 2, pairing: first });
+    expect((await start().texts(key)).text).toContain('說明');
+    expect(await start(second).texts(key)).toEqual(nothingUsed);
+  });
+
   it('from before these texts keeps its servers, with both of them off', async () => {
     await mkdir(root(), { recursive: true });
     const server = { id: 'mcp_' + 'a'.repeat(16), source: 'claude', name: 'notes', server_key: 'b'.repeat(32), changed: false, accepted: null };
     await writeFile(file(), JSON.stringify({ version: 1, mcp_servers: [server], keys_left: [] }), { mode: 0o600 });
-    expect(await loadExtensions(root())).toEqual({ version: 1, claude_md: null, skills: [], mcp_servers: [server], keys_left: [] });
+    expect(await loadExtensions(root(), first)).toEqual({ claude_md: null, skills: [], mcp_servers: [server], keys_left: [] });
   });
 
   it('that others could write, or that names a path, turns them off', async () => {
@@ -277,7 +303,7 @@ describe('the file', () => {
     await writeFile(claudeMd(), '說明');
     await setClaudeMd(true);
     await extensions.forgetAll();
-    expect(await loadExtensions(root())).toMatchObject({ claude_md: null, skills: [] });
+    expect(await loadExtensions(root(), first)).toMatchObject({ claude_md: null, skills: [] });
     await setClaudeMd(true);
     await extensions.stop();
     expect(await extensions.texts(key)).toEqual(nothingUsed);
@@ -291,7 +317,7 @@ describe('the file', () => {
     const folder = root();
     const problem = await extensions.forget(key, () => Promise.reject(new ForgetIncomplete([folder]))).catch((error: unknown) => error);
     expect((problem as ForgetIncomplete).kept).toEqual([folder]);
-    expect(await loadExtensions(folder)).toMatchObject({ claude_md: null, skills: [] });
+    expect(await loadExtensions(folder, first)).toMatchObject({ claude_md: null, skills: [] });
     expect(await start().texts(key)).toEqual(nothingUsed);
   });
 
@@ -299,7 +325,7 @@ describe('the file', () => {
     await writeFile(claudeMd(), '說明');
     await writeFile(settingsFile(), '{ broken');
     await expect(setClaudeMd(true)).rejects.toThrow('no_permission');
-    expect((await loadExtensions(root())).claude_md).toBeNull();
+    expect((await loadExtensions(root(), first)).claude_md).toBeNull();
     await writeFile(settingsFile(), '{}');
     await setClaudeMd(true);
     await writeFile(settingsFile(), '{ broken');

@@ -13,7 +13,7 @@ import { permissionHook } from '../src/claude.ts';
 import { folderRunner, replyPrefix } from '../src/desktop-channel.ts';
 import { executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
-import { nothing, saveExtensions } from '../src/extensions-file.ts';
+import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { userExtensions } from '../src/extensions.ts';
 import { folderStore, forgetFolderLists, forgetUnpaired, pairingMark } from '../src/folders.ts';
 import { scopePaths } from '../src/local-scope.ts';
@@ -87,8 +87,9 @@ interface Reply { id: string; ok: boolean; output?: unknown }
 const repliesIn = (stdout: string) => stdout.split('\n').slice(0, -1).filter(line => line.startsWith(replyPrefix))
   .map(line => JSON.parse(line.slice(replyPrefix.length)) as Reply);
 
-/** A whole Bridge as the desktop app starts it, with `token`: it answers the folder commands, then it is told to stop. */
-async function appBridge(home: string, temp: string, token: string, commands: readonly { command: string; input: unknown }[]) {
+/** A whole Bridge as the desktop app starts it, with `token`, and `person` on its second line: it answers the
+ *  commands, then it is told to stop. */
+async function appBridge(home: string, temp: string, token: string, commands: readonly { command: string; input: unknown }[], person?: object) {
   const address = 'http://127.0.0.1:' + String((server?.address() as AddressInfo).port);
   beats = 0;
   const { child, said, ended } = node(['--api', address, '--web', address, '--token-stdin', '--desktop-status', '--fake-engines', ''], home, temp);
@@ -100,7 +101,7 @@ async function appBridge(home: string, temp: string, token: string, commands: re
     stopping = true;
     child.kill('SIGTERM');
   });
-  child.stdin.write(token + '\n\n\n');
+  child.stdin.write(token + '\n' + (person ? JSON.stringify(person) : '') + '\n\n');
   const result = await ended;
   ready = undefined;
   return { ...result, replies: repliesIn(result.stdout) };
@@ -155,11 +156,38 @@ describe('the mark of a pairing', () => {
     expect(paired.replies, paired.stderr).toEqual([{ id: 'r0', ok: true, output: { items: [] } }]);
   }, 100_000);
 
+  it('a whole Bridge keeps an MCP server on for the same token and has it off with another one', async () => {
+    const { home, temp, roots, root } = await machine('servers');
+    const person = { desktop_public_key: 'A'.repeat(43), bridge_id: 'brg_1', tenant_id: 'tnt_1', user_id: 'usr_1' };
+    const settings = join(home, '.claude.json');
+    // It has no keys, so no keychain is asked, and it is only listed, never started.
+    await writeFile(settings, JSON.stringify({ mcpServers: { notes: { command: process.execPath, args: ['notes.js'] } } }));
+    const mark = pairingMark(first);
+    const none = () => Promise.resolve();
+    await userExtensions({ roots, person, pairing: mark, store: { read: () => Promise.resolve(null), save: none, remove: none },
+      files: () => [{ source: 'claude', path: settings }],
+      texts: () => ({ claude_md: join(home, '.claude', 'CLAUDE.md'), skills: join(home, '.claude', 'skills') }) }).tidy(key);
+    const state = await loadExtensions(root, mark);
+    expect(state.mcp_servers).toMatchObject([{ name: 'notes', accepted: null }]);
+    await saveExtensions(root, { ...state, mcp_servers: state.mcp_servers.map(entry =>
+      ({ ...entry, accepted: { id: 'd'.repeat(32), has_keys: false, tools: [], confirmed: true as const } })) }, mark);
+    // In this order: the other pairing's Bridge writes the list again.
+    const ask = [{ command: 'extensions_list', input: {} }];
+    const same = await appBridge(home, temp, first, ask, person);
+    expect(same.replies, same.stderr).toMatchObject([{ ok: true, output: { mcp_servers: [{ name: 'notes', enabled: true }] } }]);
+    const paired = await appBridge(home, temp, second, ask, person);
+    expect(paired.replies, paired.stderr).toMatchObject([{ ok: true, output: { mcp_servers: [{ name: 'notes', enabled: false }] } }]);
+    const text = await readFile(join(root, 'extensions.json'), 'utf8');
+    expect([text.includes(pairingMark(second)), text.includes(first), text.includes(second)]).toEqual([true, false, false]);
+  }, 70_000);
+
   it('the Bridge makes it from its token and gives the same one to the App\'s commands and to the runs', async () => {
     // cli.ts starts a whole Bridge when it is loaded, and a local run needs a real engine: its text is read instead.
     const cli = await readFile(cliFile, 'utf8');
     const lines = cli.split('\n');
-    expect(cli.match(/\bpairingMark\(/g)).toHaveLength(1);
+    // The other one is for the MCP servers and texts, which start earlier.
+    expect(cli.match(/\bpairingMark\((?:stdin\.)?token\)/g)).toHaveLength(2);
+    expect(cli.match(/\bpairingMark\(/g)).toHaveLength(2);
     expect(lines).toContain('const pairing = pairingMark(token);');
     expect(lines).toContain('const runFolder = folderRunner(() => localKeyNow, pairing);');
     expect(cli).toMatch(/execute: executeWithEngines\(engines, order, \{\n\s*scopeOf: localScopeOf,\n\s*pairing,\n/);
@@ -317,10 +345,10 @@ describe('unpairing', () => {
   it('the lists are gone before the first key is deleted', async () => {
     const { store, notes, roots, root } = await machine('order');
     await store(first).add({ path: notes });
-    await saveExtensions(root, { ...nothing(), keys_left: [{ id: 'mcp_' + 'a'.repeat(16), name: 'notes' }] });
+    await saveExtensions(root, { ...nothing(), keys_left: [{ id: 'mcp_' + 'a'.repeat(16), name: 'notes' }] }, pairingMark(first));
     // Only noted here: what this throws would count as a key that stays.
     const listThere: boolean[] = [];
-    const extensions = userExtensions({ roots, store: {
+    const extensions = userExtensions({ roots, pairing: null, store: {
       read: () => Promise.resolve(null), save: () => Promise.resolve(),
       remove: () => { listThere.push(existsSync(store(first).file)); return Promise.resolve(); },
     } });

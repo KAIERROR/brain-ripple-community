@@ -8,10 +8,10 @@ index 88cda48..1b4f47a 100644
    }
    /** Off is written first, so a keychain that refuses, or a Bridge that stops here, never leaves a server on. */
    async function write(root: string, state: ExtensionsState) {
--    await saveExtensions(root, state);
+-    await saveExtensions(root, state, pairing);
 -    return dropKeys(root, state);
 +    const next = await dropKeys(root, state);
-+    await saveExtensions(root, next);
++    await saveExtensions(root, next, pairing);
 +    return next;
    }
  

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stops counting while a run is going, when only the mark in the list becomes another one
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -517,8 +517,7 @@
+           if (on.length > 0) await cwdOf(root);
+           return { on, changed, reopen };
+         },
+-        isOn: async id => accepted.has(id)
+-          && (await loadExtensions(root, pairing)).mcp_servers.some(entry => entry.id === id && entry.accepted?.id === accepted.get(id)),
++        isOn: id => Promise.resolve(accepted.has(id)),
+         seen: (id, status, tools) => { seen.set(id, { status, tools }); },
+       };
+     },
