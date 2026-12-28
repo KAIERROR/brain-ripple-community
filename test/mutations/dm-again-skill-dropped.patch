@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry of a message with a skill is sent with the skill
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..904360a 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -380,7 +380,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const refused: Note[] = [];
+     if (direct && back.notes.length === 0) {
+       try {
+-        await latest.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
++        await latest.current.send({ ...back.settings, body: back.body, files: [], skill: null });
+         return;
+       } catch (problem) {
+         if (!same()) return;

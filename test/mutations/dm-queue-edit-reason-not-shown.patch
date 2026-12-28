@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message in the list cannot be edited while the box has something, and the page says why
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..5c71ea8 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -585,7 +585,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       {queue.length > 0 && (
+         <>
+           {queue.some(item => item.state === 'held') && <p className="muted">{queueWords.heldHelp}</p>}
+-          {hasContent(text, box) && <p className="muted">{queueWords.occupied}</p>}
+           <ol className="dm-queue" aria-label="排入的指示">
+             {queue.map(item => {
+               const lines = [settingsLine(item, channels), ...(item.state === 'held' ? [queueWords.held] : []), ...noteTexts(item.notes)].filter(Boolean);

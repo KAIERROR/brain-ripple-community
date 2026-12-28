@@ -1,0 +1,22 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry that is refused after signing out does not come into the box of the next person
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..afb8e27 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -383,7 +383,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         await latest.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
+         return;
+       } catch (problem) {
+-        if (!same()) return;
+         if (failedWith(problem, 401)) { agents.report(problem); return; }
+         const reason = message(problem, '請再試一次。');
+         if (problem instanceof ChannelGone) refused.push('channel');
+@@ -393,7 +392,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         if (!(problem instanceof ChannelGone) && !failedWith(problem, 400)) return;
+         // A new conversation may have started while it was on its way.
+         back = await recalled(item, task);
+-        if (!same()) return;
+       }
+     }
+     const notes = [...refused, ...back.notes];

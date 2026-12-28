@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: taking a message that starts a new conversation out of the list keeps everything that goes on with it there, and says why
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 7d2d5fd..b5afb3c 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -600,7 +600,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+                   <span>{item.typed}{lines.map(line => <small key={line}><br />{line}</small>)}</span>
+                   <button type="button" disabled={item.state === 'sending' || hasContent(text, box)} onClick={() => { edit(item.id); }}>編輯</button>
+                   <button type="button" disabled={item.state === 'sending'}
+-                    onClick={() => { setQueue(items => takeOut(items, item.id)); }}>移除</button>
++                    onClick={() => { setQueue(items => items.filter(entry => entry.id !== item.id)); }}>移除</button>
+                 </li>
+               );
+             })}

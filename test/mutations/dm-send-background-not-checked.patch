@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message whose background channel cannot be read any more is not sent, and says why
+# expect-red: a message sent at once with a background channel that was left is not sent, and says why
+# expect-red: a retry whose background channel cannot be read any more comes into the box and says why
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..82cc617 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -249,7 +249,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   /** Everything is in `message`; the menus are not read here. */
+   async function send(message: Outgoing) {
+-    if (message.channel && !channelUsable(channels, message.channel)) throw new ChannelGone();
+     const result = await dm.send(agent.id, requestOf(message));
+     addStaff(result.message);
+     remember(result.task);

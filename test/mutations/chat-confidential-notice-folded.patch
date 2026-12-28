@@ -1,11 +1,11 @@
 # test: apps/web/e2e/agent-chat-layout.spec.ts
 # expect-red: a conversation with a confidential file says before sending that the personal AI account is used, with every menu closed
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 16da32e..31894e1 100644
+index d445bef..d997a9c 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -380,7 +380,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-         </ol>
+@@ -602,7 +602,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         </>
        )}
        <form className="composer staff-composer dm-composer" aria-label="私訊 Agent" onSubmit={event => { event.preventDefault(); void submit(); }}>
 -        <PersonalAiNotice level={data || autoData} runtime={agent.runtime} />

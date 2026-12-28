@@ -1,15 +1,15 @@
 # test: apps/web/e2e/agent-chat-layout.spec.ts
 # expect-red: what is sent did not change: the same fields and defaults, and a limit only when the person lowered it
-diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 16da32e..b8dc6fd 100644
---- a/apps/web/src/agent-thread/agent-dm.tsx
-+++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -85,7 +85,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-     draftStore.set(queueKey, next.length > 0 ? JSON.stringify(next) : '');
-   }, [queueKey]);
-   const [files, setFiles] = useState<PendingFile[]>([]);
--  const [action, setAction] = useState<ActionLevel | ''>('');
-+  const [action, setAction] = useState<ActionLevel | ''>('A0');
-   const [data, setData] = useState<DataLevel | ''>('');
-   const [channelId, setChannelId] = useState('');
-   const [fresh, setFresh] = useState(false);
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..1a7fc21 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -54,7 +54,7 @@ const settings = z.object({
+ });
+ /** '' and false: not chosen. A level that was not chosen is never written as the automatic one. */
+ export type Settings = z.infer<typeof settings>;
+-export const noSettings: Settings = { action: '', data: '', channel: '', fresh: false };
++export const noSettings: Settings = { action: 'A0', data: '', channel: '', fresh: false };
+ const settingsOf = ({ action, data, channel, fresh }: Settings): Settings => ({ action, data, channel, fresh });
+ 
+ const boxState = settings.extend({ notes: note.array(), attached: z.boolean() });

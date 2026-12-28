@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: the queue also waits while it is not known how the newest work goes
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..345cb5c 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -213,8 +213,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   // The queue looks at the tasks its items wait for; it sends only while nothing else of this conversation runs.
+   const newest = asked[asked.length - 1]?.task_id;
+-  const running = asked.some(item => busyScreens.has(screenFor(tasks.get(item.task_id ?? '')?.status, true)))
+-    || Boolean(newest && !tasks.has(newest) && !gone.has(newest));
++  const running = asked.some(item => busyScreens.has(screenFor(tasks.get(item.task_id ?? '')?.status, true)));
+   const step = queueStep(queue, { status: id => tasks.get(id)?.status, gone, running });
+   const latest = useRef({ advance, send, shown, step });
+   useEffect(() => { latest.current = { advance, send, shown, step }; });
