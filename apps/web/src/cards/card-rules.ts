@@ -261,8 +261,9 @@ const masked = '[已遮蔽]';
  */
 export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
   const step = approval.computer_use;
-  if (!step || step.text_preview === null) return null;
-  const { text_preview: text, text_length: length } = step;
+  const text = step?.text_preview ?? null;
+  if (!step || text === null) return null;
+  const length = step.text_length;
   // Removed work keeps its old length, which says nothing about these words.
   if (text === taskRemovedLabel) return { label: '要打的字', text };
   const places = text.split(masked).length - 1;

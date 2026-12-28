@@ -8,9 +8,10 @@ import type { TypedText } from './card-rules.ts';
 /**
  * Characters that do not show, look like an ordinary space, turn the reading direction, or look different on each
  * computer. Not a line break (\r\n is one), a tab, an ordinary space or the full-width space. Emoji are no exception:
- * the joiners inside them are marked too.
+ * the joiners inside them are marked too. U+16FE4 stands first in the set: it is a combining mark, and after another
+ * character the two would read as one.
  */
-const unseen = /(?!\r\n)(?![\n\t \u3000])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Default_Ignorable_Code_Point}\u2800\uFFFC\u{13441}\u{13442}\u{16fe4}\u{1d159}]/gu;
+const unseen = /(?!\r\n)(?![\n\t \u3000])[\u{16fe4}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Default_Ignorable_Code_Point}\u2800\uFFFC\u{13441}\u{13442}\u{1d159}]/gu;
 /** The same characters without `g`: with it, `test` goes on from where the last call stopped. */
 const hasUnseen = new RegExp(unseen.source, 'u');
 
