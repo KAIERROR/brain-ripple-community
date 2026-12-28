@@ -104,3 +104,4 @@ export function bridgeSlots(limits: Record<keyof typeof bridgeSlotLimits, number
     };
   return { changes: slots('changes'), large: slots('large') };
 }
+
