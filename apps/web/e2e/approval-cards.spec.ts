@@ -105,6 +105,10 @@ async function cardReads(place: Locator, card: Card) {
   await reads(place.locator('.detail.typed .plain-words'), card.typed);
 }
 
+/** The card ends inside the window: a chat scrolls sideways by itself, so the width of the page does not say it. */
+const fitsWindow = (place: Locator) => expect.poll(() => place.evaluate(node => node.getBoundingClientRect().right - window.innerWidth),
+  { message: 'the card goes past the right edge of the window' }).toBeLessThanOrEqual(0);
+
 const messageWords = (page: Page, chat: Chat, card: Card) => page.locator('li[data-id="' + messageId(chat, card) + '"] p.body');
 
 async function messageReads(page: Page, chat: Chat, name: string, card: Card) {
@@ -128,6 +132,7 @@ async function readsAndPictures(page: Page, name: string, place: (card: Card) =>
     if (width === 'narrow') await narrow();
     for (const card of cards) {
       await cardReads(place(card), card);
+      await fitsWindow(place(card));
       if (chat) await messageReads(page, chat.kind, chat.agent, card);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'the page is wider than the window')
