@@ -572,3 +572,4 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
   };
 }
 export type UserExtensions = ReturnType<typeof userExtensions>;
+
