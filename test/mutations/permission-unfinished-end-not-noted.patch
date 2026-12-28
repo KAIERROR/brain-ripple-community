@@ -3,9 +3,9 @@
 diff --git a/apps/api/src/authz-late.ts b/apps/api/src/authz-late.ts
 --- a/apps/api/src/authz-late.ts
 +++ b/apps/api/src/authz-late.ts
-@@ -133,7 +133,6 @@ export class UnfinishedNotices {
-   /** `key` has gone on for `forMs`; less than `afterMs` ends it. Never throws: a notice that cannot be sent goes to the log. */
+@@ -136,7 +136,6 @@
    tell(key: string, forMs: number, message: (minutes: string) => string) {
+     this.since.set(key, this.now() - forMs);
      if (!this.isTooLong(forMs)) {
 -      this.toldAt.delete(key);
        return;
