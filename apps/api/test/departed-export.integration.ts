@@ -351,6 +351,13 @@ void test('within the grace the removed member exports only their own personal d
   assert.deepEqual((await exportAudits('bob')).map((row) => [row.actor_id, row.metadata]),
     [[people.bob.id, { doc_count: 2, bytes: response.bytes.length, part: 1, part_count: 1 }]]);
   assert.ok(!JSON.stringify(await exportAudits('bob')).includes('FAKE'), 'the audit has counts only');
+
+  for (const [name, value] of Object.entries({
+    'content-type': 'application/zip',
+    'content-disposition': 'attachment; filename="personal-documents.zip"',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+  })) assert.equal(response.headers.get(name), value, 'the only part: ' + name);
 });
 
 void test('an export whose audit record fails is not given: 500, no zip, nothing recorded; then it works', async () => {
@@ -546,6 +553,15 @@ void test('5001 documents export in two parts, none missing or twice, and each p
   }
   await leftAgo('ivan', String(personalSpaceExportGraceDays) + ' days 1 minute');
   assert.equal((await call('ivan', path + '?part=2')).status, 404, 'the grace ran out between two parts');
+
+  for (const [part, { headers }] of [['1', first], ['2', second]] as const) {
+    for (const [name, value] of Object.entries({
+      'content-type': 'application/zip',
+      'content-disposition': `attachment; filename="personal-documents-${part}-of-2.zip"`,
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+    })) assert.equal(headers.get(name), value, `part ${part} of 2: ${name}`);
+  }
 });
 
 void test('a document held between two parts: the next part is refused with 409, and a new start has every document left', async (t) => {
