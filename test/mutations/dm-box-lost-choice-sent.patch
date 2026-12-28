@@ -1,10 +1,10 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: a choice that cannot be made now has to be made again before the message is sent
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 26c7599..be37ce4 100644
+index 3e16c3e..8114fe8 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -467,14 +467,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -471,14 +471,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
        // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
        if (uploading) { setError(queueWords.uploading); return; }
        if (files.some(file => file.status === 'rejected')) { setError(queueWords.rejected); return; }
@@ -19,8 +19,8 @@ index 26c7599..be37ce4 100644
 +    if (uploading) return;
      if (limit.limited && isAhead(limit.limited.retryAt)) return;
      limit.clear();
-     setSending(true);
-@@ -691,13 +690,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     toEnd();
+@@ -696,13 +695,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
              <div className="composer-actions">
                {busy
                  ? <>

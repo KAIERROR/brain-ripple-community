@@ -288,6 +288,16 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (isOpen(taskId)) finish(agent.id, taskId, '慢工作完成（假資料）。');
       return;
     }
+    if (body.includes('[閱讀位置]')) {
+      for (let step = 1; step <= 20 && isOpen(taskId); step += 1) {
+        const text = `核對第 ${String(step)} 項（假資料）。`;
+        stream(taskId, { type: 'step', label: text });
+        stream(taskId, { type: 'text_delta', text });
+        await sleep();
+      }
+      if (isOpen(taskId)) finish(agent.id, taskId, '核對完畢（假資料）。');
+      return;
+    }
     if (body.includes('[很長]')) {
       const text = '很長的回答（假資料）開頭。' + '長'.repeat(9000) + '第 8,001 字以後的結尾（假資料）。';
       const done = update(taskId, { status: 'succeeded', result: text, summary: '很長的回答（假資料）' });

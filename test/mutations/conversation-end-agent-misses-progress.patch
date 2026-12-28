@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: at the end of an Agent's conversation, the list goes along with its progress
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 705a2194b..4985500df 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -146,7 +146,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list.
+   const progress = current && live.get(current.id);
+   const { follow, toEnd } = useFollowEnd(list);
+-  useEffect(() => { follow(); }, [follow, shown.length, progress]);
++  useEffect(() => { follow(); }, [follow, shown.length]);
+   const screen = screenFor(current?.status, shown.length > 0);
+   const busy = busyScreens.has(screen);
+ 

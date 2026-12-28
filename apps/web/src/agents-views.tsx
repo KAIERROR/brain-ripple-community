@@ -41,6 +41,7 @@ import type {
 import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
+import { useFollowEnd } from './follow-end.ts';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import { cancelAll, cancelOne, groupByRequest, isAsker, parseSummary, requestOrder } from './request-groups.ts';
@@ -535,7 +536,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     api: fixedAgent ? undefined : changeDraftsApi, me, tier: agents.tier, agentId: shownAgent?.id, seen: shown.length,
   });
   const cardCount = changeDrafts.items.length;
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, cardCount]);
+  const { follow, toEnd } = useFollowEnd(list);
+  useEffect(() => { follow(); }, [follow, shown.length, cardCount]);
 
   // The automatic action limit: one Agent's (a fixed DM), else the most any Agent's task gets (dmDefaultAction ≤ A1).
   const autoAction = dmDefaultAction(fixedAgent ? fixedAgent.my_use : 'approve');
@@ -555,6 +557,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     const typed = text;
+    toEnd();
     void run(() => sendDraft(draftKey, typed, async () => {
       const result = await agents.api.staffRequest({
         body, ...(action && { action_level: action }), ...(data && { data_level: data }),

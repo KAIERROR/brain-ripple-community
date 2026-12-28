@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: the list follows again only when the reader is back at the very end
+diff --git a/apps/web/src/follow-end.ts b/apps/web/src/follow-end.ts
+index 8d1524d73..8353a7f7e 100644
+--- a/apps/web/src/follow-end.ts
++++ b/apps/web/src/follow-end.ts
+@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
+ import type { RefObject } from 'react';
+ 
+ /** At its end, within the pixel that a zoomed page rounds away. */
+-const atEnd = (list: HTMLElement) => list.scrollHeight - list.scrollTop - list.clientHeight <= 1;
++const atEnd = (list: HTMLElement) => list.scrollHeight - list.scrollTop - list.clientHeight <= 120;
+ 
+ /** A list goes along with what is added at its end until the reader goes up, and again once they are back at the end. */
+ export function followEnd(list: HTMLElement) {

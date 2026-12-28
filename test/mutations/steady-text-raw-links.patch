@@ -1,0 +1,15 @@
+# test: apps/web/src/steady-text.test.ts
+# expect-red: a link or a mention comes whole, never as its raw text
+diff --git a/apps/web/src/steady-text.ts b/apps/web/src/steady-text.ts
+index fa83c66c3..2bc157bb1 100644
+--- a/apps/web/src/steady-text.ts
++++ b/apps/web/src/steady-text.ts
+@@ -23,7 +23,7 @@ const lengthOf = (pattern: RegExp, text: string, at: number) => {
+   return pattern.exec(text)?.[0].length ?? 0;
+ };
+ /** How long the piece at `at` is that is only shown whole: a link or a mention, a word, or one letter as a person sees it. */
+-const pieceLength = (text: string, at: number) => lengthOf(token, text, at) || lengthOf(word, text, at)
++const pieceLength = (text: string, at: number) => lengthOf(word, text, at)
+   || (letters.segment(text.slice(at, at + 64))[Symbol.iterator]().next().value?.segment.length ?? 1);
+ 
+ /** How much of the text is on screen, and the part of a letter that time has already paid for. */
