@@ -224,7 +224,7 @@ void test('a chat message of no card still hides a real name written over two li
   const id = await hiddenAgent('甲 乙');
   const messageId = 'stm_' + randomUUID();
   await sql`insert into staff_messages (id, tenant_id, owner_id, role, body)
-    values (${messageId}, ${tenantId}, ${people.carol.id}, 'staff', ${'問 ' + id + '，也就是甲\n乙。'})`.execute(admin);
+    values (${messageId}, ${tenantId}, ${people.carol.id}, 'staff', ${'問 @[甲 乙](' + id + ')，也就是甲\n乙。'})`.execute(admin);
   const { items } = staffMessagePage.parse((await call('carol', '/staff/messages')).json);
   assert.equal(items.find((item) => item.id === messageId)?.body, '問 @Agent，也就是@Agent。');
 });
