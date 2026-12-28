@@ -7,7 +7,7 @@ import { dmApiPaths, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
 
 import { closeContexts } from './close-contexts.ts';
 import { asDesktopApp, everyBridge } from './desktop-fake.ts';
-import { sidebar, signInHere } from './nav.ts';
+import { rail, sidebar, signInHere } from './nav.ts';
 
 // Gina has no computer connected. Everything here is the server's own answer: her empty list, her Agent, her work.
 // Only the device is made up: what the browser says it is, and for the App the commands it answers.
@@ -82,6 +82,8 @@ async function cancel(page: Page, ids: readonly string[]) {
 async function openPage(page: Page, hash: string) {
   await page.goto('/' + hash);
   await page.reload();
+  // The join notice has a heading too while it is being checked; the rail is there only once the workspace is.
+  await expect(rail(page)).toBeVisible(slow);
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible(slow);
   const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
   if (await close.isVisible()) await close.click();
@@ -91,7 +93,7 @@ async function openPage(page: Page, hash: string) {
 async function openHome(page: Page) {
   await openPage(page, '#/');
   const tab = page.getByRole('navigation', { name: '首頁的三欄' }).getByRole('button', { name: /^進行中/ });
-  if (await tab.isVisible()) await tab.click();
+  if (page.viewportSize()?.width === narrow.width) await tab.click();
 }
 
 async function picture(page: Page, name: string) {

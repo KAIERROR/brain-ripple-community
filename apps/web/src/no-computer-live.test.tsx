@@ -146,6 +146,8 @@ describe('the settings page', () => {
     expect(box.textContent).toContain('只有 Apple 晶片的 Mac 能接。');
     const name = box.all(node => node.tagName === 'INPUT')[0];
     if (!name) throw new Error('the form has no field');
+    // A browser says `text` of a field without a type; the fake page says nothing, and then React does not see the typing.
+    name.type = 'text';
     act(() => { typeIn(name, '假電腦'); });
     act(() => { press(button(box, '連接這台電腦')); });
     await settled();
