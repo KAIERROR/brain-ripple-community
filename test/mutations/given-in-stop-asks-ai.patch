@@ -1,0 +1,20 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told to stop while the service gives it work: no AI starts for that work, and it is handed back
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 58167a0675..def5359738 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -597,13 +597,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       for (const update of entry.updates.splice(0)) listener(update);
+       return () => { if (entry.updated === listener) delete entry.updated; };
+     };
+-    // The service gave it away just as the stop began: no AI starts for it, and it is handed back like the work that ran.
+-    if (claimsOver()) {
+-      await complete(task.task_id, {
+-        status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', engine: 'mock', account: task.allowed_accounts[0] ?? 'personal', model_used: '',
+-      });
+-      return;
+-    }
+     if (options.execute) {
+       const ended: { error?: Error } = {};
+       try {

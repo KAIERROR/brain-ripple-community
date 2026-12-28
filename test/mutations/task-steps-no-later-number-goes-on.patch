@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: a page without a later number ends the reading, also when it says that more comes
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+index 9bdcb56f9d..81d315d9cf 100644
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -192,7 +192,6 @@
+       const search = new URLSearchParams({ after: String(asked.after), limit: String(asked.limit) });
+       const page = taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`));
+       const last = page.items.at(-1)?.seq ?? asked.after;
+-      if (last <= asked.after) return;
+       // Another reading of the same task may have added some of these in the meantime.
+       read.steps.push(...page.items.flatMap(item => item.type === 'step' && item.seq > read.after ? [item] : []));
+       read.after = Math.max(read.after, last);

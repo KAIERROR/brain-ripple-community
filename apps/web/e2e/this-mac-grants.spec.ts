@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page, Route } from '@playwright/test';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
-import { rail } from './nav.ts';
+import { rail, signInHere } from './nav.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -45,8 +45,7 @@ async function open(browser: Browser, setup: (page: Page) => Promise<void>) {
   contexts.push(context);
   const page = await context.newPage();
   await page.goto(webUrl() + '/?as=bob');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(rail(page)).toBeVisible();
+  await signInHere(page);
   await context.addInitScript((protocol: number) => {
     const calls: string[] = [];
     Object.assign(window, {

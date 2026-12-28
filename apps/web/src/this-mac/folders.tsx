@@ -70,7 +70,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
                 <strong>{folder.name}</strong>
                 <small>{folder.path}</small>
                 <small>
-                  {accessWords[folder.access]} · 最高「{levelWords[folder.max_data_level]}」 · {agentWords[folder.agents]}
+                  {accessWords[folder.access]} · 資料等級「{levelWords[folder.max_data_level]}」 · {agentWords[folder.agents]}
                   {folder.last_used && ` · ${folder.last_used.agent_name}${folder.last_used.action === 'write' ? '寫入' : '讀取'}於 ${time.format(new Date(folder.last_used.at))}`}
                 </small>
                 {folder.synced_cloud && <small className="warning">這個資料夾會同步到雲端，Agent 寫的檔案也會上傳。</small>}
@@ -138,7 +138,7 @@ export function AddFolder({ picked, onAdd, onCancel }: {
   return (
     <form className="entry-form" aria-label="授權這個資料夾" onSubmit={event => { event.preventDefault(); }}>
       <p><strong>{picked.path}</strong></p>
-      {picked.synced_cloud && <p className="warning" role="note">這個資料夾在同步雲碟裡：Agent 寫進去的檔案會上傳到雲端。建議最高等級設成「內部」以下。</p>}
+      {picked.synced_cloud && <p className="warning" role="note">這個資料夾在同步雲碟裡：Agent 寫進去的檔案會上傳到雲端。機密以上的東西不要放進這個資料夾。</p>}
       <fieldset>
         <legend>權限</legend>
         {(['read', 'read_write'] as const).map(value => (
@@ -146,11 +146,11 @@ export function AddFolder({ picked, onAdd, onCancel }: {
         ))}
         <small className="muted">檔案工具覆寫會留舊版 7 天；用指令改或刪的檔案不會留，執行前會先問你</small>
       </fieldset>
-      <label>最高資料等級
+      <label>資料等級
         <select value={level} onChange={event => { setLevel(event.currentTarget.value as Level); }}>
           {(['public', 'internal', 'confidential'] as const).map(value => <option key={value} value={value}>{levelWords[value]}</option>)}
         </select>
-        <small className="muted">用來提醒：把更高等級的內容寫進來時會提醒並記錄。極機密不能放進授權資料夾。</small>
+        <small className="muted">給這個資料夾標一個資料等級。目前只是標示：更高等級的內容寫進來，不會擋，也不會提醒；Agent 讀裡面的檔案時，也不會看這個等級。極機密的東西不要放進授權資料夾。</small>
       </label>
       <fieldset>
         <legend>給誰用</legend>

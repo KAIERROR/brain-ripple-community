@@ -1,11 +1,11 @@
 # test: apps/bridge/test/temp-folders.test.ts
 # expect-red: a signal to stop ends its sweep before the next folder
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index 8e68210..c6adc4f 100644
+index 15bb9ed..207386a 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -219,7 +219,7 @@ if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行
- const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
+@@ -223,7 +223,7 @@ const sweeping = new AbortController();
+ if (values['kb-fixture'] === undefined) keepTempFoldersSwept(sweeping.signal);
  const kbSync = tokenFile || tokenStdin || values['kb-fixture']
    ? runKnowledgeSync(api.origin, token, knowledge.signal, values['kb-fixture'], kbRepos) : Promise.resolve();
 -function stop() { sweeping.abort(); knowledge.abort(); void bridge.stop(); }
