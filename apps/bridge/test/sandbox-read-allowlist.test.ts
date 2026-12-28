@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -261,6 +261,9 @@ const run = promisify(execFile);
 const sandboxCanary = process.platform === 'darwin' && SandboxManager.isSupportedPlatform() && process.env['BR_SANDBOX_CANARY'] === '1';
 describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it may', () => {
   it('a sandboxed command reads the task folders, runs system tools, git, node and python, and reads nothing else', async () => {
+    // The real path of the temporary folder. A path a command may not reach is tried by its real path and as written.
+    const real = await realpath(dir);
+    const both = (path: string) => [join(real, relative(dir, path)), path];
     await writeFile(join(work, 'notes.txt'), 'FAKE_WORK');
     await writeFile(join(shared, 'notes.txt'), 'FAKE_SHARED');
     await mkdir(join(home, 'Documents'), { recursive: true });
@@ -278,11 +281,13 @@ describe.runIf(sandboxCanary)('on this Mac: the real sandbox reads only what it 
         filesystem: { denyRead: filesystem?.denyRead ?? [], allowRead: filesystem?.allowRead ?? [],
           allowWrite: filesystem?.allowWrite ?? [], denyWrite: filesystem?.denyWrite ?? [] },
       });
-      const command = [`cat '${join(work, 'notes.txt')}'`, `cat '${join(shared, 'notes.txt')}'`,
-        `cat '${join(home, 'Documents', 'plan.md')}'`, `cat '${join(dir, 'other', 'x')}'`, `ls '${home}' && echo LISTED_HOME`,
+      const realRepo = join(real, 'work', 'repo');
+      const command = [`cat '${join(real, 'work', 'notes.txt')}'`, `cat '${join(real, 'shared', 'notes.txt')}'`,
+        ...[join(home, 'Documents', 'plan.md'), join(dir, 'other', 'x')].flatMap(both).map((path) => `cat '${path}'`),
+        ...both(home).map((path) => `ls '${path}' && echo LISTED_HOME`),
         '/usr/bin/env true && echo RAN_ENV', 'ls /usr/bin > /dev/null && echo LISTED_SYSTEM', `/bin/sh -c 'echo RAN_SH'`,
-        'date > /dev/null && echo RAN_DATE', `echo ok > '${join(work, 'out.txt')}' && echo WROTE_WORK`,
-        `git -C '${repo}' status > /dev/null && git -C '${repo}' log --oneline > /dev/null && echo RAN_GIT`,
+        'date > /dev/null && echo RAN_DATE', `echo ok > '${join(real, 'work', 'out.txt')}' && echo WROTE_WORK`,
+        `git -C '${realRepo}' status > /dev/null && git -C '${realRepo}' log --oneline > /dev/null && echo RAN_GIT`,
         `'${process.execPath}' -v > /dev/null && echo RAN_NODE`, '/usr/bin/python3 -c 1 && echo RAN_PYTHON', 'echo done'].join('; ');
       const wrapped = await SandboxManager.wrapWithSandbox(command);
       const env = { ...engineEnv(), ...await commandGitEnv(() => Promise.resolve('')) };
