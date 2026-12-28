@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: dropping old transcripts finds those under the real path of the working folder when both folders are real
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..0324bdf 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -364,7 +364,6 @@ export const projectFolderName = (path: string) => path.replace(/[^A-Za-z0-9]/g,
+ 
+ export async function pruneTranscripts(cwd: string, days: number, projectsRoot = defaultProjectsRoot(), now = Date.now()) {
+   const names = new Set([projectFolderName(cwd)]);
+-  names.add(projectFolderName(await workFolderPlace(cwd)));
+   const oldest = now - days * 86_400_000;
+   let removed = 0;
+   for (const name of names) {

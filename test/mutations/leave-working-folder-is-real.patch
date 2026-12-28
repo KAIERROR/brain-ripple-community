@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving lists a working folder that is a link, and keeps it
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..66e3682 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -207,7 +207,7 @@ async function workFolderPlace(cwd: string): Promise<string> {
+ 
+ /** The first of the same two folders that exists and is not a real folder, or gives an error other than ENOENT. */
+ async function firstNotFolder(cwd: string): Promise<string | undefined> {
+-  for (const folder of [dirname(cwd), cwd]) {
++  for (const folder of [dirname(cwd)]) {
+     try {
+       if (!(await lstat(folder)).isDirectory()) return folder;
+     } catch (problem) {
