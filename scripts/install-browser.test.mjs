@@ -228,8 +228,10 @@ test('every workflow installs the browser with this script, and runs nothing els
   expect(mutations.match(/run: bash scripts\/install-browser\.sh$/gm)).toHaveLength(1);
   const firefox = workflow('csp-firefox.yml');
   expect(firefox.match(/run: bash scripts\/install-browser\.sh firefox$/gm)).toHaveLength(1);
-  expect(ci + mutations + firefox).not.toMatch(/playwright install|--retries=|--retry/);
+  expect(workflow('nightly.yml').match(/run: bash scripts\/install-browser\.sh$/gm)).toHaveLength(2);
+  expect(workflow('flaky.yml').match(/run: bash scripts\/install-browser\.sh$/gm)).toHaveLength(1);
   // Only the tests above may name another file.
   const every = readdirSync(new URL('../.github/workflows/', import.meta.url)).map((name) => workflow(name)).join('\n');
+  expect(every).not.toMatch(/playwright install|--retries=|--retry/);
   expect(every).not.toContain('APT_MIRRORS');
 });
