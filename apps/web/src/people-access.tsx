@@ -449,3 +449,4 @@ export function PeopleAccessPage({ permissions, tab = 'people', ...rest }: {
   }
   return <PeopleTabs permissions={permissions} tab={tab} {...rest} />;
 }
+
