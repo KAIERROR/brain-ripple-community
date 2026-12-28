@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: whatever brings a message back into the box, it also says that a new conversation was started since
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..d2ead6c 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -396,7 +396,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         if (!same()) return;
+       }
+     }
+-    const notes = [...refused, ...back.notes];
++    const notes = [...refused, ...back.notes.filter(note => direct || (note !== 'restarted' && note !== 'unsure'))];
+     if (back.skill && !occupied()) {
+       const { id } = back.skill;
+       const name = await skillName(id);

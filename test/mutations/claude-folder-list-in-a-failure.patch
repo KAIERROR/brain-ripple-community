@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: when the engine stops with words that repeat the folder list, the result and the log do not have them
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 27f6775e7b..ba9489c554 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1111,7 +1111,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+               resume = undefined;
+               continue;
+             }
+-            throw failure ?? problem;
++            throw failure ?? new EngineFailure('other', String(problem));
+           } finally {
+             // Only a session that actually answered is worth resuming.
+             if (local && session && answered) {

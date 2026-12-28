@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: is refused, or kept in a form the server accepts too
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -486,7 +486,7 @@
+  */
+ async function storedArgv(argv: readonly string[]) {
+   const masked = await maskArgv(argv);
+-  return hasCode(argv) || hasCode(masked) ? null : masked;
++  return hasCode(argv) || hasCode(masked) ? null : argv;
+ }
+ /** Whether a local server is refused because its command has code in it. Asked first, to tell it from a bad URL or a change. */
+ export const mcpCommandHasCode = async (spec: McpServerSpec) => spec.transport === 'stdio' && await storedArgv(spec.argv) === null;

@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: knows R by its capital
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -424,7 +424,7 @@
+ function runnerOf(word: string) {
+   const file = programOf(word.slice(word.lastIndexOf('=') + 1)).split(/[@:]/)[0] ?? '';
+   const name = /^([a-z-]+)(?:\d+(?:\.\d+)*t?)?(?:\.exe)?$/i.exec(file)?.[1] ?? '';
+-  return runners.find(({ names }) => names.includes(name === 'R' ? name : name.toLowerCase()));
++  return runners.find(({ names }) => names.some(one => one.toLowerCase() === name.toLowerCase()));
+ }
+ 
+ /** Whether `text`, from a flag on, has a letter that takes code before one that takes the rest of the word. */

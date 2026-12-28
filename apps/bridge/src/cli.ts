@@ -209,8 +209,12 @@ if (stdin?.channel && stdinLines) {
     write: line => { process.stdout.write(line); },
     secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
     log: line => { console.error(line); },
-  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+    // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
+    .then(stop);
 }
+// With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+if (desktop) process.stdout.on('error', stop);
 const knowledge = new AbortController();
 if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
 const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));

@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told to stop while the service gives it work: no AI starts for that work, and it is handed back
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 58167a0675..c2678b2519 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -323,7 +323,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+       body: JSON.stringify(body),
+       signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), lifetime.signal, waiting.signal]),
+-    }).finally(() => { unanswered?.removeEventListener('abort', quit); });
++    });
+     if (!response.ok) throw await httpFailure(response, path);
+     if (!schema) {
+       await response.body?.cancel();
