@@ -1,0 +1,6 @@
+test/mutations/ask-tool-missing-claude-fails.patch
+test/mutations/ask-tool-moves-to-codex.patch
+test/mutations/dispatch-tools-card-runs-on-codex.patch
+test/mutations/engine-env-database-value.patch
+test/mutations/engine-limits-without-writable-folders.patch
+test/mutations/vcs-env-database-value.patch
