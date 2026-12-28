@@ -3,13 +3,13 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -278,8 +278,7 @@
-       seen.set(id, { status: 'error', tools: [] });
-       throw new Refused('refused');
+@@ -364,8 +364,7 @@
      }
+     prepared.delete(id);
+     if (entry?.accepted && now.blocked.some(isFrom(entry))) throw new Refused('refused');
 -    if (entry) await turnOff(root, now.state, entry);
 -    else if (copy) await write(root, toTell(now.state, [copy], person));
 +    if (!entry && copy) await write(root, toTell(now.state, [copy], person));
-     prepared.delete(id);
      throw new Refused('refused');
    }
+ 

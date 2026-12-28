@@ -23,6 +23,15 @@ const changedFiles: Extensions = {
   keys_left: ['old-crm-fake'],
 };
 
+/** FAKE DATA: the only server has code in its command. Its name is as long as a name can be, with no place to break. */
+const longName = 'customer_records_'.repeat(6).slice(0, 100);
+const codeInCommand: Extensions = {
+  claude_md: { found: true, path: '/Users/me/.claude/CLAUDE.md', chars: 1840, enabled: false },
+  skills: [],
+  mcp_servers: [],
+  mcp_blocked: [longName],
+};
+
 /** FAKE DATA: an older App that does not read CLAUDE.md or skills yet. */
 const olderApp: Extensions = {
   claude_md: { found: false, path: '', chars: 0, enabled: false },
@@ -91,6 +100,32 @@ test('narrow: the same states fit inside their cards', async ({ browser }) => {
     await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
   }
   await ext.screenshot({ path: test.info().outputPath('extension-states-narrow.png') });
+});
+
+async function seesCodeInCommand(ext: Awaited<ReturnType<typeof extensions>>['ext']) {
+  const notice = ext.getByRole('paragraph').filter({ hasText: '這台 Mac 不會啟動' });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(`這台 Mac 不會啟動「${longName}」：指令看起來直接寫了程式碼。請把程式碼存成檔案，到 Claude 設定把指令改成執行那個檔案。`);
+  await expect(notice).toContainText('如果裡面本來就沒有程式碼，請在 Claude 設定這樣改：');
+  await expect(notice).toContainText('改好後回這裡打開。');
+  await expect(ext).not.toContainText('你的 Claude 設定裡沒有擴充工具。');
+  // The page scrolls inside the window: a picture of the window has only what is scrolled to.
+  await notice.evaluate(item => { item.scrollIntoView({ block: 'center' }); });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  return notice;
+}
+
+test('wide: an MCP server with code in its command is named with what to do', async ({ browser }) => {
+  const { page, ext } = await extensions(browser, codeInCommand);
+  await seesCodeInCommand(ext);
+  await page.screenshot({ path: test.info().outputPath('extension-code-in-command-wide.png') });
+});
+
+test('narrow: a long name of an MCP server with code in its command stays on the page', async ({ browser }) => {
+  const { page, ext } = await extensions(browser, codeInCommand, true);
+  const notice = await seesCodeInCommand(ext);
+  await expect.poll(() => notice.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: test.info().outputPath('extension-code-in-command-narrow.png') });
 });
 
 test('an older App: CLAUDE.md and skills say this version does not support them yet, not that they are missing', async ({ browser }) => {

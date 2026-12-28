@@ -7,6 +7,7 @@ import { join, sep } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { inProtectedMetadata } from '../src/folders.ts';
+import { plainName } from '../src/protected-names.ts';
 import { isCredentialPath, sandboxSettings, withRealPaths } from '../src/sandbox.ts';
 import { commandMayRead } from './sandbox-reads.ts';
 
@@ -68,6 +69,88 @@ describe('protected files of a writable folder', () => {
       expect(inProtectedMetadata(work, join(work, file.toUpperCase())), file.toUpperCase()).toBe(true);
     }
     for (const file of lookalikes) expect(inProtectedMetadata(work, join(work, file)), file).toBe(false);
+  });
+});
+
+// Listed here too, not taken from protected-names.ts.
+const uncounted = ['\u200C', '\u200D', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
+  '\u206A', '\u206B', '\u206C', '\u206D', '\u206E', '\u206F', '\uFEFF'];
+const allProtected = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents', ...protectedFiles];
+/** Every protected name with one uncounted character in it, at every place. */
+const spellings = allProtected.flatMap((name) => uncounted.flatMap((each) =>
+  Array.from({ length: name.length + 1 }, (_, at) => name.slice(0, at) + each + name.slice(at))));
+const otherLetters = ['.v\u017Fcode', '.agent\u017F', '.mcp.j\u017Fon', '.hu\u017Fky', '.hus\u212Ay', '.gitmodule\u017F',
+  '.git/con\uFB01g', '.git/hook\u017F'];
+// Ordinary names: a family emoji, a Persian word, a dot file, and letters that only look alike.
+const ordinary = ['\u{1F468}\u200D\u{1F469}\u200D\u{1F467}.png', '\u0646\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.txt',
+  '.config', '.git/objects', 'docs/.keep', '.c\u2113aude', 'cl\u200Daude'];
+
+/** Test messages show such characters by number. */
+const shown = (text: string) => JSON.stringify(text).replace(/[^ -~]/gu, (each) => `<${(each.codePointAt(0) ?? 0).toString(16)}>`);
+
+describe('protected names in any spelling', () => {
+  it('plainName leaves out every uncounted character', () => {
+    for (const each of uncounted) expect(plainName(`.cla${each}ude`), shown(each)).toBe('.claude');
+  });
+
+  it('plainName spells out letters that stand for others', () => {
+    for (const [letter, plain] of [['\u017F', 's'], ['\u212A', 'k'], ['\u00DF', 'ss'], ['\uFB00', 'ff'], ['\uFB01', 'fi'],
+      ['\uFB02', 'fl'], ['\uFB03', 'ffi'], ['\uFB04', 'ffl'], ['\uFB05', 'st'], ['\uFB06', 'st']] as const) {
+      expect(plainName(letter), shown(letter)).toBe(plain);
+    }
+  });
+
+  it('plainName spells out the capital sharp s', () => {
+    expect(plainName('\u1E9E')).toBe('ss');
+  });
+
+  it('inProtectedMetadata counts every spelling of a protected name', () => {
+    for (const file of [...spellings, ...otherLetters]) {
+      expect(inProtectedMetadata(work, join(work, file)), shown(file)).toBe(true);
+      expect(inProtectedMetadata(work, join(work, 'app', file, 'x')), shown(file)).toBe(true);
+    }
+    for (const file of ordinary) expect(inProtectedMetadata(work, join(work, file)), shown(file)).toBe(false);
+  });
+
+  /** The patterns commands may not write, as the sandbox reads them: `**` is any folders or none, `*` stays in one name. */
+  const patterns = async (platform: NodeJS.Platform) => {
+    const { filesystem } = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home, platform });
+    return (filesystem?.denyWrite ?? []).filter((rule) => rule.includes('*'));
+  };
+  const matcher = (rules: readonly string[]) => {
+    const all = rules.map((rule) => new RegExp('^' + rule.split('**/').map((part) => part.split('*')
+      .map((text) => text.replace(/[.+?^${}()|[\]\\]/gu, String.raw`\$&`)).join('[^/]*')).join('(?:.*/)?') + '(?:/.*)?$', 'u'));
+    return (path: string) => all.some((each) => each.test(path));
+  };
+
+  it('on macOS commands cannot write any spelling of a protected name, and ordinary names stay writable', async () => {
+    const closed = matcher(await patterns('darwin'));
+    const [root = work] = (await withRealPaths([work])).slice(-1);
+    for (const file of spellings) {
+      expect(closed(join(root, file)), shown(file)).toBe(true);
+      expect(closed(join(root, 'app', file, 'x')), shown(file)).toBe(true);
+    }
+    for (const file of ordinary) expect(closed(join(root, file)), shown(file)).toBe(false);
+  });
+
+  it('on Linux commands get no pattern for other spellings', async () => {
+    const rules = await patterns('linux');
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules.filter((rule) => uncounted.some((each) => rule.includes(each)))).toEqual([]);
+  });
+
+  it('commands get the patterns of the system they run on when none is named', async () => {
+    const own = process.platform;
+    try {
+      for (const platform of ['darwin', 'linux']) {
+        Object.defineProperty(process, 'platform', { value: platform });
+        const denyWrite = (await settings()).filesystem?.denyWrite ?? [];
+        const closed = uncounted.filter((each) => denyWrite.some((rule) => rule.includes(each)));
+        expect(closed, platform).toEqual(platform === 'darwin' ? uncounted : []);
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', { value: own });
+    }
   });
 });
 
