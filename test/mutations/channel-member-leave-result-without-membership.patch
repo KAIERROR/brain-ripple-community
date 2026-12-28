@@ -1,0 +1,15 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: work asked for in a private channel by a person taken out since: no knowledge for it, nothing posted, and it ends as usual
+# expect-red: the waiting line of work in a public channel gets no result once its asker is taken out
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 147ff9963..6066120b8 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1211,7 +1211,6 @@ export class Orchestrator {
+     }
+     const member = (await sql<{ role: string | null }>`select br_channel_role(${session.tenantId}, ${channelId}) as role`
+       .execute(tx)).rows.at(0)?.role;
+-    if (!member) return;
+     const { asker, byStaff, subject } = await this.summaryActor(tx, session, task);
+     // limited_touched is the one mark of what only some people may read: a limited document, a private channel, a file
+     // sent to the Agent, and a note or card words written by a run with the mark, inherited by sub-tasks. Such work

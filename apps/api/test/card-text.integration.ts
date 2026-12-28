@@ -253,6 +253,7 @@ void test('an MCP call with a NUL inside a value or in a name is refused, with n
   const on = await mac(t);
   await noCard(t, on, await mcpCall({ page_id: 'page-1', deep: ['a\0b'] }), 'inside a value', undefined);
   await noCard(t, on, await mcpCall({ page_id: 'page-1', ['a\0b']: '值' }), 'in a name', undefined);
+  await noCard(t, on, await mcpCall({ page_id: 'page-1', deep: { ['a\0b']: '值' } }), 'in a name inside a value', undefined);
   await noCard(t, on, await mcpCall({ page_id: 'page-1', body: 'a\0b' }), 'a whole value', undefined);
 });
 
@@ -338,6 +339,16 @@ void test('a card with nothing to hide has the text as it was sent, to the lette
 void test('a page card hides a whole list with a private key begun in it, and keeps the field after it', async (t) => {
   const sent = { url: 'https://docs.test/', list: [keyBegins, '第二行', '第三行'], prompt: '看第一段' };
   assert.equal(await cardOf(t, await mac(t), webFetch(sent)), notShown(1) + '\n' + JSON.stringify({ ...sent, list: '[已遮蔽]' }));
+});
+
+void test('a page card hides the value of a field whose name begins a private key', async (t) => {
+  assert.equal(await cardOf(t, await mac(t), webFetch({ url: 'https://docs.test/', [keyBegins]: '第二行' })), notShown(2) + '\n'
+    + JSON.stringify({ url: 'https://docs.test/', '[已遮蔽]': '[已遮蔽]' }));
+});
+
+void test('a page card hides a whole object with a name in it that begins a private key', async (t) => {
+  assert.equal(await cardOf(t, await mac(t), webFetch({ url: 'https://docs.test/', deep: { [keyBegins]: '第二行' } })), notShown(1) + '\n'
+    + JSON.stringify({ url: 'https://docs.test/', deep: '[已遮蔽]' }));
 });
 
 void test('a page card keeps both values when two names are masked alike', async (t) => {
