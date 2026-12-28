@@ -1,7 +1,7 @@
 # test: apps/bridge/test/temp-folders.test.ts
 # expect-red: a task runs in a folder named after this process, deleted afterwards
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
-index 9e091b4..ee6a2fb 100644
+index 1c8b7cb..c264d07 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
 @@ -364,7 +364,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
@@ -12,4 +12,4 @@ index 9e091b4..ee6a2fb 100644
 +      const cwd = paths ? paths.cwd : await (await import('node:fs/promises')).mkdtemp((await import('node:os')).tmpdir() + '/brain-ripple-task-');
        const denied = await otherScopeFolders(scope, localSetup?.roots);
        try {
-         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+         for (const file of files.values()) {

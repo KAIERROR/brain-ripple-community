@@ -367,7 +367,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       const cwd = paths ? paths.cwd : await makeTempFolder('task');
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       try {
-        for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+        for (const file of files.values()) {
+          const path = join(cwd, file.name);
+          // Deletes a link itself, not what it points to; 'wx' then fails if anything has the name again.
+          await rm(path, { force: true });
+          await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+        }
         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
           ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
         tools.signal.throwIfAborted();
