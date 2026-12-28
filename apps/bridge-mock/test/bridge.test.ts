@@ -321,6 +321,20 @@ describe('mock Bridge against the contract', () => {
       expect(forgotten).toEqual(key ? [{ key, running: 0 }] : []);
     });
   }
+  it('BRIDGE_NOT_MEMBER: the local data is handed over only after what the tasks left behind was told to end', async () => {
+    const order: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      // Longer than the Bridge takes to end when it does not wait for this.
+      beforeEnd: async (left) => { await sleep(500); order.push(left ? 'told, the person left' : 'told'); },
+      onNotMember: async () => { order.push('handed over'); await sleep(1); },
+    });
+    await isOnline();
+    fake.faultBody = notMember;
+    fake.fault = () => 401;
+    await expect(bridge.done).rejects.toThrow(/401/);
+    expect(order).toEqual(['told, the person left', 'handed over']);
+  });
   it('memberLeftKey: only a 401 that carries a key', () => {
     expect(memberLeftKey(new HttpError(401, 'x', 'lk_1'))).toBe('lk_1');
     expect(memberLeftKey(new HttpError(401, 'x'))).toBeUndefined();

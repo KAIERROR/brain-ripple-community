@@ -1,5 +1,5 @@
-# test: apps/bridge/test/folder-stop.test.ts
-# expect-red: its owner left the workspace: what a task left behind is told to end before their data is deleted
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: BRIDGE_NOT_MEMBER: the local data is handed over only after what the tasks left behind was told to end
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
