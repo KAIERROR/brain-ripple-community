@@ -1,0 +1,8 @@
+test/mutations/app-gone-bridge-cut-off.patch
+test/mutations/app-gone-bridge-exits-at-once.patch
+test/mutations/app-gone-bridge-goes-on.patch
+test/mutations/app-gone-work-dropped.patch
+test/mutations/mcp-call-closed-terminal.patch
+test/mutations/member-left-bridge-drops-kept-list.patch
+test/mutations/member-left-terminal-shared-folder-to-leave.patch
+test/mutations/member-left-terminal-whole-text.patch
