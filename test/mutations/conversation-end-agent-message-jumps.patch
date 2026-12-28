@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: scrolled up in an Agent's conversation, a new message does not move the list
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3e16c3ed04..bd15c473e2 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -196,7 +196,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list.
+   const progress = current && live.get(current.id);
+   const { follow, toEnd } = useFollowEnd(list);
+-  useEffect(() => { follow(); }, [follow, shown.length, progress]);
++  useEffect(() => { follow(); }, [follow, progress]);
++  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length]);
+   const screen = screenFor(current?.status, shown.length > 0);
+   const busy = busyScreens.has(screen);
+ 

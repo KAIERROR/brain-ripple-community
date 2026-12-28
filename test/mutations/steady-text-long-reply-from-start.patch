@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: opened in the middle of a long reply, what was already written is there at once
+diff --git a/apps/web/src/steady-text.ts b/apps/web/src/steady-text.ts
+index fa83c66c3..ccb74be33 100644
+--- a/apps/web/src/steady-text.ts
++++ b/apps/web/src/steady-text.ts
+@@ -48,7 +48,7 @@ export function showMore(text: string, { upTo, owed }: Shown, elapsedMs: number)
+  */
+ export function useSteadyText(text: string, live: boolean) {
+   const atOnce = useReducedMotion() || !live;
+-  const [shown, setShown] = useState<Shown>(() => ({ upTo: text.length > longStart ? text.length : 0, owed: 0 }));
++  const [shown, setShown] = useState<Shown>(() => ({ upTo: 0, owed: 0 }));
+   if (atOnce && shown.upTo !== text.length) setShown({ upTo: text.length, owed: 0 });
+   const behind = shown.upTo < text.length;
+ 
