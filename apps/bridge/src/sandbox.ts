@@ -39,12 +39,13 @@ export function credentialLocations(home = homedir(), extra: readonly string[] =
   ];
 }
 
-/** Sign-ins and tokens of command-line tools (rclone, 1Password CLI, Stripe CLI, Cargo, RubyGems, Vault,
- *  Terraform), at their default places. */
+/** Sign-ins and tokens of command-line tools (rclone, 1Password CLI, Stripe CLI, Anthropic profiles, Cargo,
+ *  RubyGems, Vault, Terraform), at their default places. */
 export function toolCredentials(home = homedir()) {
   const config = join(home, '.config');
   return [
     join(config, 'rclone'), join(config, 'op'), join(home, '.op'), join(config, 'stripe'),
+    join(config, 'anthropic'), // Anthropic profiles: Claude Console sign-ins without an API key, and the ant CLI
     join(home, '.cargo', 'credentials.toml'), join(home, '.cargo', 'credentials'), join(home, '.gem', 'credentials'),
     join(home, '.vault-token'), join(home, '.terraform.d'), join(home, '.terraformrc'),
   ];

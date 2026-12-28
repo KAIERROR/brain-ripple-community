@@ -38,6 +38,9 @@ const toolSignIns = ['.config/rclone/rclone.conf', '.config/op/config', '.op/con
 const toolNeighbours = ['.config/opal/x', '.config/other/x', '.cargo/registry/index', '.cargo/config.toml', '.gem/gems/x',
   '.vault-token-old', '.terraform.d-backup/x'];
 
+const anthropicProfiles = ['.config/anthropic/credentials/default.json', '.config/anthropic/configs/default.json',
+  '.config/anthropic/active_config'];
+
 const histories = ['.bash_history', '.zsh_history', '.zsh_sessions/AB12.history', '.sh_history', '.history',
   '.python_history', '.node_repl_history', '.psql_history', '.mysql_history', '.sqlite_history', '.irb_history',
   '.rediscli_history', '.local/share/fish/fish_history', '.config/fish/fish_history'];
@@ -82,6 +85,18 @@ describe('closed to commands and file tools', () => {
       expect(await isCredentialPath(path, home), file).toBe(true);
     }
     for (const file of toolNeighbours) expect(await isCredentialPath(join(home, file), home), file).toBe(false);
+  });
+
+  it('Anthropic profile sign-ins are closed to commands and file tools', async () => {
+    await writeAll(home, [...anthropicProfiles, '.config/anthropic-notes/x']);
+    const { filesystem } = await homeOpened();
+    for (const file of anthropicProfiles) {
+      const path = join(home, file);
+      expect(commandMayRead(filesystem, path), file).toBe(false);
+      expect(covered(filesystem?.denyWrite ?? [], path), file).toBe(true);
+      expect(await isCredentialPath(path, home), file).toBe(true);
+    }
+    expect(await isCredentialPath(join(home, '.config/anthropic-notes/x'), home)).toBe(false);
   });
 
   it('command-line history files are closed to commands and file tools', async () => {
