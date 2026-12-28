@@ -501,7 +501,7 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
           return plan ? [{ type: kind, plan }] : [];
         }
         if (kind === 'decision_card.requested' || kind === 'decision_card.decided') {
-          const card = await readDecisionCard(tx, session, id);
+          const card = await readDecisionCard(tx, session, agents, id);
           return card ? [{ type: kind, card }] : [];
         }
         if (kind === 'promotion.requested' || kind === 'promotion.decided') {

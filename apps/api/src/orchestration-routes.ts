@@ -78,7 +78,7 @@ import { takeOver } from './takeover.ts';
 import { maskApprovals, maskStaffMessages, maskTasks, readTimeline } from './task-timeline.ts';
 import {
   bindPayment, bridgeTakeover, expireTakeovers, expireTaskTakeovers, paymentChecks, readTakeovers, reopenTakeover,
-  requestTakeover, resolveTakeover, toTakeover, verifyPayment,
+  requestTakeover, resolveTakeover, toTakeovers, verifyPayment,
 } from './takeover-payment.ts';
 import { heldByTakeover, lockTakeovers, takeoverStops, takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
@@ -461,7 +461,8 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     // Expiry audits and locks tasks: its own transaction first (as /approvals/:id).
     await o.run(session, (tx) => expireTakeovers(o, audit, tx, session));
-    const items = await o.run(session, async (tx) => (await readTakeovers(tx, session)).map(toTakeover));
+    const items = await o.run(session, async (tx) =>
+      toTakeovers(tx, session, o.access, await readTakeovers(tx, session)));
     return c.json(takeoverList.parse({ items }));
   });
 
