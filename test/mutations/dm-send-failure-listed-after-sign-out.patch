@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message that fails after signing out does not reach the next person, who is typing
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..7cf6030 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -480,6 +480,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+           if (limit.take(problem)) return false;
+           if (problem instanceof ApiFailure && problem.status === 401) agents.report(problem);
+           else setError(message(problem, '沒有送出，請再試一次。'));
++          if (occupied()) setQueue(items => [...items, { ...outgoing, state: 'held', notes: [] }]);
+           return false;
+         }
+       }, () => {

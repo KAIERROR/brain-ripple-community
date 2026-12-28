@@ -3,11 +3,11 @@
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -1071,7 +1071,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
-       const deadline = Date.now() + 5000;
-       const ended = Promise.resolve(options.beforeEnd?.(state.left !== null, 5000)).catch(noop);
-       while (running.size && Date.now() < deadline) await sleep(50);
+@@ -1091,7 +1091,6 @@
+       const knew = state.left !== null;
+       const ended = Promise.resolve(options.beforeEnd?.(knew, 5000)).catch(noop);
+       while ((state.claims || running.size) && Date.now() < deadline) await sleep(50);
 -      await ended;
+       // An answer that came during the stop may have been the first to say that the person left.
+       if (!knew && state.left !== null) await Promise.resolve(options.beforeEnd?.(true, 5000)).catch(noop);
        lifetime.abort();
-       await Promise.allSettled([heartbeatLoop, claimLoop]);
-     })();

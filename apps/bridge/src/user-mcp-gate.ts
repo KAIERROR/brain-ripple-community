@@ -1,4 +1,5 @@
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { mcpCodeText } from '@brain-ripple/contracts/desktop';
 import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mcp-identity';
 import { cutText } from '@brain-ripple/contracts/text';
 import { approvalDetailMax } from './engine.ts';
@@ -15,9 +16,11 @@ export interface NamedMcpSetting extends Omit<UserMcpSetting, 'address'> {
 export interface UserMcpSetup {
   /**
    * Read when a run starts: the servers that are on now, and the names of those that were until their settings changed, or
-   * until the App began to show their tools (`reopen`).
+   * until the App began to show their tools (`reopen`). `blocked`: on, but not started, because the command has code in it.
    */
-  settings: () => Promise<{ on: readonly NamedMcpSetting[]; changed: readonly string[]; reopen?: readonly string[] | undefined }>;
+  settings: () => Promise<{
+    on: readonly NamedMcpSetting[]; changed: readonly string[]; reopen?: readonly string[] | undefined; blocked?: readonly string[] | undefined;
+  }>;
   /** Asked again at every call: is it still on, by the same decision as when the run started? */
   isOn: (id: string) => Promise<boolean>;
   /** How the run found a server, for the person's settings page. */
@@ -52,7 +55,7 @@ const whyNot: Record<WhyNot, string> = {
   same_name: '有兩台用同一個名字，分不出是哪一台',
   not_found: '找不到它的程式', not_allowed: '它不接受這組金鑰，或要先登入', timeout: '等太久沒有回應', list_too_big: '它的工具太多',
   failed: '連不上', keys_unreadable: '讀不到它的金鑰', keys_missing: '沒有它的金鑰', changed: '它的設定改過，要重新打開一次',
-  same_server: '同一台伺服器開了兩份', reopen: 'App 更新了，要你看過它的工具再打開一次',
+  same_server: '同一台伺服器開了兩份', reopen: 'App 更新了，要你看過它的工具再打開一次', code_in_command: mcpCodeText.run,
 };
 
 /** Opens the user's servers for a run. One that cannot be used never stops the run or the others. */
@@ -60,9 +63,10 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
   let settings: readonly NamedMcpSetting[] = [];
   let changed: readonly string[] = [];
   let reopen: readonly string[] | undefined;
+  let blocked: readonly string[] | undefined;
   let unread = false;
   // The problem itself may quote the file: dropped.
-  try { ({ on: settings, changed, reopen } = await setup.settings()); } catch { unread = true; }
+  try { ({ on: settings, changed, reopen, blocked } = await setup.settings()); } catch { unread = true; }
   const names = new Map(settings.map(setting => [setting.accepted.server_key, cutText(setting.name, 100)]));
   const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
   const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));
@@ -81,6 +85,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
     ...(unread ? ['讀不到你的 MCP 設定，這次沒有用到任何一台'] : []),
     ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
     ...(reopen ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.reopen),
+    ...(blocked ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.code_in_command),
     ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
     ...run.servers.filter(isChanged)
       .map(server => 'MCP ' + nameOf(server.accepted.server_key) + '的工具變了：新的和改過的要你確認後才會用'),

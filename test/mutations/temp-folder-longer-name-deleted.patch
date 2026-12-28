@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: folders with any other name stay
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..4ee0384 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -13,7 +13,7 @@ const quietMs = hourMs;
+ /** The same when the name holds no process: nothing says whether its Bridge still runs. */
+ const unnamedQuietMs = 7 * 24 * hourMs;
+ /** brain-ripple-<kind>-<process id>-<its start, in seconds>-<six characters of mkdtemp>, or without the middle two. */
+-const ownName = new RegExp('^brain-ripple-(?:' + kinds.join('|') + ')-(?:([1-9][0-9]*)-([0-9]+)-)?[A-Za-z0-9]{6}$');
++const ownName = new RegExp('^brain-ripple-(?:' + kinds.join('|') + ')-(?:([1-9][0-9]*)-([0-9]+)-)?[A-Za-z0-9]{6}');
+ 
+ /** When a process started, in seconds since 1970; null when ps does not say. */
+ async function startOf(pid: number) {

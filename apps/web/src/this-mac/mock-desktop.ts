@@ -32,7 +32,6 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
   const stopping = new Map<string, Stopping>();
   const log: LogEntry[] = [
     { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '我的幕僚', task_id: 'tsk_mock_1', action: 'read', file: '需求.md', warning: null, reason: null },
-    { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '我的幕僚', task_id: 'tsk_mock_1', action: 'overwrite', file: '報價.xlsx', warning: 'level_above_folder', reason: '寫入的內容是機密，資料夾標的是內部（已提醒並記錄）' },
     { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '研究助理', task_id: 'tsk_mock_2', action: 'blocked', file: '../.ssh/id_ed25519', warning: null, reason: '登入資料的位置，一律不能讀寫' },
   ];
   const picks = [

@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
@@ -21,6 +20,7 @@ import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
 import { defaultProjectsRoot, otherScopeFolders, privateFolderProblem, pruneScope, scopePaths, sessionStore, unlimited } from './local-scope.ts';
 import type { LocalRun, LocalScope, RunLimits, ScopeRoots } from './local-scope.ts';
+import { makeTempFolder } from './temp-folders.ts';
 
 type Task = Parameters<BridgeExecution>[0];
 type Tools = Parameters<BridgeExecution>[1];
@@ -371,7 +371,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           } }),
         };
       }
-      const cwd = paths ? paths.cwd : await mkdtemp(join(tmpdir(), 'brain-ripple-task-'));
+      const cwd = paths ? paths.cwd : await makeTempFolder('task');
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       try {
         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });

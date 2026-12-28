@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks for another program after the name of one
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -470,7 +470,7 @@
+       const word = match[0];
+       const rest = argument.slice(match.index);
+       if ([...named].some(one => takesCode(one, word, rest))) return true;
+-      const found = runnerOf(word);
++      const found = named.size > 0 ? undefined : runnerOf(word);
+       if (found) {
+         named.add(found);
+         last = found;

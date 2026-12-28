@@ -1,6 +1,6 @@
 # test: apps/api/test/kb.integration.ts
-# expect-red: a knowledge source attached to a request for a private channel gives only the documents every member reads
-# expect-red: the source list and the next attached source follow a member who joins a private channel
+# expect-red: in a private channel a document left off one member's permission list stays out of the answer
+# expect-red: in a public channel with a guest a document left off the guest's permission list stays out of the answer
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts

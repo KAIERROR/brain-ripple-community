@@ -93,7 +93,11 @@ test('a key typed while the Agent works is not queued either; ordinary text is q
   const ordinary = open('再短一點', true);
   ordinary.enter();
   await settled();
-  expect(draftStore.get(queued)).toBe(JSON.stringify(['再短一點']));
+  const items = JSON.parse(draftStore.get(queued)) as unknown[];
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({
+    typed: '再短一點', body: '再短一點', action: '', data: '', channel: '', fresh: false, files: [], waits: 'tsk_1', state: 'waiting',
+  });
   expect(draftStore.get(draft)).toBe('');
   expect(refused.send).not.toHaveBeenCalled();
   expect(ordinary.send).not.toHaveBeenCalled();

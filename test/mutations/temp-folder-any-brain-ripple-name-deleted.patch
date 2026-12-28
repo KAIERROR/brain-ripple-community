@@ -1,0 +1,17 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: the folders of conversations stay, however old they are
+# expect-red: a local task runs in a folder kept for conversations, which stays
+# expect-red: folders with any other name stay
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..75c9e95 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -68,7 +68,7 @@ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.()
+   let left = 0;
+   for (const name of await readdir(root).catch(() => [])) {
+     if (signal?.aborted) break;
+-    const match = ownName.exec(name);
++    const match = name.startsWith('brain-ripple-') ? ownName.exec(name) ?? [name] : null;
+     if (!match) continue;
+     const [, pid, start] = match;
+     const path = join(root, name);

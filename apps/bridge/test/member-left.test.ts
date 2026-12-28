@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { startFakeService } from '../../bridge-mock/test/fake-service.ts';
 import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
 
 const leaving = 'lk_' + '1'.repeat(32);
@@ -62,13 +63,18 @@ async function machine(name: string) {
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
 const appStdin = 't'.repeat(40) + '\n\n\n';
-function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true, signal?: NodeJS.Signals) {
-  const port = String((server?.address() as AddressInfo).port);
+function runBridge(home: string, temp: string, keepStdinOpen = false, stdinText = appStdin, desktop = true, end?: NodeJS.Signals | 'stdin' | 'stdout',
+  origin = 'http://127.0.0.1:' + String((server?.address() as AddressInfo).port)) {
   const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', join(import.meta.dirname, '..', 'src', 'cli.ts'),
-    '--api', 'http://127.0.0.1:' + port, '--web', 'http://127.0.0.1:' + port, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
+    '--api', origin, '--web', origin, '--token-stdin', ...(desktop ? ['--desktop-status'] : []), '--fake-engines', ''],
   { env: { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: temp }, stdio: ['pipe', 'pipe', 'pipe'] });
   // Once: a second SIGINT or SIGTERM ends the process at once, as a person who presses Ctrl+C twice expects.
-  if (signal) asked = () => { asked = () => undefined; child.kill(signal); };
+  if (end) asked = () => {
+    asked = () => undefined;
+    if (end === 'stdin') child.stdin.end();
+    else if (end === 'stdout') child.stdout.destroy();
+    else child.kill(end);
+  };
   let stdout = '';
   let stderr = '';
   replied = new Promise<void>((resolve) => {
@@ -97,6 +103,61 @@ describe('a Bridge that is told to stop', () => {
       asked = undefined;
     }
   }, 40_000);
+
+  it('the desktop app is gone and stdin closes: it takes its usual way out', async () => {
+    const { home, temp } = await machine('app-gone');
+    try {
+      // Without a stop it would go on asking for work until the test kills it, and the code would be null.
+      expect((await runBridge(home, temp, true, appStdin, true, 'stdin')).code).toBe(0);
+    } finally {
+      asked = undefined;
+    }
+  }, 40_000);
+
+  it('the desktop app is gone while work runs: the work is handed back before the Bridge ends', async () => {
+    const { home, temp } = await machine('app-gone-at-work');
+    const service = await startFakeService('t'.repeat(40));
+    try {
+      service.push({ task_id: 'tsk_open', prompt: '[慢]' });
+      const ended = runBridge(home, temp, true, appStdin, true, 'stdin', service.url);
+      await service.waitFor(() => (service.events.get('tsk_open')?.length ?? 0) >= 2);
+      asked?.(); // closes stdin
+      expect((await ended).code).toBe(0);
+      expect(service.completions.get('tsk_open')?.body.status).toBe('stopped');
+    } finally {
+      asked = undefined;
+      await service.close();
+    }
+  }, 40_000);
+
+  it('nobody reads its stdout any more: it takes its usual way out and is not cut off', async () => {
+    const { home, temp } = await machine('stdout-gone');
+    try {
+      const ended = runBridge(home, temp, true, appStdin, true, 'stdout');
+      asked?.(); // closes stdout; from here no request gets an answer, so nothing else can end this Bridge
+      expect((await ended).code).toBe(0);
+    } finally {
+      asked = undefined;
+    }
+  }, 40_000);
+
+  it('nobody reads its stdout any more while work runs: all of the work is handed back before the Bridge ends', async () => {
+    const { home, temp } = await machine('stdout-gone-at-work');
+    const service = await startFakeService('t'.repeat(40));
+    try {
+      service.push({ task_id: 'tsk_open', prompt: '[慢]' });
+      const ended = runBridge(home, temp, true, appStdin, true, 'stdout', service.url);
+      await service.waitFor(() => (service.events.get('tsk_open')?.length ?? 0) >= 2);
+      asked?.(); // closes stdout
+      // The Bridge writes a line when it takes work: that one finds nobody.
+      service.push({ task_id: 'tsk_next', prompt: '[慢]' });
+      expect((await ended).code).toBe(0);
+      expect(['tsk_open', 'tsk_next'].map(id => service.completions.get(id)?.body.status)).toEqual(['stopped', 'stopped']);
+    } finally {
+      asked = undefined;
+      await service.close();
+    }
+  }, 40_000);
 });
 
 describe('a Bridge whose owner left the workspace', () => {
@@ -123,7 +184,7 @@ describe('a Bridge whose owner left the workspace', () => {
   it('a plain 401 (expired or revoked token): nothing is deleted, the app is not told the person left', async () => {
     const { home, temp, places } = await machine('expired');
     body = null;
-    const result = await runBridge(home, temp);
+    const result = await runBridge(home, temp, true);
     expect(result.code).toBe(1);
     expect(result.stdout).not.toContain('member_left');
     for (const key of [leaving, staying]) for (const path of places.get(key) ?? []) expect(await exists(path), path).toBe(true);
@@ -159,7 +220,7 @@ describe('a Bridge whose owner left the workspace', () => {
     await chmod(transcripts, 0o500);
     try {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
-      const result = await runBridge(home, temp);
+      const result = await runBridge(home, temp, true);
       expect(result.code).toBe(3);
       const status = result.stdout.split('\n').find(line => line.startsWith('BRIDGE_STATUS ') && line.includes('member_left'));
       expect(JSON.parse(status?.slice('BRIDGE_STATUS '.length) ?? '{}')).toEqual({ running: 0, member_left: true, data_kept: true, kept: [transcripts] });
@@ -176,6 +237,21 @@ describe('a Bridge whose owner left the workspace', () => {
       expect(await exists(transcripts), 'the retry deletes them once it can').toBe(false);
     } finally {
       await chmod(transcripts, 0o700).catch(() => undefined);
+    }
+  }, 40_000);
+
+  it('the terminal shows the whole text above the list of what could not be deleted', async () => {
+    const { home, temp, roots, places } = await machine('left-text');
+    const [, notes] = places.get(leaving) ?? [];
+    const transcripts = join(roots.projectsRoot, projectFolderName(await realpath(join(notes ?? '', '..'))));
+    await chmod(transcripts, 0o500);
+    try {
+      body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+      const result = await runBridge(home, temp, false, appStdin, false);
+      expect(result.code).toBe(3);
+      expect(result.stderr).toContain('你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n' + transcripts + '\n');
+    } finally {
+      await chmod(transcripts, 0o700);
     }
   }, 40_000);
 

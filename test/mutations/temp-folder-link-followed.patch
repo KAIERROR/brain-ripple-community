@@ -1,0 +1,14 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a link with the name of such a folder stays, and so does what it points to
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..930acad 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -1,6 +1,6 @@
+ // Temporary folders for one knowledge sync, task or staff plan. The code that asks for one calls rm on it at the end;
+ // sweepTempFolders deletes what is left behind, for example by a killed Bridge, when its checks allow it.
+-import { lstat, mkdtemp, readdir, readlink, rm } from 'node:fs/promises';
++import { stat as lstat, mkdtemp, readdir, readlink, rm } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ 

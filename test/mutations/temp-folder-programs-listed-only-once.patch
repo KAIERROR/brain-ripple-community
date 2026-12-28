@@ -1,0 +1,17 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a folder stays while the command line of a running program holds its name
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..9bd7a27 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -57,8 +57,9 @@ async function workingFolders() {
+ 
+ /** Whether a running program is seen to have the folder `name` in its command line, as a clone does, or to work in
+  *  it, as an engine does. It may outlive the Bridge that started it. Rejects when ps, lsof or /proc gives no list. */
++let programs: ReturnType<typeof execPath> | undefined;
+ async function hasProgram(name: string) {
+-  const { stdout } = await execPath('/bin/ps', ['-A', '-ww', '-o', 'args='], listing);
++  const { stdout } = await (programs ??= execPath('/bin/ps', ['-A', '-ww', '-o', 'args='], listing));
+   return stdout.includes(name) || (await workingFolders()).includes(name);
+ }
+ 

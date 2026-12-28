@@ -1,0 +1,14 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: a busy notch preserves the count and adds the repair note only when expanded
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -81,7 +81,7 @@
+   const running = bridge?.running ?? 0;
+   if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+   if (bridge && bridge.phase !== 'running') return (view.expanded ? undefined : collapsedText[bridge.phase]) ?? builtInBridgeText(bridge);
+-  if (repairNeeded && !running) return desktopKeyRepairText;
++  if (repairNeeded) return desktopKeyRepairText;
+   return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+ }
+ 

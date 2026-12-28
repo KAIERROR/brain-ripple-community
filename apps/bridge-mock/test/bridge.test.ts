@@ -269,6 +269,101 @@ describe('mock Bridge against the contract', () => {
     expect(ids.map(id => fake.completions.get(id)?.body.status)).toEqual(Array(5).fill('stopped'));
   });
 
+  it('told to stop, it takes no more work while the work it has comes to its end', async () => {
+    let end = () => { /* replaced at once */ };
+    const ended = new Promise<void>(resolve => { end = resolve; });
+    const started: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      execute: async (task) => {
+        started.push(task.task_id);
+        await ended;
+        return { status: 'stopped', text: 'ended', summary: '', engine: 'mock', account: 'personal', model_used: '' };
+      },
+    });
+    fake.push({ task_id: 'tsk_has', prompt: 'x' });
+    await fake.waitFor(() => started.length === 1);
+    const stopping = bridge.stop();
+    fake.push({ task_id: 'tsk_later', prompt: 'x' });
+    await afterHeartbeats(3);
+    end();
+    await stopping;
+    expect(started).toEqual(['tsk_has']);
+    expect(fake.completions.get('tsk_has')?.body.status).toBe('stopped');
+  });
+
+  it('told to stop while the service gives it work: no AI starts for that work, and it is handed back', async () => {
+    let end = () => { /* replaced at once */ };
+    fake.claimAnswer.rest = new Promise<void>(resolve => { end = resolve; });
+    const started: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      execute: (task) => {
+        started.push(task.task_id);
+        return Promise.resolve({ status: 'succeeded', text: 'ran', summary: '', engine: 'mock', account: 'personal', model_used: '' });
+      },
+    });
+    fake.push({ task_id: 'tsk_given', prompt: 'x' });
+    await fake.waitFor(() => fake.claimAnswer.begun);
+    await afterHeartbeats(2); // by now the Bridge has the beginning of the answer too
+    const stopping = bridge.stop();
+    end();
+    await stopping;
+    expect(started).toEqual([]);
+    expect(fake.completions.get('tsk_given')?.body.status).toBe('stopped');
+  });
+
+  it('told to stop while the service answers a claim that the person left: their key is still handed over', async () => {
+    const key = 'lk_' + 'a'.repeat(32);
+    let end = () => { /* replaced at once */ };
+    fake.claimAnswer.rest = new Promise<void>(resolve => { end = resolve; });
+    fake.faultBody = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: key };
+    fake.fault = path => (path === '/api/bridge/claim' ? 401 : undefined);
+    const forgotten: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      onNotMember: (left) => { forgotten.push(left); return Promise.resolve(); },
+    });
+    const ended = bridge.done.then(() => null, (error: unknown) => error);
+    await fake.waitFor(() => fake.claimAnswer.begun);
+    await afterHeartbeats(2); // by now the Bridge has the beginning of the answer too
+    const stopping = bridge.stop();
+    end();
+    await stopping;
+    const problem = await ended;
+    expect(forgotten).toEqual([key]);
+    expect(memberLeftKey(problem)).toBe(key);
+  });
+
+  it('told only while it stops that the person left: what the tasks left behind is told again, before the data is handed over', async () => {
+    const order: string[] = [];
+    let end = () => { /* replaced at once */ };
+    fake.claimAnswer.rest = new Promise<void>(resolve => { end = resolve; });
+    fake.faultBody = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: 'lk_' + 'a'.repeat(32) };
+    fake.fault = path => (path === '/api/bridge/claim' ? 401 : undefined);
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      beforeEnd: async (left) => { await sleep(1); order.push(left ? 'told, the person left' : 'told'); },
+      onNotMember: async () => { order.push('handed over'); await sleep(1); },
+    });
+    const ended = bridge.done.then(() => null, (error: unknown) => error);
+    await fake.waitFor(() => fake.claimAnswer.begun);
+    await afterHeartbeats(2); // by now the Bridge has the beginning of the answer too
+    const stopping = bridge.stop();
+    end();
+    await stopping;
+    await ended;
+    expect(order).toEqual(['told', 'told, the person left', 'handed over']);
+  });
+
+  it('told to stop while a claim gets no answer: it does not wait for one', async () => {
+    fake.fault = path => (path === '/api/bridge/claim' ? 'silent' : undefined);
+    start();
+    await fake.waitFor(() => fake.answers.some(answer => answer.status === 'silent'));
+    const first = await Promise.race([bridge.stop().then(() => 'stopped'), sleep(2000).then(() => 'still waiting after 2 s')]);
+    expect(first).toBe('stopped');
+  });
+
   it('[交接 agt_x] sends a handoff_request', async () => {
     start();
     fake.push({ task_id: 'tsk_hand', prompt: '請測試 [交接 agt_qa]', action_level: 'A1' });
