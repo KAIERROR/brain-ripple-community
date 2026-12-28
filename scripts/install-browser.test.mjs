@@ -23,8 +23,9 @@ status="$(sed -n "$(grep -c '' "$at/$kind")p" "$at/planned-$kind")"
 exit "\${status:-0}"`,
   // Only a call without a limit gets here.
   'apt-get': 'echo "apt-get $*" >> "$at/calls"',
-  ps: 'cat "$at"/processes/* 2>/dev/null',
-  // Knows only the processes of the install below. They do not listen to TERM, so each stop goes all the way to KILL.
+  ps: 'cat "$at"/processes/* 2>/dev/null | tee "$at/shown"',
+  // Knows only the processes of the install below. They do not listen to TERM, so each stop goes all the way to KILL. A
+  // process old enough to be stopped was there when ps looked a moment earlier, so one that ps did not show is left alone.
   pkill: `signal=TERM older=0 full='' exact='' pattern=''
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,6 +45,7 @@ done
 found=1
 for process in "$at"/processes/*; do
   read -r age line 2>/dev/null < "$process" || continue
+  [ "$signal" = 0 ] || grep -qxF -- "$age $line" "$at/shown" || continue
   [ -n "$full" ] || line="\${line%% *}"
   [ -n "\${AS_ROOT:-}" ] && [ "$age" -ge "$older" ] && [[ "$line" =~ $pattern ]] || continue
   found=0
@@ -84,7 +86,7 @@ function run({ failures = 0, runner, mirrors = servers, reads = [], downloads = 
   const get = (name) => readFileSync(join(folder, name), 'utf8').replaceAll(folder, '');
   const lines = (name) => get(name).split('\n').slice(0, -1);
   for (const [name, body] of Object.entries(fakes)) put(join('bin', name), `#!/usr/bin/env bash\nat='${folder}'\n${body}\n`, 0o755);
-  for (const name of ['calls', 'reads', 'downloads', 'polls', 'stopped']) put(name, '');
+  for (const name of ['calls', 'reads', 'downloads', 'polls', 'shown', 'stopped']) put(name, '');
   for (const [name, value] of Object.entries({ failures, enough, missing })) put(name, String(value));
   put('planned-reads', reads.join('\n') + '\n');
   put('planned-downloads', downloads.join('\n') + '\n');
