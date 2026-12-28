@@ -85,17 +85,20 @@ async function seesChangedFiles(ext: Awaited<ReturnType<typeof extensions>>['ext
 }
 
 test('wide: files that changed, a refused skill, an MCP whose settings changed and a key left behind each say so', async ({ browser }) => {
-  const { ext } = await extensions(browser, changedFiles);
+  const { page, ext } = await extensions(browser, changedFiles);
   await seesChangedFiles(ext);
+  // The page scrolls inside the window: a list taller than the window is not whole in its picture.
+  await page.setViewportSize({ width: 1280, height: 1600 });
   await ext.screenshot({ path: test.info().outputPath('extension-states-wide.png') });
 });
 
 test('narrow: the same states fit inside their cards', async ({ browser }) => {
-  const { ext } = await extensions(browser, changedFiles, true);
+  const { page, ext } = await extensions(browser, changedFiles, true);
   await seesChangedFiles(ext);
   for (const card of await ext.getByRole('listitem').all()) {
     await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
   }
+  await page.setViewportSize({ width: 390, height: 1800 });
   await ext.screenshot({ path: test.info().outputPath('extension-states-narrow.png') });
 });
 
