@@ -1,15 +1,15 @@
 # test: apps/bridge/test/desktop-waiting.test.ts
 # expect-red: counts also when both come in the same moment
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 4f436bd07..54a12964e 100644
+index 7eae981c59..0466ae6c96 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -356,7 +356,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
-       return;
+@@ -357,7 +357,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
      }
+     const leftMeanwhile = () => gone;
      putAside(entry, waiting);
--    if (entry.overtaken || gone) entry.giveUp?.();
-+    if (gone) entry.giveUp?.();
+-    if (entry.overtaken || leftMeanwhile()) entry.giveUp?.();
++    if (leftMeanwhile()) entry.giveUp?.();
    }
  
    for (let next = await lines.next(); !next.done; next = await lines.next()) {

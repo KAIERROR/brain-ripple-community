@@ -396,8 +396,9 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (!ok) onReject();
   // The time of the yes: a card may wait for hours.
   if (ok && toolName === 'Bash' && input.local?.use) {
+    const stoppedMeanwhile = () => input.tools.signal.aborted;
     const noted = await input.local.use.allowed();
-    if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.' };
+    if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.' };
     if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.' };
   }
   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };

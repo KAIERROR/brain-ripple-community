@@ -355,8 +355,9 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
       await begin(entry);
       return;
     }
+    const leftMeanwhile = () => gone;
     putAside(entry, waiting);
-    if (entry.overtaken || gone) entry.giveUp?.();
+    if (entry.overtaken || leftMeanwhile()) entry.giveUp?.();
   }
 
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
