@@ -40,6 +40,12 @@ describe('FAKE desktop (mock-desktop.ts)', () => {
     expect((await desktop.call('folder_pick', { click })).picked?.refusal).toBe('already_added');
   });
 
+  test('the read and write log has a read and a blocked entry, and none that warns about a data level', async () => {
+    const { items } = await createMockDesktop().call('folder_log', { limit: 100 });
+    expect(items.map(item => item.action)).toEqual(['read', 'blocked']);
+    expect(items.filter(item => item.warning === 'level_above_folder')).toEqual([]);
+  });
+
   test('picking and adding a folder needs the person\'s click (K-5; FAKE here: detail ≥ 1)', async () => {
     const desktop = createMockDesktop();
     expect(await failure(desktop.call('folder_pick', {}))).toBe('no_click');
@@ -276,9 +282,16 @@ describe('screens', () => {
 
   test('a synced folder warns that written files upload; the default is read-only, public, staff only', () => {
     const html = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me/iCloud/會議', synced_cloud: true, refusal: null }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
-    expect(html).toContain('會上傳到雲端');
+    expect(html).toContain('會上傳到雲端。機密以上的東西不要放進這個資料夾。');
     expect(html).toMatch(/<input type="radio" name="access" checked=""\/>唯讀/);
     expect(html).toMatch(/<input type="radio" name="agents" checked=""\/>只給幕僚/);
+  });
+
+  test('the data level of a folder is a label: the form says that nothing is stopped and nobody is reminded', () => {
+    const html = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me/專案', synced_cloud: false, refusal: null }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
+    expect(html).toContain('<label>資料等級<select>');
+    expect(html).toContain('給這個資料夾標一個資料等級。目前只是標示：更高等級的內容寫進來，不會擋，也不會提醒；Agent 讀裡面的檔案時，也不會看這個等級。極機密的東西不要放進授權資料夾。');
+    expect(html).not.toContain('會提醒並記錄');
   });
 
   test('the log shows blocked attempts with the reason', () => {
