@@ -1,5 +1,5 @@
-# test: apps/bridge/test/folder-stop.test.ts
-# expect-red: Claude Code broke off after a command: nobody knows what is left, so the answer is not that all has ended
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ps never answered: it still counts, and the folder is closed
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
 index 69d6cda90..b5174f647 100644
 --- a/apps/bridge/src/programs.ts
