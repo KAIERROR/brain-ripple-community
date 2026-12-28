@@ -1,0 +1,6 @@
+test/mutations/remove-work-button-for-everyone.patch
+test/mutations/remove-work-form-for-everyone.patch
+test/mutations/remove-work-link-holds-page-text.patch
+test/mutations/remove-work-no-approvals-notice.patch
+test/mutations/remove-work-old-read-brings-text-back.patch
+test/mutations/remove-work-past-agent-file-stays.patch

@@ -149,3 +149,4 @@ export function RemovalDone({ record, onHome }: { record: TaskRemoval; onHome: (
     </section>
   );
 }
+

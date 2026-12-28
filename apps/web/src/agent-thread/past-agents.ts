@@ -19,3 +19,4 @@ export function whenThreadChanges(shown: () => readonly DmThreadMessage[] | unde
     if (!items || items.some(item => item.task_id === event.task.id)) reread();
   };
 }
+
