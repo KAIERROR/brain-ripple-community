@@ -1,14 +1,14 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is written down each time it is given, and not for another change
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index ce55e3142..8fa58a71a 100644
+index 54b92ee10..712a5d35f 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -309,7 +309,6 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -314,7 +314,6 @@ export function folderStore(options: FolderStoreOptions) {
          max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
        };
        if (!oldListNoted()) throw new FolderFailure('not_noted');
--      if (numbers) giveToWrite(folder, numbers);
+-      if (numbers) giveToWrite(folder, numbers, markServers);
        save([...folders, folder]);
        return shown()(folder);
      },

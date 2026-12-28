@@ -2,12 +2,12 @@
 # expect-red: is not given when that cannot be written down
 # expect-red: tells the App in both directions when the notes cannot be saved
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index ce55e3142..27a0f839d 100644
+index 54b92ee10..31e5caeae 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -263,7 +263,7 @@ export function folderStore(options: FolderStoreOptions) {
-     try {
-       notes.given(folder, numbers);
+@@ -267,7 +267,7 @@ export function folderStore(options: FolderStoreOptions) {
+       const note = notes.given(folder, numbers);
+       markServers?.({ id: folder.id, note });
      } catch {
 -      throw new FolderFailure('not_noted');
 +      throw new FolderFailure('refused');

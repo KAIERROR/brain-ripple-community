@@ -1,11 +1,12 @@
 # test: apps/bridge/test/user-texts.test.ts
 # expect-red: that is gone is told once and is off, also when a file is there again
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index d10134e88..4488d7aa3 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -187,7 +187,7 @@
-     const texts = await readTexts(textFiles());
+@@ -197,7 +197,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      if (!sources) return { state: saved, sources, texts };
+     void marks?.refresh();
      const state = { ...matched(saved, sources, person),
 -      claude_md: !texts.claude_md.ok && texts.claude_md.reason === 'missing' ? null : saved.claude_md,
 +      claude_md: saved.claude_md,

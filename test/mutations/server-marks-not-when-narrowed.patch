@@ -1,0 +1,14 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: when the folder becomes one to read
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 54b92ee10..8c3590d25 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -339,7 +339,6 @@ export function folderStore(options: FolderStoreOptions) {
+       else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
+       folders[index] = next;
+       save(folders);
+-      if (current.access === 'read_write' && access === 'read') void options.marks?.refresh([current]);
+       return shown()(next);
+     },
+     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
