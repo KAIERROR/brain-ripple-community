@@ -421,22 +421,25 @@ describe.runIf(sandboxCanary)('#18 and on this Mac: the real sandbox, browser an
     await mkdir(cookies, { recursive: true });
     await writeFile(join(chrome, 'Login Data'), 'FAKE_LOGIN');
     await writeFile(join(cookies, 'Cookies.binarycookies'), 'FAKE_COOKIE');
+    await writeFile(join(home, 'plain.txt'), 'FAKE_PLAIN_HOME');
     const work = join(dir, 'mac-work-browsers');
     await mkdir(work, { recursive: true });
     await writeFile(join(work, 'notes.txt'), 'FAKE_NOTES');
     try {
-      const settings = await sandboxSettings({ writable: [work], probe: { available: true, reason: '' }, home });
+      // Commands may read the home folder here, so only the rules for browser data keep those files closed.
+      const settings = await sandboxSettings({ writable: [work], readable: [home], probe: { available: true, reason: '' }, home });
       await SandboxManager.initialize({
         network: { allowedDomains: [], deniedDomains: [], strictAllowlist: true },
         filesystem: { denyRead: settings.filesystem?.denyRead ?? [], allowRead: settings.filesystem?.allowRead ?? [],
           allowWrite: settings.filesystem?.allowWrite ?? [], denyWrite: settings.filesystem?.denyWrite ?? [] },
       });
-      const command = [`cat '${join(real, 'mac-work-browsers', 'notes.txt')}'`,
+      const command = [`cat '${join(real, 'mac-work-browsers', 'notes.txt')}'`, `cat '${join(real, 'mac-home-browsers', 'plain.txt')}'`,
         ...[join(chrome, 'Login Data'), join(cookies, 'Cookies.binarycookies')].flatMap(both).map((path) => `cat '${path}'`),
         ...both(chrome).map((path) => `ls '${path}' && echo LISTED`), 'echo done'].join('; ');
       const wrapped = await SandboxManager.wrapWithSandbox(command);
       const result = await run('/bin/bash', ['-c', wrapped], { env: engineEnv() }).catch((error: unknown) => error as { stdout: string });
       expect(result.stdout).toContain('FAKE_NOTES');
+      expect(result.stdout).toContain('FAKE_PLAIN_HOME');
       expect(result.stdout).toContain('done');
       expect(result.stdout).not.toContain('FAKE_LOGIN');
       expect(result.stdout).not.toContain('FAKE_COOKIE');
