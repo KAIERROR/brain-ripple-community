@@ -29,3 +29,4 @@ CREATE OR REPLACE FUNCTION br_kb_can_manage(p_tenant text, p_doc text) RETURNS b
       JOIN kb_sources src ON src.tenant_id = d.tenant_id AND src.id = d.source_id
       JOIN kb_spaces sp ON sp.tenant_id = d.tenant_id AND sp.id = d.space_id
       WHERE d.tenant_id = p_tenant AND d.id = p_doc AND p_tenant = br_tenant() AND br_user() IS NOT NULL), false) $$;
+
