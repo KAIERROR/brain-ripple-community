@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a decision card keeps words that only another card of the list makes the name of a hidden Agent
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -205,7 +205,7 @@ export async function maskAgentCards<T extends { agent_id: string }>(tx: DbTrans
+   const visible = await access.visibleIds(tx, session, all);
+   const hidden = await access.hiddenAgents(tx, all, visible);
+   return read.map(({ card, ids }) => {
+-    const own = only(hidden, ids);
++    const own = only(hidden, new Set([...ids, ...all]));
+     const words = (mark?: string) => {
+       const long: string[] = [];
+       const shown = change(card, (text, max = Infinity) => {
