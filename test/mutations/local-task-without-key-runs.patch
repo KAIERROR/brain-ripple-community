@@ -1,0 +1,15 @@
+# test: apps/bridge/test/codex-sandbox-s5d02d.test.ts
+# expect-red: a local task without its key or its conversation starts neither Claude nor Codex
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index e58eb2c974..4003421eb2 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -256,7 +256,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+     }
+     const scope = localSetup?.scopeOf(task);
+     // Without its key and conversation a local task has no folder list to be held to, so no engine starts.
+-    if (localSetup && task.local === true && !scope) {
++    if (false) {
+       console.warn('[bridge] ' + task.task_id + ': local task without its key or conversation, not started');
+       return { status: 'failed', text: failureMessages.blocked, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+         engine: 'mock', model_used: '', error_kind: 'blocked' };

@@ -255,6 +255,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         engine: 'mock', model_used: '', error_kind: 'unsupported' };
     }
     const scope = localSetup?.scopeOf(task);
+    // Without its key and conversation a local task has no folder list to be held to, so no engine starts.
+    if (localSetup && task.local === true && !scope) {
+      console.warn('[bridge] ' + task.task_id + ': local task without its key or conversation, not started');
+      return { status: 'failed', text: failureMessages.blocked, summary: '', account: task.allowed_accounts[0] ?? 'personal',
+        engine: 'mock', model_used: '', error_kind: 'blocked' };
+    }
     const codexRefused = scope !== undefined && chain.some(choice => choice.engine === 'codex');
     if (codexRefused) {
       chain = chain.filter(choice => choice.engine !== 'codex');
