@@ -1,10 +1,10 @@
 # test: apps/bridge/test/local-withdrawn.test.ts
 # expect-red: a folder that is taken away is taken away all the same
 diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
-index 249720591..4743c80cf 100644
+index 5077a26b2a..3835161ca1 100644
 --- a/apps/bridge/src/desktop-folders.ts
 +++ b/apps/bridge/src/desktop-folders.ts
-@@ -94,7 +94,7 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
+@@ -103,7 +103,7 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
        const { result, tasks } = await changed(deps, asked.confirm, async hooks => {
          const saved = await deps.store.load();
          if (asked.id === undefined || saved.some(folder => folder.id === asked.id) || !deps.use?.remembers(deps.key ?? '', asked.id)) {
@@ -13,3 +13,16 @@ index 249720591..4743c80cf 100644
          }
          const change = again(asked.id, saved);
          await hooks.check?.(change);
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 914ccda26d..136ff53a4b 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -419,7 +419,7 @@ export function folderStore(options: FolderStoreOptions) {
+         const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
+         if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
+         return {
+-          targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true, gives: false,
++          targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true, gives: true,
+           saved: folders.filter(folder => !gone.includes(folder)),
+         };
+       }, ({ targets: gone }) => {
