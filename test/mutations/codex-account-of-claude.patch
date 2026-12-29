@@ -1,0 +1,15 @@
+# test: apps/bridge/test/codex-sandbox-s5d02d.test.ts
+# expect-red: confidential data of an agent on company Codex does not move to a personal Claude
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index e58eb2c974..a43a8384bf 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -288,7 +288,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+     };
+     const files = await attachmentBytes(task, tools);
+     const saved: ReadonlySet<string> = new Set(files.keys());
+-    const mainAccount = chosen ? await accountOf(chosen.engine) : null;
++    const mainAccount = main ? await accountOf(main.engine) : null;
+     tools.signal.throwIfAborted();
+     let primaryAccount: Account['account'] | undefined =
+       mainAccount && task.allowed_accounts.includes(mainAccount.account) ? mainAccount.account : undefined;

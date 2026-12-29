@@ -1,0 +1,15 @@
+# test: apps/bridge/test/codex-sandbox-s5d02d.test.ts
+# expect-red: with fallback models: what Codex cannot offer does not stop Claude on a local task
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index e58eb2c974..79219b23c2 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -266,7 +266,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+       chain = chain.filter(choice => choice.engine !== 'codex');
+       console.warn('[bridge] ' + task.task_id + ': codex skipped: local tasks run on Claude only');
+     }
+-    const main = chain[0];
++    const main = chosen;
+     const mainKey = !legacy && main && task.agent.id ? task.agent.id + '/' + main.engine + '/' + (main.model ?? '') : undefined;
+     const recent = mainKey ? failedAt.get(mainKey) : undefined;
+     const sticky = recent !== undefined && now() - recent.at < fallbackStickyMs;

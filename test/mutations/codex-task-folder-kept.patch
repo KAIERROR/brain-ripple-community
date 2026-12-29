@@ -1,0 +1,15 @@
+# test: apps/bridge/test/codex-sandbox-s5d02d.test.ts
+# expect-red: the temporary folder is removed when Codex is done, also after a failure
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index e58eb2c974..ca18796767 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -430,7 +430,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         release();
+         // A command may have put another folder at the path of a given one.
+         if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
+-        if (!paths) await rm(cwd, { recursive: true, force: true });
++        if (!paths) await Promise.resolve();
+         else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+       }
+     }

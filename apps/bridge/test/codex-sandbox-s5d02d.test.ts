@@ -1,13 +1,14 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { codexArgs, codexCovers, codexEngine } from '../src/codex.ts';
-import { EngineFailure, executeWithEngines, localNeedsClaudeText } from '../src/engine.ts';
+import { EngineFailure, executeWithEngines, failureMessages, localNeedsClaudeText } from '../src/engine.ts';
 import type { LocalEngine, LocalEngineId } from '../src/engine.ts';
 import { pairingMark } from '../src/folders.ts';
+import { localScopeOf } from '../src/local-scope.ts';
 import type { LocalScope } from '../src/local-scope.ts';
 import { slowCli } from './slow-cli.ts';
 
@@ -167,5 +168,69 @@ describe('a local task never runs on Codex (temporary rule)', () => {
     const run = executeWithEngines([fakeEngine('claude', ran), fakeEngine('codex', ran)], new Map(), { scopeOf: () => undefined, pairing, roots });
     expect(await run(task(), tools().value)).toMatchObject({ status: 'succeeded', engine: 'codex' });
     expect(ran).toEqual(['codex']);
+  });
+
+  it('a local task without its key or its conversation starts neither Claude nor Codex', async () => {
+    const ran: LocalEngineId[] = [];
+    const run = executeWithEngines([fakeEngine('claude', ran), fakeEngine('codex', ran)], new Map(), { scopeOf: localScopeOf, pairing, roots });
+    const local_key = 'lk_' + '0'.repeat(32);
+    const claude = { engine: 'claude' as const, model: '' };
+    // With both, the same task runs.
+    expect(await run(task({ local: true, local_key }), tools().value)).toMatchObject({ status: 'succeeded', engine: 'claude' });
+    expect(ran).toEqual(['claude']);
+
+    ran.length = 0;
+    for (const incomplete of [
+      task({ local: true }),
+      task({ local: true, agent: { ...task().agent, model: claude } }),
+      task({ local: true, local_key, agent: { name: '助理', system_prompt: '你是助理。', model: claude } }),
+    ]) {
+      const t = tools();
+      expect(await run(incomplete, t.value)).toMatchObject({ status: 'failed', text: failureMessages.blocked, error_kind: 'blocked' });
+      expect(t.events).toEqual([]);
+    }
+    expect(ran).toEqual([]);
+  });
+});
+
+describe('the folder of a task that runs on Codex', () => {
+  /** Runs an ordinary task on a stand-in Codex that ends with `code`: the result, the folder Codex was told to work in
+   *  (-C), and whether that folder was there when Codex started. */
+  async function runOnCodex(code: 0 | 1) {
+    const place = await mkdtemp(join(dir, 'stand-in-'));
+    const bin = join(place, 'codex');
+    const argsFile = join(place, 'args.txt');
+    const thereFile = join(place, 'there.txt');
+    await writeFile(bin, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.171.0"; exit 0; fi\n'
+      + 'if [ "$1" = "login" ]; then echo "Logged in using ChatGPT"; exit 0; fi\n'
+      + 'printf "%s\\n" "$@" > ' + JSON.stringify(argsFile) + '\ncat >/dev/null\n'
+      + 'while [ "$1" != "-C" ]; do shift; done\nif [ -d "$2" ]; then echo yes > ' + JSON.stringify(thereFile) + '; fi\n'
+      + 'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"好了"}}\'\n'
+      + 'echo \'{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\'\nexit ' + String(code) + '\n');
+    await chmod(bin, 0o755);
+    const run = executeWithEngines([codexEngine(bin, slowCli)], new Map(), { scopeOf: localScopeOf, pairing, roots });
+    const result = await run(task(), tools().value);
+    const args = (await readFile(argsFile, 'utf8')).trim().split('\n');
+    return { result, folder: args[args.indexOf('-C') + 1] ?? '', there: (await readFile(thereFile, 'utf8')).trim() };
+  }
+
+  it('Codex works in a new temporary folder for each task', async () => {
+    const first = await runOnCodex(0);
+    const second = await runOnCodex(0);
+    for (const { result, folder, there } of [first, second]) {
+      expect(result).toMatchObject({ status: 'succeeded', engine: 'codex' });
+      expect(basename(folder)).toMatch(/^brain-ripple-task-/);
+      expect(there).toBe('yes');
+    }
+    expect(second.folder).not.toBe(first.folder);
+  });
+
+  it('the temporary folder is removed when Codex is done, also after a failure', async () => {
+    for (const [code, status] of [[0, 'succeeded'], [1, 'failed']] as const) {
+      const { result, folder, there } = await runOnCodex(code);
+      expect(result).toMatchObject({ status, engine: 'codex' });
+      expect(there).toBe('yes');
+      await expect(stat(folder)).rejects.toThrow('ENOENT');
+    }
   });
 });
