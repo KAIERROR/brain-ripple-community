@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
@@ -8,6 +8,7 @@ import { dmApiPaths, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
 import { closeContexts } from './close-contexts.ts';
 import { asDesktopApp, everyBridge } from './desktop-fake.ts';
 import { rail, sidebar, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 // Gina has no computer connected. Everything here is the server's own answer: her empty list, her Agent, her work.
 // Only the device is made up: what the browser says it is, and for the App the commands it answers.
@@ -41,6 +42,8 @@ const words = {
     work: '現在做不了：你還沒有接上能跑 AI 的電腦。到「設定」連接這台電腦。這件工作先留著，接上以後會自動開始；不想做了可以按「停止」。',
   },
 } as const;
+/** The Mac of this person is on, and nobody is signed in to an AI there. */
+const noAiThere = '你的 Mac 已連線，但沒有可用的 AI。請在那台 Mac 登入 Claude 或 Codex。';
 
 async function gina(browser: Browser, userAgent: string, viewport: { width: number; height: number }, app = false) {
   const context = await browser.newContext({ userAgent, viewport });
@@ -79,12 +82,12 @@ async function cancel(page: Page, ids: readonly string[]) {
 }
 
 /** Opens a page of the workspace from its address, and on a phone puts the second column away. */
-async function openPage(page: Page, hash: string) {
+async function openPage(page: Page, hash: string, title = page.getByRole('heading', { level: 1 }).first()) {
   await page.goto('/' + hash);
   await page.reload();
   // The join notice has a heading too while it is being checked; the rail is there only once the workspace is.
   await expect(rail(page)).toBeVisible(slow);
-  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible(slow);
+  await expect(title).toBeVisible(slow);
   const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
   if (await close.isVisible()) await close.click();
 }
@@ -96,9 +99,18 @@ async function openHome(page: Page) {
   if (page.viewportSize()?.width === narrow.width) await tab.click();
 }
 
-async function picture(page: Page, name: string) {
+/** The page with what I wait for, which has no heading of the first level. */
+async function openWaiting(page: Page) {
+  const waiting = page.getByRole('region', { name: '我在等：Agent 工作' });
+  await openPage(page, '#/work-items/waiting', waiting.getByRole('heading', { name: '我在等', exact: true }));
+  return waiting;
+}
+
+/** Scrolls the first of `shown` to the middle, as a person would to read it, and saves the picture. */
+async function shoot(page: Page, name: string, shown: readonly [Locator, ...Locator[]]) {
+  await shown[0].evaluate(element => { element.scrollIntoView({ block: 'center', behavior: 'instant' }); });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), name + ' fits the width').toBe(true);
-  await page.screenshot({ path: test.info().outputPath(name + '.png') });
+  await picture(page, name, shown);
 }
 
 for (const { name, device, userAgent, viewport } of [
@@ -110,7 +122,7 @@ for (const { name, device, userAgent, viewport } of [
   { name: 'app-narrow', device: 'app', userAgent: mac, viewport: narrow },
 ] as const) {
   test(`no computer connected: what each page says (${name})`, async ({ browser }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     const page = await gina(browser, userAgent, viewport, device === 'app');
     const said = words[device];
 
@@ -126,9 +138,11 @@ for (const { name, device, userAgent, viewport } of [
       await expect(connect.getByRole('heading', { name: '連接我的 AI' })).toBeVisible();
       await expect(connect.locator(':scope > [role="status"]')).toHaveText(said.start);
       await expect(connect.getByRole('button', { name: '到設定連接這台電腦' })).toHaveCount(device === 'app' ? 1 : 0);
-      await connect.getByRole('button', { name: '重新檢查連線' }).scrollIntoViewIfNeeded();
     }
-    await picture(page, 'start-' + name);
+    await shoot(page, 'start-' + name, [
+      device === 'other' ? step.getByRole('status') : connect.locator(':scope > [role="status"]'),
+      step.getByRole('button', { name: '重新檢查連線' }),
+    ]);
 
     await openPage(page, '#/settings');
     await expect(page.locator('.settings > .section-header + p')).toHaveText(said.settings, slow);
@@ -136,7 +150,7 @@ for (const { name, device, userAgent, viewport } of [
     await expect(page.getByRole('form', { name: '連接這台電腦' })).toHaveCount(here);
     await expect(page.getByRole('heading', { name: '連接我的 AI' })).toHaveCount(here);
     await expect(page.getByRole('heading', { name: '已連線的電腦' })).toHaveCount(1);
-    await picture(page, 'settings-' + name);
+    await shoot(page, 'settings-' + name, [page.locator('.settings > .section-header + p')]);
 
     const { agent, work, talk } = await askTwice(page);
     try {
@@ -148,13 +162,38 @@ for (const { name, device, userAgent, viewport } of [
       await expect(card.locator('.task-status')).toHaveText('還不能做');
       await expect(card.locator('.task-reason')).toHaveText(said.work);
       await expect(card.getByRole('button', { name: /^停止工作：/ })).toBeVisible();
-      await card.locator('.task-reason').scrollIntoViewIfNeeded();
-      await picture(page, 'work-' + name);
+      await shoot(page, 'home-' + name, [hint]);
+      await shoot(page, 'work-' + name, [card.locator('.task-reason'), card.getByRole('button', { name: /^停止工作：/ })]);
 
       await openPage(page, '#/agent-dm/' + agent.id);
       await expect(page.locator(`.turn[data-task="${talk.id}"] .notice`)).toHaveText(said.work, slow);
       await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible();
-      await picture(page, 'conversation-' + name);
+      await shoot(page, 'conversation-' + name, [
+        page.locator(`.turn[data-task="${talk.id}"] .notice`), page.getByRole('button', { name: '停止', exact: true }),
+      ]);
+
+      // The same card under the question, and the 幕僚's answer below it.
+      await openPage(page, '#/staff');
+      await expect(step).toContainText('接上你的 AI', slow);
+      await expect(card.locator('.task-status')).toHaveText('還不能做', slow);
+      await expect(card.locator('.task-reason')).toHaveText(said.work);
+      const answer = page.locator('.staff-messages .message.staff-staff .body').filter({ hasText: agent.name });
+      await expect(answer).toHaveText(`已交給 @${agent.name}。現在沒有連上你的電腦，工作先留著，連上後會自動開始。`);
+      await shoot(page, 'staff-card-' + name, [card.locator('.task-reason'), card.getByRole('button', { name: /^停止工作：/ }), answer]);
+
+      // The Agent's own page has no button to stop work, so the sentence does not speak of one.
+      await openPage(page, '#/agent/' + agent.id);
+      await expect(page.locator('.facts .prompt')).toHaveText('本機測試用。', slow);
+      await expect(card.locator('.task-status')).toHaveText('還不能做', slow);
+      await expect(card.locator('.task-reason')).toHaveText(said.work.replace('；不想做了可以按「停止」。', '。'));
+      await expect(card.getByRole('button', { name: /^停止工作：/ })).toHaveCount(0);
+      await shoot(page, 'agent-page-' + name, [card.locator('.task-reason')]);
+
+      const waiting = await openWaiting(page);
+      const row = waiting.locator(`article[data-task="${work.id}"]`);
+      await expect(row.locator('.task-status')).toHaveText('還不能做', slow);
+      await expect(row.locator('.task-reason')).toHaveText(said.work);
+      await shoot(page, 'waiting-' + name, [row.locator('.task-reason'), row.getByRole('button', { name: /^停止工作：/ })]);
     } finally {
       await cancel(page, [work.id, talk.id]);
     }
@@ -190,3 +229,45 @@ test('connecting a computer, and revoking it: the card follows when she comes ba
     await cancel(page, [work.id, talk.id]);
   }
 });
+
+for (const { name, userAgent, viewport } of [
+  { name: 'windows', userAgent: windows, viewport: wide },
+  { name: 'phone', userAgent: iphone, viewport: narrow },
+]) {
+  test(`her Mac is on and has no AI to use: what to do there, seen from another device (${name})`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const page = await gina(browser, userAgent, viewport);
+    const { work, talk } = await askTwice(page);
+    let bridge = '';
+    try {
+      const answered = await page.request.post(bridgePaths.pair, { data: { device_name: '我的 Mac（假資料）' } });
+      const paired = bridgePairResult.parse(await answered.json());
+      bridge = paired.bridge.id;
+      // The Mac counts as on for a few seconds after each report, so it reports again before every look.
+      const shows = (sentence: Locator) => expect(async () => {
+        const report = await page.request.post(bridgePaths.heartbeat, {
+          headers: { authorization: 'Bearer ' + paired.token }, data: { accounts: [], running_task_ids: [] },
+        });
+        expect(report.status()).toBe(200);
+        await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+        await expect(sentence).toHaveText(noAiThere, { timeout: 2_000 });
+      }).toPass(slow);
+
+      await openHome(page);
+      const hint = page.locator('.board-hint');
+      await shows(hint);
+      // Nothing on this device can sign in for that Mac, so there is no link to the settings.
+      await expect(hint.getByRole('link')).toHaveCount(0);
+      await shoot(page, 'home-mac-no-ai-' + name, [hint]);
+
+      const waiting = await openWaiting(page);
+      const sentence = waiting.locator('.section-header + p');
+      await shows(sentence);
+      await expect(sentence.getByRole('link')).toHaveCount(0);
+      await shoot(page, 'waiting-mac-no-ai-' + name, [sentence]);
+    } finally {
+      if (bridge) await page.request.delete(bridgePaths.pair + '/' + bridge);
+      await cancel(page, [work.id, talk.id]);
+    }
+  });
+}
