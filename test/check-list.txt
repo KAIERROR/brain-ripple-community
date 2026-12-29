@@ -1,0 +1,14 @@
+test/mutations/agent-search-filters-applied.patch
+test/mutations/agent-search-former-answer-shown.patch
+test/mutations/agent-search-kept-after-sign-out.patch
+test/mutations/agent-search-left-channel-shown.patch
+test/mutations/agent-search-one-character-asks.patch
+test/mutations/kb-folder-edit-drops-current-channel.patch
+test/mutations/kb-folder-setup-lists-all-channels.patch
+test/mutations/kb-space-edit-follows-reloaded-list.patch
+test/mutations/kb-space-edit-wider-saved-at-once.patch
+test/mutations/people-effect-not-said.patch
+test/mutations/people-refusal-not-said.patch
+test/mutations/people-removed-without-asking.patch
+test/mutations/people-tier-sent-when-picked.patch
+test/mutations/permission-late-notice-stays.patch
