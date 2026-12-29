@@ -376,3 +376,4 @@ export function d1ReportMarkdown(report: D1MigrationReport) {
   }
   return lines.join('\n');
 }
+
