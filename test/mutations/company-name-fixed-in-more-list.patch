@@ -1,0 +1,15 @@
+# test: apps/web/src/company-name.test.tsx
+# expect-red: the 更多 list shows the name the server told
+diff --git a/apps/web/src/nav/rail.tsx b/apps/web/src/nav/rail.tsx
+index d51c5baf3..3b7d26d59 100644
+--- a/apps/web/src/nav/rail.tsx
++++ b/apps/web/src/nav/rail.tsx
+@@ -206,7 +206,7 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins,
+   const page = morePages.find(item => item.views.some(each => each === view));
+   return (
+     <div className="sidebar-nav more-list">
+-      <CompanyName />
++      <div className="org">Bell Tech</div>
+       <h2 className="section-title">更多</h2>
+       <ul aria-label="更多項目">
+         {rows.map((key) => {

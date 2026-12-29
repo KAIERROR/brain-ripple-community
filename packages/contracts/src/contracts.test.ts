@@ -9,6 +9,18 @@ test('validates the tenant and work-item prefixes', () => {
   expect(WorkItemId.safeParse('wi_../escape').success).toBe(false);
 });
 
+test('the session answer refuses a malformed company id, and may have none', async () => {
+  const { sessionView } = await import('./auth.ts');
+  const session = (activeOrganizationId?: unknown) =>
+    sessionView.safeParse({ user: { id: 'usr_alice', name: 'Alice' }, session: { activeOrganizationId } }).success;
+  for (const id of ['', 'tnt_', 'belltech', 'usr_belltech', 'TNT_belltech', ' tnt_belltech', 'tnt_belltech ', 'tnt_bell tech', 'tnt_../belltech',
+    'tnt_' + 'a'.repeat(65), 7, {}]) {
+    expect(session(id), JSON.stringify(id)).toBe(false);
+  }
+  for (const id of ['tnt_belltech', null, undefined]) expect(session(id), String(id)).toBe(true);
+  expect(sessionView.parse(null)).toBeNull();
+});
+
 // an Agent's channel message as the Bridge sends it. The Bridge names only the asked Agents, the text and the
 // reply fields; who speaks (agent_id) and whose Agent it is (owner_id) come from the task on the server, never from
 // the Bridge, so a strict object refuses them.
