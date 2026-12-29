@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectFormattedReply } from './formatted-reply.ts';
 import { category, openAgent, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 import type { Page } from '@playwright/test';
@@ -94,10 +95,16 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await expect(full).toHaveAttribute('open');
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
   await expect(full.locator('summary')).toBeFocused();
-  await full.scrollIntoViewIfNeeded();
+  await full.evaluate(element => element.scrollIntoView({ block: 'center' }));
   await expect(notice).toBeInViewport();
-  await result.evaluate(element => { element.scrollTop = element.scrollHeight; });
-  await page.screenshot({ path: test.info().outputPath('s6p-75-full-result.png') });
+  for (const [size, width] of replyWidths) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectFormattedReply(result);
+    await full.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await result.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await picture(page, `agent-dm-full-result-${size}`, [full.locator('summary'),
+      result.getByRole('heading', { name: '整理結果（假資料）' }), result.getByText('第 8,001 字以後的結尾（假資料）。')]);
+  }
   // 看完整結果 closes and opens it again by itself.
   await full.locator('summary').click();
   await expect(full).not.toHaveAttribute('open');
@@ -105,7 +112,66 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
 });
 
+test('a reply that is still being written keeps wide code and tables in their own box, also after a stop', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[寫到一半] 整理步驟');
+  await input.press('Enter');
+  const turn = thread(page).locator('.turn').last();
+  const reply = turn.locator('.stream');
+  const beyond = (element: Element) => element.scrollWidth - element.clientWidth;
+  const code = reply.getByRole('region', { name: '程式碼，可左右捲動' });
+  const table = reply.getByRole('region', { name: '表格，可左右捲動' });
+  await expect(reply).toContainText('接著寫', slow);
+  const check = async (state: string) => {
+    for (const [name, width] of replyWidths) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => thread(page).evaluate(beyond)).toBe(0);
+      expect(await code.evaluate(beyond)).toBeGreaterThan(0);
+      if (name === 'narrow') {
+        expect(await table.evaluate(beyond)).toBeGreaterThan(0);
+        await expect(reply.locator('.agent-reply ol')).toHaveCSS('padding-left', '16px');
+      }
+      const imageNote = reply.locator('.reply-picture');
+      await expect(imageNote).toContainText('外部圖片沒有載入');
+      await expect(imageNote).toContainText('https://picture.example/badge.svg');
+      await expect(code).toContainText('const fake');
+      await expect(table).toContainText('數量');
+      await expect(reply.getByRole('listitem')).toHaveText(['第一步', '第二步']);
+      await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await picture(page, `half-written-reply-${state}-${name}`, [code, table, imageNote]);
+    }
+  };
+  await check('live');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(turn).toContainText('你停止了這項工作。');
+  await expect(reply).toHaveClass(/partial/);
+  await expect(reply.getByText('停止前的內容，可能不完整：')).toBeVisible();
+  await check('stopped');
+});
+
 for (const [size, width] of replyWidths) {
+  test(`the unfinished code becomes a formatted, completed reply (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const input = await openDm(page, '研究助理');
+    await input.fill('[排版] 整理清單');
+    await input.press('Enter');
+    const live = thread(page).locator('.turn .stream');
+    await expect(live).toContainText('正在核對清單（假資料）。', slow);
+    const writing = live.getByText('產生中…');
+    const code = live.getByRole('region', { name: '程式碼，可左右捲動' });
+    await expect(writing).toBeVisible();
+    await expect(code).toHaveText('const count = 12;');
+    await expect(live.getByRole('button', { name: '複製', exact: true })).toHaveCount(0);
+    await picture(page, `agent-dm-writing-code-${size}`, [writing, code]);
+    const done = thread(page).locator('.staff-staff .agent-reply').last();
+    await expect(done.getByRole('heading', { name: '整理結果（假資料）' })).toBeVisible(slow);
+    await expect(live).toHaveCount(0);
+    await expectFormattedReply(done);
+    await done.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await picture(page, `agent-dm-completed-${size}`, [done]);
+  });
+
   test(`new steps and text keep the older message in place until the reader returns to the end (${size})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const input = await openDm(page, '研究助理');
@@ -113,7 +179,9 @@ for (const [size, width] of replyWidths) {
     const olderQuestion = '[很長] 給我上一份清單';
     await input.fill(olderQuestion);
     await input.press('Enter');
-    await expect(list.locator('.dm-cut-notice')).toHaveText('……內容過長，完整結果請看工作。', slow);
+    const notice = list.locator('.dm-cut-notice');
+    await expect(notice).toHaveText('……內容過長，完整結果請看工作。', slow);
+    await expect(notice.getByRole('button', { name: '工作', exact: true })).toHaveCSS('opacity', '1');
     await input.fill('[閱讀位置] 繼續核對');
     await input.press('Enter');
     const live = list.locator('.turn .stream');
@@ -626,11 +694,20 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   const old = page.getByRole('list', { name: 'Agent 私訊（唯讀）' });
   await expect(old).toContainText('幫我整理上個月的採購清單（假資料）');
   await expect(old).toContainText('採購清單整理好了：共 12 筆（假資料）。');
+  const user = old.locator('.staff-user');
+  await expect(user).toContainText('## 保留我打的字');
+  await expect(user.getByRole('heading')).toHaveCount(0);
   await expect(old.getByText('@Agent', { exact: true })).toBeVisible();
   await expect(page_.getByRole('textbox')).toHaveCount(0);
-  await expect(page_.getByRole('button')).toHaveCount(0);
+  const reply = old.locator('.staff-staff .agent-reply');
+  await expectFormattedReply(reply);
+  await expect(page_.getByRole('button')).toHaveCount(2);
   await expect(entry).toHaveAttribute('aria-current', 'page');
-  await page.screenshot({ path: test.info().outputPath('s6p-76-past-agent-dm.png') });
+  for (const [size, width] of replyWidths) {
+    await page.setViewportSize({ width, height: 844 });
+    await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await picture(page, `past-agent-dm-${size}`, [reply]);
+  }
 });
 
 test('the settings button opens the Agent\'s page: its notes at the waiting ones, skills not open yet; back returns', async ({ page }) => {

@@ -12,6 +12,7 @@ import type { DmApi } from './agent-thread/dm-api.ts';
 import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockA2a } from './mock-a2a.ts';
+import { mockFormattedReply } from './mock-formatted-reply.ts';
 import { createMockMemory } from './mock-memory.ts';
 import { createMockS5a, mockCallDetail } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
@@ -268,7 +269,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const mentioned = agentMentionIds(input.body).filter(id => id !== agents[0]?.id);
       if (!mentioned.length) {
         // The 幕僚's own answer comes one step later, as from the fake engine (see `later`).
-        setTimeout(() => { say('收到。（假資料：幕僚用假引擎自己回答，A0）', null, null, requestId); }, stepMs);
+        const reply = input.body.includes('[排版]') ? mockFormattedReply : '收到。（假資料：幕僚用假引擎自己回答，A0）';
+        setTimeout(() => { say(reply, null, null, requestId); }, stepMs);
         return Promise.resolve({ message, task: null, tasks: [] });
       }
       const created: AgentTask[] = [];
@@ -308,6 +310,13 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             return;
           }
           update(task.id, { status: 'running', ...(input.body.includes('[慢]') && { progress: '整理資料（假資料）' }) });
+          if (input.body.includes('[排版暫停]')) {
+            // A bridge can return a saved draft while the task is on hold.
+            later(task.id, 1, () => {
+              update(task.id, { status: 'on_hold', summary: '已保留草稿（假資料）', result: mockFormattedReply });
+            });
+            return;
+          }
           if (input.body.includes('[A3]')) {
             const approval: Approval = {
               id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,

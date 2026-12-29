@@ -8,6 +8,7 @@ import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
+import { AgentReply } from './agent-reply/agent-reply.tsx';
 import { AgentText } from './agent-text.tsx';
 import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
 import { asFarAs, lateChanges, merge, newestOnly, reachesBack, removedByAdmin, wentTo } from './message-merge.ts';
@@ -102,6 +103,11 @@ export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuth
       <AgentAskStatus fields={line.agent} />
     </li>
   );
+}
+
+/** The words of a result an Agent handed back to the channel: laid out, or only the tombstone once it was removed. */
+export function SummaryText({ line, me }: { line: Pick<Line, 'body' | 'deleted_by'>; me: string }) {
+  return line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentReply text={line.body} me={me} />;
 }
 
 export function fromChannel(message: Message): Line {
@@ -899,7 +905,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       {controls.menu}
                     </div>
                     {controls.panel}
-                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
+                    <SummaryText line={line} me={me} />
                     {canTakeOver && offersTakeover(line, me) && (
                       <TakeoverButton asker={name(line.author_id)}
                         onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />

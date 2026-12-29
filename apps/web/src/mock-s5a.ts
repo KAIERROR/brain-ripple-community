@@ -21,6 +21,7 @@ import { reactionRefused } from './agents-api.ts';
 import { ApiFailure, uploadFailure } from './api.ts';
 import { isHeldQuestion } from './cards/card-rules.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
+import { mockFormattedReply } from './mock-formatted-reply.ts';
 import { readSkillMd } from './s5a-api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
 
@@ -59,8 +60,8 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
   const threads = new Map<string, DmThreadMessage[]>();
   const retiredId = 'agt_s5a_retired';
   const retired: DmThreadMessage[] = [
-    { id: 'stm_s5a_retired1', owner_id: me.id, agent_id: hiddenAgentId, role: 'user', body: '幫我整理上個月的採購清單（假資料）', task_id: null, approval_id: null, created_at: '2026-11-20T03:00:00.000Z' },
-    { id: 'stm_s5a_retired2', owner_id: me.id, agent_id: hiddenAgentId, role: 'staff', body: '採購清單整理好了：共 12 筆（假資料）。', task_id: null, approval_id: null, created_at: '2026-11-20T03:01:00.000Z' },
+    { id: 'stm_s5a_retired1', owner_id: me.id, agent_id: hiddenAgentId, role: 'user', body: '幫我整理上個月的採購清單（假資料）\n\n## 保留我打的字', task_id: null, approval_id: null, created_at: '2026-11-20T03:00:00.000Z' },
+    { id: 'stm_s5a_retired2', owner_id: me.id, agent_id: hiddenAgentId, role: 'staff', body: '採購清單整理好了：共 12 筆（假資料）。\n\n' + mockFormattedReply, task_id: null, approval_id: null, created_at: '2026-11-20T03:01:00.000Z' },
   ];
   const tasks = new Map<string, AgentTask>();
   const streams = new Map<string, TaskStreamEvent[]>();
@@ -319,6 +320,22 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (isOpen(taskId)) finish(agent.id, taskId, '慢工作完成（假資料）。');
       return;
     }
+    if (body.includes('[寫到一半]')) {
+      // A reply that is not finished yet, with parts that are wider than a phone (假資料).
+      stream(taskId, { type: 'text_delta', text: ['先整理好的部分（假資料）：', '1. 第一步\n2. 第二步', '```js\nconst fake = "' + 'x'.repeat(240) + '";\n```',
+        '| 項目 | 一月 | 二月 | 三月 | 四月 | 五月 |\n| --- | --- | --- | --- | --- | --- |\n| 數量 | 1 | 2 | 3 | 4 | 5 |',
+        '[![假圖](https://picture.example/badge.svg)](https://github.com/example/a)', '接著寫'].join('\n\n') });
+      for (let step = 1; step <= 30 && isOpen(taskId); step += 1) await sleep();
+      if (isOpen(taskId)) finish(agent.id, taskId, '寫完了（假資料）。');
+      return;
+    }
+    if (body.includes('[排版]')) {
+      // An unfinished fence, followed by the saved reply.
+      stream(taskId, { type: 'text_delta', text: '正在核對清單（假資料）。\n\n```js\nconst count = 12;' });
+      for (let step = 1; step <= 7 && isOpen(taskId); step += 1) await sleep();
+      if (isOpen(taskId)) finish(agent.id, taskId, mockFormattedReply);
+      return;
+    }
     if (body.includes('[閱讀位置]')) {
       for (let step = 1; step <= 20 && isOpen(taskId); step += 1) {
         const text = `核對第 ${String(step)} 項（假資料）。`;
@@ -330,7 +347,8 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       return;
     }
     if (body.includes('[很長]')) {
-      const text = '很長的回答（假資料）開頭。' + '長'.repeat(9000) + '第 8,001 字以後的結尾（假資料）。';
+      const text = '很長的回答（假資料）開頭。' + '長'.repeat(9000) + '\n\n'
+        + mockFormattedReply + '\n\n第 8,001 字以後的結尾（假資料）。';
       const done = update(taskId, { status: 'succeeded', result: text, summary: '很長的回答（假資料）' });
       if (done) post(agent.id, { role: 'staff', body: dmReply(text), task_id: taskId, approval_id: null, request_id: done.request_id });
       return;
