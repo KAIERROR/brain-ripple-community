@@ -112,7 +112,7 @@ const secretName = /(?:token|secret|password|passwd|passphrase|pwd|credentials?|
  * What the card leaves out: how many values, and how many characters they had. Counted here, never read from the arguments.
  * `host`: a part left out may hold the real host of an address, so no card may be made of it.
  */
-interface Hidden { values: number; characters: number; host?: true; uncertainAddress?: true }
+interface Hidden { values: number; characters: number; host?: true }
 const hide = (hidden: Hidden, value: string) => {
   hidden.values += 1;
   hidden.characters += Array.from(value).length;
@@ -313,11 +313,6 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
     const rest = address.slice(start);
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
     const authority = rest.slice(0, path);
-    const afterAddress = match.input.slice(match.index + address.length);
-    // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
-    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
-      hidden.uncertainAddress = true;
-    }
     const signInEnd = authority.lastIndexOf('@');
     const pathFrom = match.index + start + path;
     let signInTo = isOpenSignIn(authority) ? pathFrom + (/^.*?(?:@|%40)/is.exec(match.input.slice(pathFrom))?.[0].length ?? 0) : 0;
@@ -353,6 +348,11 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
         opaqueName || signInRest || namelessSignIn || openEnd !== undefined || isUrlSecretName(name?.split('=', 1)[0] ?? ''));
       if (opaqueName || signInRest) ranges.push({ from, to });
       else for (const range of masks) ranges.push({ from: from + valueStart + range.from, to: from + valueStart + range.to });
+    }
+    const afterAddress = match.input.slice(match.index + address.length);
+    // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
+    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
+      hidden.host = true;
     }
   }
   return ranges;
@@ -413,7 +413,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
     if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
     const hidden: Hidden = { values: 0, characters: 0 };
     const args = shown(toolInput ?? {}, hidden);
-    if (hidden.host || hidden.uncertainAddress) return { allow: false, reason: userMcpNotShownText };
+    if (hidden.host) return { allow: false, reason: userMcpNotShownText };
     args_json = JSON.stringify(args);
     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
   } catch {
