@@ -85,7 +85,7 @@ export function stepSites(source, fileName) {
       if (writesSeq(text)) {
         const { own, next } = statementOf(node);
         // The insert is a statement of its own, straight in the function, and the push is the one after it.
-        const direct = ts.isExpressionStatement(own) && ts.isMethodDeclaration(own.parent.parent);
+        const direct = ts.isExpressionStatement(own) && ts.isBlock(own.parent) && ts.isMethodDeclaration(own.parent.parent);
         sites.writes.push({ ...at(node), handsOver: direct && next !== undefined && pushCall.test(flat(next)) });
       }
       // The table named by a string in a call is a write this does not read further.
