@@ -464,6 +464,12 @@ export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目�
 export const kbPendingNotice = '權限正在確認中，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡告訴提問人：「權限正在確認中，請稍後再問」。';
 
+/**
+ * The tasks each transaction asked about and got a yes for (taskAccessChecks). A retry is a new transaction and asks again,
+ * so no answer is used after the transaction that asked.
+ */
+const accessGranted = new WeakMap<DbTransaction, Set<string>>();
+
 export class Orchestrator {
   readonly access: AgentAccess;
   readonly db: Db;
@@ -546,6 +552,17 @@ export class Orchestrator {
 
   async notice(tx: DbTransaction, session: DbSession, kind: RealtimeKind, objectId: string, userId = session.userId) {
     await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: objectId, kind, user_id: userId });
+  }
+
+  /**
+   * Pushes a step or text piece this transaction stored to the task's asker, who reads it without another question: only
+   * when the transaction asked about the task's access and it was granted. Any other is stored only; the task's page asks
+   * whenever it is read. No other place sends this notice (scripts/step-push-scope.test.mjs).
+   */
+  async pushStep(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'id' | 'origin_user_id'>, seq: number) {
+    if (!accessGranted.get(tx)?.has(task.id)) return;
+    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+      user_id: task.origin_user_id, seq });
   }
 
   async quietTask(tx: DbTransaction, session: DbSession, taskId: string) {
@@ -1184,8 +1201,7 @@ export class Orchestrator {
     await sql`insert into task_events (tenant_id, task_id, type, payload, seq)
       values (${session.tenantId}, ${taskId}, 'step', ${JSON.stringify({ type: 'step', label: channelArchivedStep })}, ${seq})`
       .execute(tx);
-    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: taskId, kind: 'task.stream',
-      user_id: session.userId, seq });
+    await this.pushStep(tx, session, { id: taskId, origin_user_id: session.userId }, seq);
   }
 
   /**
@@ -1734,6 +1750,7 @@ export class Orchestrator {
   }
 
   async taskAccessChecks(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    accessGranted.get(tx)?.delete(task.id);
     const denied = { granted: null, refusal: null };
     // a reply task asks W-1 again for its asker at every claim and events batch.
     if (task.origin === 'a2a' && await this.a2aRecheck(tx, session, task) !== null) return denied;
@@ -1754,7 +1771,9 @@ export class Orchestrator {
     const removed = task.thread_level && expected.message_ids.length > 0 ? Number((await sql<{ count: string }>`select count(*)
       from messages where tenant_id = ${session.tenantId} and id = any(${expected.message_ids}::text[])
         and deleted_at is not null`.execute(tx)).rows[0]?.count ?? 0) : 0;
-    return { granted: current.references + removed === count ? { found, ...current } : null, refusal: null };
+    const granted = current.references + removed === count ? { found, ...current } : null;
+    if (granted) accessGranted.set(tx, (accessGranted.get(tx) ?? new Set<string>()).add(task.id));
+    return { granted, refusal: null };
   }
 
   async authzStamp(tx: DbTransaction, session: DbSession) {

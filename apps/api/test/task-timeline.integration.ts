@@ -7,7 +7,7 @@ import { agentApiPaths, approvalList, hiddenAgentId, hiddenUserId, staffMessageP
 import { scheduleApiPaths } from '@brain-ripple/contracts/schedules';
 import { skillInstall } from '@brain-ripple/contracts/skills';
 import { agentCreate } from '@brain-ripple/contracts/agents';
-import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
+import { dmApiPaths, taskRemovedLabel, taskStreamPage } from '@brain-ripple/contracts/dm';
 import type { TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { createApp } from '../src/app.ts';
 import { openDb } from '../src/db.ts';
@@ -330,6 +330,28 @@ void test('a task card says when work started and last reported a step, not for 
   const elsewhere = await workspace();
   assert.equal((await elsewhere.get(elsewhere.ann, agentApiPaths.task(own))).status, 404);
   assert.deepEqual(taskList.parse((await elsewhere.get(elsewhere.ann, agentApiPaths.tasks)).json).items, []);
+});
+
+void test('the steps page of a task goes with its card: the steps, or none for an Agent the asker cannot use now', async () => {
+  const { tenantId, ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben);
+  const own = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }], null, 'running', null);
+  const hidden = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: bens }], null, 'running', null);
+  for (const task of [own, hidden]) {
+    await sql`insert into task_events (tenant_id, task_id, type, payload, seq)
+      values (${tenantId}, ${task}, 'step', '{"type":"step","label":"整理中"}'::jsonb, 1)`.execute(admin);
+  }
+  for (const [task, steps] of [[own, ['整理中']], [hidden, []]] as const) {
+    const card = taskRecord.parse((await get(ann, agentApiPaths.task(task))).json);
+    assert.equal(card.hidden === true, task === hidden);
+    const page = await get(ann, dmApiPaths.events(task));
+    assert.equal(page.status, 200);
+    const { items, has_more: more } = taskStreamPage.parse(page.json);
+    assert.deepEqual([items.map((item) => item.type === 'step' ? item.label : item.type), more], [steps, false]);
+    // Only the asker has a page, whoever owns the Agent.
+    assert.equal((await get(ben, dmApiPaths.events(task))).status, 404);
+  }
 });
 
 void test('a task card of an Agent the asker cannot use now does not say what was chosen for the work', async () => {
