@@ -123,3 +123,4 @@ CREATE POLICY decision_card_speech_owner ON decision_cards AS RESTRICTIVE TO bra
     JOIN agents a ON a.tenant_id = k.tenant_id AND a.id = k.agent_id
     WHERE k.tenant_id = decision_cards.tenant_id AND k.id = decision_cards.task_id
       AND k.origin_user_id = br_user() AND k.agent_id = decision_cards.agent_id AND a.owner_id = br_user())));
+

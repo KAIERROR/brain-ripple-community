@@ -183,3 +183,4 @@ export function localChannelRefusal(task: LocalMarks & { people_touched?: boolea
 export function localCardLimit(task: LocalMarks) {
   return task.local_touched ?? false;
 }
+
