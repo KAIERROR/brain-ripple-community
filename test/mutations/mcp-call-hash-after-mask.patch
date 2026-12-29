@@ -1,5 +1,5 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
-# expect-red: shows no key and no query of an address, and is still for exactly what is sent
+# expect-red: shows ordinary URL values, masks credentials and binds the exact call
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 index c852e264a..83db834b3 100644
 --- a/apps/bridge/src/user-mcp-gate.ts

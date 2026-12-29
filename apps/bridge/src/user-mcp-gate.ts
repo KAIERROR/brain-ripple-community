@@ -1,3 +1,4 @@
+import { maskSecrets } from '@brain-ripple/audit/secret-mask';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { mcpCodeText } from '@brain-ripple/contracts/desktop';
 import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mcp-identity';
@@ -123,23 +124,285 @@ const hide = (hidden: Hidden, value: string) => {
 /** All a sign-in in an address may be made of. A browser ends the host at a backslash, so what stands before one is no sign-in. */
 const plainSignIn = /^[\w.~%+=:-]*$/;
 
-/** A web address with the values of its query and its sign-in taken out; any other text as it is. */
-function shownText(text: string, hidden: Hidden) {
-  return text.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, address => {
-    const [, start = '', rest = ''] = /^(https?:\/\/)([\s\S]*)$/i.exec(address) ?? [];
-    const path = /[/?#]/.exec(rest)?.index ?? rest.length;
-    const host = rest.slice(0, path).replace(/^(.*)@/, (_all, signIn: string) => {
-      if (!plainSignIn.test(signIn)) hidden.host = true;
-      return hide(hidden, signIn) + '@';
-    });
-    return start + host + rest.slice(path).replace(/([?&#])([^=&#]*)(=?)([^&#]*)/g,
-      (all, sign: string, name: string, equals: string, value: string) =>
-        (equals ? sign + name + '=' + hide(hidden, value) : sign === '#' || !name ? all : sign + hide(hidden, name)));
+/**
+ * Where an address with a single quote in it ends. In its host part, a quote belongs to it only when an "@" follows before the next
+ * space, double quote, `<`, `>`, `/`, `?` or `#`. Even then it ends the address when one of `,;:)]}+` comes next, or another
+ * address before the next quote or one of those characters. After the host part, the first quote ends an address that has a quote
+ * right before it. In any other address quotes belong to it when an ASCII letter or digit, `_` or `%` comes next, and no
+ * other address before the next `&`, `?` or `#`.
+ */
+const webAddress = /(?<=')https?:\/\/(?=[^\s"'<>])(?:[^\s"'<>/?#]|'(?=[^\s"<>/?#]*@)(?![,;:)\]}+]|[^\s"'<>/?#]*https?:\/\/))*(?:[/?#][^\s"'<>]*)?|\bhttps?:\/\/(?=[^\s"'<>])(?:[^\s"'<>/?#]|'(?=[^\s"<>/?#]*@)(?![,;:)\]}+]|[^\s"'<>/?#]*https?:\/\/))*(?:[/?#](?:[^\s"'<>]|'+(?=[\w%])(?![^\s"'<>&?#]*https?:\/\/))*)?/gi;
+const webAddressStart = /\bhttps?:\/\//i;
+const urlOnlySecretName = /^(?:sig|signature|x-amz-signature|x-goog-signature|key|code|auth|session|sid|jwt|otp|ticket|assertion|session_id|sessionid|phpsessid|jsessionid|auth_key|subscription-key|oauth_signature|code_verifier|passcode|client_assertion|device_code|oauth_verifier|samlresponse)$/i;
+const encodedByte = /%[\da-f]{2}/i;
+/**
+ * Words that name a sign-in value when a URL field name ends in them, numbered or not. They start the name, follow a separator, or start
+ * with a capital letter after a small one. A numbered password, secret, token or key may follow any letter. Tool fields do not use this.
+ */
+const urlSecretWord = /(?:^|[^a-z\d])(?:(?:user|smtp|db)?pass|pw|pin|t?otp|[mt2]fa|jwt|sig|signature|hmac|bearer|[cx]srf|sid|sess(?:ion)?[^a-z\d]?id|saml[^a-z\d]?response|(?:verification|verify|authorization|auth|otp|[mt2]fa|sms|login|security|recovery|backup|access|invite|pairing|pin|pass)[^a-z\d]?code|(?:app|application|consumer|auth|session|signing|encryption|master|account|client|service|shared|license|pass|user|storage|hash|nonce)[^a-z\d]?key|(?:password|passwd|pwd|pass)[^a-z\d]?confirm(?:ation)?|secret[^a-z\d]?id|(?:password|token)[^a-z\d]?(?:hash|value)|hash[^a-z\d]?iv|check[^a-z\d]?(?:mac[^a-z\d]?)?value|trade[^a-z\d]?(?:sha|info)|pat|otc)[^a-z\d]?\d*$|(?:password|passwd|pwd|secret|token|key)[^a-z\d]?\d+$/i;
+const maxNestedAddresses = 3;
+const maxUrlDecodes = 3;
+
+interface TextRange { from: number; to: number }
+
+function decodeUrlPart(raw: string) {
+  try { return decodeURIComponent(raw); } catch { return undefined; }
+}
+
+function isUrlSecretName(name: string) {
+  return name.split(/\[|\]|\?/).some(part => {
+    const field = part.trim();
+    const words = field.replace(/([a-z\d])([A-Z])/g, '$1_$2');
+    return secretName.test(field) || urlOnlySecretName.test(field) || urlSecretWord.test(words);
   });
 }
 
+function urlLayersMatch(text: string, matches: (layer: string) => boolean, uncertain: boolean) {
+  for (let decodedCount = 0; ; decodedCount += 1) {
+    if (matches(text)) return true;
+    if (!encodedByte.test(text)) return false;
+    if (decodedCount === maxUrlDecodes) return uncertain;
+    const decoded = decodeUrlPart(text);
+    if (decoded === undefined) return uncertain;
+    text = decoded;
+  }
+}
+
+function urlSignIns(text: string) {
+  return Array.from(text.matchAll(/\/\/([^/?#\s]*@)[^/?#\s]*/g), match => (match[1] ?? '').slice(0, -1));
+}
+
+function hasCredentialShape(value: string) {
+  return maskSecrets(value).value !== value;
+}
+
+/** A name, a ":" and an "@" after it, as in a proxy setting without "//". An address such as "mailto:user@one.test" is none. */
+const plainAddressSignIn = /(?<=^|[\s"'=,;|])(?:(?:mailto|acct|sips?|xmpp):|(?!(?:mailto|acct|sips?|xmpp):[^\s:@]*@))[^\s?#&=:]+:(?!\/\/)(?:[^\s?#&@]|[?#&](?![^\s?#&=@]*=))+@/i;
+
+function urlFieldDelimiter(layer: string, from: number) {
+  const boundary = /[\p{L}\p{N}=:]/uy;
+  const selector = /\[[^[\]=:/?&#;]*\]/y;
+  let end = from;
+  while (end < layer.length) {
+    boundary.lastIndex = end;
+    if (boundary.test(layer)) break;
+    selector.lastIndex = end;
+    end = selector.test(layer) ? selector.lastIndex : end + 1;
+  }
+  return end;
+}
+
+function hasUrlFieldValue(text: string) {
+  let value = text.replace(/^[\s+]*/, '');
+  const quote = value.charAt(0);
+  if (quote === '"' || quote === "'") {
+    if (value.charAt(1) !== quote) return true;
+    value = value.slice(2).replace(/^[\s+]*/, '');
+  }
+  if (!value || /^\}[}\]\s+]*$/.test(value)) return false;
+  if (/^&[\p{L}\p{N}_.%[\]-]+[\s+]*=/u.test(value)) return false;
+  return !/^,[\s+]*"(?:[^"\\]|\\.)+"[\s+]*:/.test(value);
+}
+
+function hasSensitiveUrlLayer(layer: string) {
+  if (urlSignIns(layer.replaceAll('\\', '/')).some(Boolean) || hasCredentialShape(layer) || plainAddressSignIn.test(layer)) return true;
+  for (const { index } of layer.matchAll(/[=:]/g)) {
+    let end = index;
+    while (end > 0 && /[\s"'\])}\\]/.test(layer.charAt(end - 1))) end -= 1;
+    let start = end;
+    while (start > 0 && /[a-z0-9_.-]/i.test(layer.charAt(start - 1))) start -= 1;
+    const name = layer.slice(start, end);
+    if (!isUrlSecretName(name) && !name.split('.').some(isUrlSecretName)) continue;
+    const value = layer.slice(index + 1).replace(/^[\s"'\\([{]*/, '');
+    if (value && !/^[&;,\])}]/.test(value)) return true;
+  }
+  for (const field of layer.matchAll(/(?<=^|[=?&#;/\s"'<>])([^=?&#;/\s"'<>]+)=/g)) {
+    if (!isUrlSecretName(field[1] ?? '')) continue;
+    const value = layer.slice(field.index + field[0].length).split(/[?&#;]/, 1)[0];
+    if (value?.trim()) return true;
+  }
+  for (const field of layer.matchAll(/[\p{L}\p{N}_.-]+/gu)) {
+    const name = field[0].replace(/[_.-]+$/, '');
+    const suffix = /[a-z0-9_.-]+$/i.exec(name)?.[0] ?? '';
+    if (!isUrlSecretName(name) && !name.split('.').some(isUrlSecretName) && !isUrlSecretName(suffix)) continue;
+    const offset = urlFieldDelimiter(layer, field.index + field[0].length);
+    const delimiter = layer.charAt(offset);
+    if ((delimiter === '=' || delimiter === ':') && hasUrlFieldValue(layer.slice(offset + 1))) return true;
+  }
+  return false;
+}
+
+function hasSensitiveUrlRemainder(text: string) {
+  return urlLayersMatch(text, hasSensitiveUrlLayer, true);
+}
+
+function applyMasks(text: string, ranges: readonly TextRange[], replace: (value: string) => string) {
+  let shown = '';
+  let from = 0;
+  for (const range of ranges) {
+    shown += text.slice(from, range.from) + replace(text.slice(range.from, range.to));
+    from = range.to;
+  }
+  return shown + text.slice(from);
+}
+
+/** Map decoded URL ranges back to the original spelling, including UTF-8 escapes. */
+function rawRanges(raw: string, decoded: string, ranges: readonly TextRange[]) {
+  const offsets = [0];
+  let offset = 0;
+  let index = 0;
+  for (const char of decoded) {
+    offset += raw[offset] === '%' ? Math.max(3, encodeURIComponent(char).length) : char.length;
+    index += char.length;
+    offsets[index] = offset;
+  }
+  return ranges.map(({ from, to }) => ({ from: offsets[from] ?? 0, to: offsets[to] ?? raw.length }));
+}
+
+function urlValueMasks(raw: string, label: string, hidden: Hidden, depth: number, conceal: boolean): TextRange[] {
+  const whole = [{ from: 0, to: raw.length }];
+  if (urlLayersMatch(raw, layer => urlSignIns(layer).some(signIn => !plainSignIn.test(signIn)), false)) hidden.host = true;
+  const decoded = decodeUrlPart(raw);
+  // Literal nested URLs keep their own delimiters and encoding. Encoded URLs are read after decoding the value.
+  const view = webAddressStart.test(raw) ? raw : decoded ?? raw;
+  const addresses = [...view.matchAll(webAddress)];
+  if (addresses.length > 0 && depth >= maxNestedAddresses) return whole;
+  const nested = addressMasks(addresses, hidden, depth + 1);
+  if (conceal || decoded === undefined) return whole;
+  const remaining = applyMasks(view, nested, () => '[secret]');
+  const decodedRemaining = view === raw && decoded !== raw ? decodeUrlPart(remaining) : remaining;
+  if (decodedRemaining === undefined || (addresses.length === 0 && encodedByte.test(decodedRemaining))) return whole;
+  const formPart = view === raw ? remaining : addresses.length === 0 ? raw : '';
+  const formText = formPart.includes('+') ? decodeUrlPart(formPart.replaceAll('+', ' ')) : decodedRemaining;
+  if (formText === undefined) return whole;
+  const recognized = hasCredentialShape(decodedRemaining) || (formText !== decodedRemaining && hasCredentialShape(formText));
+  if (recognized) return whole;
+  const masks = view === raw || nested.length === 0 ? nested : rawRanges(raw, view, nested);
+  if (hasSensitiveUrlRemainder(label + applyMasks(raw, masks, () => ''))) return whole;
+  return masks;
+}
+
+/** Is this host part cut off inside a sign-in: after its last "@", a ":" with something other than a port behind it. */
+function isOpenSignIn(host: string) {
+  return /:(?!\d{1,5}$)/.test(host.slice(host.lastIndexOf('@') + 1).replace(/^\[[\da-f:.]*\]/i, ''));
+}
+
 /**
- * The arguments for the card: everything that is sent is named; keys and the query of an address are not shown.
+ * Where a sign-in ends that a value of a nested address stops inside, or that is cut inside the value: how far into the text after
+ * the value, 0 when it ends in the value or no "@" is found. Undefined when there is none. A host with only a port is complete,
+ * unless an "@" follows before the next separator, or in a query without a name.
+ */
+function openSignInEnd(value: string, after: string) {
+  let end: number | undefined;
+  urlLayersMatch(value, layer => {
+    const text = layer.replaceAll('\\', '/');
+    if (/(?<=^|[\s"'=,;|?])(?:(?:mailto|acct|sips?|xmpp):)?[^\s?#&=:]+:(?!\/\/)[^\s@]*$/i.test(text)) end = /^(?:[&#][^=\s]*?|'[^\s'"/?#]*?)(?:@|%40)/i.exec(after)?.[0].length;
+    if (end !== undefined) return true;
+    for (const { 0: found, 1: host = '', index } of text.matchAll(/\/{2,}([^/?#]*)/g)) {
+      const left = text.slice(index + found.length);
+      if (isOpenSignIn(host)) end = left.includes('@') ? 0 : /^.*?(?:@|%40)/is.exec(after)?.[0].length ?? 0;
+      else if (/^\/?[?#&][^=\s]*@/.test(left)) end = 0;
+      else if (/^\/?(?:[?#&][^=\s]*)?$/.test(left)) {
+        const rest = left === '/' ? /^[&#][^=\s]*?(?:@|%40)/i : /^(?:[&#][^=\s]*?|[^&#][^/?#]*?)(?:@|%40)/i;
+        end = rest.exec(after)?.[0].length;
+      }
+      if (end !== undefined) return true;
+    }
+    return false;
+  }, false);
+  return end;
+}
+
+/**
+ * What may follow a quote that ends an address. `&` may not: it can start another parameter or another command.
+ * The second list is only for an address in the text itself, the third only when a quote stands right before that address too.
+ */
+const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
+const markupQuoteEnd = /^'(?:["<>]|\/>)/;
+const wrappingQuoteEnd = /^'(?:[，。、；：！？）」』】》〉]|[.:!?`](?:\s|$))/;
+/** A quote that is no apostrophe: a letter or digit is missing on one side. */
+const noApostrophe = /(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/u;
+/** A text that is one address from start to end. With another address or `'&` in it, a quote could still end the first one. */
+const wholeAddress = /^https?:\/\/(?!\S*https?:\/\/|\S*'&)[^\s"'<>/?#]+[/?#][^\s"<>]*$/i;
+/**
+ * Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address.
+ * An apostrophe in the text itself is clear when the address has no parameter, `#` or `@` that could be masked.
+ */
+function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: number) {
+  const afterHost = address.slice(address.indexOf('://') + 3).replace(/^[^/?#]*/, '');
+  if (afterHost.includes("'") && (depth > 0 || /[?&#@]/.test(address) || noApostrophe.test(afterHost))) return true;
+  const behind = input.slice(index + address.length);
+  const wrapped = input.charAt(index - 1) === "'";
+  if (!behind.startsWith("'") || quoteEnd.test(behind)) return false;
+  if (depth > 0) return true;
+  return !markupQuoteEnd.test(behind) && !(wrapped && wrappingQuoteEnd.test(behind));
+}
+
+/**
+ * The parts to mask in the addresses of a text. An unclear quote belongs to the address when the text is one address as a whole.
+ * A quote in a masked part would not be seen, so no card may be made then.
+ */
+function addressMasks(found: readonly RegExpExecArray[], hidden: Hidden, depth: number): TextRange[] {
+  const ranges: TextRange[] = [];
+  const text = found[0]?.input ?? '';
+  const unclear = found.some(match => hasUnclearQuote(match, depth));
+  const whole = unclear && wholeAddress.test(text);
+  if (unclear && !whole) hidden.host = true;
+  const addresses = whole ? [{ 0: text, index: 0, input: text }] : found;
+  for (const match of addresses) {
+    const address = match[0];
+    const start = address.indexOf('://') + 3;
+    const rest = address.slice(start);
+    const path = /[/?#]/.exec(rest)?.index ?? rest.length;
+    const authority = rest.slice(0, path);
+    const signInEnd = authority.lastIndexOf('@');
+    const pathFrom = match.index + start + path;
+    let signInTo = isOpenSignIn(authority) ? pathFrom + (/^.*?(?:@|%40)/is.exec(match.input.slice(pathFrom))?.[0].length ?? 0) : 0;
+    if (signInEnd >= 0) {
+      const signIn = authority.slice(0, signInEnd);
+      if (!plainSignIn.test(signIn)) hidden.host = true;
+      if (depth > 0 && urlLayersMatch(signIn, layer => !plainSignIn.test(layer)
+        || (layer.includes('%') && decodeUrlPart(layer) === undefined), true)) hidden.host = true;
+      ranges.push({ from: match.index + start, to: match.index + start + signInEnd });
+    }
+    if (depth > 0) {
+      const host = decodeUrlPart(authority.slice(signInEnd + 1));
+      if (host === undefined || maskSecrets(host).value !== host) hidden.host = true;
+    }
+    for (const section of rest.slice(path).matchAll(/[?&#]([^&#]*)/g)) {
+      const raw = section[1] ?? '';
+      if (!raw) continue;
+      const from = match.index + start + path + section.index + 1;
+      const to = from + raw.length;
+      const equals = webAddressStart.test(raw.split('=', 1)[0] ?? '') ? -1 : raw.indexOf('=');
+      const valueStart = equals + 1;
+      const value = raw.slice(valueStart);
+      const label = equals < 0 ? raw : raw.slice(0, equals);
+      const name = decodeUrlPart(label.replaceAll('+', ' '));
+      const opaqueName = equals >= 0 && (name === undefined || encodedByte.test(name)
+        || maskSecrets(name).value !== name || hasSensitiveUrlRemainder(label));
+      const signInRest = from < signInTo;
+      const namelessSignIn = equals < 0 && !section[0].startsWith('#')
+        && urlLayersMatch(raw, layer => layer.includes('@') && !webAddressStart.test(layer), false);
+      const openEnd = openSignInEnd(value, match.input.slice(to));
+      if (openEnd !== undefined) signInTo = Math.max(signInTo, to + openEnd);
+      const masks = urlValueMasks(value, equals < 0 ? '' : label + '=', hidden, depth,
+        opaqueName || signInRest || namelessSignIn || openEnd !== undefined || isUrlSecretName(name?.split('=', 1)[0] ?? ''));
+      if (opaqueName || signInRest) ranges.push({ from, to });
+      else for (const range of masks) ranges.push({ from: from + valueStart + range.from, to: from + valueStart + range.to });
+    }
+  }
+  if (whole && ranges.some(({ from, to }) => text.slice(from, to).includes("'"))) hidden.host = true;
+  return ranges;
+}
+
+/** Keep ordinary URL text as written and count the parts masked on the card. */
+function shownText(text: string, hidden: Hidden) {
+  return applyMasks(text, addressMasks([...text.matchAll(webAddress)], hidden, 0), value => hide(hidden, value));
+}
+
+/**
+ * The card shows ordinary arguments and masks credential values.
  * Under a name that looks like a key, an object or a list keeps its names and only its innermost values are left out.
  */
 function shown(value: unknown, hidden: Hidden, name = '', secret = false): unknown {
@@ -160,7 +423,8 @@ export const userMcpTurnedOffText = 'The user turned this MCP server off or chan
 export const userMcpTooLongText = 'This call is too long to show on an approval card, so it was not made. Send less at once.';
 /** The server made no card of it: too long as the card writes it, or a part of it may not be hidden from the person. */
 export const userMcpNotShownText = 'This call cannot be shown in full on an approval card, so it was not made. Send less at once, and put no key,'
-  + ' private key or account password in it, also not split up.';
+  + ' private key or account password in it, also not split up. Write a single quote inside a web address as %27, and put a space after'
+  + ' a quote that closes one.';
 
 /** The one question before a call: which tool it is comes from the run's own table, never from the name's parts. */
 export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,

@@ -1,0 +1,10 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks populated fields in the URL value format matrix
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -153,3 +153,3 @@
+   const boundary = /[\p{L}\p{N}=:]/uy;
+-  const selector = /\[[^[\]=:/?&#;]*\]/y;
++  const selector = /(?!)/y;
+   let end = from;
