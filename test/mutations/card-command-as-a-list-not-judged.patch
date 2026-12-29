@@ -1,0 +1,14 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a command written as a list is looked at too
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..6e34d60f8f 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -97,6 +97,6 @@ export function detailFits(detail: string, fits: FitsCard) {
+   if (does.length === 0) return fits(detail);
+   return does.every((name) => {
+     const value = cells.get(name);
+-    return fits(typeof value === 'string' ? value : JSON.stringify(value), name === 'url');
++    return typeof value !== 'string' || fits(value, name === 'url');
+   });
+ }

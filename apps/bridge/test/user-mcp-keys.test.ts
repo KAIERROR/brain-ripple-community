@@ -9,8 +9,10 @@ import { mcpServerKey, mcpTargetNorm, mcpTools } from '@brain-ripple/contracts/m
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { engineEnv } from '../src/engine.ts';
+import type { LaunchGuard } from '../src/launch-guard.ts';
 import { openUserMcps } from '../src/user-mcp-connect.ts';
 import { userMcpEntries, userMcpKeyService, userMcpKeyStore, type UserMcpSetting } from '../src/user-mcp-keys.ts';
+import { anyLaunch } from './start-checks.ts';
 
 const keychain = vi.hoisted(() => ({
   items: new Map<string, string>(), argv: [] as string[][], lines: [] as string[], options: [] as object[],
@@ -246,9 +248,9 @@ describe('starting the servers with their keys', () => {
     const [first, second] = [await stdio('first'), await stdio('second')];
     await store.save(first.id, first.accepted.server_key, { env: { FAKE_KEY: 'T3stOnly-first', LANG: 'T3stOnly-lang' }, headers: {} });
     await store.save(second.id, second.accepted.server_key, { env: { OTHER_KEY: 'T3stOnly-second' }, headers: {} });
-    const { entries, failed } = await userMcpEntries([first, second], store);
+    const { entries, failed } = await userMcpEntries([first, second], store, anyLaunch);
     expect(failed).toEqual([]);
-    const run = await openUserMcps(entries, new AbortController().signal, 60_000);
+    const run = await openUserMcps(entries, anyLaunch, new AbortController().signal, 60_000);
     try {
       expect(run.failed).toEqual([]);
       const given = async (name: string) => (JSON.parse(await readFile(join(dir, name), 'utf8')) as { env: Record<string, string> }).env;
@@ -262,11 +264,27 @@ describe('starting the servers with their keys', () => {
     for (const env of [engineEnv(), process.env]) expect(JSON.stringify(env)).not.toContain('T3stOnly');
   });
 
+  it('a server that must not start is out before its keys are read, and the check gets none of them', async () => {
+    const store = userMcpKeyStore();
+    const [changed, unknown, remote] = [await stdio('changed'), await stdio('unknown'), await web('https://mcp.example.test/mcp', false)];
+    for (const { id, accepted } of [changed, unknown]) await store.save(id, accepted.server_key, { env: { FAKE_KEY: secret }, headers: {} });
+    keychain.argv.length = 0;
+    const guard = vi.fn<LaunchGuard>(launch => Promise.resolve(launch.argv.includes(join(dir, 'changed'))
+      ? { ok: false, reason: 'writable', part: { kind: 'program', name: '' }, folder: { path: dir } } : { ok: false, reason: 'unreadable' }));
+    const { entries, failed } = await userMcpEntries([changed, unknown, remote], store, guard);
+    expect(failed).toEqual([{ server_key: changed.accepted.server_key, reason: 'agent_can_change' }, { server_key: unknown.accepted.server_key, reason: 'cannot_check' }]);
+    expect(entries.map(({ launch }) => launch.transport)).toEqual(['http']);
+    // The servers are looked at side by side: which one comes first is not fixed.
+    expect(guard).toHaveBeenCalledTimes(2);
+    for (const { address } of [changed, unknown]) expect(guard).toHaveBeenCalledWith({ ...address, env: {} });
+    expect(keychain.argv).toEqual([]);
+  });
+
   it('a header goes to the http server it was saved for', async () => {
     const store = userMcpKeyStore();
     const server = await web('https://mcp.example.test/mcp');
     await store.save(server.id, server.accepted.server_key, { env: {}, headers: { 'X-Key': secret } });
-    expect((await userMcpEntries([server], store)).entries)
+    expect((await userMcpEntries([server], store, anyLaunch)).entries)
       .toEqual([{ accepted: server.accepted, launch: { transport: 'http', url: 'https://mcp.example.test/mcp', headers: { 'X-Key': secret } } }]);
   });
 
@@ -276,7 +294,7 @@ describe('starting the servers with their keys', () => {
     await store.save(server.id, server.accepted.server_key, { env: {}, headers: { 'X-Key': secret } });
     for (const address of [{ transport: 'http' as const, url: 'https://other.example.test/mcp' }, { transport: 'http' as const, url: 'not a url' },
       { transport: 'stdio' as const, argv: ['/bin/other'], cwd: dir }]) {
-      expect(await userMcpEntries([{ ...server, address }], store))
+      expect(await userMcpEntries([{ ...server, address }], store, anyLaunch))
         .toEqual({ entries: [], failed: [{ server_key: server.accepted.server_key, reason: 'changed' }] });
     }
   });
@@ -287,7 +305,7 @@ describe('starting the servers with their keys', () => {
     await store.save(server.id, server.accepted.server_key, { env: { FAKE_KEY: secret }, headers: {} });
     keychain.argv.length = 0;
     for (const [argv, reason] of [[['python', '-c', 'mark_x7()'], 'code_in_command'], [['python', 'other.py'], 'changed']] as const) {
-      expect(await userMcpEntries([{ ...server, address: { transport: 'stdio', argv, cwd: dir } }], store))
+      expect(await userMcpEntries([{ ...server, address: { transport: 'stdio', argv, cwd: dir } }], store, anyLaunch))
         .toEqual({ entries: [], failed: [{ server_key: server.accepted.server_key, reason }] });
       expect(keychain.argv).toEqual([]);
     }
@@ -301,7 +319,7 @@ describe('starting the servers with their keys', () => {
     await writeFile(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { locked: { command: 'x', env: { FAKE_KEY: secret } } } }));
     for (const code of [51, 1, null]) { // access refused, any other failure, ended by the time limit
       keychain.code = code;
-      const { entries, failed } = await userMcpEntries([locked, open], store);
+      const { entries, failed } = await userMcpEntries([locked, open], store, anyLaunch);
       expect(failed).toEqual([{ server_key: locked.accepted.server_key, reason: 'keys_unreadable' }]);
       expect(entries).toEqual([{ accepted: open.accepted, launch: { ...open.address, env: {} } }]);
     }
@@ -309,7 +327,7 @@ describe('starting the servers with their keys', () => {
 
   it('a server whose keys were never saved is not started without them', async () => {
     const server = await stdio('missing');
-    expect(await userMcpEntries([server], userMcpKeyStore()))
+    expect(await userMcpEntries([server], userMcpKeyStore(), anyLaunch))
       .toEqual({ entries: [], failed: [{ server_key: server.accepted.server_key, reason: 'keys_missing' }] });
   });
 
@@ -330,7 +348,7 @@ describe('starting the servers with their keys', () => {
     it('each one alone is started with its own keys, also after the other was saved later', async () => {
       const { store, a, b } = await both();
       for (const [mine, value, others] of [[a, 'T3stOnly-A', 'T3stOnly-B'], [b, 'T3stOnly-B', 'T3stOnly-A']] as const) {
-        const { entries, failed } = await userMcpEntries([mine], store);
+        const { entries, failed } = await userMcpEntries([mine], store, anyLaunch);
         expect(failed).toEqual([]);
         expect(JSON.stringify(entries)).toContain(value);
         expect(JSON.stringify(entries)).not.toContain(others);
@@ -340,13 +358,13 @@ describe('starting the servers with their keys', () => {
     it('removing one leaves the keys of the other', async () => {
       const { store, a, b } = await both();
       await store.remove(b.id);
-      expect(JSON.stringify((await userMcpEntries([a], store)).entries)).toContain('T3stOnly-A');
-      expect((await userMcpEntries([b], store)).failed).toEqual([{ server_key: b.accepted.server_key, reason: 'keys_missing' }]);
+      expect(JSON.stringify((await userMcpEntries([a], store, anyLaunch)).entries)).toContain('T3stOnly-A');
+      expect((await userMcpEntries([b], store, anyLaunch)).failed).toEqual([{ server_key: b.accepted.server_key, reason: 'keys_missing' }]);
     });
 
     it('both at once: neither is started, as a call could not be told from one for the other account', async () => {
       const { store, a, b } = await both();
-      expect(await userMcpEntries([a, b], store)).toEqual({ entries: [], failed: [
+      expect(await userMcpEntries([a, b], store, anyLaunch)).toEqual({ entries: [], failed: [
         { server_key: a.accepted.server_key, reason: 'same_server' }, { server_key: b.accepted.server_key, reason: 'same_server' }] });
     });
   });
@@ -354,13 +372,13 @@ describe('starting the servers with their keys', () => {
   it('two accounts told apart only by the address, with no keys saved, are not started at once', async () => {
     const [a, b] = [await web('https://mcp.example.test/mcp?api_key=A', false), await web('https://mcp.example.test/mcp?api_key=B', false)];
     expect(a.accepted.server_key).toBe(b.accepted.server_key);
-    expect((await userMcpEntries([a, b], userMcpKeyStore())).failed.map(({ reason }) => reason)).toEqual(['same_server', 'same_server']);
-    expect((await userMcpEntries([a], userMcpKeyStore())).failed).toEqual([]);
+    expect((await userMcpEntries([a, b], userMcpKeyStore(), anyLaunch)).failed.map(({ reason }) => reason)).toEqual(['same_server', 'same_server']);
+    expect((await userMcpEntries([a], userMcpKeyStore(), anyLaunch)).failed).toEqual([]);
   });
 
   it('a server without keys does not open the keychain', async () => {
     const server = await stdio('plain', false);
-    expect((await userMcpEntries([server], userMcpKeyStore())).failed).toEqual([]);
+    expect((await userMcpEntries([server], userMcpKeyStore(), anyLaunch)).failed).toEqual([]);
     expect(keychain.argv).toEqual([]);
   });
 });

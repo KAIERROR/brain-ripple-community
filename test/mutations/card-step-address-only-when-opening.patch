@@ -1,0 +1,14 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a click whose detail has an address with its host hidden has no card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..8a857eb1e8 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -119,6 +119,6 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
+   if (act === 'navigate' && !fits(target, true)) return false;
+   const cells = cellsOf(detail);
+   if (!cells) return fits(detail);
+-  const url = new Map(cells).get('url');
++  const url = act === 'navigate' ? new Map(cells).get('url') : undefined;
+   return url === undefined || fits(typeof url === 'string' ? url : JSON.stringify(url), true);
+ }

@@ -1,0 +1,15 @@
+# test: apps/web/src/auth-shell-start.test.tsx
+# expect-red: signing in leaves out the address of the start and download pages only; an address inside the workspace is kept
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index c60dcba1e6..9ae4cdd61c 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -80,7 +80,7 @@ export function signInHere(provider?: SignInProvider) {
+   query.delete('error');
+   query.delete('error_description');
+   // The start and download pages are not pages of the workspace: after signing in the app opens as at its bare address.
+-  const inside = hash === startHash || hash === downloadHash ? '' : hash;
++  const inside = '';
+   return signIn(pathname + (query.size ? '?' + query.toString() : '') + inside, provider);
+ }
+ 

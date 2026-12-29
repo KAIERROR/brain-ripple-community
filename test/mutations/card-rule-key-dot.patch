@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a hidden key with a dot or a slash in it: a host or a path, not only a key
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 9f31df3b4b..42d00484a6 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -170,7 +170,7 @@ export function privateKeyRest(text: string) {
+ /** The only characters a hidden password of an address may hold on a card: none that a shell or a browser gives a meaning. */
+ const plainPassword = /^[A-Za-z0-9._~%+=:-]*$/;
+ /** The same for any other hidden key. With a dot or a slash it could be a host or a path, not only a key. */
+-const plainKey = /^[A-Za-z0-9_~+=-]*$/;
++const plainKey = /^[A-Za-z0-9._~+=-]*$/;
+ 
+ /**
+  * Tells, for places in `text` asked in rising order, whether each one is where an address has its host: after the last

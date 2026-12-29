@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { safeLink } from './agent-mentions.ts';
 import { OutsideLink } from './outside-link.tsx';
 
-const tokens = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)|https:\/\/[^\s<>"'）)\]]+|\[\[kb:([A-Za-z0-9_-]{1,64})(?:#([^\]\n|]{1,200}))?\|([^\]\n]{1,200})\]\]|\[\[drive:([A-Za-z0-9_-]{1,200})\|([^\]\n]{1,200})\]\]/g;
+/** What is not plain text: a mention, a link, a page of the knowledge base, a file in Drive. */
+export const tokens = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)|https:\/\/[^\s<>"'）)\]]+|\[\[kb:([A-Za-z0-9_-]{1,64})(?:#([^\]\n|]{1,200}))?\|([^\]\n]{1,200})\]\]|\[\[drive:([A-Za-z0-9_-]{1,200})\|([^\]\n]{1,200})\]\]/g;
 
 export function AgentText({ text, me, className = 'body' }: { text: string; me?: string; className?: string }) {
   const parts: ReactNode[] = [];

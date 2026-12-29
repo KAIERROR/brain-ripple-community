@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: the answer names who may read the document: by person, not by how many
+diff --git a/apps/api/migrations/225-kb-move-readers-by-space.sql b/apps/api/migrations/225-kb-move-readers-by-space.sql
+index ebdc1b74d..37a52877d 100644
+--- a/apps/api/migrations/225-kb-move-readers-by-space.sql
++++ b/apps/api/migrations/225-kb-move-readers-by-space.sql
+@@ -47,7 +47,7 @@ CREATE OR REPLACE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level
+            SELECT m.user_id, p.side,
+                   i.owns OR (i.cleared AND (i.inside OR h.user_id IS NOT NULL)) AS reads,
+                   (p.seen AND i.owns) OR (i.cleared AND ((p.seen AND i.inside) OR coalesce(h.seen, false))) AS reads_seen,
+-                  (p.seen AND (i.owns OR i.inside)) OR coalesce(h.listed, false) AS listed_seen
++                  (p.side = 'from' AND p.seen AND (i.owns OR i.inside)) OR coalesce(h.listed, false) AS listed_seen
+              FROM member_tiers m CROSS JOIN places p
+              LEFT JOIN shared h ON h.user_id = m.user_id
+              CROSS JOIN LATERAL (SELECT

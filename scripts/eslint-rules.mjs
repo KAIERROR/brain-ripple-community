@@ -427,6 +427,485 @@ const sqlUpdate = (done) => done.type === 'CallExpression' && memberName(done.ca
   && done.callee.object.type === 'TaggedTemplateExpression' && done.callee.object.tag.type === 'Identifier'
   && done.callee.object.tag.name === 'sql' && /^\s*update\s/i.test(done.callee.object.quasi.quasis[0].value.raw);
 
+// br/agent-lock-last and br/agent-lock-home: one transaction takes its locks in one order: the agent row and the membership
+// lock, the product rows (agents, agent_grants, agent_exclusions), audit and notices, and the agent's sync row (authz_sync)
+// last. agent-lock-last reports three kinds of step that can run after the agent's sync row is locked: the membership lock,
+// by lockMembership or by pg_advisory_xact_lock with 'tenant-membership:' written in the same SQL; an audit record, by
+// audit.record; and an insert, update, delete or merge that writes to those three tables. SQL is read, in capitals or not,
+// when it is written with the sql tag. SQL given to a const itself, or picked for it by ?:, &&, || or ??, is read where a
+// method is called on the name of that const, or where that name itself is an argument of a call or a part of other SQL. A
+// write is also read where it is made with the query builder, by insertInto, replaceInto, updateTable, deleteFrom or
+// mergeInto with the table name written there as a string. Notices and a lock of the agent row have a place in the order,
+// but no rule checks it. agent-lock-home reports the name br_authz_agent_lock, the SQL function that locks the sync row, in
+// a string or template text outside authz-sync.ts.
+// The sync row counts as locked after pushInTransaction, pushOrUnavailable, a method of sync named lock…Agent…, markPending
+// or markAllPending of an object that the file shows to be an agent, and br_authz_agent_lock in SQL written with the sql
+// tag. The file shows it when type: 'agent' is written where the object is written out, or in the type written out at a
+// name for the object, where a const, a let or a parameter of that name is declared, other than a rest parameter or a name
+// taken apart from an object or a list. In the object the type may be the string, a ?: with the string on one side, or a
+// const given the string itself. The object may be an argument of the call, alone or with as, satisfies or ! after it, or
+// be reached through a const or a let given it, a list written out or spread, a list the file adds it to with push or
+// unshift called on the name of the list, a for … of loop over such a list, filter, concat, slice, reverse, sort, toSorted
+// or flat of such a list, a map or flatMap whose function writes the object out itself, what a function of the file builds
+// and returns, where the rules follow that function (below), one side of a ?:, &&, || or ??, or an object it is spread
+// into, or be the default of a parameter or of a name taken apart from an object.
+// The body of each function is read in the order it runs. A lock in one branch says nothing about the other branch, and a
+// lock in a branch that ends in return or throw says nothing about the code after that branch, other than a catch or a
+// finally around it. A lock before a break counts after the loop, switch or label it leaves, and a lock before a continue
+// counts in the next round. A loop (for, for … in, for … of, while, do … while) is read for one round; when the row is not
+// locked before that round and is locked at its end, one more round is read from that state, so a lock at the end of one
+// round comes before the start of the next. A callback of map, flatMap, forEach, filter, find, some, every or reduce gets
+// that second round too. A catch and a finally may start with the row locked in the try.
+// A callback that is itself an argument of a call, written there or named there as a function of the file is followed
+// below, is read where the call is, unless the call gives a transaction of its own: then no callback of that call is read
+// there, and each starts with nothing locked. Such a call is withSession, withSystemTenant, withSessionReadOnly, withKb,
+// withKbSync, asRecipient, run with two arguments, execute in one chain after transaction(), or any other call where the
+// first parameter of one of the callbacks is a plain tx and no argument of the call is one. A plain tx is a name alone,
+// with no default, cast or braces around it, that is tx or is typed Transaction or DbTransaction where it is declared.
+// A function of the same file that has no overloads is followed when it is called directly by its own name, by the name of
+// a const that is given the function or a bind of it, through this. when it is written in the same class, or through the
+// name of the const that is given the object literal it is written in. The members.ts methods in agentChangeHelpers count
+// as the steps listed there. The names the rule looks for (sql, audit, sync, lockMembership, the lock methods) are followed
+// through an import … as, a const given the name itself or a bind of it, and a const that takes it out of an object, one
+// level deep and without a default; a function of the file is not followed through a destructured const. What counts is the
+// name where it comes from: an audit or a sync that has another name there, or a const made with new from any class but
+// Audit, is not read as one.
+// A form is known to be reported only when a test in scripts/eslint-rules.test.mjs shows it; another spelling of a form
+// named above may be missed. Only these forms are known: the same step or lock written in another way is not reported. Not
+// seen, for example:
+// - Code outside any function, or in the default of a parameter, other than the body of a function written there.
+// - What a function of another file does, other than agentChangeHelpers, what a SQL function does, and what a trigger may do.
+// - SQL that is not written with the sql tag: a plain string, or text made with sql.raw or CompiledQuery.raw.
+// - A SQL fragment that is imported, comes from a function call, or is kept in a let, a parameter or a property. SQL kept
+//   in a let, a property or a list, SQL with a method called on it ($castTo), and a write by the query builder are read
+//   where they are written, not where they run. SQL kept in a const is not read when it runs from a list or is picked by ?:
+//   in the call.
+// - A membership lock in SQL whose key is put together outside the SQL text, or that is taken by another SQL function, such
+//   as pg_try_advisory_xact_lock or pg_advisory_xact_lock_shared.
+// - A table name that is not in the statement itself (a string in a const, sql.table, a value), a list of tables given to
+//   the query builder, and a truncate.
+// - An audit record written by anything but audit.record.
+// - Objects to mark whose type is not written in the file (rows read from the database) or is set later (object.type = …).
+// - Objects to mark whose type is written only in a named type (a type alias, AuthzObject[]), such as a small function's
+//   parameter, even when the caller writes 'agent'; or only in a cast, at a rest parameter or in the return type of a
+//   function; and an object after a cast in angle brackets (<AuthzObject>{ … }).
+// - A type given by a parameter, a let, a property, an imported constant, a const that holds a ?: or another const, or ??.
+// - Objects to mark that are reached through a property (work.objects) or taken apart from another object, even when the
+//   file writes their type, other than by ...copy or as the default of that name.
+// - An object the mark gets as a callback parameter (forEach, map) or a map returns as it got it, unless that parameter
+//   writes type: 'agent' in its type or its default.
+// - An object given to a function of the file as an argument and returned by it, alone or inside another object or a list,
+//   unless that parameter writes type: 'agent' in its type or its default.
+// - An object that splice, an index, a Set, a Map, or a push by another name of the list or after a cast or ! puts into it,
+//   that an index or find takes from it, or in a call not named above (Array.from, Promise.all, Object.assign).
+// - An agent marked in SQL by br_authz_mark_pending, or its authz_sync row locked in SQL, outside the sync methods.
+// - A function kept in a let, taken from a parameter or taken apart from an object (const { note } = helpers), in a const
+//   that is given the result of a call (memo(work)), or picked by ?: where it is called; a function with overloads, or
+//   given to a property after it is declared (this.note = …); a method of a parent class, of this under another name, or of
+//   this in an object literal; a method of an object inside another object (helpers.notes.note), of an object under another
+//   name, or picked by a variable (helpers[name]); a static method called by its class name, a method of an object made
+//   with new, and a constructor.
+// - A callback handed over inside an object or an array, or picked by ?:, and the name of a function given to new (new
+//   Job(work)).
+// - A callback with a plain tx when its call gets { tx }, work.tx or a cast of tx: it is read as a transaction of its own.
+// - The other callbacks of a call that has a callback with a plain tx, when no argument of the call is one: they are not
+//   read where the call is, so a step in one of them is not reported after an earlier lock, and a lock in one of them does
+//   not count after the call.
+// - A function of the file that calls itself, or functions that call each other: a lock or a step in them may be missed, at
+//   those calls and wherever such a function is called, directly or through another function.
+// - The next round of a callback given to anything but map, flatMap, forEach, filter, find, some, every or reduce, such as
+//   Array.from.
+// - sql, audit, sync, lockMembership or a lock method under another name that comes from anything but a named import or a
+//   const, such as a parameter, a let or a default import; from a const that picks it by ?: or is given the result of a
+//   call (createAudit(db)); or from one that takes it out of an object more than one level deep or with a default; a method
+//   picked by a variable (sync[method]); and an audit or a sync that has another name where it comes from.
+// - An audit under another name in a class property (this.log), even when it is typed Audit. A parameter or variable typed
+//   Audit is seen, unless it is taken apart from an object or a list; one typed Audit | undefined is not.
+// - A helper that locks and then runs the callback it is given, and the steps and locks of a helper itself when the
+//   callback it is given gets a transaction of its own.
+// - br_authz_agent_lock split over several strings, in a constant imported from another file, in a regular expression, or
+//   as a property name.
+// - A lock of the agent row (select … for update) or a notice after the sync row, and which of the agent row and the
+//   membership lock comes first.
+// Two ifs on opposite conditions are read as if both could run, and a step is judged by its place, whichever tx it is
+// given. A callback whose transaction parameter is not a plain tx (another name without that type, a default, or taken
+// apart from an object) is read as part of the code around it, unless the call gives a transaction of its own, so a step
+// after that call may be reported although the lock was taken in another transaction. Steps after a mark whose type is not
+// written in the file are not reported, wherever such a mark is. The rule cannot tell whether that mark locks an agent's
+// sync row, so the order of the steps around it is checked by the person who changes them.
+const agentRowLocks = new Set(['pushInTransaction', 'pushOrUnavailable']);
+const agentMarks = new Set(['markPending', 'markAllPending']);
+export const agentWrite = /\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?(?:public\s*\.\s*)?(agents|agent_grants|agent_exclusions)\b/g;
+const agentWritten = /^(?:public\.)?(agents|agent_grants|agent_exclusions)(?:\s|$)/;
+const agentRowLock = /\bbr_authz_agent_lock\b/i;
+const membershipKey = 'tenant-membership:';
+// kysely's statements that write a table named by a string.
+const tableWrites = new Set(['insertInto', 'replaceInto', 'updateTable', 'deleteFrom', 'mergeInto']);
+// Array methods that run their callback once for each item.
+const eachItem = new Set(['map', 'flatMap', 'forEach', 'filter', 'find', 'some', 'every', 'reduce']);
+const sameItems = new Set(['filter', 'concat', 'slice', 'reverse', 'sort', 'toSorted', 'flat']);
+const memberLockStep = 'lockMembership()', auditStep = 'audit.record()';
+// What these methods of members.ts do in the caller's transaction, in this order: the steps, then whether they mark the
+// agent. The test checks each against members.ts.
+export const agentChangeHelpers = {
+  soleCore: { steps: [memberLockStep], marks: false },
+  requestAgentPromotion: { steps: [auditStep], marks: false },
+  requestAgentScope: { steps: [auditStep], marks: false },
+  applyAgentScope: { steps: ['寫入 agents', auditStep], marks: true },
+  applyAgentPosition: { steps: ['寫入 agents', auditStep], marks: true },
+};
+const isFunction = (node) => /Function/.test(node?.type ?? '') && Boolean(node.body);
+const plain = (node) => {
+  while (unwrapped.has(node.type) || node.type === 'AwaitExpression') node = node.expression ?? node.argument;
+  return node;
+};
+const typeName = (id) => id?.typeAnnotation?.typeAnnotation?.typeName?.name ?? '';
+/** What a function returns, without the functions in it. */
+const returned = (fn) => fn.body.type === 'BlockStatement'
+  ? [...below(fn.body, false)].flatMap((node) => node.type === 'ReturnStatement' && node.argument ? [node.argument] : []) : [fn.body];
+
+/**
+ * Reads each function given to `read` in the order it runs, and calls `report(node, step, lock)` for a step that can run
+ * after the agent's sync row is locked. A state is undefined when the path has ended, null when the row is not locked,
+ * else the lock: { name, line }.
+ */
+function agentLockReader(context, report) {
+  const source = context.sourceCode;
+  const join = (...states) => states.reduce((one, other) => one === undefined ? other : other === undefined ? one : one ?? other);
+  const variableOf = (id) => {
+    for (let scope = source.getScope(id); scope; scope = scope.upper) {
+      const variable = scope.set.get(id.name);
+      if (variable) return variable;
+    }
+    return null;
+  };
+  const definition = (id) => {
+    const defs = variableOf(id)?.defs ?? [];
+    return defs.length === 1 ? defs[0] : null;
+  };
+  /** The value of a const name, else null. */
+  const given = (id) => {
+    const def = definition(id);
+    return def?.type === 'Variable' && def.parent.kind === 'const' && def.node.id === def.name ? def.node.init : null;
+  };
+  const isBind = (node) => node.type === 'CallExpression' && memberName(node.callee) === 'bind';
+  /** What `node` is called where it comes from (the property read, the name imported, what a const name stands for), and of what. */
+  const origin = (node, seen = new Set()) => {
+    const at = plain(node);
+    if (at.type === 'MemberExpression') return { name: memberName(at), of: at.object };
+    if (isBind(at)) return origin(at.callee.object, seen);
+    if (at.type === 'NewExpression') return { name: calleeName(at.callee) === 'Audit' ? 'audit' : null };
+    if (at.type !== 'Identifier') return { name: null };
+    const def = definition(at);
+    if (!def || seen.has(at.name)) return { name: at.name };
+    seen.add(at.name);
+    if (def.type === 'ImportBinding' && def.node.type === 'ImportSpecifier') return { name: keyName(def.node.imported, false) };
+    if (typeName(def.name) === 'Audit') return { name: 'audit' };
+    if (def.type !== 'Variable' || def.parent.kind !== 'const' || !def.node.init) return { name: at.name };
+    if (def.node.id !== def.name) {
+      const property = def.name.parent;
+      return property.type === 'Property' && property.parent === def.node.id
+        ? { name: keyName(property.key, property.computed), of: def.node.init } : { name: at.name };
+    }
+    const value = plain(def.node.init);
+    return ['Identifier', 'MemberExpression', 'NewExpression'].includes(value.type) || isBind(value)
+      ? { name: at.name, ...origin(value, seen) } : { name: at.name };
+  };
+  /** The name of a property or a class member, with its # when it is private. */
+  const partName = (part, computed) => part.type === 'PrivateIdentifier' ? '#' + part.name : keyName(part, computed);
+  /** The function of this file that `node` names (or is), else null. */
+  const functionOf = (node, seen = new Set()) => {
+    const at = plain(node);
+    if (isFunction(at)) return at;
+    if (seen.has(at)) return null;
+    seen.add(at);
+    if (isBind(at)) return functionOf(at.callee.object, seen);
+    if (at.type === 'Identifier') {
+      const def = definition(at);
+      if (def?.type === 'FunctionName') return isFunction(def.node) ? def.node : null;
+      const value = given(at);
+      return value ? functionOf(value, seen) : null;
+    }
+    if (at.type !== 'MemberExpression') return null;
+    const name = partName(at.property, at.computed);
+    const object = plain(at.object);
+    let members = [];
+    if (object.type === 'ThisExpression') {
+      let up = at.parent;
+      while (up && up.type !== 'ClassBody') up = up.parent;
+      members = up?.body ?? [];
+    } else if (object.type === 'Identifier') {
+      const value = given(object);
+      if (value && plain(value).type === 'ObjectExpression') members = plain(value).properties;
+    }
+    const member = members.find((part) => part.key && part.value && partName(part.key, part.computed) === name);
+    return name !== null && member ? functionOf(member.value, seen) : null;
+  };
+  const isAgent = (node) => {
+    const at = plain(node);
+    if (at.type === 'ConditionalExpression') return isAgent(at.consequent) || isAgent(at.alternate);
+    if (at.type === 'Identifier') {
+      const value = given(at);
+      return value !== null && keyName(plain(value), true) === 'agent';
+    }
+    return keyName(at, true) === 'agent';
+  };
+  /** Can this object, or this list of objects, hold one whose type is 'agent', as far as the file writes the type out? */
+  const holdsAgent = (node, seen = new Set()) => {
+    if (!node) return false;
+    const at = plain(node);
+    if (seen.has(at)) return false;
+    seen.add(at);
+    const any = (nodes) => nodes.some((part) => holdsAgent(part, seen));
+    if (at.type === 'ArrayExpression') return any(at.elements);
+    if (at.type === 'SpreadElement') return any([at.argument]);
+    if (at.type === 'ConditionalExpression') return any([at.consequent, at.alternate]);
+    if (at.type === 'LogicalExpression') return any([at.left, at.right]);
+    if (at.type === 'ObjectExpression') {
+      return at.properties.some((part) => part.type === 'SpreadElement' ? any([part.argument])
+        : keyName(part.key, part.computed) === 'type' && isAgent(part.value));
+    }
+    if (at.type === 'CallExpression') {
+      const name = memberName(at.callee);
+      if (sameItems.has(name)) return any([at.callee.object, ...at.arguments]);
+      const maker = name === 'map' || name === 'flatMap' ? at.arguments[0] : at.callee;
+      const made = maker ? functionOf(maker) : null;
+      return made ? any(returned(made)) : false;
+    }
+    if (at.type !== 'Identifier') return false;
+    const variable = variableOf(at);
+    const def = variable?.defs[0];
+    if (!def) return false;
+    const annotation = def.name.typeAnnotation;
+    if (annotation && [...below(annotation)].some((part) => part.type === 'TSPropertySignature' && keyName(part.key, part.computed) === 'type'
+      && [...below(part)].some((value) => value.type === 'Literal' && value.value === 'agent'))) return true;
+    if (def.type === 'Variable' && def.node.id === def.name) {
+      const loop = def.parent.parent;
+      if (any([loop.type === 'ForOfStatement' && loop.left === def.parent ? loop.right : def.node.init])) return true;
+    }
+    return variable.references.some(({ identifier, writeExpr }) => {
+      if (writeExpr) return any([writeExpr]);
+      const member = identifier.parent;
+      return ['push', 'unshift'].includes(memberName(member)) && member.object === identifier
+        && member.parent.type === 'CallExpression' && any(member.parent.arguments);
+    });
+  };
+  const isTransaction = (node) => node?.type === 'Identifier'
+    && (node.name === 'tx' || /^(Db)?Transaction$/.test(typeName(definition(node)?.name)));
+  /** Does this call run its callback in a transaction of its own? */
+  const opensTransaction = (node, name, callbacks) => {
+    if (transactions.has(name) || isRun(node)) return true;
+    if (name === 'execute' && callbacks.length > 0) {
+      for (let at = plain(node.callee).object; at; at = at.type === 'CallExpression' ? at.callee : at.object) {
+        if (at.type === 'CallExpression' && calleeName(at.callee) === 'transaction') return true;
+      }
+    }
+    return callbacks.some(({ fn }) => isTransaction(fn.params[0])) && !node.arguments.some(isTransaction);
+  };
+  const isSql = (node) => node.type === 'TaggedTemplateExpression' && origin(node.tag).name === 'sql';
+  /** A fragment of another SQL text, or SQL kept in a const: it runs where that text or that name is used. */
+  const runsElsewhere = (node) => {
+    let up = node.parent;
+    while (up.type === 'ConditionalExpression' || up.type === 'LogicalExpression' || unwrapped.has(up.type)) up = up.parent;
+    return (up.type === 'TemplateLiteral' && up.parent.type === 'TaggedTemplateExpression')
+      || (up.type === 'VariableDeclarator' && up.parent.kind === 'const');
+  };
+
+  // The function being read: the steps in it, and the first lock taken anywhere in it.
+  let unit = null;
+  // The try blocks around the place being read, in the same function and the callbacks read in place.
+  let attempts = [];
+  // Where return, break and continue go.
+  let frame = null;
+  const summaries = new Map();
+
+  const locked = (node, name, state) => {
+    const held = state ?? { name, line: node.loc.start.line };
+    unit.held ??= held;
+    for (const attempt of attempts) attempt.held ??= held;
+    return held;
+  };
+  const act = (node, state, steps, lock, label = steps.join('、')) => {
+    for (const step of steps) unit.steps.add(step);
+    if (state && steps.length > 0) report(node, label, state);
+    return lock ? locked(node, lock, state) : state;
+  };
+  const runSql = (node, query, state) => {
+    const text = partText(context, query, new Set()).toLowerCase().replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, ' ').replaceAll('"', '');
+    const tables = new Set([...text.matchAll(agentWrite)].map((match) => match[1]));
+    const steps = tables.size > 0 ? ['寫入 ' + [...tables].join('、')] : [];
+    if (/\bpg_advisory_xact_lock\b/.test(text) && [...below((query.type === 'Identifier' && given(query)) || query)].some((part) =>
+      (part.type === 'Literal' && String(part.value).includes(membershipKey))
+      || (part.type === 'TemplateElement' && part.value.raw.includes(membershipKey)))) steps.unshift('成員鎖（' + membershipKey + '）');
+    return act(node, state, steps, agentRowLock.test(text) ? 'br_authz_agent_lock' : null);
+  };
+  /** Reads a function's body from `state`; returns the state after it. */
+  const invoke = (fn, state) => {
+    const outer = frame;
+    frame = { returned: undefined, targets: [] };
+    const end = join(flow(fn.body, state), frame.returned);
+    frame = outer;
+    return end;
+  };
+  /** What a function does when nothing is locked before it: its steps, any lock in it, and the state it ends in. */
+  const summary = (fn) => {
+    const known = summaries.get(fn);
+    if (known) return known;
+    const made = { steps: new Set(), held: null, end: null };
+    summaries.set(fn, made);
+    const outer = [unit, attempts];
+    [unit, attempts] = [made, []];
+    made.end = invoke(fn, null);
+    [unit, attempts] = outer;
+    return made;
+  };
+  /** A call of a function of this file, reported at the call. */
+  const follow = (node, name, fn, state) => {
+    const { steps, held, end } = summary(fn);
+    const label = (name ?? '這個函式') + '()';
+    const after = act(node, state, [...steps], end ? label : null, label + '（裡面有：' + [...steps].join('、') + '）');
+    if (held) locked(node, label, state);
+    return end === undefined ? undefined : after;
+  };
+  const callback = ({ node, fn }, state) => plain(node) === fn ? invoke(fn, state) : follow(node, origin(node).name, fn, state);
+
+  const call = (node, before) => {
+    let callee = plain(node.callee);
+    if (['call', 'apply'].includes(memberName(callee))) callee = plain(callee.object);
+    const { name, of } = origin(callee);
+    let state = flow(callee.type === 'MemberExpression' ? callee.object : callee, before);
+    const callbacks = [];
+    for (const argument of node.arguments) {
+      const fn = functionOf(argument);
+      if (fn) callbacks.push({ node: argument, fn });
+      else state = flow(argument, state);
+    }
+    if (state === undefined) return undefined;
+    for (const part of [callee.type === 'MemberExpression' ? plain(callee.object) : callee, ...node.arguments.map(plain)]) {
+      if (part.type === 'Identifier' && given(part)) state = runSql(node, part, state);
+    }
+    if (opensTransaction(node, name, callbacks)) return state;
+    // .then(one, other): one of them runs.
+    if (['then', 'catch', 'finally'].includes(name)) return join(state, ...callbacks.map((part) => callback(part, state)));
+    const start = state;
+    for (const part of callbacks) {
+      const once = join(state, callback(part, state));
+      if (eachItem.has(name) && once && !state) callback(part, once);
+      state = once;
+    }
+    if (name === 'lockMembership') return act(node, state, [memberLockStep]);
+    if (name === 'record' && of && origin(of).name === 'audit') return act(node, state, [auditStep]);
+    if (agentRowLocks.has(name) || (of && origin(of).name === 'sync' && /^lock\w*Agent/.test(name ?? ''))
+      || (agentMarks.has(name) && node.arguments.some((argument) => holdsAgent(argument)))) return act(node, state, [], name + '()');
+    if (tableWrites.has(name) && node.arguments.length > 0) {
+      const table = agentWritten.exec(keyName(plain(node.arguments[0]), true) ?? '')?.[1];
+      return act(node, state, table ? ['寫入 ' + table] : []);
+    }
+    const own = functionOf(callee);
+    if (own === callee) return invoke(own, state);
+    // The order of a helper's own steps and of the callback it runs is not known: each is read from the state before the call.
+    if (own) {
+      const after = follow(node, name ?? (callee.property && partName(callee.property, callee.computed)), own, start);
+      return after === undefined ? undefined : join(state, after);
+    }
+    if (!Object.hasOwn(agentChangeHelpers, name ?? '')) return state;
+    const { steps, marks } = agentChangeHelpers[name];
+    return act(node, state, steps, marks ? name + '()' : null, name + '()（裡面有：' + steps.join('、') + '）');
+  };
+  const aimedAt = (node, target, read) => {
+    frame.targets.push(target);
+    const end = read();
+    frame.targets.pop();
+    return end;
+  };
+  const labelOf = (node) => node.parent.type === 'LabeledStatement' ? node.parent.label.name : null;
+  const loop = (node, before) => {
+    const target = { label: labelOf(node), loop: true, broken: undefined, continued: undefined };
+    const testLast = node.type === 'DoWhileStatement';
+    const start = flow(node.type === 'ForStatement' ? node.init : node.right, before);
+    const round = (state) => {
+      const body = join(flow(node.body, testLast ? state : flow(node.test, state)), target.continued);
+      const next = flow(node.update, body);
+      return testLast ? flow(node.test, next) : next;
+    };
+    const end = aimedAt(node, target, () => {
+      const first = round(start);
+      return first && !start ? round(first) : first;
+    });
+    return testLast ? join(end, target.broken) : join(start, end, target.broken);
+  };
+  /** The state after `node`, read from `state`. */
+  function flow(node, state) {
+    if (!node || state === undefined || /Function|^Class/.test(node.type)) return state;
+    switch (node.type) {
+      case 'IfStatement':
+      case 'ConditionalExpression': {
+        const tested = flow(node.test, state);
+        return join(flow(node.consequent, tested), flow(node.alternate, tested));
+      }
+      case 'LogicalExpression': {
+        const left = flow(node.left, state);
+        return join(left, flow(node.right, left));
+      }
+      // a?.b(): the call may not run.
+      case 'ChainExpression': return join(flow(node.expression, state), state);
+      case 'ReturnStatement':
+        frame.returned = join(frame.returned, flow(node.argument, state));
+        return undefined;
+      case 'ThrowStatement':
+        flow(node.argument, state);
+        return undefined;
+      case 'BreakStatement':
+      case 'ContinueStatement': {
+        const kind = node.type === 'BreakStatement' ? 'broken' : 'continued';
+        const target = frame.targets.findLast((at) => node.label ? at.label === node.label.name
+          : at.loop || (at.choice && kind === 'broken'));
+        if (target) target[kind] = join(target[kind], state);
+        return undefined;
+      }
+      case 'LabeledStatement': {
+        if (/^(For|While|DoWhile|Switch)/.test(node.body.type)) return flow(node.body, state);
+        const target = { label: node.label.name, broken: undefined };
+        return join(aimedAt(node, target, () => flow(node.body, state)), target.broken);
+      }
+      case 'ForStatement':
+      case 'ForInStatement':
+      case 'ForOfStatement':
+      case 'WhileStatement':
+      case 'DoWhileStatement': return loop(node, state);
+      case 'SwitchStatement': {
+        const target = { label: labelOf(node), choice: true, broken: undefined };
+        let tested = flow(node.discriminant, state);
+        const end = aimedAt(node, target, () => node.cases.reduce((fallen, option) => {
+          tested = flow(option.test, tested);
+          return option.consequent.reduce((at, statement) => flow(statement, at), join(tested, fallen));
+        }, undefined));
+        return join(end, target.broken, node.cases.some((option) => !option.test) ? undefined : tested);
+      }
+      case 'TryStatement': {
+        const whole = { held: state }, block = { held: state };
+        attempts.push(whole, block);
+        const done = flow(node.block, state);
+        attempts.pop();
+        const caught = node.handler ? flow(node.handler.body, block.held) : undefined;
+        attempts.pop();
+        if (node.finalizer) flow(node.finalizer, whole.held);
+        return flow(node.finalizer, join(done, caught));
+      }
+      case 'CallExpression': return call(node, state);
+      case 'TaggedTemplateExpression': {
+        const after = flow(node.quasi, state);
+        return isSql(node) && !runsElsewhere(node) ? runSql(node, node, after) : after;
+      }
+      case 'NewExpression':
+        return node.arguments.reduce((at, argument) => isFunction(argument) ? join(at, invoke(argument, at)) : flow(argument, at), state);
+      default:
+        return (source.visitorKeys[node.type] ?? []).flatMap((key) => node[key] ?? []).reduce((at, child) => flow(child, at), state);
+    }
+  }
+  return (fn) => { summary(fn); };
+}
+
 /** Local rules: `br/<name>`. */
 export const plugin = {
   meta: { name: 'brain-ripple' },
@@ -889,6 +1368,59 @@ export const plugin = {
         };
       },
     },
+    'agent-lock-last': {
+      meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+          early: '{{step}} 排在 {{lock}}（第 {{line}} 行，鎖住 Agent 的同步列 authz_sync）後面。同一個交易的順序是：Agent 列／成員鎖 → '
+            + '產品資料（agents、agent_grants、agent_exclusions）→ audit 和通知 → Agent 同步列最後。'
+            + '請把這一步搬到 {{lock}} 前面，或把 {{lock}} 搬到交易最後（在迴圈裡就搬到迴圈後面，前一輪鎖的也算）。'
+            + '要先確認 Agent 的標記還在，用 sync.expectAgentMark(tx, tenantId, agentId)：它只記下來，第一次 markPending 或 pushInTransaction 時才鎖。',
+        },
+      },
+      create(context) {
+        const functions = [];
+        const reported = new Set();
+        const read = agentLockReader(context, (node, step, lock) => {
+          if (reported.has(node)) return;
+          reported.add(node);
+          context.report({ node, messageId: 'early', data: { step, lock: lock.name, line: String(lock.line) } });
+        });
+        return {
+          ':function'(node) {
+            functions.push(node);
+          },
+          'Program:exit'() {
+            for (const fn of functions) if (fn.body) read(fn);
+          },
+        };
+      },
+    },
+    'agent-lock-home': {
+      meta: {
+        type: 'problem',
+        schema: [],
+        messages: {
+          elsewhere: 'br_authz_agent_lock 只寫在 apps/api/src/authz-sync.ts。這裡請改用 AuthzSync 的方法：推到 OpenFGA 用 '
+            + 'sync.pushInTransaction(tx, tenantId, { type: \'agent\', id })，只標記用 sync.markPending(tx, tenantId, [{ type: \'agent\', id }])，'
+            + '兩個都放在交易最後（產品資料和 audit 寫完之後）；要先確認標記還在，用 sync.expectAgentMark(tx, tenantId, agentId)。',
+        },
+      },
+      create(context) {
+        const check = (node, text) => {
+          if (agentRowLock.test(text)) context.report({ node, messageId: 'elsewhere' });
+        };
+        return {
+          Literal(node) {
+            if (typeof node.value === 'string') check(node, node.value);
+          },
+          TemplateElement(node) {
+            check(node, node.value.cooked ?? node.value.raw);
+          },
+        };
+      },
+    },
   },
 };
 
@@ -938,5 +1470,18 @@ export const s6p36 = [
     ignores: [...notProduction, 'apps/api/src/local-scope.ts'],
     plugins: { br: plugin },
     rules: { 'br/local-marks': 'error' },
+  },
+  {
+    files: ['apps/api/src/**/*.ts'],
+    ignores: notProduction,
+    plugins: { br: plugin },
+    rules: { 'br/agent-lock-last': 'error' },
+  },
+  {
+    files: ['apps/api/src/**/*.ts'],
+    // authz-sync.ts is where the agent's sync row is locked.
+    ignores: [...notProduction, 'apps/api/src/authz-sync.ts'],
+    plugins: { br: plugin },
+    rules: { 'br/agent-lock-home': 'error' },
   },
 ];

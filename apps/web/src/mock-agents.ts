@@ -13,7 +13,7 @@ import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockA2a } from './mock-a2a.ts';
 import { createMockMemory } from './mock-memory.ts';
-import { createMockS5a } from './mock-s5a.ts';
+import { createMockS5a, mockCallDetail } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
 import type {
@@ -323,6 +323,21 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             });
             return;
           }
+          if (input.body.includes('[MCP細節]')) {
+            const approval: Approval = {
+              id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,
+              action: 'mcp.mock.search', detail: mockCallDetail,
+              status: 'pending', decided_by: null, decided_at: null, created_at: now(),
+              expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+            };
+            approvals.push(approval);
+            later(task.id, 1, () => {
+              update(task.id, { status: 'awaiting_approval' });
+              emit({ type: 'approval.requested', approval });
+              say(`「${target.name}」要用外接工具，需要你核准。`, task.id, approval.id);
+            });
+            return;
+          }
           if (input.body.includes('[放寬]')) {
             const raise: LevelRaise = {
               id: next('lvr'), task_id: task.id, agent_id: target.id, origin_user_id: me.id, from_level: action, to_level: 'A2',
@@ -395,7 +410,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     stop: () => {
       if (options.role === 'member') return Promise.reject(new ApiFailure(403));
       const stopped = tasks.filter(task => !finalTaskStatuses.includes(task.status)).map(task => task.id);
-      for (const taskId of stopped) update(taskId, { status: 'stopped' });
+      for (const taskId of stopped) update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
       for (const [index, approval] of approvals.entries()) {
         if (approval.status !== 'pending') continue;
         approvals[index] = { ...approval, status: 'stopped' };

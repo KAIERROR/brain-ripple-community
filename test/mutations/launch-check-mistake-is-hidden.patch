@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: does not hide a mistake of the check itself
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..e448a69a0 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -120,7 +120,7 @@ export async function checkLaunch(launch: Launch, reach: Reach, user: User, disk
+     until = AbortSignal.timeout(serverMs);
+     return await check(launch, given, always, user, inTime);
+   } catch (problem) {
+-    if (problem instanceof CannotWalk) return { ok: false, reason: 'unreadable' };
++    if (problem !== null) return { ok: false, reason: 'unreadable' };
+     throw problem;
+   }
+ }

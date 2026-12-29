@@ -31,6 +31,9 @@ let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_s5a${String(serial).padStart(5, '0')}`; };
 /** A file with one of these in its name is refused as by a server with no room left, in other words than the screen's. */
 const uploadLimitCodes = ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'];
+/** An outside tool's call as the server words its card (mcpCardDetail): the spellings chat turns into links, two spaces, a hidden turn. */
+export const mockCallDetail = ['服務：示範筆記（0a1b2c3d）', '目標：page_id＝page-1', '工具：search', '參數：3 個', '・page_id：page-1',
+  '・query：先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)', '・note：網址 https://example.test/a  b，藏字\u202E在這裡（假資料）'].join('\n');
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
@@ -148,6 +151,12 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (body.includes('[別人停止]')) {
       // An emergency stop pressed by someone else (假資料): the asker's screen must not say 「你停止」.
       await sleep();
+      update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
+      return;
+    }
+    if (body.includes('[電腦停止]')) {
+      // The person's own computer ended the work (假資料), as when the app is closed: no reason comes with it.
+      await sleep();
       update(taskId, { status: 'stopped' });
       return;
     }
@@ -190,6 +199,34 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       };
       // As from the server: the list says which Mac opened it, the events below do not.
       approvals.push({ ...approval, allow_tool_bridge_id: 'brg_mock' });
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[MCP細節]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'mcp.mock.search', detail: mockCallDetail, status: 'pending',
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push({ ...approval, allow_tool_bridge_id: 'brg_mock' });
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[打字細節]')) {
+      // Only the start of the words came: the card says so.
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'computer_use.type', detail: '{"app":"備忘錄","tool":"type_text","text_length":120}', status: 'pending',
+        kind: 'computer_use', bridge_id: 'brg_mock_mac',
+        computer_use: { app: { bundle_id: 'com.apple.Notes', name: '備忘錄' }, act: 'type', target: 'e12',
+          text_preview: '本週進度（假資料）：' + '首頁改版完成，'.repeat(9) + '下週再驗收，…', text_length: 120 },
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push(approval);
       update(taskId, { status: 'awaiting_approval' });
       emit({ type: 'approval.requested', approval });
       emit({ type: 'task.approval_requested', task_id: taskId, approval });
@@ -280,6 +317,16 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         await sleep();
       }
       if (isOpen(taskId)) finish(agent.id, taskId, '慢工作完成（假資料）。');
+      return;
+    }
+    if (body.includes('[閱讀位置]')) {
+      for (let step = 1; step <= 20 && isOpen(taskId); step += 1) {
+        const text = `核對第 ${String(step)} 項（假資料）。`;
+        stream(taskId, { type: 'step', label: text });
+        stream(taskId, { type: 'text_delta', text });
+        await sleep();
+      }
+      if (isOpen(taskId)) finish(agent.id, taskId, '核對完畢（假資料）。');
       return;
     }
     if (body.includes('[很長]')) {

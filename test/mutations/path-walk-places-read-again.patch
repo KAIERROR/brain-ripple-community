@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: gives the same answer without reading a folder again
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..2a669781a 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -51,7 +51,7 @@ export function readOnce(disk: Disk): Disk {
+     return answer;
+   };
+   return {
+-    lstat: path => kept(places, path, () => disk.lstat(path)),
++    lstat: path => disk.lstat(path),
+     readlink: path => kept(links, path, () => disk.readlink(path)),
+     head: path => disk.head(path),
+     mayRun: path => disk.mayRun(path),

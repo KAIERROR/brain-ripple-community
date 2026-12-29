@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: is not all that is in a shared folder
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..44e7ed6eb 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -103,7 +103,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+   return async (used: Used, mayBeData = false): Promise<WritableFolder | null> => {
+     if (used.folder) {
+       const place = await placeOf(used.real);
+-      const inside = place && !isShared(place) ? writableIn(place) : null;
++      const inside = place ? writableIn(place) : null;
+       if (inside) return inside;
+     } else {
+       if (mayBeData && await isData(used)) return null;

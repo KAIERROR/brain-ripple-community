@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,7 +13,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openUserMcps, type UserMcpEntry, type UserMcpRun } from '../src/user-mcp-connect.ts';
+import type { LaunchGuard } from '../src/launch-guard.ts';
 import { userMcpCallFailedText, userMcpStoppedText } from '../src/user-mcp.ts';
+import { anyLaunch } from './start-checks.ts';
 
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
 const look = { name: 'look', description: 'looks', inputSchema: { type: 'object' } };
@@ -29,8 +32,8 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
 });
-const open = async (entries: UserMcpEntry[], signal = new AbortController().signal, timeoutMs = 60_000) => {
-  const run = await openUserMcps(entries, signal, timeoutMs);
+const open = async (entries: UserMcpEntry[], signal = new AbortController().signal, timeoutMs = 60_000, guard = anyLaunch) => {
+  const run = await openUserMcps(entries, guard, signal, timeoutMs);
   runs.push(run);
   return run;
 };
@@ -82,6 +85,27 @@ describe('a server the Bridge starts', () => {
     expect(JSON.stringify(run.servers.map(server => [server.accepted, server.find('look')]))).not.toContain('fake-key');
     expect(JSON.stringify(logs.flatMap(log => log.mock.calls))).not.toContain('fake-key');
     for (const log of logs) log.mockRestore();
+  });
+
+  it('starts as the check found it: that program, with the PATH that is left', async () => {
+    const entry = await stdio('one', '', { PATH: '/of/the/settings', FAKE_KEY: 'fake-key-one' });
+    if (entry.launch.transport === 'stdio') entry.launch = { ...entry.launch, argv: ['a-name', ...entry.launch.argv.slice(1)] };
+    const guard = vi.fn<LaunchGuard>(() => Promise.resolve({ ok: true, program: { path: '/a/link', real: process.execPath, folder: false }, path: '/that/is/left' }));
+    expect((await open([entry], undefined, undefined, guard)).failed).toEqual([]);
+    expect(guard.mock.calls).toEqual([[entry.launch]]);
+    expect(await seen('one')).toMatchObject({ argv0: 'a-name', env: { PATH: '/that/is/left', FAKE_KEY: 'fake-key-one' } });
+  });
+
+  it('is not started when the check says no, and one with an address is not checked', async () => {
+    const guard: LaunchGuard = launch => {
+      if (launch.argv.includes(join(dir, 'changed'))) return Promise.resolve({ ok: false, reason: 'writable', part: { kind: 'program', name: '' }, folder: { path: dir } });
+      return launch.argv.includes(join(dir, 'unknown')) ? Promise.resolve({ ok: false, reason: 'unreadable' }) : anyLaunch(launch);
+    };
+    const { url } = await http();
+    const run = await open([await stdio('changed'), await stdio('unknown'), await remote(url), await stdio('works')], undefined, undefined, guard);
+    expect(run.failed).toEqual([{ server_key: 'changed', reason: 'agent_can_change' }, { server_key: 'unknown', reason: 'cannot_check' }]);
+    expect(run.servers.map(server => server.name)).toEqual(['u3', 'u4']);
+    expect(['changed', 'unknown', 'works'].map(key => existsSync(join(dir, key)))).toEqual([false, false, true]);
   });
 
   it('cannot write its own error output into the Bridge log', async () => {
@@ -174,11 +198,13 @@ describe('a server the Bridge starts', () => {
   // A Bridge of its own: it stops for good.
   const bridge = async (stop: string) => {
     const connect = new URL('../src/user-mcp-connect.ts', import.meta.url).href;
+    const checks = new URL('./start-checks.ts', import.meta.url).href;
     const entries = [await stdio('one'), await stdio('opening', 'silent')];
     const child = spawn(process.execPath, ['--input-type=module', '-e', `
       const { closeUserMcps, openUserMcps } = await import(${JSON.stringify(connect)});
+      const { anyLaunch } = await import(${JSON.stringify(checks)});
       const [one, opening] = ${JSON.stringify(entries)};
-      const open = entry => openUserMcps([entry], new AbortController().signal, 60_000);
+      const open = entry => openUserMcps([entry], anyLaunch, new AbortController().signal, 60_000);
       const run = await open(one);
       const never = open(opening);
       process.on('message', async pids => { ${stop} });

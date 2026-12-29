@@ -1,10 +1,11 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: a server with more tools than the App can list is not turned on
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index de4821ebf..c9647cf35 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -226,7 +226,6 @@
-     }
+@@ -301,7 +301,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+     if (!tools) throw failed();
      if (!entry.accepted) seen.delete(entry.id);
      else seen.set(entry.id, { status: sameTools(tools, entry.accepted.tools) ? 'ok' : 'tools_changed', tools });
 -    if (tools.length > maxMcpTools) throw new Refused('too_many_tools');

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a key as the name of an argument is not shown, outside and inside a value
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 635493fe0e..7da39a4a5e 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -52,7 +52,7 @@ export function maskCell(name: string, value: unknown, mask: MaskText) {
+   const keyGoesOn = privateKeyOpen(name) || (typeof value === 'object' && textsOf(value).some(privateKeyOpen));
+   const text = keyGoesOn ? maskedText : typeof value === 'string' ? mask(value) : null;
+   const json = text === null ? maskedJson(value, mask) : JSON.stringify(text);
+-  return { name: mask(name), text: text ?? json, json };
++  return { name, text: text ?? json, json };
+ }
+ 
+ /** Cells a private key begun in an earlier cell never takes away: what is done. */

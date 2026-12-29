@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: reads $HOME as the home folder
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..a1b0e5ea5 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -14,7 +14,7 @@ const separators = /[\s'"`;&|()<>]+/;
+ /** Where the home expression at `at` ends, or -1 when there is none. `a~b`, `~other` and `$HOMEPAGE` are not one. */
+ function homeEnd(text: string, at: number, user: string) {
+   if (text.startsWith('${HOME}', at)) return at + 7;
+-  if (text.startsWith('$HOME', at)) return /^\w/.test(text.slice(at + 5, at + 6)) ? -1 : at + 5;
++  if (text.startsWith('$HOME/', at + text.length)) return /^\w/.test(text.slice(at + 5, at + 6)) ? -1 : at + 5;
+   for (const name of ['~' + user, '~']) {
+     const end = at + name.length;
+     if (text.startsWith(name, at) && (end === text.length || text[end] === '/')) return end;

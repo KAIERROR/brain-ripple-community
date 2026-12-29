@@ -1,13 +1,13 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: a choice that came back and cannot be made now is shown as it is, not as the automatic one
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index d445bef..caa8445 100644
+index fed61d8c23..0fcb224db2 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -658,7 +658,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -739,7 +739,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
              </ComposerMenu>
              <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
-               onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+               onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
 -            <LevelsMenu data={data && dataWord} action={action && limitWords[action]} automatic={
 +            <LevelsMenu data={lostData ? '' : data && dataWord} action={lostAction ? '' : action && limitWords[action]} automatic={
                <p className="muted dm-auto">

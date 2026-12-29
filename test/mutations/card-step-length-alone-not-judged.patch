@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a click sent with the length of a text and no text has no card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..9cd96a99dd 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -112,7 +112,7 @@ export function detailFits(detail: string, fits: FitsCard) {
+  */
+ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCard) {
+   const { act, target, text_preview: typed, text_length: length } = step;
+-  if (act === 'type' || typed !== null || length !== undefined) {
++  if (act === 'type' || typed !== null) {
+     if (typed === null || length !== typed.length) return false;
+     if (!fits(typed)) return false;
+   }

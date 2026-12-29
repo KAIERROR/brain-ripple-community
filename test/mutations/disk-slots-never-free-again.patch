@@ -1,0 +1,14 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: is read again after the open read came back
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..f3ee0f788 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -49,7 +49,6 @@ export function diskSlots(): InTurn {
+       reading.set(disk, state);
+       void work().then(resolve, reject).finally(() => {
+         until.removeEventListener('abort', timeIsUp);
+-        reading.delete(disk);
+         goOn();
+       });
+     };

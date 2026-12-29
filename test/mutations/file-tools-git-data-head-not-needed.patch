@@ -1,0 +1,13 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a folder without HEAD is no repository and stays writable
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -9,7 +9,6 @@ const there = (path: string) => lstat(path).then(() => true, () => false);
+ /** A folder that git takes for a repository's data: `HEAD`, with `objects` and `refs` beside it or a `commondir` that
+  *  says where those are. Submodules, work trees and `--separate-git-dir` keep theirs in a folder of any name. */
+ async function holdsRepository(folder: string) {
+-  if (!await there(join(folder, 'HEAD'))) return false;
+   return await there(join(folder, 'commondir')) || (await there(join(folder, 'objects')) && await there(join(folder, 'refs')));
+ }
+ 

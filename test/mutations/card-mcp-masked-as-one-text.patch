@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: masking one argument never takes the next one off the MCP card
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 464adf7e87..15c1a4d50c 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1549,7 +1549,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+             const fits = (text: string, url = false) => o.fitsCard(text, { bridgeToken: token, url });
+             // An MCP card says what the server read from the call, never what the Bridge wrote about it.
+             const mcpDetail = found && raw.mcp && event.mcp
+-              ? mcpCardDetail(found.name, { ...event.mcp, args_json: raw.mcp.args_json }, found.target, show) : null;
++              ? mcpCardDetail(found.name, { ...event.mcp, args_json: show(raw.mcp.args_json) }, found.target, show) : null;
+             if (raw.mcp && (mcpLevel === null || mcpDetail === null)) {
+               out.push({ index, outcome: 'denied' });
+               continue;

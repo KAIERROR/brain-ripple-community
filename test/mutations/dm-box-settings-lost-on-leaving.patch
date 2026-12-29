@@ -1,15 +1,14 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: a limit that came back into the box is still there after leaving the page
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index d445bef..92435a8 100644
+index fed61d8c23..a29cb30b80 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -120,7 +120,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-     // The attachments were in the screen that closed.
-     const kept = readBox(draftStore.get(boxKey));
-     if (kept.attached && filesNow.current.length === 0) draftStore.set(boxKey, writeBox({ ...kept, attached: false, notes: [...kept.notes, 'files'] }));
--    return () => { mounted.current = false; };
-+    return () => { mounted.current = false; draftStore.set(boxKey, ''); };
+@@ -143,6 +143,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       // A paste is kept with the text (useKeptPastes): only another attachment is missing when the conversation opens again.
+       const left = readBox(draftStore.get(boxKey));
+       if (left.attached && filesNow.current.every(isPaste)) draftStore.set(boxKey, writeBox({ ...left, attached: false }));
++      draftStore.set(boxKey, '');
+     };
    }, [boxKey]);
    // An emptied box has nothing left to check.
-   const filled = hasContent(text, { ...box, attached: files.length > 0 });

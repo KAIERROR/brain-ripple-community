@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: leaves out what is too long for a path, and has the path at its end
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..6f145996f 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -94,7 +94,7 @@ export function pathPieces(text: string, home: Home): Set<string> {
+       const starts = [0, ...[...part.matchAll(/=/g)].map(({ index }) => index + 1)];
+       // A longer one cannot be a path, but what comes after a later `=` can.
+       for (const value of starts.map(start => part.slice(start))) {
+-        if (value.length > longestPiece) continue;
++        if (value.length > longestPiece) break;
+         for (const path of [value, ...fileUrlPaths(value)]) {
+           add(path);
+           if (path.includes('/')) add(path.slice(path.indexOf('/'))); // `-r/some/path`, `file://host/some/path`

@@ -87,14 +87,21 @@ test('queued text: sent after a finished turn, back to the box after a stop or a
   expect(queueOutcome('awaiting_decision')).toBe('keep');
 });
 
-test('typing 「好」 is never an approval, and only a stop pressed here reads 「你」', () => {
+test('typing 「好」 is never an approval, and only a stop pressed here says the asker did it', () => {
   expect(isApprovalWord(' 好 ')).toBe(true);
   expect(isApprovalWord('OK')).toBe(true);
   expect(isApprovalWord('好，順便列出負責人')).toBe(false);
-  expect(stoppedLine('cancelled', true, true)).toBe('你停止了這項工作。');
-  expect(stoppedLine('cancelled', true, false)).toBe('你取消了這項工作。');
-  expect(stoppedLine('stopped', false, true)).not.toContain('你');
-  expect(stoppedLine('cancelled', false, false)).not.toContain('你');
+  expect(stoppedLine('cancelled', true, true, null)).toBe('你停止了這項工作。');
+  expect(stoppedLine('cancelled', true, false, null)).toBe('你取消了這項工作。');
+  expect(stoppedLine('stopped', false, true, 'other')).not.toContain('你');
+  expect(stoppedLine('cancelled', false, false, null)).not.toContain('你');
+});
+
+test('work the computer ended says where it stopped and gives no cause; an emergency stop and a cancelled task keep their own sentence', () => {
+  expect(stoppedLine('stopped', false, true, null)).toBe('這項工作在你電腦上停了，沒有做完。');
+  expect(stoppedLine('stopped', false, true, null)).not.toContain('連線程式');
+  expect(stoppedLine('stopped', false, true, 'other')).toBe('這項工作已被停止。');
+  expect(stoppedLine('cancelled', false, true, null)).toBe('這項工作已取消。');
 });
 
 const turn = (handoff: DataLevel, now?: DataLevel, instructions = '問', result: string | null = null) => ({

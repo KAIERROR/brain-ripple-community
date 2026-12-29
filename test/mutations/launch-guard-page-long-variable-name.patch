@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: the settings page is told which part leads into which folder, and what could not be read
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..62af4add6 100644
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -30,7 +30,7 @@ export function shownReason(checked: Checked): McpNotStarted | null {
+   if (checked.ok || checked.reason === 'not_found') return null;
+   if (checked.reason !== 'writable') return { reason: checked.reason === 'lists_unreadable' ? 'lists_unreadable' : 'cannot_check' };
+   const { part: { kind, name }, folder: { path }, earlier = false } = checked;
+-  return { reason: 'agent_can_change', part: kind, name: cutText(name, 100), folder: cutText(path, 4096), earlier };
++  return { reason: 'agent_can_change', part: kind, name, folder: cutText(path, 4096), earlier };
+ }
+ 
+ /** The PATH of a server: its own, or else the Bridge's. */

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: gives up on links that go round in a circle
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..ae39007a9 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -108,7 +108,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+       stats = found;
+       continue;
+     }
+-    if (++links > mostLinks) throw new CannotWalk('too many links');
++    if (++links > mostLinks) return { end: 'missing', nearest: here };
+     let target: string;
+     try {
+       target = await disk.readlink(next);

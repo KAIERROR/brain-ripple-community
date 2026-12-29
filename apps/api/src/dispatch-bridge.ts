@@ -112,7 +112,7 @@ export class DispatchBridge {
       ...(targets && { dispatch_targets: targets }),
       ...(dispatched.length > 0 && { dispatched }),
       // The rollup is made, at version 1, when the first card under the item is accepted (migration 104).
-      ...(workItem !== undefined && { dispatch_parent: { work_item_id: workItem, version: rollup?.version ?? 1 } }),
+      ...(workItem !== undefined && await changesWork(tx) && { dispatch_parent: { work_item_id: workItem, version: rollup?.version ?? 1 } }),
     };
   }
 

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: says which folder it is, and is only for this user
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..8b87f5d0c 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -73,7 +73,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     const replaced = all().filter(note => isOf(row)(note) && sameNumbers(note.numbers, numbers));
+     const [since] = [now().toISOString(), ...replaced.map(note => note.since)].sort();
+     const name = newName();
+-    mkdirSync(dir, { recursive: true, mode: 0o700 });
++    mkdirSync(dir, { recursive: true, mode: 0o755 });
+     save(join(dir, name), JSON.stringify({
+       kind: 'folder', folder_id: row.id, path: row.path,
+       numbers: numbers && { dev: String(numbers.dev), ino: String(numbers.ino) }, access: 'read_write', since,

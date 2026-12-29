@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the first line of a card counts every place not shown, and no field can pass for it
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..e7322c6ed3 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -84,7 +84,7 @@ export function maskDetail(detail: string, mask: MaskText) {
+     shown = shown === detail && each === asSent ? detail : each;
+   }
+   const hidden = hiddenCount(shown);
+-  return hidden > 0 ? hiddenLine(hidden) + '\n' + shown : shown;
++  return hidden > 0 ? shown.replace(/^\{/, '{"hidden":' + JSON.stringify(hiddenLine(hidden)) + ',') : shown;
+ }
+ 
+ /**
