@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: staff only inside one for personal Agents, and the task of one has it: it says so
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -250,7 +250,7 @@
+   /** Whether a run has more in a folder around `added` than `added` gives. */
+   widerInUse(added: Pick<StoredFolder, 'path' | 'access' | 'agents'>) {
+     return [...this.list].some(held => held.folders.some(folder => inside(folder.path, added.path)
+-      && (!usableBy(added, held.agent) || (folder.writable && !writableBy(added, held.agent)))));
++      && (folder.writable && !writableBy(added, held.agent))));
+   }
+ 
+   /** The Bridge itself ends. `everything`: also what nobody told to stop, because the person's data here is deleted next. */

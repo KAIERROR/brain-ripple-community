@@ -36,8 +36,9 @@ test('桌面版：資料夾一直沒有回應時，清單照樣在，按「撤�
   await section.screenshot({ path: testInfo.outputPath('folders-no-status-narrow.png') });
   await page.setViewportSize(wide);
 
+  const revoked = '已撤銷，新的工作不能再用。如果之前的工作在背景留下程式，重新開機可以確定停止。';
   await rows.filter({ hasText: 'stuck' }).getByRole('button', { name: '撤銷' }).click();
-  await expect(section.getByRole('status')).toHaveText('已撤銷，立即生效。');
+  await expect(section.getByRole('status')).toHaveText(revoked);
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('other');
   // The list is read again after that, and its statuses do not come either.
@@ -45,7 +46,7 @@ test('桌面版：資料夾一直沒有回應時，清單照樣在，按「撤�
   await page.evaluate(() => { (window as unknown as { __failFolders: () => void }).__failFolders(); });
   await expect(noStatus).toBeVisible();
   await expect(rows).toHaveCount(1);
-  await expect(section.getByRole('status')).toHaveText('已撤銷，立即生效。');
+  await expect(section.getByRole('status')).toHaveText(revoked);
   expect((await desktopCalls(page)).filter(call => call.command === 'folder_revoke').map(call => call.args))
     .toEqual([{ input: { id: 'fld_stuck', all: false, confirm: false } }]);
 });

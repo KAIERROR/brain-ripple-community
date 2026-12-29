@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -193,7 +193,6 @@
+       held.hurriedAt = performance.now();
+       if (held.returned) for (const claude of held.claudes) claude.direct = true;
+       // Only a run that is not over: the same task may already run again, with other folders.
+-      else if (!held.stopping) this.options.stopTasks([held.taskId]);
+       held.stopping = true;
+     }
+     if (using.size > 0) this.follow();

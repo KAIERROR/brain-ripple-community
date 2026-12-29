@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -179,7 +179,6 @@
+   execute: executeWithEngines(engines, order, {
+     scopeOf: localScopeOf,
+     pairing,
+-    use: folderUse,
+     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
+     scopedConfig: values['scoped-claude-config'],
+   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),

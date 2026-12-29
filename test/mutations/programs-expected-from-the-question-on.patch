@@ -1,0 +1,20 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a look between the question and the yes comes too early: the command starts after the yes
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -439,13 +439,13 @@
+   if (detail.length > approvalDetailMax) {
+     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
+   }
++  if (toolName === 'Bash') input.local?.use?.allowed();
+   const answer = { tooLong: false, rejected: false };
+   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+     undefined, () => { answer.tooLong = true; }, { rejected: () => { answer.rejected = true; } });
+   if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
+   if (!ok) onReject();
+   // The time of the yes: a card may wait for hours.
+-  if (ok && toolName === 'Bash') input.local?.use?.allowed();
+   return ok ? { allow: true, reason: '' }
+     : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
+ }

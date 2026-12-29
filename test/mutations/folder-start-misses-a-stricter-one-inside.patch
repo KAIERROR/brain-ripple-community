@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: gets the new list when a stricter folder inside was added in between
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -356,7 +356,7 @@
+           max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
+         };
+         // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+-        return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
++        return { saved: [...folders, added], ids: [id], narrower: false, folder: added };
+       }, ({ folder: added }) => {
+         if (!oldListNoted()) throw new FolderFailure('not_noted');
+         if (numbers) giveToWrite(added, numbers, markServers);

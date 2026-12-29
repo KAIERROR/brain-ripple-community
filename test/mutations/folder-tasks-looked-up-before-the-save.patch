@@ -1,0 +1,25 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ends when it came while the list was being saved
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -129,16 +129,18 @@
+ 
+   /** For the store: asks first, then stops. `told` gets the runs that have to end before the change counts as done. */
+   hooks(key: string, confirm: boolean, told: (using: Using) => void): FolderHooks {
++    let before: Using = new Set();
+     return {
+       check: async change => {
+         await this.lookAgain(this.using(key, change));
+         if (!confirm && [...this.using(key, change)].some(held => !held.stopping)) throw new FolderFailure('in_use');
++        before = this.using(key, change);
+       },
+       saving: this.options.saving,
+       // Nothing is waited for in here: no task can come in between.
+       saved: change => {
+         if (change.narrower) this.version += 1;
+-        const using = this.using(key, change);
++        const using = before;
+         this.remember(key, change);
+         this.stop(using);
+         told(using);

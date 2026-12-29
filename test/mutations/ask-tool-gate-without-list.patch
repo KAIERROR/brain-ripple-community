@@ -1,11 +1,10 @@
 # test: apps/bridge/test/ask-tools.test.ts
 # expect-red: is there only with a list to ask from, and only under its exact name
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 1c0641e04..10e29f9d9 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -380,7 +380,7 @@ async function decided(input: Run, toolName: string, toolInput: unknown, onRejec
- async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
+@@ -400,7 +400,7 @@
+   if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
    // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
    if (toolName === askToolId) {
 -    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };

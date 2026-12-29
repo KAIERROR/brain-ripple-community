@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is written down before, only when it could be written
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..d07961cae 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -352,7 +352,7 @@ export function folderStore(options: FolderStoreOptions) {
-       const tasks = [...new Set(running(gone.map(folder => folder.id)))];
-       if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
-       let noted = !input.all || oldListNoted();
--      for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
-+      for (const folder of gone) noted = notes.takenBack(folder) && noted;
-       save(folders.filter(folder => !gone.includes(folder)));
+@@ -407,7 +407,7 @@
+         };
+       }, ({ targets: gone }) => {
+         noted = !input.all || oldListNoted();
+-        for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
++        for (const folder of gone) noted = notes.takenBack(folder) && noted;
+       }, hooks);
        // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
-       if (writableRows(gone).length > 0) void options.marks?.refresh(writableRows(gone));
+       if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));

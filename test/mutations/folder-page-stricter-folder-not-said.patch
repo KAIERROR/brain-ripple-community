@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a folder is added, a task has more in the folder around it
+# expect-red: a folder is added, the folder around it gives more, and no task has it
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -147,7 +147,7 @@
+           await run(async () => {
+             const added = await desktop.call('folder_add', { path: picked.path, ...input, click });
+             setPicked(undefined);
+-            setNotice(addedText(added.outer_wider));
++            setNotice(addedText(added.outer_wider && undefined));
+             reader.read();
+           });
+         }} />

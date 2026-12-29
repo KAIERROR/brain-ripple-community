@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: programs of another user are not sent anything, and still count
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -148,7 +148,7 @@
+     const inGroup = new Set<number>();
+     for (const group of this.groups) {
+       const all = [...rows.values()].filter(row => row.pgid === group);
+-      if (!all.some(row => this.known.has(row.pid)) || all.some(row => row.uid !== user)) continue;
++      if (!all.some(row => this.known.has(row.pid))) continue;
+       for (const row of all) inGroup.add(row.pid);
+       this.ask('group ' + String(group), -group, now);
+     }

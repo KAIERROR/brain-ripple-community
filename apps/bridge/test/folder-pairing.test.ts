@@ -193,7 +193,7 @@ describe('the mark of a pairing', () => {
     expect(cli.match(/\bpairingMark\((?:stdin\.)?token\)/g)).toHaveLength(2);
     expect(cli.match(/\bpairingMark\(/g)).toHaveLength(2);
     expect(lines).toContain('const pairing = pairingMark(token);');
-    expect(lines).toContain('const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, undefined, marks);');
+    expect(lines).toContain('const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse, marks);');
     expect(cli).toMatch(/execute: executeWithEngines\(engines, order, \{\n\s*scopeOf: localScopeOf,\n\s*pairing,\n/);
     // Deleting the keys first and the lists after it would leave the lists when the keychain waits too long.
     expect(cli).not.toContain('forgetAll(');
