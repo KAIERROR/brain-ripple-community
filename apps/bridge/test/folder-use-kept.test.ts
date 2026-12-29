@@ -354,8 +354,9 @@ describe('a folder that was taken away while a task has it', () => {
 
   it('is noted once when it was taken away while all of them were being taken away', async () => {
     const { bridge, id } = await withFolder();
-    await bridge.add(await mac.folder('plan'));
     const { claude } = await bridge.work('quote', { stays: true });
+    // The task began before this one was allowed: it does not have it.
+    await bridge.add(await mac.folder('plan'));
     bridge.waitMs = soonMs;
     bridge.saving = async () => {
       bridge.saving = undefined;
