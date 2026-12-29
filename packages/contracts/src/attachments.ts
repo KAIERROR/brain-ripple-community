@@ -185,3 +185,4 @@ export function attachmentDownloadHeaders(record: { id: AttachmentId; name: stri
     'Cache-Control': 'private, no-store',
   } as const;
 }
+
