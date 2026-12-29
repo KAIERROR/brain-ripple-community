@@ -1,14 +1,15 @@
 # test: apps/web/e2e/staff-start.spec.ts
 # expect-red: a key pasted or typed into the box stays out of the conversation (desktop)
 diff --git a/apps/web/src/composer/rich-input.tsx b/apps/web/src/composer/rich-input.tsx
-index 481261f..25206d7 100644
+index 87029a54d..a435424f4 100644
 --- a/apps/web/src/composer/rich-input.tsx
 +++ b/apps/web/src/composer/rich-input.tsx
-@@ -118,7 +118,6 @@ export function RichInput({
+@@ -125,7 +125,7 @@ export function RichInput({
      extensions,
      editorProps: {
        attributes: { 'role': 'textbox', 'aria-label': ariaLabel, 'aria-multiline': 'true', 'class': 'rich-input' },
--      handlePaste: (_view, event) => refuse(event.clipboardData),
+-      handlePaste: (_view, event) => refuse(event.clipboardData) || takenAsFile(event.clipboardData),
++      handlePaste: (_view, event) => takenAsFile(event.clipboardData),
        handleDrop: (_view, event) => refuse(event.dataTransfer),
      },
      onUpdate: ({ editor: current }) => { setRefused(false); live.setText(docToText(current.getJSON())); },
