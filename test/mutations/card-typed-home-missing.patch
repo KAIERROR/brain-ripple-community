@@ -1,0 +1,15 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: a home card shows the words a step types, says when only their start is here, and has no such line without them
+diff --git a/apps/web/src/cards/approval-card.tsx b/apps/web/src/cards/approval-card.tsx
+index 291c50e660..e293de727c 100644
+--- a/apps/web/src/cards/approval-card.tsx
++++ b/apps/web/src/cards/approval-card.tsx
+@@ -93,7 +93,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
+           </>
+           : <>
+             <div><dt>要做的事</dt><dd>{approval.action}</dd></div>
+-            <div><dt>細節</dt><dd><PlainDetail text={approval.detail} typed={typedText(approval)} /></dd></div>
++            <div><dt>細節</dt><dd><PlainDetail text={approval.detail} /></dd></div>
+           </>}
+         {!kept && (
+           <div className={actions.state === 'pending' && expiresSoon(approval.expires_at, now) ? 'warn-row' : undefined}><dt>到期</dt>

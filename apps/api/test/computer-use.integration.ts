@@ -34,7 +34,7 @@ const notes = { bundle_id: 'com.example.notes', name: '備忘錄' };
 const secretText = 'typed-text-' + randomUUID();
 const step = (extra: Partial<Step> = {}, app = notes): Step => ({
   type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_type target=標題',
-  computer_use: { app, act: 'type', target: '標題', text_preview: secretText }, ...extra,
+  computer_use: { app, act: 'type', target: '標題', text_preview: secretText, text_length: secretText.length }, ...extra,
 });
 
 /** A Mac with the desktop app: paired with a key made here, its switch on unless told otherwise. */
@@ -318,6 +318,38 @@ void test('every step let through is audited with what let it through; the typed
   assert.ok(!JSON.stringify(audited).includes(secretText));
   const stored = await sql`select 1 from task_events where task_id = ${id} and payload::text like ${'%' + secretText + '%'}`.execute(admin);
   assert.equal(stored.rows.length, 0);
+});
+
+void test('an App allowed already lets a step through that was sent with only the start of its text, and opens no card', async (t) => {
+  const here = await mac(t, 'alice');
+  const cards = async (taskId: string) => (await sql`select 1 from approvals where task_id = ${taskId}`.execute(admin)).rows.length;
+  const start = { app: notes, act: 'type', target: '標題', text_preview: '一段…', text_length: 4_001 } as const;
+  const { id } = await work(t, here);
+  assert.equal((await one(here, id, step({ computer_use: start, allowed_by: 'app_setting' }))).outcome, 'allowed', 'by the setting of the Mac');
+  assert.equal(await cards(id), 0);
+  await end(id);
+  const allowed = await granted(t, here);
+  assert.equal((await one(here, allowed.id, step({ computer_use: start }))).outcome, 'allowed', 'by the grant');
+  assert.equal(await cards(allowed.id), 1, 'only the card the grant was given on');
+});
+
+void test('a typed text of 4,000 characters is on the card of its step and nowhere else', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const part = 'long-text-' + randomUUID() + '。';
+  const text = part.repeat(100).slice(0, 4_000);
+  const asked = await cardFor(here, id, step({ computer_use: { app: notes, act: 'type', target: '標題', text_preview: text, text_length: text.length } }));
+  const { rows: cards } = await sql`select computer_use->>'text_preview' as typed, detail from approvals where id = ${asked.id}`.execute(admin);
+  assert.deepEqual(cards, [{ typed: text, detail: 'computer_type target=標題' }]);
+  const { rows: said } = await sql<{ body: string }>`select body from staff_messages where task_id = ${id}`.execute(admin);
+  assert.ok(said.some((message) => message.body.includes('computer_type target=標題')), 'the chat tells of the card');
+  assert.ok(!said.some((message) => message.body.includes(part)), 'the chat');
+  assert.ok(audited.some((entry) => entry.action === 'approval.requested' && entry.objectId === asked.id), 'the audit log tells of the card');
+  assert.ok(!JSON.stringify(audited).includes(part), 'the audit log');
+  const { rows: kept } = await sql<{ payload: string }>`select payload::text as payload from task_events
+    where task_id = ${id} and type = 'action_request'`.execute(admin);
+  assert.equal(kept.length, 1, 'the event of the step is kept');
+  assert.ok(!kept.some((row) => row.payload.includes(part)), 'the events of the task');
 });
 
 // ---- Grants --------------------------------------------------------------------------------------------------------
@@ -1223,7 +1255,7 @@ void test('an MCP card says what the server read from the call, never what the B
   const card = (await sql<{ detail: string }>`select detail from approvals where id = ${asked.id}`.execute(admin)).rows[0]?.detail ?? '';
   for (const [where, text] of [['the card', card], ['the chat', await said(asked.id)]] as const) {
     assert.ok(!text.includes(bridgeText), where + ': not the Bridge\'s text');
-    for (const line of ['服務：Docs', '目標：page_id＝page-1', '工具：search_docs', 'query：假資料']) {
+    for (const line of ['服務：Docs', '目標：page_id＝page-1', '工具：search_docs', '・query：假資料']) {
       assert.ok(text.includes(line), where + ': ' + line);
     }
   }
@@ -1231,12 +1263,11 @@ void test('an MCP card says what the server read from the call, never what the B
   await approve(here, asked);
   await sql`update approvals set requested_by_bridge = null where id = ${asked.id}`.execute(admin);
   assert.equal((await one(here, id, { ...asks, detail: '另一段 Bridge 寫的字' })).outcome, 'allowed');
-  // At most 20 arguments are listed, each cut, and the card says how many were left out.
+  // Every argument is listed with its whole value, and the card says how many there are.
   const many = Object.fromEntries(Array.from({ length: 25 }, (_, n) => ['k' + String(n).padStart(2, '0'), 'v'.repeat(120)]));
   const wide = await cardFor(here, id, await known(mcpCall({ args_json: JSON.stringify({ page_id: 'page-1', ...many }) })));
   const listed = (await sql<{ detail: string }>`select detail from approvals where id = ${wide.id}`.execute(admin)).rows[0]?.detail ?? '';
-  assert.ok(listed.includes('k18：') && !listed.includes('k19：'), 'the first 20 arguments, page_id first');
-  assert.ok(listed.includes('另有 6 個參數沒有列出'));
+  assert.deepEqual(listed.split('\n').slice(3), ['參數：26 個', '・page_id：page-1', ...Object.entries(many).map(([name, value]) => '・' + name + '：' + value)]);
 });
 
 /** A call that says which time its server was turned on, so its card may be allowed for the conversation (not accepted yet: known). */
@@ -1942,4 +1973,15 @@ void test('only that refusal becomes 403; another 42501, or that text with anoth
         (error: { code?: string; message?: string }) => !(error instanceof ApiError) && error.code === other.code);
     }
   }
+});
+
+void test('an MCP card keeps a value as the Agent wrote it: tokens, an address, a line break and two spaces', async (t) => {
+  const here = await mac(t, 'alice');
+  const { id } = await work(t, here);
+  const written = '先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)\n網址 https://example.test/a  b';
+  const asked = await cardFor(here, id, await known(mcpCall({ args_json: JSON.stringify({ page_id: 'page-1', note: written }) })));
+  const card = (await sql<{ detail: string }>`select detail from approvals where id = ${asked.id}`.execute(admin)).rows[0]?.detail ?? '';
+  // The last argument, so the card ends with it: a word added after it would show too.
+  const [first, second] = written.split('\n');
+  assert.ok(card.endsWith('\n・note：\n　│ ' + first + '\n　│ ' + second), card);
 });

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a command with the token of the Bridge that asks has no card
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 464adf7e87..eef981c467 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1546,7 +1546,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+             const mcpLevel = found ? mcpLevelFor(found, row) : null;
+             // Masked cell by cell, from the event as it was sent: `event` had its texts masked whole, each as one string.
+             const show = (text: string) => mask(text).value;
+-            const fits = (text: string, url = false) => o.fitsCard(text, { bridgeToken: token, url });
++            const fits = (text: string, url = false) => o.fitsCard(text, { url });
+             // An MCP card says what the server read from the call, never what the Bridge wrote about it.
+             const mcpDetail = found && raw.mcp && event.mcp
+               ? mcpCardDetail(found.name, { ...event.mcp, args_json: raw.mcp.args_json }, found.target, show) : null;

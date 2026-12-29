@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a click and a filled login, which send no text to type, open their cards
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..9d6b710eb8 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -112,7 +112,7 @@ export function detailFits(detail: string, fits: FitsCard) {
+  */
+ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCard) {
+   const { act, target, text_preview: typed, text_length: length } = step;
+-  if (act === 'type' || typed !== null || length !== undefined) {
++  if (typed !== undefined) {
+     if (typed === null || length !== typed.length) return false;
+     if (!fits(typed)) return false;
+   }

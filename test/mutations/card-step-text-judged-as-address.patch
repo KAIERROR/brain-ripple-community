@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a text to type with a key between its words opens a card with the key hidden, shorter than what was sent
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..45c8300948 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -114,7 +114,7 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
+   const { act, target, text_preview: typed, text_length: length } = step;
+   if (act === 'type' || typed !== null || length !== undefined) {
+     if (typed === null || length !== typed.length) return false;
+-    if (!fits(typed)) return false;
++    if (!fits(typed, true)) return false;
+   }
+   if (act === 'navigate' && !fits(target, true)) return false;
+   const cells = cellsOf(detail);

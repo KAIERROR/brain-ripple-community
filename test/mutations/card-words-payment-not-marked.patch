@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/takeover-payment.test.tsx
+# expect-red: the values of a payment card show as written, and a character that does not show stands as its code
+diff --git a/apps/web/src/cards/approval-card.tsx b/apps/web/src/cards/approval-card.tsx
+index 291c50e660..406e13541c 100644
+--- a/apps/web/src/cards/approval-card.tsx
++++ b/apps/web/src/cards/approval-card.tsx
+@@ -84,7 +84,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
+         {payment
+           ? payment.map((row, index) => (
+             <div key={String(index)} className={row.label === '總額' ? 'payment-total' : undefined}>
+-              <dt>{row.label}</dt><dd>{row.label === '總額' ? <strong><PlainWords text={row.value} /></strong> : <PlainWords text={row.value} />}</dd>
++              <dt>{row.label}</dt><dd>{row.label === '總額' ? <strong><PlainWords text={row.value} /></strong> : row.value}</dd>
+             </div>
+           ))
+           : fill ? <>

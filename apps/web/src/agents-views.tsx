@@ -32,7 +32,8 @@ import { staffJob, staffName } from './agent-name.ts';
 import { AgentText } from './agent-text.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
 import { AllowTool } from './cards/allow-tool.tsx';
-import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
+import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow, typedText } from './cards/card-rules.ts';
+import { CardMessage, PlainDetail } from './cards/plain-detail.tsx';
 import { TaskSteps } from './cards/task-progress.tsx';
 import { WorkRow } from './cards/work-row.tsx';
 import type {
@@ -266,7 +267,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
         <div><dt>Agent</dt><dd>{agentName}</dd></div>
         <div><dt>要做的事</dt><dd>{fill ? fillTitle : approval.action}</dd></div>
         {fill ? fill.map(row => <div key={row.label}><dt>{row.label}</dt><dd><bdi>{row.value}</bdi></dd></div>)
-          : <div><dt>細節</dt><dd><AgentText text={approval.detail} className="detail" /></dd></div>}
+          : <div><dt>細節</dt><dd><PlainDetail text={approval.detail} typed={typedText(approval)} /></dd></div>}
         <div><dt>到期</dt><dd><time dateTime={approval.expires_at}>{timeFormat.format(new Date(approval.expires_at))}</time></dd></div>
       </dl>
       {notice && open && <p className="muted">{notice}</p>}
@@ -597,7 +598,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 <strong>{message.role === 'user' ? '我' : fixedAgent?.name ?? staffName}</strong>
                 <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
               </div>
-              {message.digest ? <DigestView digest={message.digest} onOpen={route => { onOpen?.(route); }}
+              {message.approval_id ? <CardMessage text={message.body} />
+                : message.digest ? <DigestView digest={message.digest} onOpen={route => { onOpen?.(route); }}
                 read={agents.api.notifications && (after => agents.api.notifications?.(after) ?? Promise.reject(new Error('no notifications')))} />
                 : message.notification_id ? <NoticeView notice={message.notification} onOpen={route => { onOpen?.(route); }} />
                 : summary ? <SummaryView agents={agents} summary={summary} />

@@ -2233,11 +2233,12 @@ void test('on a new Bridge an approval for one key does not let another key thro
   const second = await rawBridge('dave', company);
   try {
     await claimTask(second.token, taskId);
-    // Both read 「部署用金鑰 [已遮蔽] 上線」.
-    assert.deepEqual((await a3Cards(taskId)).map((card) => card.detail), ['部署用金鑰 [已遮蔽] 上線']);
+    // Both read the same: the first line only counts what is not shown.
+    const reads = '有 1 處寫著 [secret] 或 [已遮蔽]，原本的字沒有顯示\n部署用金鑰 [已遮蔽] 上線';
+    assert.deepEqual((await a3Cards(taskId)).map((card) => card.detail), [reads]);
     assert.equal(await a3Request(second.token, taskId, other), 'pending');
     assert.deepEqual((await a3Cards(taskId)).map((card) => [card.status, card.detail]).sort(),
-      [['approved', '部署用金鑰 [已遮蔽] 上線'], ['pending', '部署用金鑰 [已遮蔽] 上線']], 'a new card for the other key');
+      [['approved', reads], ['pending', reads]], 'a new card for the other key');
     await approveOnly(taskId);
     // The key approved on the first Bridge still goes through with its own approval, once.
     assert.equal(await a3Request(second.token, taskId, approved), 'allowed');

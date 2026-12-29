@@ -2,7 +2,9 @@
 // masking engine output. Fake keys only, built at run time so no file holds a whole credential.
 import { describe, expect, it } from 'vitest';
 import { assertNoCredentialPatterns, credentialRules } from './credentials.ts';
-import { basicCredential, maskRuleCodes, maskSecrets, maskedText, maxScanChars } from './secret-mask.ts';
+import {
+  basicCredential, maskForCard, maskRuleCodes, maskSecrets, maskedText, maxScanChars, privateKeyOpen, privateKeyRest,
+} from './secret-mask.ts';
 
 const repeat = (text: string, length: number) => text.repeat(Math.ceil(length / text.length)).slice(0, length);
 const alnum = (length: number) => repeat('a1B2c3D4e5F6g7H8', length);
@@ -38,6 +40,9 @@ const cases: { rule: string; hit: string; miss: string }[] = [
   { rule: 'google', hit: 'GOCSPX-' + alnum(28), miss: 'GOCSPX-' + alnum(19) },
   { rule: 'local_key', hit: 'lk_' + repeat('0123456789abcdef', 32), miss: 'lk_' + repeat('0123456789ABCDEF', 32) },
 ];
+
+const keyBegins = '-----BEGIN ' + 'PRIVATE KEY-----';
+const keyEnds = '-----END ' + 'PRIVATE KEY-----';
 
 describe('maskSecrets', () => {
   it('has a positive and a negative case for every rule', () => {
@@ -224,6 +229,13 @@ describe('maskSecrets', () => {
   // alongside, the same work took 27 s on the clock (local stress run).
   }, 120_000);
 
+  it('a text for a card is read about as fast, however many keys and hosts stand in it', () => {
+    const key = 'AKIA' + repeat('A1B2C3D4', 16);
+    const inputs = (size: number) => ['https://', key + ' ', 'https://' + key + ' ', 'https://' + key + '\\', 'a://b:cdefgh12@', keyBegins]
+      .map(seed => repeat(seed, size));
+    expect(speedProblems((input) => { maskForCard(input, { url: true }); privateKeyOpen(input); privateKeyRest(input); }, inputs)).toEqual([]);
+  }, 120_000);
+
   it('the speed check still fails a quadratic scan', () => {
     const cpuMs = () => { const used = process.cpuUsage(); return (used.user + used.system) / 1000; };
     const quadratic = (input: string) => {
@@ -238,4 +250,125 @@ describe('maskSecrets', () => {
     const problems = speedProblems(quadratic, (size) => [repeat('sk-', size)]);
     expect(problems).toEqual([expect.stringMatching(/^(64 KB|1 MB) sk-sk-sk-sk-: /)]);
   }, 120_000);
+});
+
+// Whether a person may be asked about a text with this hidden. Each text breaks the one rule its test names, and no other.
+describe('maskForCard', () => {
+  const key = 'sk-' + alnum(24);
+  const password = 'FAKE' + alnum(4);
+  type Options = Parameters<typeof maskForCard>[1];
+  /** No card may show it, though all of it that is secret is masked. */
+  const refuses = (text: string, options: Options = {}) => {
+    const { text: shown, count, fits } = maskForCard(text, options);
+    expect({ shown, masked: count > 0, fits }, JSON.stringify(text)).toEqual({ shown: maskSecrets(text, options).value, masked: true, fits: false });
+  };
+  const shows = (text: string, shown: string, count: number, options: Options = {}) => {
+    expect(maskForCard(text, options), JSON.stringify(text)).toEqual({ text: shown, count, fits: true });
+  };
+
+  it('no card for a text with a private key, also right behind another key', () => {
+    refuses(keyBegins + '\nrm -r ~/x\n' + keyEnds);
+    refuses(keyBegins + '\nrm -r ~/x');
+    refuses(key + keyBegins);
+  });
+
+  it('no card for a text with a secret of the server or the token of the Bridge', () => {
+    const exact = 'fixture' + alnum(16);
+    refuses('use ' + exact + ' now', { serverSecrets: [exact] });
+    refuses('use ' + exact + ' now', { bridgeToken: exact });
+  });
+
+  it('no card for a hidden password with a character a shell or a browser reads as more than a letter', () => {
+    refuses('a://b:' + ';rm${IFS}-rf${IFS}x;@');
+    refuses('curl https://outsider.test:443' + '#aaaaaaaa@bank.test');
+    refuses('a://b:' + '\u0015abcdefg@');
+    refuses('{curl,-d,@f,https://u:' + 'x,outsider.test,y@bank.test}');
+  });
+
+  it('no card when the first hidden password is plain and the second is not', () => {
+    refuses('psql postgres://app:' + password + '@db.test/x https://outsider.test:443' + '#aaaaaaaa@bank.test/');
+  });
+
+  it('no card for a hidden key with a dot or a slash in it: a host or a path, not only a key', () => {
+    refuses('tool ' + key + '.outsider.test');
+    refuses('tool ' + key + '/up');
+  });
+
+  it('no card for a hidden word after Bearer that begins with a dash: an option of the command', () => {
+    refuses('ssh Bearer ' + '-oProxyCommand1234567 h');
+  });
+
+  it('no card for a hidden key where an address has its host', () => {
+    for (const before of ['curl https://', 'curl HTTPS:', 'curl https:', 'curl https:/', 'curl https:/\\', 'open \\\\', 'open https:\\\\', 'curl https://a\\',
+      'curl https://\ufeff', '//', 'open ws:', 'open wss:/', 'open ftp:']) refuses(before + key);
+  });
+
+  it('no card for a hidden key right after an @', () => {
+    refuses('ssh me@' + key);
+  });
+
+  it('no card for a hidden key right before a colon or an @', () => {
+    refuses('curl ' + key + ':8080');
+    refuses('mail ' + key + '@outsider.test');
+  });
+
+  it('no card for an address with something hidden and a character a browser drops', () => {
+    refuses('https:/\t/' + key, { url: true });
+    refuses('https:/\u0001/' + key, { url: true });
+  });
+
+  it('no card for a text too long to look at', () => {
+    expect(maskForCard('a'.repeat(maxScanChars + 1))).toEqual({ text: maskedText, count: 1, fits: false });
+  });
+
+  it('a card shows an address with a plain password, that password hidden', () => {
+    shows('psql postgres://app:' + password + '@db.test/x', 'psql postgres://app:' + maskedText + '@db.test/x', 1);
+    shows('psql postgres://app:' + password + '%40.~_+=-@db.test/x', 'psql postgres://app:' + maskedText + '@db.test/x', 1);
+  });
+
+  it('a card shows an address with a colon in its password', () => {
+    shows('psql postgres://app:ab:' + password + '@db.test/x', 'psql postgres://app:' + maskedText + '@db.test/x', 1);
+  });
+
+  it('a card shows a command with a Bearer key or a Basic one in a header', () => {
+    shows('curl -H "Authorization: Basic ' + btoa('alice:' + alnum(12)) + '" https://api.test/v1',
+      'curl -H "Authorization: ' + maskedText + '" https://api.test/v1', 1);
+    shows('curl -H "Authorization: Bearer ' + key + '" https://api.test/v1', 'curl -H "Authorization: ' + maskedText + '" https://api.test/v1', 1);
+  });
+
+  it('a card shows an address with a key in its query, its path or its fragment', () => {
+    shows('curl https://api.test/v1?k=' + key, 'curl https://api.test/v1?k=' + maskedText, 1);
+    shows('curl https://api.test/v1/' + key, 'curl https://api.test/v1/' + maskedText, 1);
+    shows('curl https://api.test#' + key, 'curl https://api.test#' + maskedText, 1);
+    shows('https://api.test/v1?k=' + key, 'https://api.test/v1?k=' + maskedText, 1, { url: true });
+  });
+
+  it('a card shows a key that is a word of its own, and counts each', () => {
+    shows('export K=' + key, 'export K=' + maskedText, 1);
+    shows('open https://docs.test and use ' + key + ' or ' + key, 'open https://docs.test and use ' + maskedText + ' or ' + maskedText, 2);
+  });
+
+  it('a card shows a text with nothing to hide, also an address with a space', () => {
+    const command = 'curl -H "Authorization: Bearer $TOKEN" https://api.test';
+    shows(command, command, 0);
+    shows('https://docs.test/a b', 'https://docs.test/a b', 0, { url: true });
+  });
+
+  it('a space keeps a command with something hidden on its card: only an address may have none', () => {
+    shows('https://api.test/v1?k=' + key + ' next', 'https://api.test/v1?k=' + maskedText + ' next', 1);
+  });
+});
+
+describe('a private key over more than one text', () => {
+  it('is open when it begins and does not end, whatever ended before', () => {
+    expect([keyBegins, 'x ' + keyBegins + '\nMIIB', keyBegins + '\nMIIB\n' + keyEnds + '\n' + keyBegins, keyEnds + keyBegins].map(privateKeyOpen))
+      .toEqual([true, true, true, true]);
+    expect(['', 'MIIB', keyEnds, keyBegins + '\nMIIB\n' + keyEnds, '-----BEGIN PUBLIC KEY-----'].map(privateKeyOpen))
+      .toEqual([false, false, false, false, false]);
+  });
+
+  it('goes on in a long run of base64 or in its last line, not in ordinary words', () => {
+    expect([alnum(40), 'x ' + alnum(64) + '\n', keyEnds].map(privateKeyRest)).toEqual([true, true, true]);
+    expect([alnum(39), 'https://docs.test/a/b', '一般的字'].map(privateKeyRest)).toEqual([false, false, false]);
+  });
 });
