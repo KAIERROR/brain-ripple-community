@@ -1,0 +1,11 @@
+test/mutations/ask-tool-codex-covers.patch
+test/mutations/ask-tool-codex-not-told.patch
+test/mutations/change-drafts-bridge-codex-takes-them.patch
+test/mutations/step-states-codex-declined-is-lost.patch
+test/mutations/step-states-codex-failure-is-lost.patch
+test/mutations/step-states-codex-id-of-another-type.patch
+test/mutations/step-states-codex-search-never-ends.patch
+test/mutations/step-states-codex-status-of-another-type.patch
+test/mutations/step-states-codex-step-has-the-line.patch
+test/mutations/step-states-codex-unknown-status-is-done.patch
+test/mutations/tables-codex-takes-tables.patch
