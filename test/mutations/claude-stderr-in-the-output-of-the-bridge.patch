@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: what Claude Code wrote to stderr is neither in the output of the Bridge nor in the report
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -37,6 +37,7 @@
+   private cut = false;
+ 
+   add(chunk: string) {
++    process.stderr.write(chunk);
+     this.text += chunk;
+     if (this.text.length <= keptStderrChars) return;
+     this.text = this.text.slice(-keptStderrChars);

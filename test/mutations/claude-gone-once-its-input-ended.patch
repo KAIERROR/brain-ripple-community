@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: its number is told before it answers, and it counts as gone only when the system has ended it
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -59,7 +59,7 @@
+ /** What the SDK sees of the process: `exit` comes when its error output was read, or a moment after the end. */
+ function spawnClaude({ command, args, cwd, env, signal }: SpawnOptions, stderr: Stderr, started?: (claude: StartedClaude) => void): SpawnedProcess {
+   const child = spawnPath(command, args, { ...(cwd !== undefined && { cwd }), env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+-  const gone = () => child.exitCode !== null || child.signalCode !== null;
++  const gone = () => child.stdin.writableEnded || child.exitCode !== null || child.signalCode !== null;
+   // Without a number it never started: the error below says so.
+   if (child.pid !== undefined) started?.({
+     pid: child.pid, gone, kill: signal => { child.kill(signal); },

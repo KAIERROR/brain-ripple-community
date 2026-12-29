@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -14,7 +14,8 @@
- import { executeWithEngines } from './engine.ts';
+@@ -15,7 +15,8 @@
+ import { FolderUse } from './folder-use.ts';
  import { runGh, untrustedGh } from './github.ts';
  import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 -import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';

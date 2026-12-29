@@ -41,7 +41,8 @@ export interface FakeService {
   namesCards: { events: boolean };
   /** Holds the reply to an action request, so a heartbeat can answer its card first. A status replaces the reply (lost). */
   beforeActionReply?: () => Promise<number | undefined>;
-  registered: { desktopKey: string | null | undefined };
+  /** localKey: the key of the person's own folders on this computer. When set, every heartbeat names it. */
+  registered: { desktopKey: string | null | undefined; localKey?: string };
   takeover: { waiting: boolean };
   /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
   takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
@@ -238,6 +239,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           ...(service.changeDrafts.service === 'on' && { change_draft_protocol: 1 as const }),
           ...(service.takeover.waiting && { takeover_waiting: true }),
           ...(service.registered.desktopKey !== undefined && { desktop_public_key: service.registered.desktopKey }),
+          ...(service.registered.localKey !== undefined && { local_key: service.registered.localKey }),
           ...(raised.length > 0 && { level_raises: raised }), ...(told.length > 0 && { instructions: told }),
           ...(answered.length > 0 && { decisions: answered }),
         })); return; }

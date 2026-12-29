@@ -1,0 +1,16 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: its own row has another parent
+# expect-red: its own row has another user
+# expect-red: its own row has no start time
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -21,7 +21,7 @@
+   try {
+     const { rows, whole } = await readProcesses(bin);
+     const own = rows.get(process.pid);
+-    if (own?.ppid !== process.ppid || own.uid !== process.getuid?.() || !own.started) return '讀不到（沒有自己那一列，或對不上）';
++    if (!own) return '讀不到（沒有自己那一列，或對不上）';
+     // Seeing itself is not enough: what has to be found later are other programs.
+     if (!rows.get(process.ppid)?.started) return '讀不到（沒有 App 那一列，或對不上）';
+     return whole ? '讀得到' : '讀不到（有看不懂的列）';

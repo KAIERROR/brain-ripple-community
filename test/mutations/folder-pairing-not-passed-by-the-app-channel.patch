@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -184,7 +184,7 @@
-     const { root } = scopePaths({ key: current }, roots);
+@@ -193,7 +193,7 @@
      const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
      try {
--      return await folderCommand(command, input, { store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, running });
-+      return await folderCommand(command, input, { store: folderStore({ root, pairing: '0'.repeat(64), notes, ...places }), log: folderLog(root), places, running });
+       return await folderCommand(command, input, {
+-        store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, key: current, use, moment,
++        store: folderStore({ root, pairing: '0'.repeat(64), notes, ...places }), log: folderLog(root), places, key: current, use, moment,
+       });
      } finally {
        // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
-       void noteCurrentFolders(pairing, roots);

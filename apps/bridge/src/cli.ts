@@ -12,6 +12,7 @@ import { codexEngine } from './codex.ts';
 import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './computer-use.ts';
 import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
+import { FolderUse } from './folder-use.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';
@@ -20,6 +21,7 @@ import { helperLink } from './helper-link.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
+import { noteProcessesReadable } from './ps-check.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
@@ -123,6 +125,7 @@ const codex = trustedOnly
   ? (codexBin && codexCdhash ? [codexEngine(codexBin, { ...detect, requireSignature: true, cdhash: codexCdhash })] : [])
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+  bridgeToken: () => token,
   requireSignature: trustedOnly,
   ...(apiKey && { apiKey }),
   computerUse: {
@@ -161,8 +164,10 @@ void noteCurrentFolders(pairing);
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
 let localKeyNow: string | null | undefined;
-const runFolder = folderRunner(() => localKeyNow, pairing);
-const commands = memberGate((command, input) => !isExtensionCommand(command) ? runFolder(command, input)
+// Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
+const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
+const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse);
+const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
   : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
 const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
@@ -174,6 +179,7 @@ const bridge = startBridge({
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
     pairing,
+    use: folderUse,
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
@@ -202,6 +208,7 @@ const bridge = startBridge({
       cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
     },
   } }),
+  beforeEnd: (left, limitMs) => folderUse.end(left, limitMs),
   onNotMember: async key => {
     // A command that already started may still write in the folder: it ends first, then everything is deleted.
     // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.
@@ -215,6 +222,7 @@ const bridge = startBridge({
   },
 });
 status(0);
+if (desktop) noteProcessesReadable(trustedOnly);
 if (stdin?.channel && stdinLines) {
   void serveDesktop(stdinLines, {
     run: commands.run,

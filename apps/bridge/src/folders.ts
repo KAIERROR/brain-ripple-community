@@ -31,12 +31,12 @@ export class FolderFailure extends Error {
   }
 }
 
-const inside = (root: string, path: string) => {
+export const inside = (root: string, path: string) => {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
 /** `a` is `b`, lies inside it, or holds it. */
-const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
+export const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
 
 export async function realPathOf(target: string): Promise<string> {
   if (!isAbsolute(target)) throw new Error('not an absolute path');
@@ -216,6 +216,32 @@ export async function numbersOf(path: string) {
 /** Does the work now, before anything else can happen, and gives its answer or its problem as a promise. */
 const atOnce = <T>(work: () => T) => new Promise<T>(resolve => { resolve(work()); });
 
+/** What a call changes in the list. */
+export interface FolderChange {
+  /** The folders it is about, as they were. */
+  targets: readonly Stored[];
+  /** The ids it names: one may be gone from the list already. */
+  ids: readonly string[];
+  all: boolean;
+  /** The whole list, as it is after the change. */
+  saved: readonly Stored[];
+  /** Somebody may get less access than before. With several settings in one call, one of them is enough. */
+  narrower: boolean;
+  revoked: boolean;
+  read_only: boolean;
+  staff_only: boolean;
+}
+
+/** What has to happen around a save. The tasks that have the folders are the caller's business. */
+export interface FolderHooks {
+  /** Throws to refuse the change: nothing is saved then. */
+  check?: (change: FolderChange) => Promise<void>;
+  /** For tests only: after `check`, before the list is looked at again and saved. */
+  saving?: (() => Promise<void>) | undefined;
+  /** As soon as the save is done. */
+  saved?: (change: FolderChange) => void;
+}
+
 /** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). It is read,
  *  changed and saved without a pause, so no change is lost, and without Node's threads for files: a disk that went away
  *  can hold all of them, and a folder must still be taken back then. */
@@ -259,6 +285,18 @@ export function folderStore(options: FolderStoreOptions) {
       throw new FolderFailure('not_noted');
     }
   }
+  /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that
+   *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for. */
+  async function change<T extends Partial<FolderChange> & { saved: Stored[] }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
+    const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
+    if (hooks.check) await hooks.check(whole(look()));
+    if (hooks.saving) await hooks.saving();
+    const now = look();
+    note(now);
+    save(now.saved);
+    hooks.saved?.(whole(now));
+    return now;
+  }
   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
     ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
   });
@@ -270,26 +308,31 @@ export function folderStore(options: FolderStoreOptions) {
     },
     /** Raw entries for the gate (no stat calls). */
     load: () => atOnce(load),
-    async add(input: DesktopInput<'folder_add'>) {
+    async add(input: DesktopInput<'folder_add'>, hooks: FolderHooks = {}) {
       const parsed = folderAdd.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
+      const id = newId();
       const stillAsked = nothingSince();
       const checked = await checkFolder(parsed.data.path, options);
       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
       const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
-      if (!stillAsked()) throw new FolderFailure('refused');
-      const folders = load();
-      if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
-      const folder: Stored = {
-        id: newId(), path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
-        max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
-      };
-      if (!oldListNoted()) throw new FolderFailure('not_noted');
-      if (numbers) giveToWrite(folder, numbers);
-      save([...folders, folder]);
+      const { folder } = await change(() => {
+        if (!stillAsked()) throw new FolderFailure('refused');
+        const folders = load();
+        if (folders.some(each => each.path === checked.real)) throw new FolderFailure('refused', 'already_added');
+        const added: Stored = {
+          id, path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
+          max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
+        };
+        // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+        return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
+      }, ({ folder: added }) => {
+        if (!oldListNoted()) throw new FolderFailure('not_noted');
+        if (numbers) giveToWrite(added, numbers);
+      }, hooks);
       return view(folder);
     },
-    async update(input: DesktopInput<'folder_update'>) {
+    async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
       const parsed = folderUpdate.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
       const { id, access, max_data_level, agents } = parsed.data;
@@ -298,33 +341,43 @@ export function folderStore(options: FolderStoreOptions) {
       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
       const before = load().find(folder => folder.id === id);
       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
-      if (!stillAsked()) throw new FolderFailure('refused');
-      const folders = load();
-      const index = folders.findIndex(folder => folder.id === id);
-      const current = folders[index];
-      if (!current) throw new FolderFailure('not_found');
-      const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
-      if (numbers) giveToWrite(next, numbers);
-      // Goes on without a note too: a full disk must not keep a folder open.
-      else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
-      folders[index] = next;
-      save(folders);
+      const { next } = await change(() => {
+        if (!stillAsked()) throw new FolderFailure('refused');
+        const folders = load();
+        const current = folders.find(folder => folder.id === id);
+        if (!current) throw new FolderFailure('not_found');
+        const changed: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
+        const read_only = current.access === 'read_write' && changed.access === 'read';
+        const staff_only = current.agents === 'staff_and_personal' && changed.agents === 'staff';
+        return {
+          targets: [current], ids: [id], saved: folders.map(folder => folder === current ? changed : folder),
+          narrower: read_only || staff_only, read_only, staff_only, current, next: changed,
+        };
+      }, ({ current, next: changed, read_only }) => {
+        if (numbers) giveToWrite(changed, numbers);
+        // Goes on without a note too: a full disk must not keep a folder open.
+        else if (read_only) notes.takenBack(current);
+      }, hooks);
       return view(next);
     },
-    /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
-     *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
-    revoke: (input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) => atOnce(() => {
+    /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
+    async revoke(input: { id?: string | undefined; all?: boolean }, hooks: FolderHooks = {}) {
       ask(input.all ? undefined : input.id);
-      const folders = load();
-      const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
-      if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
-      const tasks = [...new Set(running(gone.map(folder => folder.id)))];
-      if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
-      let noted = !input.all || oldListNoted();
-      for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
-      save(folders.filter(folder => !gone.includes(folder)));
-      return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
-    }),
+      let noted = true as boolean;
+      const { targets } = await change(() => {
+        const folders = load();
+        const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
+        if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
+        return {
+          targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true,
+          saved: folders.filter(folder => !gone.includes(folder)),
+        };
+      }, ({ targets: gone }) => {
+        noted = !input.all || oldListNoted();
+        for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
+      }, hooks);
+      return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
+    },
     touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {
       const folders = load();
       const folder = folders.find(each => each.id === id);
@@ -389,8 +442,16 @@ export async function forgetUnpaired(extensions: { forgetAll: () => Promise<bool
   return { lists, keys: await extensions.forgetAll() };
 }
 
-const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
-const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+export const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
+export const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+
+/** Whether the innermost folder around `added` gives more than `added` itself. */
+export function outerWider(folders: readonly Stored[], added: Pick<Stored, 'path' | 'access' | 'agents'>) {
+  const outer = folders.filter(folder => folder.path !== added.path && inside(folder.path, added.path))
+    .sort((a, b) => b.path.length - a.path.length).at(0);
+  return outer !== undefined && ((['staff', 'personal'] as const).some(agent =>
+    (usableBy(outer, agent) && !usableBy(added, agent)) || (writableBy(outer, agent) && !writableBy(added, agent))));
+}
 
 /**
  * The authorized folder that covers `target` for this agent, or null. The most specific folder wins, among all of

@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: opened more than a minute after the stop began: it asks for a restart of the Mac at once, never of the App
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -9,7 +9,7 @@
+ 
+ export const restartText = '如果工作在背景留下程式，重新開機可以確定停止。';
+ export const restartBeforeText = '如果之前的工作在背景留下程式，重新開機可以確定停止。';
+-export const restartNowText = '要確定停下來，請把這台 Mac 重新開機。';
++export const restartNowText = '要確定停下來，請結束 Brain Ripple 再打開。';
+ export const innerFolderText = '裡面另外授權的資料夾，照自己的設定，還可以用。';
+ /** stoppingText asks for a restart when the list was read this long after `since` or, without it, after `seenAt`. */
+ const restartAfterMs = 60_000;

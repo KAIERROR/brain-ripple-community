@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is taken back also when that cannot be written down
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..30eef14b4 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -319,7 +319,7 @@ export function folderStore(options: FolderStoreOptions) {
-       const tasks = [...new Set(running(gone.map(folder => folder.id)))];
-       if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
-       let noted = !input.all || oldListNoted();
--      for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
-+      for (const folder of gone) if (folder.access === 'read_write' && !notes.takenBack(folder)) throw new FolderFailure('refused');
-       save(folders.filter(folder => !gone.includes(folder)));
-       return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
-     }),
+@@ -374,7 +374,7 @@
+         };
+       }, ({ targets: gone }) => {
+         noted = !input.all || oldListNoted();
+-        for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
++        for (const folder of gone) if (folder.access === 'read_write' && !notes.takenBack(folder)) throw new FolderFailure('refused');
+       }, hooks);
+       return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
+     },

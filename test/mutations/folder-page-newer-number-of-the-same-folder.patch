@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: the folder goes on under a newer id: it is not said to be out of use
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -40,7 +40,7 @@
+   const before = old?.stopping ?? [];
+   const seen = stopping.map(item => ({ ...item, seenAt: before.find(each => each.id === item.id)?.seenAt ?? readAt }));
+   // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
+-  const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
++  const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id));
+   return { folders: items, stopping: seen, gone, readAt };
+ }
+ 

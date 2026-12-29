@@ -1,0 +1,13 @@
+# test: apps/web/src/this-mac/desktop-api.test.tsx
+# expect-red: the app passes on every answer that the page knows, and no other
+diff --git a/apps/desktop/src-tauri/src/folders.rs b/apps/desktop/src-tauri/src/folders.rs
+--- a/apps/desktop/src-tauri/src/folders.rs
++++ b/apps/desktop/src-tauri/src/folders.rs
+@@ -36,7 +36,6 @@
+     "not_found",
+     "refused",
+     "in_use",
+-    "still_stopping",
+     "no_permission",
+     "bridge_offline",
+     "local_not_allowed",

@@ -1,10 +1,9 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: a change of another folder is kept
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..907cb54b4 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -294,10 +294,10 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -339,11 +339,11 @@
        ask(id);
        const stillAsked = nothingSince(id);
        // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
@@ -12,8 +11,9 @@ index 515122081..907cb54b4 100644
 +      const folders = load();
 +      const before = folders.find(folder => folder.id === id);
        const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
-       if (!stillAsked()) throw new FolderFailure('refused');
--      const folders = load();
-       const index = folders.findIndex(folder => folder.id === id);
-       const current = folders[index];
-       if (!current) throw new FolderFailure('not_found');
+       const { next } = await change(() => {
+         if (!stillAsked()) throw new FolderFailure('refused');
+-        const folders = load();
+         const current = folders.find(folder => folder.id === id);
+         if (!current) throw new FolderFailure('not_found');
+         const changed: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };

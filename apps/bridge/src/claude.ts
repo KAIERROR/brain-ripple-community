@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -41,6 +41,7 @@ import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
+import { claudeQuery, type ClaudeQuery } from './claude-process.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
@@ -352,6 +353,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
 }
 
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+  if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.' };
   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
   if (toolName === askToolId) {
     if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
@@ -395,6 +397,8 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   }
   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
   if (!ok) onReject();
+  // The time of the yes: a card may wait for hours.
+  if (ok && toolName === 'Bash') input.local?.use?.allowed();
   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
 }
 
@@ -912,6 +916,8 @@ export interface ClaudeEngineOptions {
   userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
+  /** Masked in what is told of the stderr of Claude Code. Asked when Claude Code failed, not before. */
+  bridgeToken?: () => string | undefined;
 }
 
 export async function computerUseFor(local: boolean | undefined, setup: ClaudeEngineOptions['computerUse']): Promise<ComputerUseRun | undefined> {
@@ -935,7 +941,8 @@ function computerUseEnded(cu: ComputerUseRun, taskId: string) {
   cu.report(computerUseLine(false, null, null));
 }
 
-export function claudeEngine(bin = 'claude', run: typeof query = query, options: ClaudeEngineOptions = {}): LocalEngine {
+export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeEngineOptions = {}): LocalEngine {
+  const ask = run ?? claudeQuery(options.bridgeToken);
   let install: ClaudeInstall | undefined;
   let prompted = '';
   const log = options.log ?? ((message: string) => { console.warn(message); });
@@ -987,6 +994,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       signal.throwIfAborted();
       const abort = () => { abortController.abort(); };
       signal.addEventListener('abort', abort, { once: true });
+      // Every stop, also one that comes from here: the time limit, or an MCP server from outside.
+      abortController.signal.addEventListener('abort', () => { local?.use?.aborted(); }, { once: true });
       let text = '';
       let model = input.model || claudeModelDefault;
       let tokens = 0;
@@ -1057,7 +1066,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
           queue?.close();
-          queue = input.tools.onInstruction ? new PromptQueue() : undefined;
+          // Always one for a run with folders: the SDK ends the input of a plain text by itself, maybe before `look`.
+          queue = input.tools.onInstruction || local?.use ? new PromptQueue() : undefined;
           queue?.push(first);
           for (const body of instructions) queue?.push(instructionPrompt(body));
           const prompt = queue ?? first;
@@ -1066,7 +1076,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           let session: string | undefined;
           failure = undefined;
           try {
-            for await (const message of run({ prompt, options: sdkOptions })) {
+            signal.throwIfAborted();
+            for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
               session ??= sessionOf(message);
               if (message.type === 'system' && message.subtype === 'init') {
                 model = message.model;
@@ -1100,8 +1111,15 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                     + ', cache read ' + String(message.usage.cache_read_input_tokens)
                     + ', cache write ' + String(message.usage.cache_creation_input_tokens));
                 }
-                // One result per turn: end the run unless a 補充指示 is still waiting for its own turn.
-                if (!queue?.waiting) queue?.close();
+                // When Claude Code is gone, a program of its own that no look has seen yet may not be known as such: look
+                // first. One result per turn: end the run unless a 補充指示 is still waiting for its own turn, or came
+                // meanwhile. The SDK reads the queue at once, so only the number of them shows that.
+                const before = instructions.length;
+                try {
+                  if (local?.use) await waiting(local.use.look)();
+                } finally {
+                  if (!queue?.waiting && instructions.length === before) queue?.close();
+                }
               }
             }
             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);

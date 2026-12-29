@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: no task has the one around it: only that it is wider
+# expect-red: the task there does not have more than the new one gives: only that the one around it is wider
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -66,7 +66,7 @@
+     case 'folder_add': {
+       const { result } = await changed(deps, true, hooks => deps.store.add(folderAdd.parse(input), hooks));
+       const inUse = deps.use?.widerInUse(result) === true;
+-      return { ...result, ...((inUse || outerWider(await deps.store.load(), result)) && { outer_wider: inUse ? 'in_use' : 'unused' }) };
++      return { ...result, ...(inUse && { outer_wider: inUse ? 'in_use' : 'unused' }) };
+     }
+     case 'folder_update': {
+       const { confirm = false, ...settings } = desktopCommands.folder_update.input.parse(input);

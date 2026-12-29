@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: nothing is stopped when the list could not be saved
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -133,6 +133,7 @@
+       check: async change => {
+         await this.lookAgain(this.using(key, change));
+         if (!confirm && [...this.using(key, change)].some(held => !held.stopping)) throw new FolderFailure('in_use');
++        this.stop(this.using(key, change));
+       },
+       saving: this.options.saving,
+       // Nothing is waited for in here: no task can come in between.

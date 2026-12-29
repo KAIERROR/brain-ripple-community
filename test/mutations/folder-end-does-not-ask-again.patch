@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: who was told to stop is asked once more before being made to end, and nobody else is sent anything
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -259,7 +259,6 @@
+     // The last look may take as long as one ps.
+     const until = performance.now() + limitMs - processesTimeoutMs;
+     const left = [...this.list].filter(held => everything || held.stopping);
+-    for (const held of left) for (const claude of held.claudes) claude.askAgain();
+     const open = (held: Held) => this.list.has(held) && !(held.returned && held.claudes.every(claude => claude.settled));
+     while (left.some(open) && performance.now() < until) {
+       await this.look(left, claude => { claude.last = true; });

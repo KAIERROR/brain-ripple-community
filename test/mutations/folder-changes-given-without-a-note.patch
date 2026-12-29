@@ -1,10 +1,9 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is not given when that cannot be written down
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..64c5b0015 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -253,9 +253,7 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -281,9 +281,7 @@
    function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
      try {
        notes.given(folder, numbers);
@@ -13,5 +12,5 @@ index 515122081..64c5b0015 100644
 -    }
 +    } catch { /* given all the same */ }
    }
-   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
-     ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
+   /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that
+    *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for. */

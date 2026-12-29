@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a task has not stopped and the list cannot be read: it still says that the task may be using the folder
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -94,7 +94,7 @@
+         // It is revoked, so the list is read again. When that fails, the text of `still_stopping` is shown.
+         setConfirm(undefined);
+         const now = await reload().catch(() => undefined);
+-        if (!now) throw problem;
++        if (!now) return;
+         if (!now.stopping?.some(item => target.all === true || item.id === target.id)) setNotice(changedText('revoked', 0, near));
+       } else throw problem;
+     } finally {

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: not started by the App: it writes nothing
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -210,7 +210,7 @@
+   },
+ });
+ status(0);
+-if (desktop) noteProcessesReadable(trustedOnly);
++noteProcessesReadable(trustedOnly);
+ if (stdin?.channel && stdinLines) {
+   void serveDesktop(stdinLines, {
+     run: commands.run,

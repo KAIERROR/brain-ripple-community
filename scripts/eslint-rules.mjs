@@ -1425,11 +1425,20 @@ export const plugin = {
 };
 
 const childProcess = '只有 apps/bridge/src/exec.ts 可以用 child_process：請用 exec.ts 的 finder(名稱) 找一次，再用 execPath／spawnPath 以絕對路徑執行。';
-const childProcessImports = ['error', { paths: ['child_process', 'node:child_process'].map((name) => ({ name, message: childProcess })) }];
+const childProcessPaths = ['child_process', 'node:child_process'].map((name) => ({ name, message: childProcess }));
 const childProcessLoads = [
   `CallExpression[callee.name='require'][arguments.0.value=/^(node:)?child_process$/]`,
   `ImportExpression[source.value=/^(node:)?child_process$/]`,
 ].map((selector) => ({ selector, message: childProcess }));
+
+// `query`, `startup` and `prewarm` start Claude Code. claude-process.ts does it so that the Bridge knows when that of a task is gone.
+const claudeSdk = '@anthropic-ai/claude-agent-sdk';
+const claudeStart = '只有 apps/bridge/src/claude-process.ts 可以匯入 query、startup、prewarm，也不要整包匯入這個套件：請用 claudeQuery()，才知道工作開的 Claude Code 走了沒有。';
+const claudeStartPaths = [{ name: claudeSdk, importNames: ['query', 'startup', 'prewarm', 'default'], message: claudeStart }];
+const claudeStartLoads = [
+  `CallExpression[callee.name='require'][arguments.0.value='${claudeSdk}']`,
+  `ImportExpression[source.value='${claudeSdk}']`,
+].map((selector) => ({ selector, message: claudeStart }));
 
 export const s6p36 = [
   {
@@ -1442,9 +1451,20 @@ export const s6p36 = [
   {
     files: ['apps/bridge/src/**/*.ts'],
     ignores: notProduction,
-    rules: { 'no-restricted-syntax': ['error', dataLevel, ...pathExec, ...childProcessLoads], 'no-restricted-imports': childProcessImports },
+    rules: {
+      'no-restricted-syntax': ['error', dataLevel, ...pathExec, ...childProcessLoads, ...claudeStartLoads],
+      'no-restricted-imports': ['error', { paths: [...childProcessPaths, ...claudeStartPaths] }],
+    },
   },
-  { files: ['apps/bridge/src/exec.ts'], rules: { 'no-restricted-imports': 'off', 'no-restricted-syntax': ['error', dataLevel, ...pathExec] } },
+  {
+    files: ['apps/bridge/src/exec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: claudeStartPaths }],
+      'no-restricted-syntax': ['error', dataLevel, ...pathExec, ...claudeStartLoads],
+    },
+  },
+  // A staff plan is given no folder of the person, so no folder waits for its Claude Code.
+  { files: ['apps/bridge/src/claude-process.ts', 'apps/bridge/src/staff-plan.ts'], rules: { 'no-restricted-imports': ['error', { paths: childProcessPaths }] } },
   { files: ['apps/bridge-mock/src/**/*.ts', 'apps/desktop/scripts/**/*.mjs'], ignores: notProduction, rules: { 'no-restricted-syntax': ['error', ...pathExec] } },
   {
     files: ['apps/api/src/**/*.ts', 'apps/bridge/src/**/*.ts'],

@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -423,7 +423,6 @@
-       } finally {
+@@ -431,7 +431,6 @@
          release();
+         local?.use?.returned();
          // A command may have put another folder at the path of a given one.
 -        if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
          if (!paths) await rm(cwd, { recursive: true, force: true });

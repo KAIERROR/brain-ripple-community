@@ -1,0 +1,20 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: it was seen empty, and Claude Code leads one with the same number again: that counts whole
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -100,12 +100,13 @@
+     for (const group of this.groups) {
+       if (members.has(group)) continue;
+       this.groups.delete(group);
++      this.asked.set('empty ' + String(group), 0);
+       this.asked.delete('group ' + String(group));
+     }
+     // A member that is new counts only with proof: in this same read, one of ours is in the group.
+     for (let before = -1; before < ours.size;) {
+       before = ours.size;
+-      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid) this.groups.add(pid);
++      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && !this.asked.has('empty ' + String(pid))) this.groups.add(pid);
+       for (const group of this.groups) {
+         const all = members.get(group) ?? [];
+         if (all.some(row => ours.has(row.pid))) for (const row of all) add(row);

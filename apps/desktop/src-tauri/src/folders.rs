@@ -36,6 +36,7 @@ const ERRORS: &[&str] = &[
     "not_found",
     "refused",
     "in_use",
+    "still_stopping",
     "no_permission",
     "bridge_offline",
     "local_not_allowed",
@@ -545,6 +546,14 @@ mod tests {
         assert_eq!(
             reply_result(json!({ "ok": false, "error": "not_noted" })),
             Err("not_noted")
+        );
+    }
+
+    #[test]
+    fn tasks_that_have_not_stopped_reach_the_page_as_their_own_code() {
+        assert_eq!(
+            reply_result(json!({ "id": "r1", "ok": false, "error": "still_stopping" })),
+            Err("still_stopping")
         );
     }
 

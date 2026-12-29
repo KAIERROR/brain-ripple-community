@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: while its Claude Code is not: that still counts, and the Bridge ends it itself
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -288,7 +288,7 @@
+   }
+ 
+   private check(held: Held) {
+-    if (!held.returned || !held.claudes.every(claude => claude.ended) || !this.list.delete(held)) return;
++    if (!held.returned || !this.list.delete(held)) return;
+     for (const record of this.records) if (record.held.delete(held) && record.held.size === 0) this.records.delete(record);
+     held.end();
+   }
