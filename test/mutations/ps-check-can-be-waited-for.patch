@@ -1,0 +1,23 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: nobody waits for it: the call gives nothing back, and is over while it still runs
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -32,7 +32,7 @@
+ 
+ /** Returns nothing, and never throws: nobody can wait for it. `tests`: another home folder, a ps of the test's own, and a
+  *  call when the last write is over (or was left out). */
+-export function noteProcessesReadable(packaged: boolean, tests: { home?: string; bin?: string; done?: () => void } = {}): void {
++export async function noteProcessesReadable(packaged: boolean, tests: { home?: string; bin?: string; done?: () => void } = {}): Promise<void> {
+   const root = bridgeDataRoot(tests.home ?? homedir());
+   const file = join(root, 'ps-check.txt');
+   async function write(text: Told) {
+@@ -46,7 +46,7 @@
+       throw problem;
+     }
+   }
+-  void (async () => {
++  await (async () => {
+     try {
+       await write('還沒讀完');
+     } catch {

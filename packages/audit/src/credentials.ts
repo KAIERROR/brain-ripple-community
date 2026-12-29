@@ -95,7 +95,7 @@ export function assertNoCredentialFields(value: unknown, segments: readonly Path
       const match = /(^|_)(secret|handle|ciphertext|api_key|token|password|authorization|hash_key|hash_iv|cookie|check_value|check_mac_value|trade_sha|trade_info)($|_)/i.exec(key);
       if (match) {
         // Select the source-code literal, never echo the input's capture or key.
-        const field = credentialFields.find(category => category === match[2].toLowerCase());
+        const field = credentialFields.find(category => category === match.at(2)?.toLowerCase());
         throw new Error(`Credential field detected in JSON (field=${field ?? 'unknown'}, target=key, at ${renderPath([...segments, { ordinal }])})`);
       }
       assertNoCredentialFields(entry, [...segments, { key, ordinal }]);

@@ -19,7 +19,7 @@ for (const [width, narrow] of [['wide', false], ['narrow', true]] as const) {
     await expect(section.getByRole('listitem')).toHaveCount(1);
     await expect(section.getByRole('listitem')).toContainText(name);
     await section.getByRole('button', { name: '撤銷', exact: true }).click();
-    await expect(section.getByRole('status')).toHaveText('已撤銷。但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。');
+    await expect(section.getByRole('status')).toHaveText('已撤銷，新的工作不能再用。如果之前的工作在背景留下程式，重新開機可以確定停止。但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。');
     await expect(section).toContainText('還沒有授權資料夾。');
     await expect.poll(() => section.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
     await section.screenshot({ path: testInfo.outputPath(`folder-not-noted-${width}.png`) });

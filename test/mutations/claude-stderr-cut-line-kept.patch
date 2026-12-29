@@ -1,0 +1,18 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: a key that lies across the cut of what is kept: its line goes
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -45,11 +45,7 @@
+ 
+   /** Masked first and cut to length after that, so that no half of a key is left at the front. */
+   told(bridgeToken: string | undefined) {
+-    let text = this.text;
+-    if (this.cut) {
+-      const end = text.slice(0, cutLineChars).indexOf('\n');
+-      text = text.slice(end < 0 ? cutLineChars : end + 1);
+-    }
++    const text = this.text;
+     return maskSecrets(text, bridgeToken === undefined ? {} : { bridgeToken }).value.slice(-toldStderrChars).trim();
+   }
+ }

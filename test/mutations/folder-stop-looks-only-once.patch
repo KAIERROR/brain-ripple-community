@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: one that starts after the task was told to stop ends too
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -314,6 +314,7 @@
+           if (active.length === 0) return;
+           const began = performance.now();
+           await this.look(active);
++          if (active.length > 0) return;
+           const every = active.some(held => began - held.hurriedAt < hurriedMs) ? lookEveryMs : slowLookEveryMs;
+           await new Promise<void>(resolve => { setTimeout(resolve, Math.max(every - (performance.now() - began), 0)).unref(); });
+         }

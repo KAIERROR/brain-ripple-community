@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: no folder inside it is authorized: it says nothing about one
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -32,7 +32,7 @@
+   const path = folders.find(folder => folder.id === id)?.path;
+   if (path === undefined) return { inner: false };
+   const outer = folders.filter(folder => path.startsWith(folder.path + '/')).sort((a, b) => b.path.length - a.path.length).at(0);
+-  return { ...(outer && { outer: outer.name }), inner: folders.some(folder => folder.path.startsWith(path + '/')) };
++  return { ...(outer && { outer: outer.name }), inner: true };
+ }
+ 
+ /** A change that was made. `asked`: how many tasks the Bridge names for it. */
