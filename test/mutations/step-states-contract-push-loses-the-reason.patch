@@ -1,0 +1,15 @@
+# test: packages/contracts/src/s5a.test.ts
+# expect-red: the state of a step is pushed as an event of its own, with no place for text
+diff --git a/packages/contracts/src/realtime.ts b/packages/contracts/src/realtime.ts
+index 16f704ec9..08994bbde 100644
+--- a/packages/contracts/src/realtime.ts
++++ b/packages/contracts/src/realtime.ts
+@@ -46,7 +46,7 @@ export const serverEvent = z.discriminatedUnion('type', [
+   // How a step went on. seq: the same number as state_seq of the catch-up page (dm.ts taskStreamEvent).
+   z.object({
+     type: z.literal('task.step_state'), task_id: TaskId, seq: z.number().int().positive(), step_id: StepId, state: stepState,
+-    reason: stepReason.optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
++    waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
+     at: z.iso.datetime({ offset: true }),
+   }),
+   z.object({ type: z.literal('task.text_delta'), task_id: TaskId, seq: z.number().int().positive(), text: z.string().max(20000) }),

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: a step is never shown as done unless its Bridge said so
+diff --git a/packages/contracts/src/dm.ts b/packages/contracts/src/dm.ts
+index c49f55229..fc31efbcc 100644
+--- a/packages/contracts/src/dm.ts
++++ b/packages/contracts/src/dm.ts
+@@ -233,7 +233,7 @@ export function shownStepState(state: StepState | undefined, task: TaskStatus):
+   if (state === undefined) return null;
+   if (state !== 'running' && state !== 'waiting') return state;
+   if (task === 'succeeded') return null;
+-  return finalTaskStatuses.includes(task) ? 'interrupted' : state;
++  return state;
+ }
+ /** The sentence for each reason code. not_allowed does not say which setting or limit it was. */
+ export const stepReasonLabels: Readonly<Record<StepReason, string>> = {

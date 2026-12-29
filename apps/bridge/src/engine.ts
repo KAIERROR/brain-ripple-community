@@ -291,8 +291,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     const asks = askRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
-      requestAction: async (request, ...told) => {
-        const ok = await tools.requestAction(request, ...told);
+      requestAction: async (request, takenOver, tooLong, card) => {
+        const ok = await tools.requestAction(request, takenOver, tooLong, card);
         if (ok && request.level === 'A3') done.approvedA3 = true;
         return ok;
       },
@@ -376,7 +376,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       const release = holdFolders(mayWrite);
       try {
-        for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+        for (const file of files.values()) {
+          const path = join(cwd, file.name);
+          // Deletes a link itself, not what it points to; 'wx' then fails if anything has the name again.
+          await rm(path, { force: true });
+          await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+        }
         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
           ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
         tools.signal.throwIfAborted();
@@ -424,8 +429,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         release();
         // A command may have put another folder at the path of a given one.
         if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
-        if (!paths) await rm(cwd, { recursive: true, force: true });
-        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+        // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
+        let left = 0;
+        const kept = () => { left += 1; };
+        if (!paths) await rm(cwd, { recursive: true, force: true }).catch(kept);
+        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true }).catch(kept);
+        if (left > 0) console.warn('[bridge] ' + task.task_id + ': files or folders not deleted: ' + String(left));
       }
     }
     if (quotaSeen && lastAttempt) return {

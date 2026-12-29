@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: completed, failed and declined have their states, and a web search is done without a status
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 68fdd0f44..dd18e652f 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -260,7 +260,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+       signal.removeEventListener('abort', abort);
+       if (!signal.aborted) clearTimeout(kill);
+       lines.close();
+-      await steps.flush();
+     }
+     await tools.emit([{ type: 'text', text }, { type: 'usage', ...(usage !== undefined && { tokens: usage }) }]);
+     return { text, model: model || modelDefault };
