@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: an id used twice stays the id of the first step; the second one is an ordinary step
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..0e21ac6c7 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -473,7 +473,7 @@ export class AgentDm {
+       where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+     if (!seq) throw new Error('Stream seq not assigned');
+     await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id},
+-      ${event.type}, ${JSON.stringify({ ...event, ...(taken && { step_id: undefined }), bridge_id: bridgeId })}, ${seq})`.execute(tx);
++      ${event.type}, ${JSON.stringify({ ...event, bridge_id: bridgeId })}, ${seq})`.execute(tx);
+     await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+       user_id: task.origin_user_id, seq });
+     if (event.type === 'step') {

@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: shows no key and no query of an address, and is still for exactly what is sent
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index eca49db921..159b5a5644 100644
+index 2170ab0..ceac9b1 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -170,7 +170,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+@@ -179,7 +179,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
      const hidden: Hidden = { values: 0, characters: 0 };
      const args = shown(toolInput ?? {}, hidden);
-     if (hidden.host) return { allow: false, reason: userMcpNotShownText };
+     if (hidden.host) return { allow: false, reason: userMcpNotShownText, code: 'too_long' };
 -    args_json = JSON.stringify(args);
 +    args_json = JSON.stringify(toolInput ?? {});
      detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
    } catch {
-     return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
+     return { allow: false, reason: userMcpTooLongText, code: 'too_long' }; // nested too deep to hash

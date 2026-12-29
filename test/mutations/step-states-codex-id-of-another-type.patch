@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: an id or a status of another type costs the state, never the step
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 68fdd0f44..3284e9db7 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -29,7 +29,7 @@ const eventShape = z.object({
+   item: z.object({
+     type: z.string(), text: z.string().optional(),
+     // A type that Codex changes later costs the state, never the line.
+-    id: z.string().optional().catch(undefined), status: z.string().optional().catch(undefined),
++    id: z.string().optional(), status: z.string().optional().catch(undefined),
+   }).optional(),
+   usage: z.object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() }).optional(),
+ });
