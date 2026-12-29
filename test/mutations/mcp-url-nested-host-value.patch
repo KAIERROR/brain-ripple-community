@@ -1,4 +1,4 @@
-# test: apps/bridge/test/user-mcp-gate.test.ts
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
 # expect-red: refuses cards for a nested URL with an uncertain host
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 index 7be7248..84ee3dc 100644

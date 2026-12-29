@@ -1,4 +1,4 @@
-# test: apps/bridge/test/user-mcp-gate.test.ts
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
 # expect-red: masks addresses wrapped in single quotes one by one
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 index 3960351..68c5eb0 100644

@@ -1,4 +1,4 @@
-# test: apps/bridge/test/user-mcp-gate.test.ts
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
 # expect-red: checks decoded nested sign-ins and preserves an ordinary URL path
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 index f3745b9..ef4e1e0 100644

@@ -1,4 +1,4 @@
-# test: apps/bridge/test/user-mcp-gate.test.ts
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
 # expect-red: shows ordinary tool parameters named code and key
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 index 4711309..83714f1 100644

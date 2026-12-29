@@ -1,4 +1,4 @@
-# test: apps/bridge/test/user-mcp-gate.test.ts
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
 # expect-red: opens a card for ordinary quoted addresses
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 index 396035102f..40304a1af0 100644
