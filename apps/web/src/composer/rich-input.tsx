@@ -19,6 +19,7 @@ import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
 import type { AvatarAgent } from '../agent-avatar/agent-avatar.tsx';
 import { imeComposing, mentionAllowedAfter, useDraft } from '../mentions.tsx';
 import { keyPastedText, looksLikeKey } from './key-shapes.ts';
+import { longPasteIn } from './pasted-text.tsx';
 
 export interface MentionCandidate {
   id: string;
@@ -88,11 +89,13 @@ export interface RichInputProps {
   onMenuOpen?: (() => void) | undefined;
   /** The text goes to an Agent: pasted or dropped text that looks like a key stays out, and a line says so. */
   refuseKeys?: boolean;
+  /** Takes a long paste as a file; false leaves it to the box. Asked only after `refuseKeys` let the paste through. */
+  onLongPaste?: ((text: string) => boolean) | undefined;
 }
 
 export function RichInput({
   draftKey, ariaLabel, placeholder, maxLength, candidates, emptyHint, menuLabel = '提及成員', onEnter, disabled = false, autoFocus = false,
-  onMenuOpen, refuseKeys = false,
+  onMenuOpen, refuseKeys = false, onLongPaste,
 }: RichInputProps) {
   const [text, setText] = useDraft(draftKey);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -100,13 +103,17 @@ export function RichInput({
   // Latest props and menu for the editor's callbacks, which are created once (kept current after each render).
   const items = menu ? [...candidates(menu.query)] : [];
   const index = Math.min(menu?.index ?? 0, Math.max(items.length - 1, 0));
-  const [live] = useState(() => ({ candidates, onEnter, setText, placeholder, refuseKeys, menu: null as MenuState | null, items: [] as MentionCandidate[], index: 0 }));
-  useLayoutEffect(() => { Object.assign(live, { candidates, onEnter, setText, placeholder, refuseKeys, menu, items, index }); });
+  const [live] = useState(() => ({ candidates, onEnter, setText, placeholder, refuseKeys, onLongPaste, menu: null as MenuState | null, items: [] as MentionCandidate[], index: 0 }));
+  useLayoutEffect(() => { Object.assign(live, { candidates, onEnter, setText, placeholder, refuseKeys, onLongPaste, menu, items, index }); });
   const [extensions] = useState(() => buildExtensions(live, setMenu, maxLength));
   const refuse = (data: DataTransfer | null) => {
     const key = live.refuseKeys && ['text/plain', 'text/html'].some(type => looksLikeKey(data?.getData(type) ?? ''));
     setRefused(key);
     return key;
+  };
+  const takenAsFile = (data: DataTransfer | null) => {
+    const long = longPasteIn(data);
+    return long !== null && (live.onLongPaste?.(long) ?? false);
   };
   const editor = useEditor({
     immediatelyRender: true,
@@ -118,7 +125,7 @@ export function RichInput({
     extensions,
     editorProps: {
       attributes: { 'role': 'textbox', 'aria-label': ariaLabel, 'aria-multiline': 'true', 'class': 'rich-input' },
-      handlePaste: (_view, event) => refuse(event.clipboardData),
+      handlePaste: (_view, event) => refuse(event.clipboardData) || takenAsFile(event.clipboardData),
       handleDrop: (_view, event) => refuse(event.dataTransfer),
     },
     onUpdate: ({ editor: current }) => { setRefused(false); live.setText(docToText(current.getJSON())); },
@@ -178,6 +185,7 @@ interface Live {
   setText: (text: string) => void;
   placeholder: string;
   refuseKeys: boolean;
+  onLongPaste: ((text: string) => boolean) | undefined;
   menu: MenuState | null;
   items: MentionCandidate[];
   index: number;
