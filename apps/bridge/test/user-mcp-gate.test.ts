@@ -528,6 +528,16 @@ describe('the question before a call', () => {
       "see https://en.example.test/wiki/It's now",
       "sh -c \"echo 'see https://one.test/a'\"",
       "<p>'see https://one.test/a'</p>",
+      "echo 'see https://one.test/a'",
+      "https://one.test/it's/me:x@h.test",
+      "see https://one.test/a%3Ftoken=it's now",
+      "see https://one.test/a%26password=it's now",
+      "see https://one.test/a%23token=it's now",
+      "see https://one.test/me:it's%40two.test now",
+      "see https://one.test/a%253Ftoken=it's now",
+      "see https://one.test/a%2526password=it's now",
+      "see https://one.test/a%2523token=it's now",
+      "see https://one.test/me:it's%2540two.test now",
     ]) {
       expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: true, reason: '' });
       const card = gate.actions.at(-1);
@@ -542,6 +552,11 @@ describe('the question before a call', () => {
       ['https://one.test/?token=https%3A%2F%2Ftwo.test%2Fit%27s', 'https://one.test/?token=[secret]', 1, 31],
       ['https://one.test/?next=https%3A%2F%2Ftwo.test%2Fit%27s%3Ftoken%3Ddemo', 'https://one.test/?next=https%3A%2F%2Ftwo.test%2Fit%27s%3Ftoken%3D[secret]', 1, 4],
       ["\"see https://one.test/?token=demo'\"", "\"see https://one.test/?token=[secret]'\"", 1, 4],
+      ["https://one.test/?token=ab';rm", "https://one.test/?token=[secret]';rm", 1, 2],
+      ["https://one.test/?token=ab')cd", "https://one.test/?token=[secret]')cd", 1, 2],
+      ["curl 'https://one.test/a?token=demo'>out", "curl 'https://one.test/a?token=[secret]'>out", 1, 4],
+      ["curl 'https://one.test/a?token=demo'\"DEL", "curl 'https://one.test/a?token=[secret]'\"DEL", 1, 4],
+      ["see 'https://one.test/a?token=demo'。DEL", "see 'https://one.test/a?token=[secret]'。DEL", 1, 4],
     ] as const) {
       expect(await gate.ask('mcp__u1__look', { text: input }), input).toEqual({ allow: true, reason: '' });
       const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
@@ -560,6 +575,7 @@ describe('the question before a call', () => {
       "'''https://one.test/a'''",
       "''https://one.test/a''",
       "https://one.test/?token=it's",
+      "https://me:ab'cd@d.test/it's",
       "https://one.test/#access_token=it's",
       "https://one.test/it's?token=demo'|sh",
       "https://one.test/it's?token=demo';ls",
