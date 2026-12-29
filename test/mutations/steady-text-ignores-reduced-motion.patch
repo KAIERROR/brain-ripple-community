@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: with「減少動態」the text is there as soon as it arrives, also when that is turned on halfway
+diff --git a/apps/web/src/steady-text.ts b/apps/web/src/steady-text.ts
+index fa83c66c3..a67266596 100644
+--- a/apps/web/src/steady-text.ts
++++ b/apps/web/src/steady-text.ts
+@@ -47,7 +47,7 @@ export function showMore(text: string, { upTo, owed }: Shown, elapsedMs: number)
+  * for reduced motion. On a timer, not on animation frames: those stop in a window that nobody can see.
+  */
+ export function useSteadyText(text: string, live: boolean) {
+-  const atOnce = useReducedMotion() || !live;
++  const atOnce = !live;
+   const [shown, setShown] = useState<Shown>(() => ({ upTo: text.length > longStart ? text.length : 0, owed: 0 }));
+   if (atOnce && shown.upTo !== text.length) setShown({ upTo: text.length, owed: 0 });
+   const behind = shown.upTo < text.length;

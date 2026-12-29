@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: the open question before turning the switch on closes when pairing trouble starts
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index dfb9f2d3ae..9b86b71d47 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -96,7 +96,6 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+   }
+   const set = (input: DesktopInput<'computer_use_set'>) => apply(() => desktop.call('computer_use_set', input));
+   // Forgotten, not only hidden: once this Mac is paired again the person presses the switch again.
+-  if (repairNeeded && widen?.where === 'switch') setWiden(undefined);
+   const ask = (next: Widen) => { setError(''); setWiden(next); };
+   // Shown under the control that asked; the click on 「確定…」 goes with the change.
+   const confirm = (where: Widen['where']) => widen?.where === where && (

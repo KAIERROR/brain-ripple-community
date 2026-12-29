@@ -1,0 +1,14 @@
+# test: apps/web/src/start-page.test.tsx
+# expect-red: while there is no installer, no page offers one: no file, version or checksum, only that it is not open yet
+diff --git a/apps/web/src/start-page.tsx b/apps/web/src/start-page.tsx
+index f738a37a73..224594c433 100644
+--- a/apps/web/src/start-page.tsx
++++ b/apps/web/src/start-page.tsx
+@@ -97,6 +97,7 @@ export function DownloadPage({ mac }: { mac: boolean }) {
+           <p>按螢幕左上角的蘋果圖示，選「關於這台 Mac」。「晶片」寫著 Apple，macOS 版本是 13.3 以上，就可以。</p>
+           <p>{googleOnlyText}</p>
+           <p className="download-state">{notOpenYetText}</p>
++          <a className="start-link" href="#installer">下載 Mac App</a>
+         </>
+       ) : (
+         <p className="download-state">這台裝置不能安裝 Mac App。你可以用網頁版聊天、看檔案、查知識庫、做一般核准。要 AI 替你做事，需要你自己有一台 Apple 晶片的 Mac。</p>

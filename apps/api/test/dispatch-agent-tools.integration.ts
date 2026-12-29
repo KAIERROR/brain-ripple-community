@@ -114,15 +114,15 @@ async function fixture(names: string[]) {
     await sql`insert into agent_exclusions (tenant_id, agent_id, subject, subject_id) values (${tenantId}, ${id}, 'user', ${ids[who]})`.execute(admin);
     await push({ type: 'agent', id });
   };
-  const demote = async (who: string) => {
-    await sql`update member_tiers set tier = 'outer', updated_at = now() - interval '10 days'
+  const demote = async (who: string, to: Tier = 'outer') => {
+    await sql`update member_tiers set tier = ${to}, updated_at = now() - interval '10 days'
       where tenant_id = ${tenantId} and user_id = ${ids[who]}`.execute(admin);
     await push({ type: 'tenant', id: tenantId });
   };
-  const item = async (owner: string) => {
+  const item = async (owner: string, level: Level = 'internal') => {
     const id = 'wi_' + randomUUID();
     await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
-      values (${id}, ${tenantId}, '上層工作', '', ${ids[owner]}, 'open', ${ids[owner]}, 'internal')`.execute(admin);
+      values (${id}, ${tenantId}, '上層工作', '', ${ids[owner]}, 'open', ${ids[owner]}, ${level})`.execute(admin);
     return id;
   };
   const bridges = new Map<string, { id: string; token: string }>();
@@ -501,6 +501,19 @@ void test('the note on the parent work: the claim and each answer tell the versi
   assert.ok((second.version ?? 0) > (first.version ?? 0));
   await f.release(id);
   assert.deepEqual((await f.claim('boss', id)).dispatch_parent, { work_item_id: parent, version: second.version });
+});
+
+void test('a claim names the parent work for its note only while the asker is inner or core', async () => {
+  const f = await fixture(['owen', 'gwen']);
+  for (const [who, tier, level] of [['owen', 'outer', 'internal'], ['gwen', 'guest', 'public']] as const) {
+    const parent = await f.item(who, level);
+    const id = await f.task(await f.agent(who, { kind: 'personal' }), who, { level, workItem: parent });
+    assert.deepEqual((await f.claim(who, id)).dispatch_parent, { work_item_id: parent, version: 1 }, who + ': while inner');
+    await f.release(id);
+    await f.demote(who, tier);
+    // The task is still theirs to run.
+    assert.equal((await f.claim(who, id)).dispatch_parent, undefined, who + ': ' + tier);
+  }
 });
 
 void test('one whole round by the real runner: sent, accepted, handed in, sent back, handed in again, accepted', async () => {

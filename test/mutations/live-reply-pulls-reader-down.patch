@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: while a reply comes out, a list at its end stays there, and one that was scrolled up stays where it is
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3e16c3ed04..38fa33fd2e 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -596,7 +596,7 @@
+             extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
+             onRetry={(said, task) => { void again(said, task, true); }}
+-            onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />
++            onCopy={(said, task) => { void again(said, task, false); }} onGrow={toEnd} />
+         ))}
+       </ol>
+       {queue.length > 0 && (

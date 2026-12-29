@@ -43,18 +43,29 @@ beforeAll(async () => {
 });
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
-const settings = () => sandboxSettings({ writable: [work], readable: [], probe: { available: true, reason: '' }, home });
+const settings = (sandboxHome = home) =>
+  sandboxSettings({ writable: [work], readable: [], probe: { available: true, reason: '' }, home: sandboxHome });
 
 describe('a project linked into the Bun global folder', () => {
   it('the project a global link leads to stays closed, and the global packages stay readable', async () => {
-    const { filesystem } = await settings();
+    const linkedHome = join(dir, 'linked-bun-home');
+    const global = join(home, '.bun', 'install', 'global');
+    await mkdir(linkedHome);
+    await symlink(join(home, '.bun'), join(linkedHome, '.bun'));
+    await writeFile(join(global, '.npmrc'), '# Example npm settings\n');
+    await writeFile(join(global, 'bunfig.toml'), '# Example Bun settings\n');
+    const { filesystem } = await settings(linkedHome);
     const real = await realpath(project);
     // The links do lead to the project.
     expect(await realpath(join(home, '.bun', 'install', 'global', 'node_modules', 'linked-tool', 'notes.txt'))).toBe(join(real, 'notes.txt'));
     expect(await realpath(join(home, '.bun', 'bin', 'linked-tool'))).toBe(join(real, 'cli.js'));
     for (const path of [real, join(real, 'notes.txt'), join(real, 'cli.js')]) expect(commandMayRead(filesystem, path), path).toBe(false);
-    const modules = await realpath(join(home, '.bun', 'install', 'global', 'node_modules'));
+    const modules = await realpath(join(global, 'node_modules'));
     expect(commandMayRead(filesystem, join(modules, 'plain-tool', 'index.js'))).toBe(true);
+    for (const name of ['.npmrc', 'bunfig.toml']) {
+      const path = await realpath(join(linkedHome, '.bun', 'install', 'global', name));
+      expect(commandMayRead(filesystem, path), path).toBe(false);
+    }
   });
 
   it('a linked project inside the task folder stays readable', async () => {

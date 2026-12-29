@@ -851,7 +851,7 @@ function dispatchReviewPaths() {
       summary: 'A parent work item\'s 成果總整理: the note and each child card, { visible: false } when the reader cannot read it',
       parameters: [pathId], responses: { 200: ok(dispatchRollup), ...common } } },
     '/api/work-items/{id}/rollup/note': { put: {
-      summary: 'Write or clear the rollup note (the parent\'s owner, or a person who dispatched one of its child cards)',
+      summary: 'Write or clear the rollup note (an inner or core person who can read the note and either owns the parent work or dispatched one of its child cards that they can read)',
       parameters: [pathId], requestBody: body(rollupNoteUpdate), responses: { 200: ok(dispatchRollup), ...common,
         403: chatError('A reader who may not write the note'), 409: chatError('CARD_CHANGED: the note moved since read'),
         429: chatError('Too many writes') } } },

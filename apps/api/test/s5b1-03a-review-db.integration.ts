@@ -38,6 +38,9 @@ async function fixture(names: string[]) {
         where tenant_id = ${tenantId} and user_id = ${id}`.execute(tx);
     }
   });
+  const tier = (name: string, to: 'outer' | 'guest') => sql`update member_tiers
+    set tier = ${to}, updated_at = now() - interval '10 days'
+    where tenant_id = ${tenantId} and user_id = ${ids[name]}`.execute(admin);
   /** As the app role signed in as `name`. A refused statement rejects with its Postgres error. */
   const as = <T>(name: string, work: (tx: Tx) => Promise<T>) => withSession(db, { tenantId, userId: ids[name] }, work);
   /** As the app role with the company only: the 72-hour job. */
@@ -55,37 +58,38 @@ async function fixture(names: string[]) {
       .execute(admin);
     return id;
   };
-  const item = async (owner: string) => {
+  const item = async (owner: string, level = 'internal') => {
     const id = 'wi_' + randomUUID();
     await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
-      values (${id}, ${tenantId}, '驗收測試', '', ${ids[owner]}, 'open', ${ids[owner]}, 'internal')`.execute(admin);
+      values (${id}, ${tenantId}, '驗收測試', '', ${ids[owner]}, 'open', ${ids[owner]}, ${level})`.execute(admin);
     return id;
   };
   /** An open task of `agentId` that `asker` asked: where that Agent may dispatch for someone who is not its owner. */
-  const task = async (agentId: string, asker: string) => {
+  const task = async (agentId: string, asker: string, level: string) => {
     const id = 'tsk_' + randomUUID().slice(0, 12);
     await sql`insert into handoffs (id, tenant_id, origin_user_id, to_agent_id, hop, body)
       values (${'hnd_' + id.slice(4)}, ${tenantId}, ${ids[asker]}, ${agentId}, 1, ${JSON.stringify({
         task: { title: '派工測試', instructions: '派工測試', expected_output: '' }, context: { message_ids: [], source_ids: [] } })}::jsonb)`
       .execute(admin);
     await sql`insert into agent_tasks (id, tenant_id, handoff_id, agent_id, origin_user_id, status, runtime, data_level, request_id)
-      values (${id}, ${tenantId}, ${'hnd_' + id.slice(4)}, ${agentId}, ${ids[asker]}, 'running', 'bridge', 'internal',
+      values (${id}, ${tenantId}, ${'hnd_' + id.slice(4)}, ${agentId}, ${ids[asker]}, 'running', 'bridge', ${level},
         ${'req_' + id.slice(4)})`.execute(admin);
     return id;
   };
-  const card = async (asker: string, to: string, options: { byAgent?: string; parent?: string } = {}) => {
+  const card = async (asker: string, to: string, options: { byAgent?: string; parent?: string; level?: string } = {}) => {
     const id = 'dsp_' + randomUUID().slice(0, 12);
-    const workItem = await item(asker);
+    const level = options.level ?? 'internal';
+    const workItem = await item(asker, level);
     const [dispatcherKind, dispatcherId] = options.byAgent === undefined ? ['user', ids[asker]] : ['agent', options.byAgent];
     const [toKind, toId] = to.startsWith('agt_') ? ['agent', to] : ['user', ids[to]];
     const owned = options.byAgent === undefined || (await sql<{ owner_id: string }>`select owner_id from agents
       where tenant_id = ${tenantId} and id = ${options.byAgent}`.execute(admin)).rows[0]?.owner_id === ids[asker];
-    const parentTask = owned || options.byAgent === undefined ? null : await task(options.byAgent, asker);
+    const parentTask = owned || options.byAgent === undefined ? null : await task(options.byAgent, asker, level);
     await as(asker, (tx) => sql`insert into dispatch_cards (id, tenant_id, work_item_id, dispatcher_kind, dispatcher_id,
         assignee_kind, assignee_id, origin_user_id, parent_work_item_id, data_level, reason, expected_output, status, handler_ids, auto,
         parent_task_id)
       values (${id}, ${tenantId}, ${workItem}, ${dispatcherKind}, ${dispatcherId}, ${toKind}, ${toId}, ${ids[asker]},
-        ${options.parent ?? null}, 'internal', '請幫忙整理', '一份摘要', 'pending', ${sql`array[${toKind + ':' + toId}]`}, false,
+        ${options.parent ?? null}, ${level}, '請幫忙整理', '一份摘要', 'pending', ${sql`array[${toKind + ':' + toId}]`}, false,
         ${parentTask})`.execute(tx));
     return id;
   };
@@ -110,7 +114,20 @@ async function fixture(names: string[]) {
     await event(tx, id, 'reviewed', by);
     await sql`select br_dispatch_archive(${id})`.execute(tx);
   });
-  return { tenantId, ids, as, system, agent, item, card, row, set, event, user, submit, accept };
+  /** The empty rollup of `parent`, as an acceptance makes it; writing its note as `who`, and what is stored. */
+  const rollup = async (parent: string) => {
+    await sql`insert into dispatch_rollups (id, tenant_id, parent_work_item_id)
+      values (${'drl_' + randomUUID()}, ${tenantId}, ${parent})`.execute(admin);
+    return {
+      write: (who: string, by: Party | null, text: string | null) => as(who, (tx) => sql`update dispatch_rollups
+        set note = ${text}, note_by_kind = ${by?.kind ?? null}, note_by_id = ${by?.id ?? null}
+        where parent_work_item_id = ${parent}`.execute(tx)),
+      stored: async () => (await sql<{ note: string | null; note_by_kind: string | null; note_by_id: string | null; version: number }>`
+        select note, note_by_kind, note_by_id, version from dispatch_rollups
+        where tenant_id = ${tenantId} and parent_work_item_id = ${parent}`.execute(admin)).rows[0],
+    };
+  };
+  return { tenantId, ids, tier, as, system, agent, item, card, row, set, event, user, submit, accept, rollup };
 }
 
 const refused = (work: Promise<unknown>, code: string) => assert.rejects(work, { code });
@@ -480,6 +497,67 @@ void test("a parent work item's rollup: made empty on the first acceptance, read
     from dispatch_rollups where tenant_id = ${f.tenantId}`.execute(admin)).rows[0];
   assert.deepEqual([written.note, written.note_by_kind, written.version], ['Agent 的整理', 'agent', 4]);
   await refused(note('lead', f.user('lead'), 'x'.repeat(4001)), '23514');
+});
+
+void test('a person writes a rollup note only while inner or core, as the owner of the parent work or as a dispatcher under it', async () => {
+  const f = await fixture(['lead', 'owen', 'gwen', 'olga', 'gus', 'doer']);
+  // Each keeps reading the rollup in the lower tier: outer reads internal work, guest reads public work.
+  for (const [who, tier, level, role] of [['owen', 'outer', 'internal', 'owner'], ['gwen', 'guest', 'public', 'owner'],
+    ['olga', 'outer', 'internal', 'dispatcher'], ['gus', 'guest', 'public', 'dispatcher']] as const) {
+    const says = `${tier} ${role}`;
+    const parent = await f.item(role === 'owner' ? who : 'lead', level);
+    if (role === 'dispatcher') await f.card(who, 'doer', { parent, level });
+    const { write, stored } = await f.rollup(parent);
+    assert.equal(Number((await write(who, f.user(who), '進度')).numAffectedRows), 1, says + ': while inner');
+    const before = await stored();
+    assert.deepEqual(before, { note: '進度', note_by_kind: 'user', note_by_id: f.ids[who], version: 2 }, says);
+    await f.tier(who, tier);
+    await assert.rejects(write(who, f.user(who), '改寫'), { code: '42501' }, says + ': a new note');
+    await assert.rejects(write(who, f.user(who), null), { code: '42501' }, says + ': clearing it');
+    assert.deepEqual(await stored(), before, says + ': the note and its version are as they were');
+  }
+});
+
+void test('an Agent writes a rollup note only for an inner or core person: its asker or its owner', async () => {
+  const f = await fixture(['lead', 'owen', 'gwen', 'olga', 'gus', 'doer']);
+  for (const [who, tier, level, role] of [['owen', 'outer', 'internal', 'asker'], ['gwen', 'guest', 'public', 'asker'],
+    ['olga', 'outer', 'internal', 'owner'], ['gus', 'guest', 'public', 'owner']] as const) {
+    const says = `${tier} ${role}`;
+    const parent = await f.item('lead', level);
+    const byAgent = await f.agent(role === 'owner' ? who : 'lead');
+    await f.card(role === 'asker' ? who : 'lead', 'doer', { byAgent, parent, level });
+    const { write, stored } = await f.rollup(parent);
+    const by: Party = { kind: 'agent', id: byAgent };
+    assert.equal(Number((await write(who, by, '進度')).numAffectedRows), 1, says + ': while inner');
+    const before = await stored();
+    assert.deepEqual(before, { note: '進度', note_by_kind: 'agent', note_by_id: byAgent, version: 2 }, says);
+    await f.tier(who, tier);
+    await assert.rejects(write(who, by, '改寫'), { code: '42501' }, says + ': a new note');
+    await assert.rejects(write(who, by, null), { code: '42501' }, says + ': clearing it');
+    assert.deepEqual(await stored(), before, says + ': the note and its version are as they were');
+  }
+});
+
+void test('a person without a tier changes no rollup note', async () => {
+  const f = await fixture(['lead']);
+  const { write, stored } = await f.rollup(await f.item('lead', 'public'));
+  await write('lead', f.user('lead'), '進度');
+  const before = await stored();
+  await sql`delete from member_tiers where tenant_id = ${f.tenantId} and user_id = ${f.ids.lead}`.execute(admin);
+  // The policy shows them no rollup, so the statement finds no row.
+  assert.equal(Number((await write('lead', f.user('lead'), '改寫')).numAffectedRows), 0);
+  assert.deepEqual(await stored(), before);
+});
+
+void test('a write by the app role that leaves a rollup note without a named writer is refused, also when it clears the note', async () => {
+  const f = await fixture(['lead']);
+  const { write, stored } = await f.rollup(await f.item('lead'));
+  await write('lead', f.user('lead'), '進度');
+  const before = await stored();
+  await assert.rejects(write('lead', null, null), { code: '42501' }, 'clearing it');
+  await assert.rejects(write('lead', null, '改寫'), { code: '42501' }, 'a new note');
+  assert.deepEqual(await stored(), before);
+  assert.equal(Number((await write('lead', f.user('lead'), null)).numAffectedRows), 1, 'the writer named: cleared');
 });
 
 void test('another company reads no result or rollup and its job touches none of our cards', async () => {
