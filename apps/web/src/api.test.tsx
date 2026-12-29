@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { httpAgentsApi } from './agents-api.ts';
 import { httpDmApi } from './agent-thread/dm-api.ts';
 import type { AgentsApi } from './agents-api.ts';
-import { ApiFailure, apiFailure, onUnauthorized, request } from './api.ts';
+import { ApiFailure, apiFailure, getSession, onUnauthorized, request } from './api.ts';
 import { httpChannelFiles } from './channel-files.ts';
 import { httpDmChanges } from './dm-changes.ts';
 import { httpS5aApi } from './s5a-api.ts';
@@ -60,6 +60,14 @@ test('unregistering an older handler leaves the newer one in place', () => {
   expect(first).not.toHaveBeenCalled();
   expect(second).toHaveBeenCalledOnce();
   offSecond();
+});
+
+test('the web reads a session with any well-formed company id', async () => {
+  const user = { id: 'usr_alice', name: 'Alice' };
+  for (const id of ['tnt_belltech', 'tnt_Another-co_2']) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ user, session: { activeOrganizationId: id } }))));
+    expect(await getSession()).toEqual({ signedIn: true, user, tenantId: id });
+  }
 });
 
 test('pairing a Mac, or saving a skill, while Computer Use may run says why, not the general 400 text', async () => {

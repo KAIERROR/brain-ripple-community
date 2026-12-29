@@ -1,0 +1,14 @@
+# test: apps/web/src/company-name-app.test.tsx
+# expect-red: signed in, the app takes the name from GET /api/me
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index c56ccac0ad..0363bcde7e 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -223,7 +223,6 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   const workspaceNames = useMemo(() => ({
+     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
+     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
+-    company: agents.companyName,
+   }), [user, chat.memberMap, chat.channels, agents.companyName]);
+   const [membersApi_] = useState(() => membersApi);
+   const loadAdmin = useCallback(async () => adminOf(await membersApi_.members()), [membersApi_]);

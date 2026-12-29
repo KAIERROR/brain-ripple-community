@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: such a paste is listed again when its conversation was left before the answer; the one that was sent is not
+diff --git a/apps/web/src/composer/pasted-text.tsx b/apps/web/src/composer/pasted-text.tsx
+index 7556e2b2a..c45f009fa 100644
+--- a/apps/web/src/composer/pasted-text.tsx
++++ b/apps/web/src/composer/pasted-text.tsx
+@@ -77,7 +77,7 @@ export function useKeptPastes<Item extends Listed>(
+   return (went: readonly Item[]) => {
+     const here = box.current;
+     here.sending = false;
+-    here.files = here.files.filter(file => !went.includes(file));
++    if (went.length > 0) here.files = here.files.filter(file => file.status === 'rejected');
+     if (here.open) relistKept(here, key); else keepListed(here, key);
+   };
+ }
