@@ -106,6 +106,9 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   for (const [size, width, height] of [['wide', 1280, 844], ['narrow', 390, 1300]] as const) {
     await page.setViewportSize({ width, height });
     await expectFormattedReply(result);
+    // The box cuts off what is left of it, and a bullet or a number of two digits is drawn left of its item.
+    const itemLeft = await result.getByRole('listitem').first().evaluate(element => element.getBoundingClientRect().left);
+    expect(itemLeft - await result.evaluate(element => element.getBoundingClientRect().left)).toBeGreaterThanOrEqual(30);
     await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await result.evaluate(element => { element.scrollTop = element.scrollHeight; });
     // Half a pixel: the box scrolls to whole pixels only, while the height of what is in it has a fraction.
