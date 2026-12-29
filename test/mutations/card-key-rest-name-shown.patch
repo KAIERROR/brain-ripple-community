@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the rest of a private key is not shown as the name of a field, or in a field of another tool named like a warning of ours
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 635493fe0e..73a5ac279a 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -65,7 +65,7 @@ function maskedCells(cells: readonly [string, unknown][], mask: MaskText) {
+     const rest = keyBegan && !alwaysShown.includes(name) && texts.some(privateKeyRest);
+     keyBegan ||= texts.some(privateKeyOpen);
+     const shown = maskCell(name, value, mask);
+-    return JSON.stringify(rest && privateKeyRest(name) ? maskedText : shown.name) + ':' + (rest ? JSON.stringify(maskedText) : shown.json);
++    return JSON.stringify(shown.name) + ':' + (rest ? JSON.stringify(maskedText) : shown.json);
+   }).join(',') + '}';
+ }
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a step whose detail is null opens a card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..d0b510e23f 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -23,7 +23,7 @@ export function cellsOf(text: string): [string, unknown][] | null {
+   } catch {
+     return null;
+   }
+-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.entries(value) : null;
++  return typeof value === 'object' && !Array.isArray(value) ? Object.entries(value as object) : null;
+ }
+ 
+ /** Every text inside a value, the names too. */

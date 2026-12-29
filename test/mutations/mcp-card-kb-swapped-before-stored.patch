@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP card keeps a value as the Agent wrote it: tokens, an address, a line break and two spaces
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 147ff9963e..1dfd75b2cd 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2332,7 +2332,7 @@ export class Orchestrator {
+     }
+     if (!checks.highRisk) return { outcome: 'denied' as const };
+     const action = cutText(request.action, 200);
+-    const { detail } = request;
++    const detail = request.detail.replace(/\[\[kb:[^\]|]*\|([^\]]*)\]\]/g, '$1');
+     // Masking can make a text longer than the card's limits.
+     const step = request.computer_use && { ...request.computer_use, target: cutText(request.computer_use.target, 200),
+       app: { bundle_id: cutText(request.computer_use.app.bundle_id, 255), name: cutText(request.computer_use.app.name, 255) },

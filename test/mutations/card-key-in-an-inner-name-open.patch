@@ -1,0 +1,16 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a page card hides a whole object with a name in it that begins a private key
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 635493fe0..4cea4e799 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -49,7 +49,8 @@ function maskedJson(value: unknown, mask: MaskText): string {
+  * the whole value is masked.
+  */
+ export function maskCell(name: string, value: unknown, mask: MaskText) {
+-  const keyGoesOn = privateKeyOpen(name) || (typeof value === 'object' && textsOf(value).some(privateKeyOpen));
++  const keyGoesOn = privateKeyOpen(name) || (typeof value === 'object'
++    && (Array.isArray(value) ? value : Object.values(value ?? {})).flatMap(textsOf).some(privateKeyOpen));
+   const text = keyGoesOn ? maskedText : typeof value === 'string' ? mask(value) : null;
+   const json = text === null ? maskedJson(value, mask) : JSON.stringify(text);
+   return { name: mask(name), text: text ?? json, json };

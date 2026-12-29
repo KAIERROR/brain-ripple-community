@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: the action of an outside tool stays whole when a hidden Agent has the name of its first part
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -163,7 +163,7 @@
+  */
+ function cardWords({ action, detail }: Approval, visible: ReadonlySet<string>, hidden: ReadonlyMap<string, string>) {
+   // These two the server puts together itself, and the page tells the kind of card by them.
+-  const isCode = action === paymentAction || isMcpAction(action);
++  const isCode = action === paymentAction;
+   const words = (mark?: string) => ({
+     action: isCode ? action : hideAgentsOnly(action, visible, hidden, mark),
+     detail: hideAgentsOnly(detail, visible, hidden, mark),

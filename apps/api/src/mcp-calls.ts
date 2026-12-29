@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import { maskedText } from '@brain-ripple/audit';
 import type { BridgeEvent, McpCall } from '@brain-ripple/contracts/bridge';
 import { mcpAction } from '@brain-ripple/contracts/mcp-identity';
 import { dataLevelRank, type ActionLevel, type DataLevel } from '@brain-ripple/contracts/policy';
-import { cutText } from '@brain-ripple/contracts/text';
 import { sql } from 'kysely';
 import type { Audit } from './audit-port.ts';
+import { cellsOf, hiddenCount, hiddenLine, maskCell, textsOf, type FitsCard, type MaskText } from './card-text.ts';
 import { mcpGrantFor } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { mcpCardHolds } from './mcp-accepted.ts';
@@ -59,35 +60,67 @@ export async function auditAllowedByMark(tx: DbTransaction, session: DbSession, 
   });
 }
 
-const argsListed = 20;
-const argShown = 200;
+/** Everything that can begin a new line on a screen: one list for names, the target and the values. */
+const lineBreak = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 
-/**
- * A call's arguments as its card lists them: the tool, then each top-level name and its value, cut, at most 20.
- * Written by the server from the arguments alone; nothing the Bridge wrote about the call is ever part of it.
- */
-export function mcpArgsText(call: McpCall) {
-  let args: unknown = null;
-  try {
-    args = JSON.parse(call.args_json);
-  } catch {
-    // shown as no arguments; such a call has no target and is refused before any card (mcpCallLevel)
-  }
-  const entries = typeof args === 'object' && args !== null && !Array.isArray(args) ? Object.entries(args) : [];
-  const lines = entries.slice(0, argsListed).map(([name, value]) =>
-    cutText(name, 100) + '：' + cutText(typeof value === 'string' ? value : JSON.stringify(value), argShown));
-  if (entries.length > argsListed) lines.push('另有 ' + String(entries.length - argsListed) + ' 個參數沒有列出');
-  return ['工具：' + call.tool, '參數：', ...lines].join('\n');
+/** A text in quotes on one line. JSON leaves U+0085, U+2028 and U+2029 as they are, so these are written out too. */
+const quoted = (text: string) => JSON.stringify(text).replace(/[\u007f-\u009f\u2028\u2029]/g,
+  (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+/** An argument's name comes from the tool: any but a plain one is quoted, so it cannot pass for a line or a label of the card. */
+const shownName = (name: string) => /^[A-Za-z0-9_.-]{1,100}$/.test(name) ? name : quoted(name);
+/** The person named the server, in any language: quoted only when it is long or has a line break or a control character. */
+const shownServer = (name: string) =>
+  // eslint-disable-next-line no-control-regex -- exactly the control characters.
+  name.length <= 100 && !lineBreak.test(name) && !/[\x00-\x1f\x7f-\x9f]/.test(name) ? name : quoted(name);
+
+/** A call's arguments, each name and value masked on its own. */
+const maskedArgs = (call: McpCall, mask: MaskText) =>
+  (cellsOf(call.args_json) ?? []).map(([field, value]) => ({ field, value, ...maskCell(field, value, mask) }));
+
+/** The tool, then every argument with its whole value. Each line of a value with line breaks begins with a mark of its own. */
+function argLines(call: McpCall, args: ReturnType<typeof maskedArgs>) {
+  return ['工具：' + call.tool, '參數：' + String(args.length) + ' 個', ...args.map(({ name, text }) => {
+    const label = '・' + shownName(name) + (hiddenCount(text) > 0 ? '（有遮掉的字）' : '') + '：';
+    return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => '　│ ' + line)].join('\n') : label + text;
+  })];
 }
 
 /**
- * The text of an MCP call's card and chat message, by the server: the server's name the person gave it (and the start
- * of its key), what the call acts on, and its arguments. `call` and `target` as masked; a target masking hid is said so.
+ * A call's arguments as text for mcpMatchText, unmasked: the hash of it is kept, never the text. Written by the server
+ * from the arguments alone; nothing the Bridge wrote about the call is ever part of it.
  */
-export function mcpCardDetail(serverName: string, call: McpCall, target: readonly { field: string; value: string }[] | null) {
-  return ['服務：' + cutText(serverName, 100) + '（' + call.server_key.slice(0, 8) + '）',
-    '目標：' + (target ? target.map((each) => each.field + '＝' + cutText(each.value, argShown)).join('、') : '（已遮蔽）'),
-    mcpArgsText(call)].join('\n');
+export const mcpArgsText = (call: McpCall) => argLines(call, maskedArgs(call, (text) => text)).join('\n');
+
+/**
+ * The text of an MCP call's card and chat message, by the server: the server's name the person gave it (and the start
+ * of its key), what the call acts on, how many places are not shown, and every argument. Nothing is cut: a card with no
+ * room for it is not made (actionRequest). `call` with its arguments as sent; what is shown of them is masked here, and
+ * the target is read from the masked ones, by the fields the server found.
+ */
+export function mcpCardDetail(serverName: string, call: McpCall, target: readonly { field: string }[], mask: MaskText) {
+  const args = maskedArgs(call, mask);
+  const fields = [...new Set(target.map((each) => each.field))];
+  const acts = '目標：' + args.filter(({ field }) => fields.includes(field)).flatMap(({ value, field, text }) =>
+    (Array.isArray(value) && text !== maskedText ? value.map((item) => mask(String(item))) : [text]).map((shown) => field + '＝' + shown)).join('、');
+  const hidden = args.reduce((sum, { name, text }) => sum + hiddenCount(name) + hiddenCount(text), 0);
+  return ['服務：' + shownServer(serverName) + '（' + call.server_key.slice(0, 8) + '）',
+    acts.length > 200 || lineBreak.test(acts) ? '目標：參數 ' + fields.join('、') + '（全文在下面）' : acts,
+    ...(hidden > 0 ? [hiddenLine(hidden)] : []),
+    ...argLines(call, args)].join('\n');
+}
+
+/** An address, however it is written: a browser drops the control characters inside it before it reads it, and a tool any space before it. */
+// eslint-disable-next-line no-control-regex -- exactly those characters, and the space.
+const isAddress = (text: string) => /^(?:(?:https?|wss?|ftp):|[\\/]{2})/i.test(text.replace(/[\x00-\x20\x7f-\x9f]/g, '').trimStart());
+
+/**
+ * Why a call may not have a card, whatever its length, or undefined. A NUL cannot be stored, so it is refused as it is.
+ * A name or a value whose hidden part could change what the call does (maskForCard) is told as a card with no room.
+ */
+export function mcpNoCard(call: McpCall, fits: FitsCard) {
+  const texts = (cellsOf(call.args_json) ?? []).flatMap(([name, value]) => [name, ...textsOf(value)]);
+  if (texts.some((text) => text.includes('\0'))) return 'refused' as const;
+  return texts.every((text) => fits(text, isAddress(text))) ? undefined : 'too_long' as const;
 }
 
 /**
