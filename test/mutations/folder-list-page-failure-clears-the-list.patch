@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: the statuses cannot be had: the rows stay and say so, whichever answer comes first
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+index 90caa8215..899bd5ee3 100644
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -40,7 +40,7 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
+         tell({ folders: items });
+       }, (problem: unknown) => {
+         looked = 'failed';
+-        if (saved) showSaved(saved);
++        if (saved) tell({ problem });
+         else if (savedFailed) tell({ problem });
+       });
+     },

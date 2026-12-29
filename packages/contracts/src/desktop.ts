@@ -43,7 +43,8 @@ export const authorizedFolder = z.object({
   agents: folderAgents,
   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
   synced_cloud: z.boolean(),
-  status: z.enum(['ok', 'missing', 'no_permission']),
+  /** not_read: nobody looked yet. unreadable: there was no answer in time, or the look failed. */
+  status: z.enum(['ok', 'missing', 'no_permission', 'not_read', 'unreadable']),
   last_used: z.object({ agent_name: z.string().max(100), action: z.enum(['read', 'write']), at: timestamp }).nullable(),
   created_at: timestamp,
 });
@@ -378,6 +379,8 @@ export const workLimits = z.strictObject({
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
   folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+  /** The same folders at once, all with the status not_read: no folder is looked at. */
+  folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
   folder_pick: { input: folderPickInput, output: folderPick },
   folder_add: { input: folderAddInput, output: authorizedFolder },
   folder_update: { input: folderUpdate, output: authorizedFolder },

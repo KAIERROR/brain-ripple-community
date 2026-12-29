@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a message to an Agent takes five files; the sixth long paste is typed
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..e1b7999a98 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -604,7 +604,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   /** A message takes only so many files: the next paste is typed as before. */
+   function attachPaste(pasted: string) {
+-    if (filesNow.current.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
+     attachPastes([pasted]);
+     return true;
+   }

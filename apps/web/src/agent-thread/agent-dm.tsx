@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
-import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmRefusalMessages, slashCommands } from '@brain-ripple/contracts/dm';
+import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmMaxAttachments, dmRefusalMessages, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmThreadMessage } from '@brain-ripple/contracts/dm';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -15,6 +15,7 @@ import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, has
 import { CardMessage } from '../cards/plain-detail.tsx';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from '../composer/pasted-text.tsx';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { useFollowEnd } from '../follow-end.ts';
@@ -28,7 +29,7 @@ import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import {
-  actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, filledBox, firstGroup, hasContent,
+  actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, emptyBox, filledBox, firstGroup, hasContent,
   holdAll, joinGroup, lastRead, nothingRead, noteTexts, queueStep, queueWords, readBox, readPage, readQueue, readSent, recall, requestOf,
   settingsLine, startedSince, takeOut, withNote, writeBox, writeQueue,
 } from './dm-queue.ts';
@@ -54,7 +55,13 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   reason?: string | undefined;
   record?: Attachment | undefined;
+  /** The text, when this file was made from a paste. */
+  pasted?: string | undefined;
 }
+/** How much one message to an Agent holds. */
+const boxLimit = 8000;
+const isPaste = (file: PendingFile) => file.pasted !== undefined;
+const pastesOf = (files: readonly PendingFile[]) => files.flatMap(file => file.pasted ?? []);
 
 function message(problem: unknown, fallback: string) {
   return problem instanceof ApiFailure || problem instanceof Error ? problem.message || fallback : fallback;
@@ -84,6 +91,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const [limits, setLimits] = useState<DmLimits>();
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  /** The skills are being read for a 「/skill」 message that then goes out. */
+  const [reading, setReading] = useState(false);
   const [stopping, setStopping] = useState(false);
   const limit = useRateLimit();
   const [historyError, setHistoryError] = useState(false);
@@ -107,25 +116,37 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const box = useMemo(() => readBox(boxDraft), [boxDraft]);
   const { action, data, channel: channelId, fresh } = box;
   const pick = (change: Partial<Settings>) => { draftStore.set(boxKey, writeBox(choose(readBox(draftStore.get(boxKey)), change))); };
-  const occupied = () => hasContent(draftStore.get(draftKey), readBox(draftStore.get(boxKey)));
   const [files, setFiles] = useState<PendingFile[]>([]);
   const filesNow = useRef<PendingFile[]>([]);
-  const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {
-    const had = filesNow.current.length > 0;
-    filesNow.current = update(filesNow.current);
-    setFiles(filesNow.current);
-    const has = filesNow.current.length > 0;
-    if (had === has) return;
-    const kept = readBox(draftStore.get(boxKey));
-    draftStore.set(boxKey, writeBox({ ...kept, attached: has, notes: has ? kept.notes.filter(item => item !== 'files') : kept.notes }));
-  }, [boxKey]);
   const mounted = useRef(false);
+  /** Whether the box holds something of another message than the one that had the files `own`. */
+  function occupied(own: readonly PendingFile[] = []) {
+    const kept = readBox(draftStore.get(boxKey));
+    const onlyOwn = mounted.current && filesNow.current.length > 0 && filesNow.current.every(file => own.includes(file));
+    return hasContent(draftStore.get(draftKey), { ...kept, attached: kept.attached && !onlyOwn }) || draftStore.hasPastes(draftKey);
+  }
+  const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {
+    const had = filesNow.current;
+    filesNow.current = update(had);
+    setFiles(filesNow.current);
+    const has = filesNow.current;
+    // Attached again is what the note asks for; a long paste, which comes back on its own, is not that.
+    const again = has.some(file => !isPaste(file)) && had.every(isPaste);
+    if (had.length > 0 === has.length > 0 && !again) return;
+    const kept = readBox(draftStore.get(boxKey));
+    draftStore.set(boxKey, writeBox({ ...kept, attached: has.length > 0, notes: again ? kept.notes.filter(item => item !== 'files') : kept.notes }));
+  }, [boxKey]);
   useEffect(() => {
     mounted.current = true;
     // The attachments were in the screen that closed.
     const kept = readBox(draftStore.get(boxKey));
     if (kept.attached && filesNow.current.length === 0) draftStore.set(boxKey, writeBox({ ...kept, attached: false, notes: [...kept.notes, 'files'] }));
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      // A paste is kept with the text (useKeptPastes): only another attachment is missing when the conversation opens again.
+      const left = readBox(draftStore.get(boxKey));
+      if (left.attached && filesNow.current.every(isPaste)) draftStore.set(boxKey, writeBox({ ...left, attached: false }));
+    };
   }, [boxKey]);
   // An emptied box has nothing left to check.
   const filled = hasContent(text, { ...box, attached: files.length > 0 });
@@ -260,9 +281,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   /** Puts a message into the box, which has to be free (`occupied`). */
   function fill(back: { text: string; settings: Settings; files: PendingFile[]; notes: readonly Note[] }) {
     draftStore.set(draftKey, back.text);
-    const lost = back.files.length > 0 && !mounted.current;
+    const lost = !mounted.current && !back.files.every(isPaste);
     draftStore.set(boxKey, writeBox(filledBox(back.settings, lost ? [...back.notes, 'files'] : back.notes)));
     if (mounted.current) changeFiles(() => back.files);
+    else draftStore.keepPastes(draftKey, pastesOf(back.files));
   }
   function fillFrom(first: QueueItem, group: readonly QueueItem[] = [first]) {
     const joined = joinGroup(first, group);
@@ -438,31 +460,55 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (outcome.clear) draftStore.set(draftKey, '');
       return;
     }
-    let body: string;
-    let skill: Skill | null = null;
+    if (reading) return;
+    let going: Promise<void> | undefined;
     if (outcome.kind === 'skill') {
-      // Only the asker's own skills installed on this agent; the server checks again (400 otherwise).
-      const same = sameSession();
-      let installed: InstalledSkill[];
-      try {
-        installed = dm.skills ? await dm.skills(agent.id) : [];
-      } catch (problem) {
-        if (same()) setError(message(problem, '讀不到你的技能，這次沒有送出。'));
-        return;
-      }
-      if (!same()) return;
-      const picked = pickSkill(outcome.arg, installed);
-      if (!picked) {
-        setHint(installed.length > 0
-          ? `「${agent.name}」上沒有叫「${outcome.arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
-          : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
-        return;
-      }
-      body = picked.body;
-      skill = { id: picked.skill.id, name: picked.skill.name };
+      setReading(true);
+      const picked = await ownSkill(outcome.arg);
+      if (picked) going = deliver(typed, picked.body, picked.skill);
+      setReading(false);
     } else {
-      body = outcome.body;
+      going = deliver(typed, outcome.body, null);
     }
+    // The box was cleared of what goes out: the rest is still here.
+    answered(files.filter(file => !filesNow.current.some(item => item.key === file.key)));
+    await going;
+  }
+
+  /** Whether the text or the files are other than when this message was submitted. A long paste added since does not count: it stays listed. */
+  function changedSince() {
+    const now = filesNow.current.filter(item => !isPaste(item) || files.some(file => file.key === item.key));
+    return draftStore.get(draftKey) !== text || now.map(file => file.key).join() !== files.map(file => file.key).join();
+  }
+
+  /** The skill a 「/skill」 message names, with the rest of its text. Undefined when the message does not go out; the page says why. */
+  async function ownSkill(arg: string): Promise<{ body: string; skill: Skill } | undefined> {
+    // Only the asker's own skills installed on this agent; the server checks again (400 otherwise).
+    const same = sameSession();
+    let installed: InstalledSkill[];
+    try {
+      installed = dm.skills ? await dm.skills(agent.id) : [];
+    } catch (problem) {
+      if (same()) setError(message(problem, '讀不到你的技能，這次沒有送出。'));
+      return undefined;
+    }
+    if (!same()) return undefined;
+    const picked = pickSkill(arg, installed);
+    if (!picked) {
+      setHint(installed.length > 0
+        ? `「${agent.name}」上沒有叫「${arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
+        : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
+      return undefined;
+    }
+    if (changedSince()) {
+      setHint('讀技能時，訊息或附檔改過了，這次沒有送出。確認內容後請再送一次。');
+      return undefined;
+    }
+    return { body: picked.body, skill: { id: picked.skill.id, name: picked.skill.name } };
+  }
+
+  /** Queues or sends what was typed. The box is cleared before the first wait, or not at all when nothing goes out. */
+  async function deliver(typed: string, body: string, skill: Skill | null) {
     const outgoing: QueueItem = {
       action, data, channel: channelId, fresh, id: crypto.randomUUID(), typed, body, files: readyFiles, skill, waits: null,
       after: lastRead(readNow.current, shown), state: 'waiting', notes: [],
@@ -502,13 +548,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         }
       }, () => {
         const lost = attachmentLost(failure);
-        if (!occupied()) {
-          fill(lost ? { ...kept, files: [], notes: [...kept.notes, 'files'] } : kept);
-          return;
+        const free = !occupied(files);
+        if (free) {
+          fill(lost ? { ...kept, files: [], notes: files.every(isPaste) ? kept.notes : [...kept.notes, 'files'] } : kept);
+        } else {
+          const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes };
+          setQueue(items => [...items, lost ? dropFiles(held) : held]);
+          if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
         }
-        const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes };
-        setQueue(items => [...items, lost ? dropFiles(held) : held]);
-        if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
+        // The text of a paste is still here: it is listed and uploaded again.
+        if (lost) draftStore.keepPastes(draftKey, pastesOf(free ? files : files.filter(file => file.status === 'ready')));
       });
     } finally {
       setSending(false);
@@ -517,8 +566,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   function clearBox() {
     draftStore.set(draftKey, '');
-    changeFiles(() => []);
-    draftStore.set(boxKey, '');
+    // A paste that does not go with this message is nowhere else: it stays listed until sent, put back or removed.
+    changeFiles(items => items.filter(item => isPaste(item) && !files.some(file => file.key === item.key && file.status === 'ready')));
+    draftStore.set(boxKey, writeBox({ ...emptyBox, attached: mounted.current && filesNow.current.length > 0 }));
   }
 
   /** `human`: K-5 for the 停止 button (human-press.ts). `/stop` typed in the box has no click to confirm; it only
@@ -538,15 +588,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }
   }
 
-  function attach(chosen: FileList | null) {
-    for (const file of [...(chosen ?? [])]) {
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
+    for (const [at, file] of chosen.entries()) {
       const key = crypto.randomUUID();
       const problem = attachmentProblem(file);
+      const pasted = pastes[at];
       if (problem) {
-        changeFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem }]);
+        changeFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem, pasted }]);
         continue;
       }
-      changeFiles(items => [...items, { key, name: file.name, status: 'uploading' }]);
+      changeFiles(items => [...items, { key, name: file.name, status: 'uploading', pasted }]);
       dm.upload(agent.id, file).then(record => {
         changeFiles(items => items.map(item => item.key !== key ? item : record.status === 'ready'
           ? { ...item, status: 'ready', record }
@@ -556,6 +607,17 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       });
     }
   }
+
+  /** A message takes only so many files: the next paste is typed as before. */
+  function attachPaste(pasted: string) {
+    if (filesNow.current.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
+    attachPastes([pasted]);
+    return true;
+  }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, filesNow.current), pastes); }
+  // Only while the skills are read is a listed paste about to go out: a message on its way has taken its pastes along.
+  const answered = useKeptPastes(draftKey, files, reading, attachPastes);
 
   const dataWord = data && (lostData ? queueWords.unavailableOption(dataWords[data]) : dataWords[data]);
   const limitWords = lostAction && action ? { ...actionWords, [action]: queueWords.unavailableOption(actionWords[action]) } : actionWords;
@@ -630,14 +692,21 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
                   {file.record && <small>{dataWords[file.record.data_level]}</small>}
                   <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
                   {file.reason && <small className="reason">{file.reason}</small>}
+                  {file.pasted !== undefined && (
+                    <BackToText name={file.name} pasted={file.pasted} typed={text} limit={boxLimit} onBack={back => {
+                      changeFiles(items => items.filter(entry => entry.key !== file.key));
+                      draftStore.set(draftKey, back);
+                    }} />
+                  )}
                   <button type="button" aria-label={'移除 ' + file.name} onClick={() => { changeFiles(items => items.filter(entry => entry.key !== file.key)); }}>×</button>
                 </li>
               ))}
             </ul>
           )}
           {boxNotes.map(line => <p key={line} className="muted" role="status">{line}</p>)}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
-            candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
+          <PastedNote files={files}>{text.trim() === '' && '寫一句要 Agent 做什麼，就能送出。'}</PastedNote>
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={boxLimit} refuseKeys
+            onLongPaste={attachPaste} candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
               {slashCommands.filter(command => command.name.startsWith(text.trim().slice(1).toLowerCase())).map(command => (
@@ -675,7 +744,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </label>
             </ComposerMenu>
             <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+              onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
             <LevelsMenu data={data && dataWord} action={action && limitWords[action]} automatic={
               <p className="muted dm-auto">
                 自動判斷：資料等級最高到「{dataWords[autoData]}」 · {actionPromise(onlyAsk ? 'ask' : action || effective.action_level)}

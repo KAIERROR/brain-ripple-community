@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { category, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const sidebar = (page: Page) => page.getByRole('navigation', { name: '工作區' });
@@ -72,6 +73,35 @@ test('私訊：自己的訊息可以編輯、刪除（要確認）；對方的�
   await expect(page.getByRole('list', { name: '要送出的附檔' })).toContainText('27 B');
   await page.getByRole('button', { name: '送出' }).click();
   await expect(messages(page).getByRole('link', { name: '📎 筆記.txt' })).toBeVisible();
+});
+
+test('a long paste between people is listed as a file; put back into the box it goes out as text, without a file', async ({ page }) => {
+  await openBobDm(page);
+  const box = page.getByRole('textbox', { name: '訊息' });
+  const files = page.getByRole('list', { name: '要送出的附檔' });
+  const long = '這是假資料。'.repeat(700);
+  await box.click();
+  await box.evaluate((element, given) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', given);
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, long);
+  await expect(files).toContainText('貼上的文字.txt');
+  await expect(files).not.toContainText('上傳中');
+  await expect(box).toHaveText('');
+  const putBack = files.getByRole('button', { name: '變回文字：貼上的文字.txt' });
+  const remove = files.getByRole('button', { name: '移除 貼上的文字.txt' });
+  const note = page.getByRole('status').filter({ hasText: '貼上的長文變成附檔了。' });
+  await picture(page, 'long-paste-people-wide', [putBack, remove, note]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await picture(page, 'long-paste-people-narrow', [putBack, remove, note]);
+  await putBack.click();
+  await expect(files).toHaveCount(0);
+  await expect(box).toHaveText(long);
+  await page.getByRole('button', { name: '送出' }).click();
+  const sent = messages(page).locator('li.message', { hasText: long });
+  await expect(sent).toBeVisible();
+  await expect(sent.getByRole('link', { name: '貼上的文字' })).toHaveCount(0);
 });
 
 test('同意卡開著時編輯、刪除私訊：卡上馬上換成新內容，刪除的原文不留在畫面上', async ({ page }) => {

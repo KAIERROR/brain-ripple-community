@@ -1,0 +1,15 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: says which part of the settings it was, and has no path and no value
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+index d46a0318f..1e762b78b 100644
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -69,7 +69,7 @@ async function partsIn(launch: Launch, folders: readonly Located[], now: readonl
+   const passedOn = started && !started.writable ? started.args : [];
+   const programs = started && !started.writable ? started.programs : [];
+   const settings: Setting[] = [
+-    ...args.map((text, index) => ({ kind: 'argument' as const, name: String(index + 1), text })),
++    ...args.map((text, index) => ({ kind: 'argument' as const, name: text, text })),
+     ...passedOn.map(text => ({ kind: 'interpreter' as const, name: '', text })),
+     ...Object.entries(launch.env).filter(([variable]) => variable !== 'PATH').map(([variable, text]) => ({ kind: 'variable' as const, name: variable, text })),
+   ];

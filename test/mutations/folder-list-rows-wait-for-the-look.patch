@@ -1,0 +1,19 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: has a time limit of its own, and meanwhile the rows are there and one can be taken back
+# expect-red: looks at none of them, and still says which one goes to a cloud
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..82a740c71 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -288,10 +288,7 @@ export function folderStore(options: FolderStoreOptions) {
+       return load().map(folder => row(folder, statuses.get(folder.id)));
+     },
+     /** The same rows without a status: it answers also while a folder does not. */
+-    saved: () => atOnce(() => {
+-      const row = shown();
+-      return load().map(folder => row(folder));
+-    }),
++    async saved() { return this.list(); },
+     /** Raw entries for the gate (no stat calls). */
+     load: () => atOnce(load),
+     async add(input: DesktopInput<'folder_add'>) {

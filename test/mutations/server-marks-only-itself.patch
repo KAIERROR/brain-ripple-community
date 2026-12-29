@@ -1,0 +1,15 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: is also for a big folder that has the given one in it, and still says which one after two starts
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+index d46a0318f..f442d2aca 100644
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -85,7 +85,7 @@ async function partsIn(launch: Launch, folders: readonly Located[], now: readonl
+     };
+     const loads = await orNull(projectCheck([located], [...sharedFolders, user.dir, user.tmp], disk));
+     const leadsIn = async (used: Used, mayBeData: boolean) =>
+-      (await orNull(walk(used.path, inAny([folder]), disk)))?.end === 'stopped' || Boolean(loads && await orNull(loads(used, mayBeData)));
++      (await orNull(walk(used.path, inAny([folder]), disk)))?.end === 'stopped';
+ 
+     for (const [index, used] of programs.entries()) {
+       if (await leadsIn(used, false)) add({ kind: index === 0 ? 'program' : 'interpreter', name: '' }, used);

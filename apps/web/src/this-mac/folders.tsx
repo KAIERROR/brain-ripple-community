@@ -1,12 +1,11 @@
 import { folderRefusalText, folderTrashReason } from '@brain-ripple/contracts/desktop';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { useLoad } from '../hooks/use-resource.ts';
 import type { DesktopApi, DomClick } from './desktop-api.ts';
 import { clickOf, DesktopFailure } from './desktop-api.ts';
+import { folderReader, type Folder, type FolderList } from './folder-list.ts';
 
-type Folder = DesktopOutput<'folders_list'>['items'][number];
 type Picked = NonNullable<DesktopOutput<'folder_pick'>['picked']>;
 type LogEntry = DesktopOutput<'folder_log'>['items'][number];
 type Level = Folder['max_data_level'];
@@ -17,7 +16,8 @@ const agentWords: Record<Folder['agents'], string> = { staff: '只給幕僚', st
 const actionWords: Record<LogEntry['action'], string> = { read: '讀取', create: '新增', overwrite: '覆寫（已留舊版）', delete: '刪除', blocked: '擋下' };
 const movedToTrash = (entry: LogEntry) => entry.action === 'delete' && entry.reason === folderTrashReason;
 const actionText = (entry: LogEntry) => movedToTrash(entry) ? '刪除（已移到垃圾桶）' : actionWords[entry.action];
-const statusWords: Record<Folder['status'], string> = { ok: '', missing: '資料夾不見了', no_permission: 'macOS 不給讀取' };
+const statusWords: Record<Folder['status'], string> = { ok: '', missing: '資料夾不見了', no_permission: 'macOS 不給讀取', not_read: '還沒讀到狀態', unreadable: '讀不到狀態' };
+export const noStatusText = '現在讀不到資料夾的狀態，不知道還有沒有工作在用。清單上的資料夾照樣可以撤銷。';
 const time = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';
 
@@ -28,29 +28,34 @@ export function revokedText({ stopped_task_ids: { length: stopped }, not_noted }
 }
 
 export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
-  const [folders, setFolders] = useState<Folder[]>();
+  const [list, setList] = useState<FolderList>({});
+  const [reader] = useState(() => folderReader(desktop, setList));
   const [picked, setPicked] = useState<Picked>();
   const [log, setLog] = useState<{ folder: Folder | undefined; items: LogEntry[] }>();
   const [confirm, setConfirm] = useState<{ id?: string; all?: boolean; name: string }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  useLoad('folders_list', () => desktop.call('folders_list', {}), result => { setFolders(result.items); },
-    problem => { setError(said(problem)); });
+  const { folders } = list;
+  const refused = error || (list.problem === undefined ? '' : said(list.problem));
+
+  useEffect(() => {
+    reader.read();
+    return () => { reader.stop(); };
+  }, [reader]);
 
   async function run(work: () => Promise<void>) {
     setError('');
     setNotice('');
     try { await work(); } catch (problem) { setError(said(problem)); }
   }
-  const reload = async () => { setFolders((await desktop.call('folders_list', {})).items); };
 
   async function revoke(target: { id?: string; all?: boolean; name: string }, confirmed: boolean) {
     try {
       const result = await desktop.call('folder_revoke', { ...(target.id && { id: target.id }), all: Boolean(target.all), confirm: confirmed });
       setConfirm(undefined);
       setNotice(revokedText(result));
-      await reload();
+      reader.read();
     } catch (problem) {
       if (problem instanceof DesktopFailure && problem.code === 'in_use') setConfirm(target);
       else throw problem;
@@ -61,32 +66,16 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
     <section aria-label="授權資料夾" className="this-mac-section">
       <h3>授權資料夾</h3>
       <p className="muted">你的幕僚和個人 Agent 在私訊裡可以用這些資料夾；公司 Agent 和別人的工作一律拿不到。</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      {refused && <p className="error" role="alert">{refused}</p>}
+      {list.noStatus && <p className="error" role="alert">{noStatusText}</p>}
       {notice && <p className="muted" role="status">{notice}</p>}
       {folders?.length === 0 && (
         <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。</p>
       )}
       {folders && folders.length > 0 && (
-        <ul className="card-list" aria-label="已授權的資料夾">
-          {folders.map(folder => (
-            <li key={folder.id}>
-              <div>
-                <strong>{folder.name}</strong>
-                <small>{folder.path}</small>
-                <small>
-                  {accessWords[folder.access]} · 資料等級「{levelWords[folder.max_data_level]}」 · {agentWords[folder.agents]}
-                  {folder.last_used && ` · ${folder.last_used.agent_name}${folder.last_used.action === 'write' ? '寫入' : '讀取'}於 ${time.format(new Date(folder.last_used.at))}`}
-                </small>
-                {folder.synced_cloud && <small className="warning">這個資料夾會同步到雲端，Agent 寫的檔案也會上傳。</small>}
-                {folder.status !== 'ok' && <small className="error">{statusWords[folder.status]}</small>}
-              </div>
-              <div className="row-actions">
-                <button type="button" onClick={() => { void run(async () => { setLog({ folder, items: (await desktop.call('folder_log', { folder_id: folder.id, limit: 100 })).items }); }); }}>讀寫紀錄</button>
-                <button type="button" className="danger" onClick={() => { void run(() => revoke({ id: folder.id, name: folder.name }, false)); }}>撤銷</button>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <FolderRows folders={folders}
+          onLog={folder => { void run(async () => { setLog({ folder, items: (await desktop.call('folder_log', { folder_id: folder.id, limit: 100 })).items }); }); }}
+          onRevoke={folder => { void run(() => revoke({ id: folder.id, name: folder.name }, false)); }} />
       )}
       {confirm && (
         <div className="notice" role="alertdialog" aria-label="撤銷確認">
@@ -113,12 +102,37 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
             await desktop.call('folder_add', { path: picked.path, ...input, click });
             setPicked(undefined);
             setNotice('已授權。');
-            await reload();
+            reader.read();
           });
         }} />
       )}
       {log && <FolderLog folder={log.folder} items={log.items} onClose={() => { setLog(undefined); }} />}
     </section>
+  );
+}
+
+export function FolderRows({ folders, onLog, onRevoke }: { folders: readonly Folder[]; onLog: (folder: Folder) => void; onRevoke: (folder: Folder) => void }) {
+  return (
+    <ul className="card-list" aria-label="已授權的資料夾">
+      {folders.map(folder => (
+        <li key={folder.id}>
+          <div>
+            <strong>{folder.name}</strong>
+            <small>{folder.path}</small>
+            <small>
+              {accessWords[folder.access]} · 資料等級「{levelWords[folder.max_data_level]}」 · {agentWords[folder.agents]}
+              {folder.last_used && ` · ${folder.last_used.agent_name}${folder.last_used.action === 'write' ? '寫入' : '讀取'}於 ${time.format(new Date(folder.last_used.at))}`}
+            </small>
+            {folder.synced_cloud && <small className="warning">這個資料夾會同步到雲端，Agent 寫的檔案也會上傳。</small>}
+            {folder.status !== 'ok' && <small className={folder.status === 'not_read' ? 'muted' : 'error'}>{statusWords[folder.status]}</small>}
+          </div>
+          <div className="row-actions">
+            <button type="button" onClick={() => { onLog(folder); }}>讀寫紀錄</button>
+            <button type="button" className="danger" onClick={() => { onRevoke(folder); }}>撤銷</button>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

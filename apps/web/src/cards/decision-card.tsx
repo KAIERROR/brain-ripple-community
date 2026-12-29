@@ -12,7 +12,8 @@ import type { DecisionCard } from '@brain-ripple/contracts/a2a';
 import { pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import type { ButtonClick } from '../notch.tsx';
 import {
-  answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords, isHeldQuestion, timeLeft, when,
+  answeredLabel, canAnswerDecisionCard, decisionCardName, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords,
+  isHeldQuestion, timeLeft, when,
 } from './card-rules.ts';
 import { WarnIcon } from './approval-card.tsx';
 import { PlainWords, UnseenNote } from './plain-detail.tsx';
@@ -48,7 +49,7 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
   const [text, setText] = useState(card.speech_draft ?? '');
   const state = decisionCardState(card, now);
   useProofNeededCheck(canAnswerDecisionCard(card, me, now));
-  const label = '決定卡：' + card.question;
+  const label = decisionCardName(card);
   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
 
   const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {

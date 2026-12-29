@@ -1,0 +1,13 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: while nobody can say whether a person may use a company Agent, a decision card says @Agent for it
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -203,6 +203,7 @@ export async function maskAgentCards<T extends { agent_id: string }>(tx: DbTrans
+   });
+   const all = [...new Set(read.flatMap(({ ids }) => [...ids]))];
+   const visible = await access.visibleIds(tx, session, all);
++  for (const id of all) await access.confirmedLevelOf(tx, session, id).catch(() => { visible.add(id); });
+   const hidden = await access.hiddenAgents(tx, all, visible);
+   return read.map(({ card, ids }) => {
+     const own = only(hidden, ids);

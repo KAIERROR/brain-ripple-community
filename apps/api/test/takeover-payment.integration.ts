@@ -294,7 +294,7 @@ void test('verify refuses a card not approved yet, and an expired one', async ()
   const beat = await bridge('/heartbeat', { accounts: company, running_task_ids: [task] });
   assert.equal(beat.status, 200);
   assert.deepEqual(((await beat.json()) as { approvals: { task_id: string }[] }).approvals.filter((item) => item.task_id === task),
-    [{ task_id: task, decision: 'reject', approval_id: card }]);
+    [{ task_id: task, decision: 'reject', approval_id: card, delivery_refused: true }]);
   assert.deepEqual((await verify(page(card, 'submit'))).body, { ok: false, reason: 'used' });
 });
 
@@ -405,6 +405,23 @@ void test('only the asker answers 「請你接手」; the card carries the site 
   const rows = await withSession(db, { tenantId: otherTenant, userId: dave }, async (tx) => [
     (await sql`select 1 from takeovers`.execute(tx)).rows.length, (await sql`select 1 from payment_bindings`.execute(tx)).rows.length]);
   assert.deepEqual(rows, [0, 0]);
+});
+
+void test('a takeover card a Bridge asked for says @Agent for an Agent its reader may not see, in the list and once answered', async () => {
+  const hidden = agentDetail.parse(await call('/agents', {
+    kind: 'personal', name: '結帳小幫手', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '卡蘿自己的', skills: [], examples: [] },
+  }, 201, 'carol')).id;
+  const note = (id: string, name: string) => '請先登入，' + id + ' 在等；' + name + '說好了再按';
+  const task = await runningTask();
+  const [result] = await events(task, [{ type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: note(hidden, '結帳小幫手') }]);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  assert.ok(result.takeover_id);
+  const listed = takeoverList.parse(await (await app.request('/api/takeovers', { headers: { cookie: 'alice' } })).json()).items
+    .find((item) => item.id === result.takeover_id);
+  assert.deepEqual(listed && { note: listed.note, agent_name: listed.agent_name }, { note: note('@Agent', '@Agent'), agent_name: '採購助理' });
+  const answered = takeoverCard.parse(await call('/takeovers/' + result.takeover_id, { result: 'done' }, 200));
+  assert.equal(answered.note, note('@Agent', '@Agent'));
 });
 
 void test('an unanswered takeover expires after 15 minutes; the task waits for its owner, who starts it again', async () => {

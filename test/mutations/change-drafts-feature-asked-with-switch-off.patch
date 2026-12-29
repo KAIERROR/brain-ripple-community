@@ -1,12 +1,13 @@
 # test: apps/api/test/change-drafts.integration.ts
 # expect-red: the server asks a Bridge whether it has the tools only with the switch on
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 4ce4ced7b..71927ea68 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -799,7 +799,7 @@
-       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
+@@ -840,7 +840,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
        return {
          device_capability_protocol: 1,
+         step_state_protocol: 1,
 -        ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
 +        change_draft_protocol: 1,
          cancel_task_ids: cancel,

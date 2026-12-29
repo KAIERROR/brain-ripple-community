@@ -1,13 +1,14 @@
 # test: apps/bridge/test/tables-mcp.test.ts
 # expect-red: writing needs A2 at the level the task has now, and asks for no card
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 1c0641e04..7d9e7d0a9 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -331,7 +331,7 @@
+@@ -392,7 +392,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
      if (tableReadTools.includes(name)) return { allow: true, reason: '' };
-     if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+     if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
      return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
--      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+-      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level, code: 'not_allowed' };
 +      ? { allow: true, reason: '' } : { allow: true, reason: '' };
    }
    // Preparing is no step of its own: nothing happens until the asker presses the card, so it needs no action level.

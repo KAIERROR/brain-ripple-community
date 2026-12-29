@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a refused step gives up on a Codex whose end is never told, and says so once
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..d4f9dbac98 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -236,7 +236,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+       child.once('error', error => { state.closed = true; resolve({ code: null, error }); });
+       child.once('close', code => { state.closed = true; resolve({ code }); });
+     });
+-    const ended = Promise.race([done, gaveUp]);
++    const ended = Promise.race([done]);
+     child.stdin.end(prompt);
+     let fatal = '';
+     let failedWith = '';

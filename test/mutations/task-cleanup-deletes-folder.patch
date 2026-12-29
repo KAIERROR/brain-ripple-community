@@ -1,0 +1,15 @@
+# test: apps/bridge/test/task-cleanup.test.ts
+# expect-red: a folder and the files in it are not deleted with the attachments
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 0f3e7e0..f88aff5 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -421,7 +421,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         let left = 0;
+         const kept = () => { left += 1; };
+         if (!paths) await rm(cwd, { recursive: true, force: true }).catch(kept);
+-        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true }).catch(kept);
++        else for (const file of files.values()) await rm(join(cwd, file.name), { recursive: true, force: true }).catch(kept);
+         if (left > 0) console.warn('[bridge] ' + task.task_id + ': files or folders not deleted: ' + String(left));
+       }
+     }
