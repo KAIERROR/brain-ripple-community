@@ -117,3 +117,4 @@ REVOKE ALL ON FUNCTION br_mcp_remote(text, text), br_make_mcp_grant(text), br_us
 GRANT EXECUTE ON FUNCTION br_mcp_remote(text, text), br_make_mcp_grant(text), br_use_mcp_grant(text, text, text, text, text) TO brain_ripple_app;
 -- The list of cards asks whether a task is in a conversation. Plain SQL, so the row rules of the caller still hold.
 GRANT EXECUTE ON FUNCTION br_task_conversation(text) TO brain_ripple_app;
+
