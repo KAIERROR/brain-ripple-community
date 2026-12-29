@@ -1,0 +1,8 @@
+test/mutations/agent-chat-follows-other-agents.patch
+test/mutations/change-drafts-web-cancel-drawn-first.patch
+test/mutations/chat-emergency-stop-told-as-computer.patch
+test/mutations/home-stop-beside-title.patch
+test/mutations/lined-text-rows-not-further-in.patch
+test/mutations/memory-list-stretches-page.patch
+test/mutations/sign-approvals-takeover-reason-not-shown.patch
+test/mutations/takeover-button-only-on-hover.patch
