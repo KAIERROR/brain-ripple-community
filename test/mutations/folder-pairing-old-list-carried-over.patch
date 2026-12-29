@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: is replaced as a whole by the next folder that is allowed
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..d8a86d5f5 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -315,7 +315,7 @@ export function folderStore(options: FolderStoreOptions) {
-       };
-       if (!oldListNoted()) throw new FolderFailure('not_noted');
-       if (numbers) giveToWrite(folder, numbers, markServers);
--      save([...folders, folder]);
-+      save([...await readFile(file, 'utf8').then(text => (JSON.parse(text) as { folders: Stored[] }).folders, () => []), folder]);
-       return shown()(folder);
-     },
-     async update(input: DesktopInput<'folder_update'>) {
+@@ -356,7 +356,7 @@
+           max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
+         };
+         // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+-        return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
++        return { saved: [...(JSON.parse(readSmall(file) ?? '{"folders":[]}') as { folders: Stored[] }).folders, added], ids: [id], narrower: true, folder: added };
+       }, ({ folder: added }) => {
+         if (!oldListNoted()) throw new FolderFailure('not_noted');
+         if (numbers) giveToWrite(added, numbers, markServers);

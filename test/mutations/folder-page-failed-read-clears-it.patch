@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a read that fails keeps what the page says about the task
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -60,7 +60,7 @@
+     look() {
+       if (reading !== 0) return;
+       const mine = ++round;
+-      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine === round) show({ folders: items }, stopping); }, () => undefined);
++      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine === round) show({ folders: items }, stopping); }, () => { show({}, []); });
+     },
+     stop() { round += 1; },
+   };

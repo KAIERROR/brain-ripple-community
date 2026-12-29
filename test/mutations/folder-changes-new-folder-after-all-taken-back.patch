@@ -1,14 +1,13 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: taking all folders back wins, also over a folder that is new
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..3ddacaf9b 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -306,7 +306,6 @@ export function folderStore(options: FolderStoreOptions) {
-       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
+@@ -348,7 +348,6 @@
        const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
        const markServers = numbers ? await options.marks?.beforeGiving({ path: checked.real, numbers }) : undefined;
--      if (!stillAsked()) throw new FolderFailure('refused');
-       const folders = load();
-       if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
-       const folder: Stored = {
+       const { folder } = await change(() => {
+-        if (!stillAsked()) throw new FolderFailure('refused');
+         const folders = load();
+         if (folders.some(each => each.path === checked.real)) throw new FolderFailure('refused', 'already_added');
+         const added: Stored = {

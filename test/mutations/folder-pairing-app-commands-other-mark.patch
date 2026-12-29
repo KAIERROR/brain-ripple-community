@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: a whole Bridge keeps the folders for the same token and has none with another one
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index 1dd6a2aab..f4e589126 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -163,7 +163,7 @@ noteOldFolders(pairing);
- const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
- const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
+@@ -171,7 +171,7 @@
  let localKeyNow: string | null | undefined;
--const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, undefined, marks);
-+const runFolder = folderRunner(() => localKeyNow, pairingMark('other'), {}, {}, undefined, marks);
- const commands = memberGate((command, input) => !isExtensionCommand(command) ? runFolder(command, input)
+ // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
+ const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
+-const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse, marks);
++const runFolder = folderRunner(() => localKeyNow, pairingMark('other'), {}, {}, folderUse, marks);
+ const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
    : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
  const order = new Map(Object.entries(config).map(([id, entries]) =>

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: its programs are looked for, although it ends as soon as its input does
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1064,7 +1064,7 @@
+           }, abortController, () => { approval.rejected = true; });
+           queue?.close();
+           // Always one for a run with folders: the SDK ends the input of a plain text by itself, maybe before `look`.
+-          queue = input.tools.onInstruction || local?.use ? new PromptQueue() : undefined;
++          queue = input.tools.onInstruction ? new PromptQueue() : undefined;
+           queue?.push(first);
+           for (const body of instructions) queue?.push(instructionPrompt(body));
+           const prompt = queue ?? first;

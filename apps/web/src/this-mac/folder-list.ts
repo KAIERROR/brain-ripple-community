@@ -3,6 +3,7 @@
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 
 import type { DesktopApi } from './desktop-api.ts';
+import type { Stopping } from './folder-words.ts';
 
 export type Folder = DesktopOutput<'folders_list'>['items'][number];
 export interface FolderList {
@@ -14,13 +15,22 @@ export interface FolderList {
   problem?: unknown;
 }
 
-/** `show` gets the newest list. read() starts again: an answer that was asked for before it is not shown any more. */
-export function folderReader(desktop: DesktopApi, show: (list: FolderList) => void) {
+/** `show` gets the newest list, and with an answer of folders_list also the folders that a task may still be using.
+ *  read() starts again: an answer that was asked for before it is not shown any more. */
+export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopping?: Stopping[]) => void) {
   let round = 0;
+  /** The round of a read() that folders_list has not answered. */
+  let reading = 0;
   return {
-    read() {
+    /** `then` gets those folders too, or undefined when they cannot be had. */
+    read(then?: (stopping: Stopping[] | undefined) => void) {
       const mine = ++round;
-      const tell = (list: FolderList) => { if (mine === round) show(list); };
+      reading = mine;
+      const listed = (stopping?: Stopping[]) => {
+        if (reading === mine) reading = 0;
+        then?.(stopping);
+      };
+      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine === round) show(list, stopping); };
       let saved: Folder[] | undefined;
       let savedFailed = false;
       let looked: 'waiting' | 'here' | 'failed' = 'waiting';
@@ -35,14 +45,22 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
         savedFailed = true;
         if (looked === 'failed') tell({ problem });
       });
-      desktop.call('folders_list', {}).then(({ items }) => {
+      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => {
         looked = 'here';
-        tell({ folders: items });
+        tell({ folders: items }, stopping);
+        listed(stopping);
       }, (problem: unknown) => {
         looked = 'failed';
         if (saved) showSaved(saved);
         else if (savedFailed) tell({ problem });
+        listed();
       });
+    },
+    /** Only asks again what is known of the folders: one that fails, or that a read() is ahead of, changes nothing. */
+    look() {
+      if (reading !== 0) return;
+      const mine = ++round;
+      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine === round) show({ folders: items }, stopping); }, () => undefined);
     },
     stop() { round += 1; },
   };

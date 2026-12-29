@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: the line of an earlier start is gone before it is even asked
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -48,7 +48,7 @@
+   }
+   void (async () => {
+     try {
+-      await write('還沒讀完');
++      if (!await readFile(file, 'utf8').catch(() => '')) await write('還沒讀完');
+     } catch {
+       // An old line must not look like the one of this start.
+       await rm(file, { force: true });

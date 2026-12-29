@@ -335,6 +335,27 @@ describe('mock Bridge against the contract', () => {
     expect(memberLeftKey(problem)).toBe(key);
   });
 
+  it('told only while it stops that the person left: what the tasks left behind is told again, before the data is handed over', async () => {
+    const order: string[] = [];
+    let end = () => { /* replaced at once */ };
+    fake.claimAnswer.rest = new Promise<void>(resolve => { end = resolve; });
+    fake.faultBody = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: 'lk_' + 'a'.repeat(32) };
+    fake.fault = path => (path === '/api/bridge/claim' ? 401 : undefined);
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      beforeEnd: async (left) => { await sleep(1); order.push(left ? 'told, the person left' : 'told'); },
+      onNotMember: async () => { order.push('handed over'); await sleep(1); },
+    });
+    const ended = bridge.done.then(() => null, (error: unknown) => error);
+    await fake.waitFor(() => fake.claimAnswer.begun);
+    await afterHeartbeats(2); // by now the Bridge has the beginning of the answer too
+    const stopping = bridge.stop();
+    end();
+    await stopping;
+    await ended;
+    expect(order).toEqual(['told', 'told, the person left', 'handed over']);
+  });
+
   it('told to stop while a claim gets no answer: it does not wait for one', async () => {
     fake.fault = path => (path === '/api/bridge/claim' ? 'silent' : undefined);
     start();
@@ -395,6 +416,20 @@ describe('mock Bridge against the contract', () => {
       expect(forgotten).toEqual(key ? [{ key, running: 0 }] : []);
     });
   }
+  it('BRIDGE_NOT_MEMBER: the local data is handed over only after what the tasks left behind was told to end', async () => {
+    const order: string[] = [];
+    bridge = startBridge({
+      apiUrl: fake.url, token: fake.token, accounts, heartbeatMs: 100, log: line => logs.push(line),
+      // Longer than the Bridge takes to end when it does not wait for this.
+      beforeEnd: async (left) => { await sleep(500); order.push(left ? 'told, the person left' : 'told'); },
+      onNotMember: async () => { order.push('handed over'); await sleep(1); },
+    });
+    await isOnline();
+    fake.faultBody = notMember;
+    fake.fault = () => 401;
+    await expect(bridge.done).rejects.toThrow(/401/);
+    expect(order).toEqual(['told, the person left', 'handed over']);
+  });
   it('memberLeftKey: only a 401 that carries a key', () => {
     expect(memberLeftKey(new HttpError(401, 'x', 'lk_1'))).toBe('lk_1');
     expect(memberLeftKey(new HttpError(401, 'x'))).toBeUndefined();

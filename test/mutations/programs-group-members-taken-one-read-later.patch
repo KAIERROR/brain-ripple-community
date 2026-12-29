@@ -1,0 +1,28 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a member that no longer has a parent here counts from the read that shows the leader
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -97,18 +97,19 @@
+       for (const child of children.get(claude.pid) ?? []) add(child);
+     }
+ 
++    const before = new Set(this.groups);
+     for (const group of this.groups) {
+       if (members.has(group)) continue;
+       this.groups.delete(group);
+       this.asked.delete('group ' + String(group));
+     }
+     // A member that is new counts only with proof: in this same read, one of ours is in the group.
+-    for (let before = -1; before < ours.size;) {
+-      before = ours.size;
++    for (let size = -1; size < ours.size;) {
++      size = ours.size;
+       for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid) this.groups.add(pid);
+       for (const group of this.groups) {
+         const all = members.get(group) ?? [];
+-        if (all.some(row => ours.has(row.pid))) for (const row of all) add(row);
++        if (before.has(group) && all.some(row => ours.has(row.pid))) for (const row of all) add(row);
+       }
+     }
+     this.known.clear();

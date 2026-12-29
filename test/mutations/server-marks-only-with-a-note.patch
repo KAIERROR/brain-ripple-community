@@ -1,15 +1,14 @@
 # test: apps/bridge/test/server-marks.test.ts
 # expect-red: when the folder is taken back and there is no note of it
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..41e7f291e 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -355,7 +355,7 @@ export function folderStore(options: FolderStoreOptions) {
-       for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
-       save(folders.filter(folder => !gone.includes(folder)));
+@@ -410,7 +410,7 @@
+         for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
+       }, hooks);
        // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
--      if (writableRows(gone).length > 0) void options.marks?.refresh(writableRows(gone));
-+      if (writableRows(gone).length > 0) void options.marks?.refresh();
-       return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
-     }),
+-      if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));
++      if (writableRows(targets).length > 0) void options.marks?.refresh();
+       return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
+     },
      touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {

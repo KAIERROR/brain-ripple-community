@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: folders around it are authorized: it names the closest one and says that its settings count
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -31,7 +31,7 @@
+ export function around(id: string | undefined, folders: readonly Folder[]): { outer?: string; inner: boolean } {
+   const path = folders.find(folder => folder.id === id)?.path;
+   if (path === undefined) return { inner: false };
+-  const outer = folders.filter(folder => path.startsWith(folder.path + '/')).sort((a, b) => b.path.length - a.path.length).at(0);
++  const outer = folders.filter(folder => path.startsWith(folder.path + '/')).sort((a, b) => a.path.length - b.path.length).at(0);
+   return { ...(outer && { outer: outer.name }), inner: folders.some(folder => folder.path.startsWith(path + '/')) };
+ }
+ 

@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: a folder allowed in the App can be used by a run
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
-index a6994a4e1..9da3df571 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -334,7 +334,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+@@ -338,7 +338,7 @@
        let mayWrite: readonly string[] = [];
        if (scope && paths) {
          await mkdir(paths.cwd, { recursive: true, mode: 0o700 });
 -        const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });
 +        const store = folderStore({ root: paths.root, pairing: '0'.repeat(64) });
          let folders: StoredFolder[] = [];
+         let use: FolderRun | undefined;
          try {
-           folders = await store.load();

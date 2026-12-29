@@ -1,10 +1,9 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is not given when that cannot be written down
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..96536610a 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -266,9 +266,7 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -294,9 +294,7 @@
      try {
        const note = notes.given(folder, numbers);
        markServers?.({ id: folder.id, note });
@@ -13,5 +12,5 @@ index 54b92ee10..96536610a 100644
 -    }
 +    } catch { /* given all the same */ }
    }
-   /** Makes the rows that the page gets. Looks at no folder of the list and waits for nothing. */
-   function shown() {
+   /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that
+    *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for. */

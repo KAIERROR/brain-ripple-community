@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: gets the new list when a folder was revoked in between
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -137,7 +137,6 @@
+       saving: this.options.saving,
+       // Nothing is waited for in here: no task can come in between.
+       saved: change => {
+-        if (change.narrower) this.version += 1;
+         const using = this.using(key, change);
+         this.remember(key, change);
+         this.stop(using);

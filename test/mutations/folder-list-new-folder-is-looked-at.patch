@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-list.test.ts
 # expect-red: a folder that was added or changed is answered without a look at it
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..5729cb92b 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -316,7 +316,7 @@ export function folderStore(options: FolderStoreOptions) {
-       if (!oldListNoted()) throw new FolderFailure('not_noted');
-       if (numbers) giveToWrite(folder, numbers, markServers);
-       save([...folders, folder]);
+@@ -361,7 +361,7 @@
+         if (!oldListNoted()) throw new FolderFailure('not_noted');
+         if (numbers) giveToWrite(added, numbers, markServers);
+       }, hooks);
 -      return shown()(folder);
 +      return shown()(folder, await statusOf(folder.path, options.disk));
      },
-     async update(input: DesktopInput<'folder_update'>) {
+     async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
        const parsed = folderUpdate.safeParse(input);

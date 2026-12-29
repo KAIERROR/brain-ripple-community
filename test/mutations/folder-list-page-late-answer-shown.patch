@@ -3,15 +3,14 @@
 # expect-red: a late answer with the rows of before is not shown either, nor a late failure
 # expect-red: nothing is shown any more after the page has gone
 diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
-index 90caa8215..4d85bf9ba 100644
 --- a/apps/web/src/this-mac/folder-list.ts
 +++ b/apps/web/src/this-mac/folder-list.ts
-@@ -20,7 +20,7 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
-   return {
-     read() {
-       const mine = ++round;
--      const tell = (list: FolderList) => { if (mine === round) show(list); };
-+      const tell = (list: FolderList) => { if (mine <= round) show(list); };
+@@ -30,7 +30,7 @@
+         if (reading === mine) reading = 0;
+         then?.(stopping);
+       };
+-      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine === round) show(list, stopping); };
++      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine <= round) show(list, stopping); };
        let saved: Folder[] | undefined;
        let savedFailed = false;
        let looked: 'waiting' | 'here' | 'failed' = 'waiting';

@@ -1,0 +1,17 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a folder that was revoked while another one was being changed stays revoked
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -302,9 +302,9 @@
+    *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for. */
+   async function change<T extends Partial<FolderChange> & { saved: Stored[] }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
+     const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
+-    if (hooks.check) await hooks.check(whole(look()));
++    const now = look();
++    if (hooks.check) await hooks.check(whole(now));
+     if (hooks.saving) await hooks.saving();
+-    const now = look();
+     note(now);
+     save(now.saved);
+     hooks.saved?.(whole(now));
