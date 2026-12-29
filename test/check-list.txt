@@ -1,0 +1,2 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/sign-approvals-takeover-reason-not-shown.patch
