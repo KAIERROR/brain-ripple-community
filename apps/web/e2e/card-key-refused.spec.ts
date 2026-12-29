@@ -66,6 +66,10 @@ test('work sent back with a key in the words stays handed in: the card says so a
   await page.route(url => url.pathname === '/api/dispatch-cards/dsp_fake_key/review', async route => {
     const { note = '' } = dispatchReview.parse(route.request().postDataJSON());
     sent.push(note);
+    if (sent.length === 3) {
+      await route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'fake', retryable: false } } });
+      return;
+    }
     if (note.includes(key)) {
       await route.fulfill({ status: 400, json: { error: { code: 'KEY_IN_TEXT', message: keyRefusalMessages.sent, retryable: false } } });
       return;
@@ -95,10 +99,15 @@ test('work sent back with a key in the words stays handed in: the card says so a
     await pictureOf(page, 'dispatch-key-refused-' + name, shown, [said, words, send]);
   }
 
+  // Any other failure offers the same words again, and on a phone that button has its own place too.
   await words.fill(ordinary);
   await send.click();
+  await expect(said).toContainText('操作沒有成功。你填的內容還在。');
+  const again = said.getByRole('button', { name: '再試一次', exact: true });
+  await pictureOf(page, 'dispatch-try-again-narrow', shown, [said, again, words, send]);
+  await again.click();
   await expect(shown).toHaveCount(0);
-  expect(sent).toEqual([ordinary + '登入用 ' + key, ordinary + '登入用 ' + key, ordinary]);
+  expect(sent).toEqual([ordinary + '登入用 ' + key, ordinary + '登入用 ' + key, ordinary, ordinary]);
 });
 
 test('a held reply with a key in the words is not sent: the card says so and keeps the words, and sends them once the key is gone', async ({ page }) => {

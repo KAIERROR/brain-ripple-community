@@ -213,6 +213,15 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
   // B15: the upper task waits for someone's approval; the card keeps its state and only gets a tag.
   const parentWaiting = open && !card.parent.hidden && !!api.parentWaiting?.(card.id);
   const stopped = card.status === 'stopped' ? stopInfo(card) : undefined;
+  const formOpen = form !== undefined && formAvailable;
+  // On a phone an open form lies over the whole card, so what went wrong is said inside it.
+  const problem = error && <div className="warn" role="alert">
+    <p>{error}{failed && form ? '你填的內容還在。' : ''}</p>
+    {failed && <div className="form-actions">
+      <button type="button" className="primary" disabled={busy} onClick={() => { void act(failed); }}>再試一次</button>
+      <button type="button" disabled={busy} onClick={() => { setError(''); setFailed(undefined); }}>取消</button>
+    </div>}
+  </div>;
   return (
     <article className="decision-card dispatch-card" aria-label={card.title}>
       <header><h3>{card.title}</h3><span className="muted">{dispatchState(card, me)} · {levelNames[card.data_level]}</span>
@@ -286,14 +295,8 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         {outcome?.archivedTo ? `成果已歸檔到${outcome.archivedTo}。` : ''}
         {outcome?.archivedTo && !card.parent.hidden ? '上層工作的空間只放連結，不複製內容。' : ''}
       </p>}
-      {error && <div className="warn" role="alert">
-        <p>{error}{failed && form ? '你填的內容還在。' : ''}</p>
-        {failed && <div className="form-actions">
-          <button type="button" className="primary" disabled={busy} onClick={() => { void act(failed); }}>再試一次</button>
-          <button type="button" disabled={busy} onClick={() => { setError(''); setFailed(undefined); }}>取消</button>
-        </div>}
-      </div>}
-      {form && formAvailable ? (
+      {!formOpen && problem}
+      {formOpen ? (
         <form className="dispatch-form" aria-label={formName}
           onSubmit={event => {
             event.preventDefault();
@@ -315,6 +318,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
             if (form === 'redo') void act({ type: 'review', accept: false, note: reason });
             if (form === 'cancel') void act({ type: 'cancel', reason });
           }}>
+          {problem}
           {form === 'reclaim' && <p>收回後這項工作會從{name(card.assignee)}那裡拿回來
             {card.status === 'transfer_pending' ? '，待同意的轉交申請也會一併撤回' : ''}。
             {card.dispatcher.kind === 'user' && card.dispatcher.id === me ? '接著選新的接手人。' : `之後由${name(card.dispatcher)}改派。`}</p>}
