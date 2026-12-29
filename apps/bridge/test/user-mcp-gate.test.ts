@@ -372,7 +372,13 @@ describe('the question before a call', () => {
       "https://user:de'mo@two.test/https://three.test",
       "'https://one.test/?u=https://user:de'mo@two.test/'",
       "https://one.test/?q=password=''demo",
+      "https://one.test/?q=password%3D''demo",
+      "https://one.test/?q=password%253D''demo",
+      "https://one.test/?q=**password**%3A%20''demo",
       "https://user:de'|mo@two.test/",
+      "https://one.test/?q=ab'&password=demo",
+      "'https://one.test/?q=ab'&password=demo'",
+      "get 'https://one.test/?page=3'&sort",
     ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText });
     expect(gate.actions).toHaveLength(shown);
   });

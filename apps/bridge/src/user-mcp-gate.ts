@@ -314,7 +314,8 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
     const afterAddress = match.input.slice(match.index + address.length);
     // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
-    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
+    // `&` is not a clear boundary: it can start another parameter or another command.
+    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|)\]}])/.test(afterAddress))) {
       hidden.host = true;
     }
     const authority = rest.slice(0, path);
