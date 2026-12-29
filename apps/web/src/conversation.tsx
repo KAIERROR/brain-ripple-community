@@ -34,6 +34,8 @@ import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import { AgentAskStatus, AgentMessageMeta, AgentMessageText, AgentReplyTo, agentFields, isAgentMessage } from './agent-messages.tsx';
 import type { AgentMessageFields } from './agent-messages.tsx';
+import { calledTasks, CalledAgents } from './called-agents.tsx';
+import type { CalledAgentsState } from './called-agents.tsx';
 import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
@@ -132,6 +134,8 @@ export interface ConversationProps {
   agentNames?: ReadonlyMap<string, string>;
   agentOptions?: readonly Agent[];
   staffAgent?: Agent | undefined;
+  /** A channel's: the rows under a message, one for each of the reader's own tasks from it. */
+  agents?: CalledAgentsState | undefined;
   focus?: string | undefined;
   removal?: MessageRemovalApi | undefined;
   tierName?: (tier: Tier) => string;
@@ -164,7 +168,7 @@ export function Conversation(props: ConversationProps) {
     setRemoved={setRemoved} />;
 }
 
-function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNames, agentOptions, staffAgent, focus, removal, onForbidden,
+function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNames, agentOptions, staffAgent, agents, focus, removal, onForbidden,
   headerExtra, onInvite, closed, tierName = tier => defaultTierLabels[tier], tier, requests, removed, setRemoved }: ConversationProps & { removed: Removed | undefined; setRemoved: (next: Removed | undefined) => void }) {
   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
   const [lines, setLines] = useState<Line[]>([]);
@@ -490,6 +494,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const [promoteError, setPromoteError] = useState('');
   const [promoted, setPromoted] = useState<PromotionMade | PromotionResult>();
 
+  const agentTasks = agents?.tasks;
+  const called = useMemo(() => agentTasks && calledTasks(agentTasks.values(), me), [agentTasks, me]);
+
   const newest = lines.at(-1);
   const firstResync = useRef(resync);
   useEffect(() => {
@@ -593,6 +600,15 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       element.scrollTop = element.scrollHeight;
     }
   }, [lines, dividerIndex, focus]);
+
+  // Rows come after their message, or go: someone reading the newest line keeps seeing the end of the list.
+  const listHeight = useRef(0);
+  useLayoutEffect(() => {
+    const element = list.current;
+    const before = listHeight.current;
+    if (element && before > 0 && element.scrollHeight > before && nearBottom(element, before)) element.scrollTop = element.scrollHeight;
+  }, [called]);
+  useLayoutEffect(() => { listHeight.current = list.current?.scrollHeight ?? 0; });
 
   const editingId = editing?.id;
   useEffect(() => {
@@ -879,6 +895,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
               const mentionsMe = line.mentions.includes(me);
               const showTopic = kind === 'channel' && !topic && line.topic !== lines[index - 1]?.topic;
               const controls = removalControls(line);
+              const calls = line.kind === 'user' ? called?.get(line.id) : undefined;
               return [
                 index === dividerIndex && <li key="divider" className="unread-divider" role="separator">以下是新訊息</li>,
                 showTopic && <li key={`topic-${line.id}`} className="topic-mark">
@@ -967,6 +984,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                     <DmFiles files={line.files} url={file => fileUrl(file.id)} />
                   )}
                   {kind === 'dm' && <FilesExpiredNote count={line.files_expired} />}
+                  {agents && calls && <CalledAgents agents={agents} tasks={calls} />}
                 </li>,
               ];
             })}
@@ -1002,8 +1020,8 @@ function cachedMembers(key: string) {
   return entry && Date.now() - entry.at < membersFreshMs ? entry.ids : undefined;
 }
 
-function nearBottom(element: HTMLElement | null) {
-  return !element || element.scrollHeight - element.scrollTop - element.clientHeight < 120;
+function nearBottom(element: HTMLElement | null, height = element?.scrollHeight ?? 0) {
+  return !element || height - element.scrollTop - element.clientHeight < 120;
 }
 
 export function peerLeft(dmMembers: readonly string[], me: string, members: readonly { id: string }[], dm?: object) {

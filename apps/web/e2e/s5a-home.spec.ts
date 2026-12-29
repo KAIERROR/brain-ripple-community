@@ -95,8 +95,8 @@ test.describe('mock page', () => {
     await row.getByRole('button', { name: '確定撤銷' }).click();
     await expect(row).toContainText('已撤銷', slow);
     await sidebar(page).getByRole('button', { name: named('首頁') }).click();
-    await expect(doing).toContainText('還沒有連線的電腦', slow);
-    await doing.getByRole('link', { name: '到設定連接這台電腦' }).click();
+    await expect(doing).toContainText('Agent 現在不能替你做事', slow);
+    await page.getByRole('button', { name: '設定', exact: true }).click();
     await expect(page.getByRole('heading', { name: '已連線的電腦' })).toBeVisible(slow);
   });
 

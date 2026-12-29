@@ -1,11 +1,15 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { access, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { startBridge } from '@brain-ripple/bridge-mock/transport';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { memoryPinnedNotice } from '@brain-ripple/contracts/memory';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { startFakeService } from '../../bridge-mock/test/fake-service.ts';
 import {
   approvalDetail, approvalDetailMax, claudeEngine, claudeFailure, claudeTools, foreignMcpServers, insideTaskFolder, notShownText, parseClaudeAuth, permissionGate, permissionHook, runClock,
 } from '../src/claude.ts';
@@ -282,6 +286,24 @@ describe('Claude engine', () => {
     expect(failure).toBeInstanceOf(EngineFailure);
     expect((failure as EngineFailure).kind).toBe('quota');
   });
+
+  it('a step the service refuses ends the SDK run, and the refusal is what the run throws', async () => {
+    let ended = 0;
+    const query = (() => (async function* () {
+      try {
+        await Promise.resolve();
+        for (const id of ['toolu_1', 'toolu_2']) {
+          yield { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: {} }] } } as unknown as SDKMessage;
+        }
+      } finally { ended += 1; }
+    })()) as unknown as Parameters<typeof claudeEngine>[1];
+    const refused = new Error('events: 409');
+    const t = tools();
+    const run = claudeEngine(fakeClaude, query, engineOptions)
+      .run({ model: '', cwd: dir, task: task(), tools: { ...t.value, emit: () => Promise.reject(refused) } });
+    expect(await run.catch((error: unknown) => error)).toBe(refused);
+    expect(ended).toBe(1);
+  });
 });
 
 describe('Codex engine', () => {
@@ -384,6 +406,250 @@ describe('Codex engine', () => {
     await expect(run).rejects.toThrow();
     expect(Date.now() - started).toBeLessThan(2000);
     await expect(access(ran)).rejects.toThrow();
+  });
+
+  describe('ends with its run', () => {
+    const stepLine = 'echo \'{"type":"item.started","item":{"id":"item_1","type":"file_change","status":"in_progress"}}\'\n';
+    const answerLines = 'echo \'{"type":"item.completed","item":{"type":"agent_message","text":"好了"}}\'\n'
+      + 'echo \'{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\'\n';
+    const ignore = 'trap "" TERM\n';
+    /** Writes a line every 100 ms for 30 s, far longer than any limit below. */
+    const writes = (log: string) => 'i=0; while [ $i -lt 300 ]; do echo x >> ' + JSON.stringify(log) + '; sleep 0.1; i=$((i+1)); done\n';
+    const refused = new Error('events: 409');
+    const cancelled = new Error('cancelled');
+    const awayFiles: string[] = [];
+
+    /**
+     * A Codex that starts a program in its own group, says that it changes a file, and then keeps writing. The program holds
+     * none of Codex's output, so Codex alone decides when the run hears the end. Each number is on the disk before the step
+     * is. A second start only answers.
+     */
+    async function busyCodex(name: string, { main = '', child = '', away }: { main?: string; child?: string; away?: 'stdout' | 'stderr' } = {}) {
+      const at = (file: string) => join(dir, name + '-' + file);
+      const quoted = (file: string) => JSON.stringify(at(file));
+      await writeFile(at('child.sh'), child + 'echo $$ > ' + quoted('child.pid') + '\n' + writes(at('child.log')));
+      // Leaves the group and holds one end of Codex's output: nothing here can stop it, so afterEach does.
+      await writeFile(at('away.cjs'), 'const [file, held] = process.argv.slice(2);\n'
+        + 'const { pid } = require("node:child_process").spawn("sleep", ["30"], { detached: true,\n'
+        + '  stdio: ["ignore", held === "stdout" ? "inherit" : "ignore", held === "stderr" ? "inherit" : "ignore"] });\n'
+        + 'require("node:fs").writeFileSync(file, String(pid));\nprocess.exit(0);\n');
+      if (away) awayFiles.push(at('away.pid'));
+      const bin = await fakeCodex(name, version + 'cat >/dev/null\necho x >> ' + quoted('starts') + '\n'
+        + 'if [ "$(wc -l < ' + quoted('starts') + ')" -gt 1 ]; then\n' + answerLines + 'exit 0\nfi\n'
+        + main + 'echo $$ > ' + quoted('main.pid') + '\n'
+        + '/bin/sh ' + quoted('child.sh') + ' >/dev/null 2>&1 &\nwhile [ ! -s ' + quoted('child.pid') + ' ]; do sleep 0.05; done\n'
+        + (away ? [process.execPath, at('away.cjs'), at('away.pid'), away].map(part => JSON.stringify(part)).join(' ') + '\n' : '')
+        + stepLine + writes(at('main.log')));
+      const read = (file: string) => existsSync(at(file)) ? readFileSync(at(file), 'utf8') : '';
+      return {
+        bin, read, pid: (which: 'main' | 'child') => Number(read(which + '.pid')),
+        starts: () => read('starts').split('\n').length - 1,
+      };
+    }
+    afterEach(() => {
+      vi.restoreAllMocks();
+      for (const file of awayFiles.splice(0)) {
+        const pid = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
+        try { if (pid > 1) process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      }
+    });
+
+    const pause = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
+    /** By its number, not by what it writes. A killed program can take a moment to go; one that nobody has reaped is gone. */
+    function runs(pid: number) {
+      expect(pid).toBeGreaterThan(1);
+      const stat = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+      return stat !== '' && !stat.startsWith('Z');
+    }
+    async function goneSoon(...pids: number[]) {
+      const until = Date.now() + 500;
+      while (pids.some(runs) && Date.now() < until) await pause(20);
+      return pids.map(pid => !runs(pid));
+    }
+    /** What the run gave or threw. Its own limit, below the test's: a run that never ends is a wrong answer, not a timeout. */
+    const outcome = (run: Promise<unknown>) =>
+      Promise.race([run.catch((error: unknown) => error), pause(10_000).then(() => 'still running')]);
+    /** Runs it, and calls `onStep` when Codex says that it changes a file. */
+    function start(bin: string, onStep: (say: (body: string) => void, abort: AbortController) => Promise<unknown>) {
+      const t = tools();
+      const seen = { stepAt: 0 };
+      let say: (body: string) => void = () => undefined;
+      const run = codexEngine(bin, slowCli).run({ model: '', cwd: dir, task: task({ action_level: 'A2' }), tools: {
+        ...t.value,
+        onInstruction: listener => { say = listener; return () => undefined; },
+        emit: async list => {
+          t.events.push(...list);
+          if (list.some(event => event.type === 'step' && event.label === '修改檔案')) {
+            seen.stepAt = Date.now();
+            await onStep(say, t.abort);
+          }
+          return { results: [] };
+        },
+      } });
+      return { run, seen, events: t.events };
+    }
+    const refuse = () => Promise.reject(refused);
+    const cancel = (_say: unknown, abort: AbortController) => { abort.abort(cancelled); return Promise.resolve(); };
+    const instruct = (say: (body: string) => void) => { say('改用表格'); return Promise.resolve(); };
+    /** The signals sent to this Codex or its group. */
+    const sentTo = (kill: { mock: { calls: Parameters<typeof process.kill>[] } }, pid: number) =>
+      kill.mock.calls.filter(([to]) => Math.abs(to) === pid).map(([, signal]) => signal);
+
+    it('a refused step stops Codex and the program it started, also when both ignore SIGTERM', async () => {
+      const codex = await busyCodex('refused-codex', { main: ignore, child: ignore });
+      const { run, seen } = start(codex.bin, refuse);
+      expect(await outcome(run)).toBe(refused);
+      expect(Date.now() - seen.stepAt).toBeLessThan(4000);
+      expect(await goneSoon(codex.pid('main'), codex.pid('child'))).toEqual([true, true]);
+      const written = [codex.read('main.log'), codex.read('child.log')];
+      expect(written.every(text => text.length > 0)).toBe(true);
+      await pause(500);
+      expect([codex.read('main.log'), codex.read('child.log')]).toEqual(written);
+    });
+
+    it('a refused step also stops a program that outlives Codex', async () => {
+      const codex = await busyCodex('refused-child-codex', { child: ignore });
+      expect(await outcome(start(codex.bin, refuse).run)).toBe(refused);
+      expect(await goneSoon(codex.pid('main'), codex.pid('child'))).toEqual([true, true]);
+    });
+
+    it('a refused step also stops a program that still holds the output of a Codex that is gone', async () => {
+      const at = (file: string) => join(dir, 'gone-codex-' + file);
+      const pid = (which: 'main' | 'child') => Number(readFileSync(at(which + '.pid'), 'utf8'));
+      // The step comes from the program, and only once Codex itself is gone.
+      await writeFile(at('child.sh'), 'echo $$ > ' + JSON.stringify(at('child.pid')) + '\n'
+        + 'while kill -0 "$1" 2>/dev/null; do sleep 0.05; done\n' + stepLine + writes(at('child.log')));
+      const bin = await fakeCodex('gone-codex', version + 'cat >/dev/null\necho $$ > ' + JSON.stringify(at('main.pid')) + '\n'
+        + '/bin/sh ' + JSON.stringify(at('child.sh')) + ' $$ &\nexit 0\n');
+      let atStep: boolean[] = [];
+      const { run } = start(bin, () => {
+        atStep = [runs(pid('main')), runs(pid('child'))];
+        return refuse();
+      });
+      expect(await outcome(run)).toBe(refused);
+      expect(atStep).toEqual([false, true]);
+      expect(await goneSoon(pid('child'))).toEqual([true]);
+    });
+
+    it('a cancel also stops a program that outlives Codex', async () => {
+      const codex = await busyCodex('cancelled-child-codex', { child: ignore });
+      expect(await outcome(start(codex.bin, cancel).run)).toBe(cancelled);
+      expect(await goneSoon(codex.pid('main'), codex.pid('child'))).toEqual([true, true]);
+    });
+
+    it('a Codex that stops when asked has the time to finish, and the run does not wait longer than that', async () => {
+      const wrapped = join(dir, 'polite-codex-wrapped');
+      const codex = await busyCodex('polite-codex', { main: 'trap \'sleep 0.2; echo x > ' + JSON.stringify(wrapped) + '; exit 0\' TERM\n' });
+      const { run, seen } = start(codex.bin, refuse);
+      expect(await outcome(run)).toBe(refused);
+      expect(existsSync(wrapped)).toBe(true);
+      // Codex is killed after 2 s, so this is the wait for its own end.
+      expect(Date.now() - seen.stepAt).toBeLessThan(1800);
+    });
+
+    it('a cancel right after the refused step does not ask Codex to stop again', async () => {
+      const codex = await busyCodex('asked-once-codex', { main: ignore, child: ignore });
+      const kill = vi.spyOn(process, 'kill');
+      const { run } = start(codex.bin, (_say, abort) => {
+        setTimeout(() => { abort.abort(cancelled); }, 100);
+        return refuse();
+      });
+      expect(await outcome(run)).toBe(cancelled);
+      expect(sentTo(kill, codex.pid('main')).filter(signal => signal === 'SIGTERM')).toHaveLength(1);
+    });
+
+    it('a refused step does not start Codex again, also when an instruction came with it', async () => {
+      const codex = await busyCodex('refused-instructed-codex');
+      const result = await outcome(start(codex.bin, say => { say('改用表格'); return refuse(); }).run);
+      expect(codex.starts()).toBe(1);
+      expect(result).toBe(refused);
+    });
+
+    it('an instruction starts a second Codex only when the first and its program are gone', async () => {
+      const codex = await busyCodex('instructed-codex', { child: ignore });
+      const t = tools();
+      let say: (body: string) => void = () => undefined;
+      let gone: boolean[] = [];
+      const run = codexEngine(codex.bin, slowCli).run({ model: '', cwd: dir, task: task({ action_level: 'A2' }), tools: {
+        ...t.value,
+        onInstruction: listener => { say = listener; return () => undefined; },
+        emit: async list => {
+          const labels = list.flatMap(event => (event.type === 'step' ? [event.label] : []));
+          if (labels.includes('修改檔案')) say('改用表格');
+          // Sent before the second one starts.
+          if (labels.includes('帶著補充指示重新開始')) gone = await goneSoon(codex.pid('main'), codex.pid('child'));
+          return { results: [] };
+        },
+      } });
+      expect(await outcome(run)).toEqual({ text: '好了', model: 'gpt-5.6-sol' });
+      expect(gone).toEqual([true, true]);
+      expect(codex.starts()).toBe(2);
+    });
+
+    it('a Codex that ends by itself is never sent a signal, whether it answered or failed', async () => {
+      const kill = vi.spyOn(process, 'kill');
+      const pidOf = async (name: string) => Number(await readFile(join(dir, name + '.pid'), 'utf8'));
+      const writesPid = (name: string) => version + 'cat >/dev/null\necho $$ > ' + JSON.stringify(join(dir, name + '.pid')) + '\n';
+      const run = (bin: string) => codexEngine(bin, slowCli).run({ model: '', cwd: dir, task: task(), tools: tools().value });
+      await expect(run(await fakeCodex('answered-codex', writesPid('answered-codex') + answerLines))).resolves.toEqual({ text: '好了', model: 'gpt-5.6-sol' });
+      expect(sentTo(kill, await pidOf('answered-codex'))).toEqual([]);
+      const failure = await run(await fakeCodex('failed-codex', writesPid('failed-codex')
+        + 'echo \'{"type":"turn.failed","error":{"message":"Quota exceeded"}}\'\nexit 1')).catch((error: unknown) => error);
+      expect(classifyEngine(failure)).toBe('quota');
+      expect(sentTo(kill, await pidOf('failed-codex'))).toEqual([]);
+    });
+
+    // In the next three a program left the group and holds one end of Codex's output, so its end is never told.
+    it('a refused step gives up on a Codex whose end is never told, and says so once', async () => {
+      const codex = await busyCodex('held-stderr-codex', { away: 'stderr' });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { run, seen } = start(codex.bin, refuse);
+      expect(await outcome(run)).toBe(refused);
+      expect(Date.now() - seen.stepAt).toBeGreaterThan(3500);
+      // It gives up after 4 s.
+      expect(Date.now() - seen.stepAt).toBeLessThan(7000);
+      expect(warn.mock.calls).toEqual([['[bridge] Codex did not end in time; the run no longer waits for it']]);
+    });
+
+    it('a cancel ends the run although its output is still held', async () => {
+      const codex = await busyCodex('held-stdout-codex', { away: 'stdout' });
+      const { run, seen } = start(codex.bin, cancel);
+      expect(await outcome(run)).toBe(cancelled);
+      expect(Date.now() - seen.stepAt).toBeLessThan(4000);
+    });
+
+    it('an instruction does not start a second Codex when the end of the first is never told', async () => {
+      const codex = await busyCodex('held-instructed-codex', { away: 'stderr' });
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const result = await outcome(start(codex.bin, instruct).run);
+      expect(codex.starts()).toBe(1);
+      expect(result).toBeInstanceOf(EngineFailure);
+      expect(result).toMatchObject({ kind: 'other', fallback: undefined });
+    });
+
+    it('a 409 for a step stops Codex, and the Bridge takes the next task', async () => {
+      const codex = await busyCodex('served-codex', { child: ignore });
+      const fake = await startFakeService();
+      // Only once Codex runs: what the Bridge sends before that is not a step.
+      fake.fault = path => (path.endsWith('/tsk_refused/events') && codex.read('main.pid') ? 409 : undefined);
+      const bridge = startBridge({
+        apiUrl: fake.url, token: fake.token, heartbeatMs: 100, accounts: [{ engine: 'codex', account: 'personal', models: ['gpt-5.6-sol'] }],
+        execute: executeWithEngines([codexEngine(codex.bin, slowCli)]),
+      });
+      const onCodex = { agent: { name: '產品經理', system_prompt: '', model: { engine: 'codex' as const, model: 'gpt-5.6-sol' } } };
+      try {
+        fake.push({ task_id: 'tsk_refused', prompt: '整理', ...onCodex });
+        await fake.waitFor(() => fake.answers.some(({ path, status }) => path.endsWith('/tsk_refused/events') && status === 409));
+        await fake.waitFor(() => fake.completions.has('tsk_refused'));
+        expect(await goneSoon(codex.pid('main'), codex.pid('child'))).toEqual([true, true]);
+        fake.push({ task_id: 'tsk_next', prompt: '整理', ...onCodex });
+        await fake.waitFor(() => fake.completions.has('tsk_next'));
+        expect(fake.completions.get('tsk_next')?.body).toMatchObject({ status: 'succeeded', text: '好了' });
+      } finally {
+        await bridge.stop();
+        await fake.close();
+      }
+    });
   });
 });
 

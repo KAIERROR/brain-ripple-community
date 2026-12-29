@@ -51,15 +51,15 @@ async function growth(cost: (size: number) => number | Promise<number>, size: nu
 
 void test('#196 E-1: heading lines parse in linear time and keep the old results', async () => {
   const lines = (spaces: string) => '# ' + spaces + 'x' + spaces + '\n## ' + spaces + '\n#' + spaces + '#' + spaces + 'y';
-  // The CPU time of one parse, not the wall clock; a short parse repeats until it has used 20 ms. Few spaces: the old
-  // pattern below takes time cubic in them.
+  // The CPU time one parse takes on this thread, not the wall clock and not the other threads of this process. A short
+  // parse repeats until it has used 20 ms. Few spaces: the old pattern below takes time cubic in them.
   const parsing = await growth((size) => {
     const spaces = ' '.repeat(size);
-    const from = process.cpuUsage();
+    const from = process.threadCpuUsage();
     for (let runs = 1; ; runs += 1) {
       parseDoc('長空白.md', lines(spaces));
       chunkDoc('長空白', '## ' + spaces + 'x' + spaces + '#' + spaces + '\n內容。');
-      const { user, system } = process.cpuUsage(from);
+      const { user, system } = process.threadCpuUsage(from);
       if (user + system >= 20_000) return (user + system) / 1000 / runs;
     }
   }, 250);

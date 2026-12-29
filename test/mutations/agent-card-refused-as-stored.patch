@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a decision card whose approval was refused says @Agent for a hidden Agent
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -286,7 +286,7 @@ export class DecisionCards {
+     if (result.refused !== undefined) {
+       const card = await readDecisionCard(tx, session, this.o.access, id);
+       if (!card) throw new Error('Held speech card is not readable');
+-      return decisionCardReleaseResult.parse({ card, refused: refused.success ? refused.data : 'permission' });
++      return decisionCardReleaseResult.parse({ card: { ...card, question: row.question }, refused: refused.success ? refused.data : 'permission' });
+     }
+     await sql`update decision_cards set status = 'answered', outcome = 'answered', answered_at = now(),
+         answer = ${JSON.stringify({ option_id: 'approve', note: '' })}::jsonb

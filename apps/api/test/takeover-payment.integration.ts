@@ -407,6 +407,23 @@ void test('only the asker answers 「請你接手」; the card carries the site 
   assert.deepEqual(rows, [0, 0]);
 });
 
+void test('a takeover card a Bridge asked for says @Agent for an Agent its reader may not see, in the list and once answered', async () => {
+  const hidden = agentDetail.parse(await call('/agents', {
+    kind: 'personal', name: '結帳小幫手', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '卡蘿自己的', skills: [], examples: [] },
+  }, 201, 'carol')).id;
+  const note = (id: string, name: string) => '請先登入，' + id + ' 在等；' + name + '說好了再按';
+  const task = await runningTask();
+  const [result] = await events(task, [{ type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: note(hidden, '結帳小幫手') }]);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  assert.ok(result.takeover_id);
+  const listed = takeoverList.parse(await (await app.request('/api/takeovers', { headers: { cookie: 'alice' } })).json()).items
+    .find((item) => item.id === result.takeover_id);
+  assert.deepEqual(listed && { note: listed.note, agent_name: listed.agent_name }, { note: note('@Agent', '@Agent'), agent_name: '採購助理' });
+  const answered = takeoverCard.parse(await call('/takeovers/' + result.takeover_id, { result: 'done' }, 200));
+  assert.equal(answered.note, note('@Agent', '@Agent'));
+});
+
 void test('an unanswered takeover expires after 15 minutes; the task waits for its owner, who starts it again', async () => {
   const { task, id } = await takeover();
   const span = (await sql<{ seconds: number }>`select extract(epoch from expires_at - created_at)::float8 as seconds

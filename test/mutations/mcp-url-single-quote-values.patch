@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks addresses wrapped in single quotes one by one
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 64f2520..e0d5e29 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -117,7 +117,7 @@ const plainSignIn = /^[\w.~%+=:-]*$/;
+  * right before it. In any other address quotes belong to it when an ASCII letter or digit, `_` or `%` comes next, and no
+  * other address before the next `&`, `?` or `#`.
+  */
+-const webAddress = /(?<=')https?:\/\/(?=[^\s"'<>])(?:[^\s"'<>/?#]|'(?=[^\s"<>/?#]*@)(?![,;:)\]}+]|[^\s"'<>/?#]*https?:\/\/))*(?:[/?#][^\s"'<>]*)?|\bhttps?:\/\/(?=[^\s"'<>])(?:[^\s"'<>/?#]|'(?=[^\s"<>/?#]*@)(?![,;:)\]}+]|[^\s"'<>/?#]*https?:\/\/))*(?:[/?#](?:[^\s"'<>]|'+(?=[\w%])(?![^\s"'<>&?#]*https?:\/\/))*)?/gi;
++const webAddress = /\bhttps?:\/\/[^\s"'<>]+/gi;
+ const webAddressStart = /\bhttps?:\/\//i;
+ const urlOnlySecretName = /^(?:sig|signature|x-amz-signature|x-goog-signature|key|code|auth|session|sid|jwt|otp|ticket|assertion|session_id|sessionid|phpsessid|jsessionid|auth_key|subscription-key|oauth_signature|code_verifier|passcode|client_assertion|device_code|oauth_verifier|samlresponse)$/i;
+ const encodedByte = /%[\da-f]{2}/i;

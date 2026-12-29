@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer-live.test.tsx
+# expect-red: the settings page > revoking the last computer changes the words at once, here and for the rest of the app
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..2ca9cacc1 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1118,7 +1118,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
+             onAskRevoke={() => { setRevoking(bridge.id); }}
+             onCancel={() => { setRevoking(''); }}
+             onConfirm={() => {
+-              void run(async () => { await api.revokeBridge(bridge.id); setRevoking(''); setBridges(await api.bridges()); readBridges(); });
++              void run(async () => { await api.revokeBridge(bridge.id); setRevoking(''); setBridges(await api.bridges()); });
+             }} />
+         ))}
+       </ul>

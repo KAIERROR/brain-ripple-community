@@ -93,7 +93,7 @@ const agents: AgentsState = {
   api: httpAgentsApi, role: 'member', permissions: undefined, tier: undefined, companyName: undefined, identity: 'ok', isAdmin: false,
   agents: [], agentMap: new Map(), tasks: new Map(), openTasks: [], openTasksRead: 'ok', approvals: [approval()], staff: [],
   loaded: true, resync: 0, refresh: vi.fn(), reloadAgents: vi.fn(), remember: vi.fn(), addStaff: vi.fn(), addAgent: vi.fn(),
-  settle: settled, report: vi.fn(),
+  settle: settled, report: vi.fn(), bridges: undefined, readBridges: vi.fn(),
 };
 const dm: DmApi = httpDmApi(httpAgentsApi, () => () => undefined);
 
