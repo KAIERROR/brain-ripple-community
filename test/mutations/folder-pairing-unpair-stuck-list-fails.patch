@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a list that cannot be deleted does not keep the next one, and is told without its path
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -78,7 +78,7 @@
+   console.log(gone.lists ? '選過的資料夾清單也清掉了（資料夾和裡面的檔案都還在），之後要再選一次。'
+     : '選過的資料夾清單沒有刪掉，桌面 App 可能還會用。要停掉，請在桌面 App 按「中斷配對」。');
+   // The desktop app reads this as "the keys are gone"; a list that stays authorizes nothing after the next pairing.
+-  process.exit(gone.keys ? 0 : 1);
++  process.exit(gone.keys && gone.lists ? 0 : 1);
+ }
+ const claudeAuth = values['claude-auth'];
+ if (!['subscription', 'api-key'].includes(claudeAuth)) throw new Error('--claude-auth 只能是 subscription 或 api-key。');

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are not guessed when there is no such program
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..acf67cc04 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -71,7 +71,7 @@ export async function programsOf(path: string, search: readonly string[], folder
+   const use = async (program: string) => {
+     const walked = await walk(program, inAny(folders), disk);
+     if (walked.end === 'stopped') return folderAt(folders, walked.place);
+-    if (walked.end === 'missing' || !walked.stats.isFile()) throw new CannotWalk('there is no such program');
++    if (walked.end === 'missing' || !walked.stats.isFile()) return folders[0] ?? '';
+     programs.push({ path: program, real: walked.path, folder: false });
+     return walked.path;
+   };

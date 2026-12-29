@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the name of an argument cannot pass for that label
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..8204036dd6 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -67,7 +67,7 @@ const lineBreak = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+ const quoted = (text: string) => JSON.stringify(text).replace(/[\u007f-\u009f\u2028\u2029]/g,
+   (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+ /** An argument's name comes from the tool: any but a plain one is quoted, so it cannot pass for a line or a label of the card. */
+-const shownName = (name: string) => /^[A-Za-z0-9_.-]{1,100}$/.test(name) ? name : quoted(name);
++const shownName = (name: string) => lineBreak.test(name) ? quoted(name) : name;
+ /** The person named the server, in any language: quoted only when it is long or has a line break or a control character. */
+ const shownServer = (name: string) =>
+   // eslint-disable-next-line no-control-regex -- exactly the control characters.

@@ -41,12 +41,13 @@ export function credentialLocations(home = homedir(), extra: readonly string[] =
   ];
 }
 
-/** Sign-ins and tokens of command-line tools (rclone, 1Password CLI, Stripe CLI, Cargo, RubyGems, Vault,
- *  Terraform), at their default places. */
+/** Sign-ins and tokens of command-line tools (rclone, 1Password CLI, Stripe CLI, Anthropic profiles, Cargo,
+ *  RubyGems, Vault, Terraform), at their default places. */
 export function toolCredentials(home = homedir()) {
   const config = join(home, '.config');
   return [
     join(config, 'rclone'), join(config, 'op'), join(home, '.op'), join(config, 'stripe'),
+    join(config, 'anthropic'), // Anthropic profiles: Claude Console sign-ins without an API key, and the ant CLI
     join(home, '.cargo', 'credentials.toml'), join(home, '.cargo', 'credentials'), join(home, '.gem', 'credentials'),
     join(home, '.vault-token'), join(home, '.terraform.d'), join(home, '.terraformrc'),
   ];
@@ -134,12 +135,11 @@ export function systemReadPaths(home = homedir()) {
   ];
 }
 
-/** Data folders inside systemReadPaths (Homebrew's databases and logs): closed again. */
+/** Data folders inside systemReadPaths (Homebrew's databases and logs): closed after the allows. */
 export const systemDataPaths = ['/opt/homebrew/var', '/usr/local/var'];
 
-/** Package managers' and toolchains' global settings inside systemReadPaths, which may hold a registry token or other
- *  user values (npm, Yarn 1, RubyGems, pip, conda, Bun, rbenv-vars): closed again, like a credential location. Each
- *  tool skips a settings file it cannot read, so the tools themselves still run. */
+/** Package manager and toolchain settings inside systemReadPaths are closed after the allows. Toolchain programs
+ *  and libraries stay readable. */
 export function systemTokenFiles(home = homedir()) {
   const folders = ['/etc', '/private/etc', '/usr/etc', '/usr/local/etc', '/opt/homebrew/etc', '/opt/local/etc'];
   const rbenv = join(home, '.rbenv');
@@ -148,6 +148,21 @@ export function systemTokenFiles(home = homedir()) {
   return [
     ...folders.flatMap((folder) => ['npmrc', 'yarnrc', 'gemrc', 'pip.conf'].map((name) => join(folder, name))),
     '/etc/xdg/pip/pip.conf', '/private/etc/xdg/pip/pip.conf',
+    // Conda and Mamba settings in system directories, installations and environments.
+    '/etc/conda',
+    '/private/etc/conda',
+    ...[
+      '/opt/*',
+      '/opt/homebrew/*',
+      '/usr/local/*',
+      '/opt/homebrew/Caskroom/*/base',
+      '/usr/local/Caskroom/*/base',
+    ].flatMap((prefix) => ['.condarc', 'condarc', 'condarc.d', '.mambarc'].flatMap((name) => [
+      join(prefix, name),
+      join(prefix, 'envs', '*', name),
+    ])),
+    join(python, '.mambarc'),
+    join(env, '.mambarc'),
     // The global npm settings of each Node version nvm and Volta install.
     join(home, '.nvm', 'versions', 'node', '*', 'etc', 'npmrc'),
     join(home, '.volta', 'tools', 'image', 'node', '*', 'etc', 'npmrc'),
@@ -165,7 +180,7 @@ export function systemTokenFiles(home = homedir()) {
     join(env, '.condarc'),
     join(env, 'condarc'),
     join(env, 'condarc.d'),
-    // The packages pyenv installs into each new Python version.
+    // The package list used by the pyenv-default-packages plugin.
     join(home, '.pyenv', 'default-packages'),
     // The npm settings of a Node nodeenv installs into a Python version or environment.
     join(python, 'etc', 'npmrc'),

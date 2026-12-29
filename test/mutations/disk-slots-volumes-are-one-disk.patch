@@ -1,0 +1,15 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: do not wait for another disk
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..3066e5478 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -8,7 +8,7 @@ const mostExternal = 2;
+ const local = '';
+ 
+ /** The disk of a path without links. Every folder in /Volumes is one, and all the rest is the Mac's own. */
+-const diskOf = (path: string) => /^\/volumes\/([^/]+)/.exec(sameName(path))?.[1] ?? local;
++const diskOf = (path: string) => /^\/(volumes)\//.exec(sameName(path))?.[1] ?? local;
+ 
+ interface Waiting { disk: string; start: () => void; giveUp: () => void }
+ 

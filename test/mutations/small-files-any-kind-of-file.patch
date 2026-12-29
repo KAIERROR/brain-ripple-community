@@ -1,0 +1,14 @@
+# test: apps/bridge/test/small-files.test.ts
+# expect-red: is not a pipe
+diff --git a/apps/bridge/src/small-files.ts b/apps/bridge/src/small-files.ts
+index dd82c91f7..f8992d8db 100644
+--- a/apps/bridge/src/small-files.ts
++++ b/apps/bridge/src/small-files.ts
+@@ -14,7 +14,6 @@ export function readSmall(path: string): string | null {
+     throw problem;
+   }
+   try {
+-    if (!fstatSync(file).isFile()) throw new Error('not a file');
+     return readFileSync(file, 'utf8');
+   } finally {
+     closeSync(file);

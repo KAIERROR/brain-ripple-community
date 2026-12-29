@@ -1,0 +1,16 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the refusal to start holds neither the address nor the key in it
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -43,8 +43,8 @@
+   let url: URL;
+   try {
+     url = new URL(text);
+-  } catch {
+-    throw new Error(setting + ' must be a complete URL');
++  } catch (error) {
++    throw new Error(setting + ' must be a complete URL', { cause: error });
+   }
+   if (url.protocol !== 'https:') throw new Error(setting + ' must start with https:');
+   if (url.hostname !== 'discord.com') throw new Error(setting + ' must have the host discord.com');

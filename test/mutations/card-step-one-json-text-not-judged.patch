@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a step whose detail is one JSON text is looked at whole
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..0634420fb3 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -118,7 +118,7 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
+   }
+   if (act === 'navigate' && !fits(target, true)) return false;
+   const cells = cellsOf(detail);
+-  if (!cells) return fits(detail);
++  if (!cells) return detail.startsWith('"') || fits(detail);
+   const url = new Map(cells).get('url');
+   return url === undefined || fits(typeof url === 'string' ? url : JSON.stringify(url), true);
+ }

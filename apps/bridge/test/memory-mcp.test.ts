@@ -17,6 +17,7 @@ import { claudeEngine } from '../src/claude.ts';
 import { dataBlock, executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import { fakeEngines } from '../src/fake.ts';
+import { pairingMark } from '../src/folders.ts';
 import { projectFolderName, scopePaths, sessionStore } from '../src/local-scope.ts';
 import type { LocalScope } from '../src/local-scope.ts';
 import { memoryAnswers, memoryQaTools } from '../src/memory-qa.ts';
@@ -137,7 +138,7 @@ function localMemorySetup(name: string) {
   const root = join(dir, name);
   const roots = { workRoot: join(root, 'work'), dataRoot: join(root, 'data'), projectsRoot: join(root, 'projects') };
   const scope: LocalScope = { key: 'tnt_test:usr_owner', conversationId: 'msg_138b', agent: 'personal' };
-  return { scope, roots, scopeOf: () => scope, scopedConfig: true };
+  return { scope, roots, scopeOf: () => scope, pairing: pairingMark('fake_pairing_token'), scopedConfig: true };
 }
 
 describe('memory tools in a Claude run', () => {

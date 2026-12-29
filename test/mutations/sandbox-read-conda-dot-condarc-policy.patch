@@ -1,0 +1,12 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: conda and mamba settings in an /opt installation stay closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -155,5 +155,5 @@
+       '/opt/homebrew/Caskroom/*/base',
+       '/usr/local/Caskroom/*/base',
+-    ].flatMap((prefix) => ['.condarc', 'condarc', 'condarc.d', '.mambarc'].flatMap((name) => [
++    ].flatMap((prefix) => ['condarc', 'condarc.d', '.mambarc'].flatMap((name) => [
+       join(prefix, name),
+       join(prefix, 'envs', '*', name),

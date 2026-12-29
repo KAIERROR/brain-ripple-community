@@ -1,0 +1,17 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is not given when that cannot be written down
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..64c5b0015 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -253,9 +253,7 @@ export function folderStore(options: FolderStoreOptions) {
+   function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+     try {
+       notes.given(folder, numbers);
+-    } catch {
+-      throw new FolderFailure('not_noted');
+-    }
++    } catch { /* given all the same */ }
+   }
+   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
+     ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),

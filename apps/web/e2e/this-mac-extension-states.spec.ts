@@ -3,6 +3,7 @@ import type { Browser, BrowserContext } from '@playwright/test';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 import { rail, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const webUrl = () => String((test.info().config.metadata as Record<string, unknown>)['webUrl']);
 const contexts: BrowserContext[] = [];
@@ -19,6 +20,8 @@ const changedFiles: Extensions = {
   ],
   mcp_servers: [
     { id: 'mcp_fakecrm', name: 'crm-fake', transport: 'stdio', target: 'npx crm-fake-mcp', has_headers: true, key_names: ['CRM_TOKEN'], enabled: false, status: 'off', tools: ['find_customer'], changed: true },
+    { id: 'mcp_fakenotes', name: 'notes-fake', transport: 'stdio', target: 'node /Users/me/work/notes-fake/server.js', has_headers: false, enabled: true, status: 'error', tools: ['read_note'],
+      not_started: { reason: 'agent_can_change', part: 'argument', name: '1', folder: '/Users/me/work/a-folder-with-a-long-name-that-has-to-fit-on-a-narrow-screen', earlier: false } },
   ],
   keys_left: ['old-crm-fake'],
 };
@@ -84,21 +87,28 @@ async function seesChangedFiles(ext: Awaited<ReturnType<typeof extensions>>['ext
   const crm = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'crm-fake' });
   await expect(crm).toContainText('設定改過，要重新打開');
   await expect(crm).not.toContainText('未啟用');
+  const notes = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'notes-fake' });
+  await expect(notes).toContainText('沒有啟動');
+  await expect(notes).toContainText('設定裡第 1 個參數指到的位置在 Agent 可以改的資料夾：/Users/me/work/a-folder-with-a-long-name');
+  await expect(ext.getByRole('switch', { name: '啟用 notes-fake' })).toBeChecked();
   await expect(ext).not.toContainText('這個版本還不支援');
 }
 
 test('wide: files that changed, a refused skill, an MCP whose settings changed and a key left behind each say so', async ({ browser }) => {
-  const { ext } = await extensions(browser, changedFiles);
+  const { page, ext } = await extensions(browser, changedFiles);
   await seesChangedFiles(ext);
+  // The page scrolls inside the window: a list taller than the window is not whole in its picture.
+  await page.setViewportSize({ width: 1280, height: 1600 });
   await ext.screenshot({ path: test.info().outputPath('extension-states-wide.png') });
 });
 
 test('narrow: the same states fit inside their cards', async ({ browser }) => {
-  const { ext } = await extensions(browser, changedFiles, true);
+  const { page, ext } = await extensions(browser, changedFiles, true);
   await seesChangedFiles(ext);
   for (const card of await ext.getByRole('listitem').all()) {
     await expect.poll(() => card.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
   }
+  await page.setViewportSize({ width: 390, height: 1800 });
   await ext.screenshot({ path: test.info().outputPath('extension-states-narrow.png') });
 });
 
@@ -135,3 +145,23 @@ test('an older App: CLAUDE.md and skills say this version does not support them 
   await expect(ext).toContainText('你的 Claude 設定裡沒有擴充工具。');
   await ext.screenshot({ path: test.info().outputPath('extension-states-older-app.png') });
 });
+
+const keyedMcp: Extensions = {
+  claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false },
+  skills: [],
+  mcp_servers: [
+    { id: 'mcp_fakecrm', name: 'crm-fake', transport: 'stdio', target: 'npx crm-fake-mcp', has_headers: true,
+      key_names: ['FAKE_TOKEN'], enabled: true, status: 'ok', tools: ['find_customer'] },
+  ],
+};
+
+for (const size of ['wide', 'narrow'] as const) {
+  test(`the ${size} enabled MCP row explains how to use a changed key`, async ({ browser }) => {
+    const { page, ext } = await extensions(browser, keyedMcp, size === 'narrow');
+    const row = ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: 'crm-fake' });
+    await expect(row.getByRole('switch', { name: '啟用 crm-fake' })).toBeChecked();
+    await expect(row.getByText('如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。', { exact: true })).toBeVisible();
+    await row.scrollIntoViewIfNeeded();
+    await picture(page, `mcp-reload-changed-key-${size}`, [row]);
+  });
+}

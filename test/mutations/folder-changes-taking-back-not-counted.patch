@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: taking all folders back wins, also over a folder that is new
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..13cca3104 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -312,7 +312,6 @@ export function folderStore(options: FolderStoreOptions) {
+     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
+      *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
+     revoke: (input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) => atOnce(() => {
+-      ask(input.all ? undefined : input.id);
+       const folders = load();
+       const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
+       if (!input.all && gone.length === 0) throw new FolderFailure('not_found');

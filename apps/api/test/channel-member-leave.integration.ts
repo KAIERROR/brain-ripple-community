@@ -353,6 +353,104 @@ void test('a person taken out reads nothing of the channel: not by search, a men
   assert.equal(await askAgent(), false, 'an Agent run brings in nothing of the channel');
 });
 
+/** `mate` asks the team Agent in a topic of its own; the task. */
+const askedInTopic = async (f: World, channel: string, agent: string, topic: string) => {
+  const sent = await f.call('mate', '/channels/' + channel + '/messages', { topic, body: '@[助手](' + agent + ') 整理一下' });
+  assert.equal(sent.status, 201, sent.text);
+  const { rows } = await sql<{ id: string; status: string; line: string | null; thread: string[] }>`select t.id, t.status,
+      t.status_message_id as line, h.body->'context'->'message_ids' as thread
+    from agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+    where t.tenant_id = ${f.tenantId} and h.body->'entry'->>'message_id' = ${messageRecord.parse(sent.json).id}`.execute(admin);
+  assert.equal(rows.length, 1);
+  return rows[0];
+};
+const inTopic = async (f: World, channel: string, topic: string) => (await sql<{ id: string; kind: string }>`select id, kind from messages
+  where tenant_id = ${f.tenantId} and channel_id = ${channel} and topic = ${topic} order by seq`.execute(admin)).rows;
+
+void test('work asked for in a private channel by a person taken out since: no knowledge for it, nothing posted, and it ends as usual', async () => {
+  const f = await world(people);
+  const [teamDoc, openDoc] = [await f.doc('team'), await f.doc('open')];
+  const channel = await teamRoom(f, teamDoc);
+  // Above what the Agent reads: the work is given no message of the channel, so it goes on when its asker is out.
+  await sql`update channels set data_level = 'confidential' where tenant_id = ${f.tenantId} and id = ${channel}`.execute(admin);
+  await pushChannel(f, channel);
+  const agent = await f.agent('boss', 'team', 'outer');
+  const asked = async (topic: string) => {
+    await f.heartbeat('mate');
+    const task = await askedInTopic(f, channel, agent, topic);
+    assert.deepEqual([task.status, task.line, task.thread], ['queued', null, []]);
+    return task.id;
+  };
+  const found = async (task: string) => {
+    const got = await f.bridgeCall('mate', '/tasks/' + task + '/kb/search', { query: subject, limit: 10 });
+    assert.equal(got.status, 200, got.text);
+    return kbSearchResult.parse(got.json).items.map((hit) => hit.doc.id).sort();
+  };
+
+  // The control: the same work, done while mate is in the channel.
+  const before = await asked('之前');
+  assert.equal((await f.claim('mate')).id, before);
+  assert.deepEqual(await found(before), [teamDoc, openDoc].sort());
+  await f.finish(before, 'mate');
+  assert.deepEqual((await inTopic(f, channel, '之前')).map((message) => message.kind), ['user', 'agent_summary']);
+
+  const after = await asked('之後');
+  const out = await remove(f, 'boss', channel, 'mate');
+  assert.equal(out.status, 204, out.text);
+  await settled(admin, f.tenantId);
+  assert.equal((await f.claim('mate')).id, after, 'the work goes on');
+  assert.deepEqual(await found(after), [], 'also not the document that the whole company reads');
+  await f.finish(after, 'mate');
+  assert.deepEqual((await inTopic(f, channel, '之後')).map((message) => message.kind), ['user']);
+});
+
+void test('the waiting line of work in a public channel gets no result once its asker is taken out', async () => {
+  const f = await world(people);
+  const channel = await room(f, ['mate', 'lead'], 'public');
+  const agent = await f.agent('boss', 'team', 'outer');
+  await f.heartbeat('mate');
+  /** Work of mate's that waits for their Bridge; its line is the last message of the topic. */
+  const waiting = async (topic: string) => {
+    await sql`update bridges set last_seen_at = now() - interval '1 hour' where tenant_id = ${f.tenantId}`.execute(admin);
+    const task = await askedInTopic(f, channel, agent, topic);
+    assert.equal(task.status, 'waiting_bridge');
+    const messages = await inTopic(f, channel, topic);
+    assert.deepEqual(messages.map((message) => message.kind), ['user', 'agent_summary']);
+    assert.ok(task.line);
+    assert.equal(messages[1].id, task.line);
+    return { id: task.id, line: task.line };
+  };
+  const done = async (task: string, result: string) => {
+    assert.equal((await f.claim('mate')).id, task);
+    await f.finish(task, 'mate', result);
+  };
+  const details = async (line: string) => (await sql<{ body: string }>`select body from agent_summary_details
+    where tenant_id = ${f.tenantId} and message_id = ${line}`.execute(admin)).rows.map((row) => row.body);
+  /** The topic as another member, who may use the Agent, reads it. */
+  const readByLead = async (topic: string) => {
+    const got = await f.call('lead', '/channels/' + channel + '/messages?limit=100&topic=' + encodeURIComponent(topic));
+    assert.equal(got.status, 200, got.text);
+    return got.text;
+  };
+
+  // The control: the same work, done while mate is in the channel.
+  const before = await waiting('之前');
+  await done(before.id, '藍鯨結論');
+  const written = await details(before.line);
+  assert.equal(written.length, 1);
+  assert.ok(written[0].includes('藍鯨結論'));
+  assert.ok((await readByLead('之前')).includes('藍鯨結論'));
+
+  const after = await waiting('之後');
+  const out = await remove(f, 'boss', channel, 'mate');
+  assert.equal(out.status, 204, out.text);
+  await settled(admin, f.tenantId);
+  await done(after.id, '白鯨結論');
+  assert.deepEqual(await details(after.line), []);
+  assert.equal((await readByLead('之後')).includes('白鯨結論'), false);
+  assert.deepEqual((await inTopic(f, channel, '之後')).map((message) => message.id).at(-1), after.line, 'no message of its own either');
+});
+
 const leaveTask = async (f: World, id: string) => {
   const row = (await sql<{ status: string; status_message_id: string | null; error_kind: string | null;
     context_note: string | null; channel_id: string | null; message_ids: string[] }>`select t.status, t.status_message_id, t.error_kind,

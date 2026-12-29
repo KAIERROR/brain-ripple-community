@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: on a Mac a folder stays while lsof lists it, and when lsof does not answer
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..fa0662f 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -50,7 +50,7 @@ async function mayRun(pid: number, start: number) {
+ const listing = { env: { LC_ALL: 'C' }, maxBuffer: 16 * 1024 * 1024, timeout: 10_000 };
+ /** The folders that running programs work in, as far as this user may see them. */
+ async function workingFolders() {
+-  if (process.platform !== 'linux') return (await execPath('/usr/sbin/lsof', ['-w', '-d', 'cwd', '-Fn'], listing)).stdout;
++  if (process.platform !== 'linux') return '';
+   const processes = (await readdir('/proc')).filter(entry => /^[0-9]+$/.test(entry));
+   return (await Promise.all(processes.map(pid => readlink('/proc/' + pid + '/cwd').catch(() => '')))).join('\n');
+ }

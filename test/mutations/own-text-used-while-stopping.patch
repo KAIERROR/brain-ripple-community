@@ -7,7 +7,7 @@ index 08f6acb10..2497f0f11 100644
 @@ -369,7 +369,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles, texts:
       */
      texts: async (key: string): Promise<UserTextsRun> => {
-       const { claude_md, skills } = await loadExtensions(rootOf(key));
+       const { claude_md, skills } = await loadExtensions(rootOf(key), pairing);
 -      if (ending.signal.aborted || (claude_md === null && skills.length === 0)) return { text: '', notices: [] };
 +      if (claude_md === null && skills.length === 0) return { text: '', notices: [] };
        const paths = textFiles();

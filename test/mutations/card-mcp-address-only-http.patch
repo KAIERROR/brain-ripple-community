@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP call whose address has its host hidden has no card, also where only a browser reads it as the host
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index dc63923287..f96b5ea465 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -111,7 +111,7 @@ export function mcpCardDetail(serverName: string, call: McpCall, target: readonl
+ 
+ /** An address, however it is written: a browser drops the control characters inside it before it reads it, and a tool any space before it. */
+ // eslint-disable-next-line no-control-regex -- exactly those characters, and the space.
+-const isAddress = (text: string) => /^(?:(?:https?|wss?|ftp):|[\\/]{2})/i.test(text.replace(/[\x00-\x20\x7f-\x9f]/g, '').trimStart());
++const isAddress = (text: string) => /^(?:https?:|[\\/]{2})/i.test(text.replace(/[\x00-\x20\x7f-\x9f]/g, '').trimStart());
+ 
+ /**
+  * Why a call may not have a card, whatever its length, or undefined. A NUL cannot be stored, so it is refused as it is.

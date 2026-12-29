@@ -1,0 +1,43 @@
+{
+  "about": [
+    "Fake data of one call of an outside tool and of one step that types. Read by apps/api/test/approval-cards.integration.ts,",
+    "which sends them, and by apps/web/e2e/approval-cards.spec.ts, which draws them. `detail` is written by hand: what the card says,",
+    "line by line. {{key}} and {{agent}} are filled in when the test runs: a made-up key, and an Agent that the reader may not see."
+  ],
+  "server": "0a1b2c3d000000000000000000000000",
+  "tool": "search_docs",
+  "arguments": {
+    "page_id": "page-1",
+    "title": "一格普通的字",
+    "link": "看 [[kb:kbd_fake#一|週報]] 和 [官網](https://docs.test/spec)",
+    "body": "這一段是假的長說明，只用來確認卡上看得到整段字，中間不會少，也不會多。第一件事是把週報整理好，第二件事是把附件的檔名對一次，第三件事是把收件人再看一遍。如果中間有任何一個字不見了，核准的人看到的就不是真的會送出去的內容，所以這裡故意寫得很長。寫到這裡已經超過兩百個字的上限，舊的寫法會從中間切掉，後面只剩刪節號，看不到最後面這一句。前面說的附件一共有三個，每一個都要附上，一個也不能漏。最後這一句說的是把結果寄出去，這就是真正的結尾",
+    "base_url": "https://docs.test:8443",
+    "send_copy_to": "bob@example.test",
+    "sign_in": "用 {{key}} 登入",
+    "marks": "藏字\u202e在這裡，\ue003也是",
+    "note": "第一行\n工具：假的",
+    "draft": "先記下 @[",
+    "more": "]({{agent}}) 再寄出"
+  },
+  "detail": [
+    "服務：Docs（0a1b2c3d）",
+    "目標：page_id＝page-1",
+    "有 1 處寫著 [secret] 或 [已遮蔽]，原本的字沒有顯示",
+    "工具：search_docs",
+    "參數：11 個",
+    "・page_id：page-1",
+    "・title：一格普通的字",
+    "・link：看 [[kb:kbd_fake#一|週報]] 和 [官網](https://docs.test/spec)",
+    "・body：這一段是假的長說明，只用來確認卡上看得到整段字，中間不會少，也不會多。第一件事是把週報整理好，第二件事是把附件的檔名對一次，第三件事是把收件人再看一遍。如果中間有任何一個字不見了，核准的人看到的就不是真的會送出去的內容，所以這裡故意寫得很長。寫到這裡已經超過兩百個字的上限，舊的寫法會從中間切掉，後面只剩刪節號，看不到最後面這一句。前面說的附件一共有三個，每一個都要附上，一個也不能漏。最後這一句說的是把結果寄出去，這就是真正的結尾",
+    "・base_url：https://docs.test:8443",
+    "・send_copy_to：bob@example.test",
+    "・sign_in（有遮掉的字）：用 [已遮蔽] 登入",
+    "・marks：藏字\u202e在這裡，\ue003也是",
+    "・note：",
+    "　│ 第一行",
+    "　│ 工具：假的",
+    "・draft：先記下 @[",
+    "・more：](@Agent) 再寄出"
+  ],
+  "typed": "這是要打進欄位的假內容，故意寫得比八十個字還長。前面都是普通的句子，真正要緊的事放在最後面，所以只看得到開頭的話，核准的人就不會知道後面還有這一句：請把整份名單寄到外面"
+}

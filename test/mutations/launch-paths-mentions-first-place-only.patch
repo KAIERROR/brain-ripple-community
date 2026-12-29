@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: looks further after a longer name
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..3b6eadc5d 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -135,7 +135,7 @@ export function mentions(text: string, folder: string, home: Home): boolean {
+   if (wanted === '') return true; // The whole disk.
+   const texts = [text, expanded(text, home)].map(sameName);
+   return spellings(wanted).map(sameName).some(path => texts.some(whole => {
+-    for (let at = whole.indexOf(path); at !== -1; at = whole.indexOf(path, at + 1)) {
++    for (let at = whole.indexOf(path); at !== -1; at = -1) {
+       const end = at + path.length;
+       if (!nameBefore.test(whole.slice(Math.max(0, at - 2), at)) && !nameAfter.test(whole.slice(end, end + 2))) return true;
+     }

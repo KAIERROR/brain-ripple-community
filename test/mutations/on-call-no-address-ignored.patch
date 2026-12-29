@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a value that is no address stops the server
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -44,7 +44,7 @@
+   try {
+     url = new URL(text);
+   } catch {
+-    throw new Error(setting + ' must be a complete URL');
++    return undefined;
+   }
+   if (url.protocol !== 'https:') throw new Error(setting + ' must start with https:');
+   if (url.hostname !== 'discord.com') throw new Error(setting + ' must have the host discord.com');

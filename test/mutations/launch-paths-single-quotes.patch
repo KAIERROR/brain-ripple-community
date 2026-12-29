@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: has a quoted path with its spaces
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..58e26a346 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -38,7 +38,7 @@ function quotedWords(text: string, breaks: RegExp) {
+     else if (quote !== '') {
+       if (char === quote) quote = '';
+       else word += char;
+-    } else if (char === '"' || char === '\'') quote = char;
++    } else if (char === '"') quote = char;
+     else if (breaks.test(char)) {
+       words.push(word);
+       word = '';

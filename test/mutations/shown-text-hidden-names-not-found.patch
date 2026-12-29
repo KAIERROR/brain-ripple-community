@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a hidden Agent is not told by its id, its name or a mention, in whichever fields they stand
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -286,7 +286,7 @@
+     const hidden = [...ids].filter((id) => !visible.has(id));
+     if (hidden.length === 0) return new Map<string, string>();
+     return new Map((await sql<{ id: string; name: string }>`select a.id, a.name
+-      from unnest(${hidden}::text[]) as wanted(id) cross join lateral br_a2a_target(wanted.id) a`.execute(tx)).rows
++      from unnest(${hidden}::text[]) as wanted(id) join agents a on a.id = wanted.id`.execute(tx)).rows
+       .map((row) => [row.id, row.name]));
+   }
+ 

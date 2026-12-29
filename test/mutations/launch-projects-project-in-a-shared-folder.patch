@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: is not all of the home folder, also when that is a repository
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..9ed3e2807 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -67,7 +67,6 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+     for (const folder of foldersAbove(path)) {
+       const place = await placeOf(folder);
+       if (place === null) continue;
+-      if (isShared(place)) break;
+       project ??= place;
+       for (const mark of projectMarks) {
+         if (await placeOf(folder + '/' + mark)) project = place;

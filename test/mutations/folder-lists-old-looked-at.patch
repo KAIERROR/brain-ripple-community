@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: are written down for every company, and nobody looks at the folders
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..ee949f5dd 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -112,7 +112,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     takenBack: (row: FolderRow) => complete([row], () =>
+       all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0,
+     /** For the folders in a list of an earlier pairing. */
+-    old: (rows: readonly FolderRow[], eachRun: boolean) => complete(rows, row => hasOldNote(row, eachRun), () => null),
++    old: (rows: readonly FolderRow[], eachRun: boolean) => complete(rows, row => hasOldNote(row, eachRun), row => process.getBuiltinModule('node:fs').statSync(row.path, { bigint: true })),
+     /** Only looks. Without a note, a folder in an old list counts as one that can be written now. */
+     isOldNoted(row: FolderRow, eachRun: boolean) {
+       try {

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP call with a private key in it has no card, wherever the key begins
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..bf1bd996ec 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -120,7 +120,7 @@ const isAddress = (text: string) => /^(?:https?:|[\\/]{2})/i.test(text.replace(/
+ export function mcpNoCard(call: McpCall, fits: FitsCard) {
+   const texts = (cellsOf(call.args_json) ?? []).flatMap(([name, value]) => [name, ...textsOf(value)]);
+   if (texts.some((text) => text.includes('\0'))) return 'refused' as const;
+-  return texts.every((text) => fits(text, isAddress(text))) ? undefined : 'too_long' as const;
++  return texts.every((text) => fits(text, isAddress(text)) || text !== '') ? undefined : 'too_long' as const;
+ }
+ 
+ /**

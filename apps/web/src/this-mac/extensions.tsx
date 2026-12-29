@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useLoad } from '../hooks/use-resource.ts';
 import { LinedText } from '../lined-text.tsx';
 import { DesktopFailure, type DesktopApi } from './desktop-api.ts';
+import { WhyNotStarted } from './mcp-not-started.tsx';
 import { McpNotOn, type McpServerApi, sendOffs, turnOnMcp } from './mcp-switch.ts';
 
 type Extensions = DesktopOutput<'extensions_list'>;
@@ -83,9 +84,14 @@ export function ExtensionSettings({ desktop, server }: { desktop: DesktopApi; se
   );
 }
 
-function McpState({ server: { status, changed, reopen } }: { server: Extensions['mcp_servers'][number] }) {
+function McpState({ server: { status, changed, reopen, not_started } }: { server: Extensions['mcp_servers'][number] }) {
   const again = status !== 'off' ? '' : reopen ? 'App 更新了，請看過它的工具再打開' : changed ? '設定改過，要重新打開' : '';
-  return <small className={again || (status !== 'ok' && status !== 'off') ? 'warning' : 'muted'}>{again || mcpStatus[status]}</small>;
+  return (
+    <>
+      <small className={again || (status !== 'ok' && status !== 'off') ? 'warning' : 'muted'}>{again || (not_started ? '沒有啟動' : mcpStatus[status])}</small>
+      {not_started && <WhyNotStarted why={not_started} />}
+    </>
+  );
 }
 
 export function ExtensionLists({ found, desktop, apply, mcp }: {
@@ -132,10 +138,12 @@ export function ExtensionLists({ found, desktop, apply, mcp }: {
         <ul className="card-list" aria-label="MCP">
           {found.mcp_servers.map(server => (
             <li key={server.id}>
-              <div>
+              <div className="mcp-about">
                 <strong>{server.name}</strong>
                 <small>{server.transport} · {server.target}{server.has_headers ? ' · 連線資料在鑰匙圈' : ''}</small>
                 <McpState server={server} />
+                {server.enabled && server.has_headers &&
+                  <small className="muted">如果換過 Claude 設定裡的金鑰，要關掉再打開，才會用新的。</small>}
                 <small className="muted">工具：{server.tools.join('、') || '（無）'}</small>
               </div>
               <div className="row-actions">

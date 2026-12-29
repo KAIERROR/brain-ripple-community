@@ -35,7 +35,7 @@ import {
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { decideUserMcp, openRunMcps, userMcpNotShownText, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
 import { userMcpTakenOverText } from './user-mcp.ts';
 import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import { notBackText, takenOverText } from './takeover.ts';
@@ -51,6 +51,7 @@ import type { Account, LocalEngine } from './engine.ts';
 import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { foldersSection } from './folder-texts.ts';
+import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
 import type { UserTextsRun } from './user-texts.ts';
@@ -197,14 +198,15 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
   if (step.detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
   }
-  const held = { takenOver: false };
+  const held = { takenOver: false, tooLong: false };
   const ok = await input.tools.requestAction({
     type: 'action_request', level: 'A3', action: 'computer_use.' + step.request.act, detail: step.detail,
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
-  }, () => { held.takenOver = true; });
+  }, () => { held.takenOver = true; }, () => { held.tooLong = true; });
   if (!ok) {
     if (takenOver()) return await refusedAfterTakeover(input, cu);
     if (held.takenOver) return { allow: false, reason: takenOverText };
+    if (held.tooLong) return { allow: false, reason: stepNotShownText };
     onReject();
     return { allow: false, reason: 'The approver rejected this step.' };
   }
@@ -288,6 +290,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
       if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+      if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -319,6 +322,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     }
     if (folder.access !== 'read_write') return refuse('read only folder');
     if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
     let copy: string | null;
@@ -338,9 +342,19 @@ export { approvalDetailMax };
 export function approvalDetail(toolInput: unknown, unsandboxed = false) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const { command, url, ...rest } = fields;
-  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }), ...rest });
+  // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
+  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }) });
 }
+
+/** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */
+export const notShownText = 'This action cannot be shown in full on an approval card, so it was not run. Do not put a key, a private key or'
+  + ' an account password in a command or an address, and do not split one up; put `/` after the port of an address.'
+  + ' If it is long, use a shorter command.';
+/** The same for a Computer Use step. */
+export const stepNotShownText = 'This step cannot be shown in full on an approval card, so it was not done. Do not type a key, a private key or'
+  + ' an account password, and do not split one up. In an address, put no account password, and put `/` after the port.'
+  + ' If the text is long, type it in several steps, less each time.';
 
 export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
@@ -390,7 +404,10 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
   }
-  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+  const card = { tooLong: false };
+  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+    undefined, () => { card.tooLong = true; });
+  if (card.tooLong) return { allow: false, reason: notShownText };
   if (!ok) onReject();
   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
 }
@@ -435,7 +452,10 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
-      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
+      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+        // Nor to one no card could show.
+        && decision.reason !== stepNotShownText
+        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
   };
 }
 

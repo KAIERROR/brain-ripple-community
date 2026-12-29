@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: with ON_CALL_WEBHOOK_URL the server also sends the totals there, without the ids that are in the log
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -270,7 +270,7 @@
+     const alert = options.alert ?? ((message: string) => { console.error(message); });
+     this.alert = (message) => {
+       this.hasAlerted = true;
+-      alert(message);
++      if (!options.notify) alert(message);
+     };
+     this.notify = options.notify;
+     this.alertAfterRounds = options.alertAfterRounds ?? 10;

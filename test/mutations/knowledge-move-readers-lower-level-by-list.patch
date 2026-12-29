@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: below the core tier a move to a lower level asks the same with and without a share, and after it is taken back
+# expect-red: a move that lowers the level asks about people who are there already and could not read it
+diff --git a/apps/api/migrations/225-kb-move-readers-by-space.sql b/apps/api/migrations/225-kb-move-readers-by-space.sql
+index ebdc1b74d..3513f3e00 100644
+--- a/apps/api/migrations/225-kb-move-readers-by-space.sql
++++ b/apps/api/migrations/225-kb-move-readers-by-space.sql
+@@ -73,7 +73,8 @@ CREATE OR REPLACE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level
+              CROSS JOIN asker v
+             WHERE g.seen AND (t.kind <> 'tenant' OR v.exact))
+     SELECT EXISTS (SELECT FROM gains g WHERE g.grew),
+-           v.eased OR EXISTS (SELECT FROM asked),
++           (v.eased AND (EXISTS (SELECT FROM shared h WHERE h.user_id <> br_user())
++             OR EXISTS (SELECT FROM reach r WHERE r.side = 'to' AND r.listed_seen AND r.user_id <> br_user()))) OR EXISTS (SELECT FROM asked),
+            coalesce((SELECT jsonb_agg(jsonb_build_object('user_id', n.user_id, 'name', n.name) ORDER BY n.name, n.user_id)
+              FROM (SELECT x.user_id, x.name FROM named x ORDER BY x.name, x.user_id LIMIT 50) n), '[]'::jsonb),
+            (SELECT count(*)::int FROM named),

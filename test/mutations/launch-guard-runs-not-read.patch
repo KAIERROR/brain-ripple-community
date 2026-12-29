@@ -1,0 +1,16 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: is stopped by a folder of a run until every run with it has ended
+# expect-red: does not start when the check itself fails, and the problem goes nowhere
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..3ba378f01 100644
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -69,7 +69,7 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       if (unreadable) return { ok: false, reason: 'lists_unreadable' };
+       const earlier = notes.reach(old.filter(row => !notes.isOldNoted(row, row.eachRun)));
+       // The first that fits is the one that is named: a folder that was given again is in a list, where it can be taken back.
+-      const given = [...notes.reach(current), ...inUse().map(path => ({ path })), ...earlier];
++      const given = [...notes.reach(current), ...earlier];
+       const always = await alwaysWritable(user, workBase(roots));
+       const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always }, user);
+       return !checked.ok && checked.reason === 'writable' ? { ...checked, earlier: earlier.includes(checked.folder) } : checked;

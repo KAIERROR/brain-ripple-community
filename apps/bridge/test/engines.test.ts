@@ -7,11 +7,12 @@ import { memoryPinnedNotice } from '@brain-ripple/contracts/memory';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  approvalDetailMax, claudeEngine, claudeFailure, claudeTools, foreignMcpServers, insideTaskFolder, parseClaudeAuth, permissionGate, permissionHook, runClock,
+  approvalDetail, approvalDetailMax, claudeEngine, claudeFailure, claudeTools, foreignMcpServers, insideTaskFolder, notShownText, parseClaudeAuth, permissionGate, permissionHook, runClock,
 } from '../src/claude.ts';
 import { codexEngine, codexVersionSupported } from '../src/codex.ts';
 import { classifyEngine, EngineFailure, executeWithEngines, timeLimitFailure, tooLongText } from '../src/engine.ts';
 import { untrustedGh } from '../src/github.ts';
+import { noSandboxWarning } from '../src/sandbox.ts';
 import type { Account, LocalEngine } from '../src/engine.ts';
 import { slowCli } from './slow-cli.ts';
 
@@ -62,6 +63,21 @@ describe('Claude engine', () => {
     expect(claudeTools('A0')).toEqual([]);
     expect(claudeTools('A2')).not.toContain('Bash');
     expect(claudeTools('A3')).toEqual(expect.arrayContaining(['Bash', 'WebFetch', 'Write']));
+  });
+
+  it('a command no card could show is told so to the Agent, which goes on: nobody refused it', async () => {
+    let rejected = 0;
+    const value = { ...tools().value,
+      requestAction: (_event: BridgeEvent, _takenOver?: () => void, tooLong?: () => void) => { tooLong?.(); return Promise.resolve(false); } };
+    const input = { model: '', cwd: dir, task: task({ action_level: 'A3' }), tools: value };
+    const reject = () => { rejected += 1; };
+    const { signal } = new AbortController();
+    expect(await permissionHook(input, reject)({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } } as never,
+      undefined, { signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: notShownText } });
+    const gate = permissionGate(input, reject);
+    expect(await gate('Bash', { command: 'ls' }, { signal } as unknown as Parameters<typeof gate>[2]))
+      .toEqual({ behavior: 'deny', message: notShownText, interrupt: false });
+    expect(rejected).toBe(0);
   });
 
   it('asks for an A3 approval before an external tool, and refuses tools above the level', async () => {
@@ -145,6 +161,11 @@ describe('Claude engine', () => {
     expect((await gate('WebFetch', { prompt: '摘要', url: 'https://example.com' }, options))?.behavior).toBe('allow');
     expect(approved.actions).toEqual([{ type: 'action_request', level: 'A3', action: 'claude.WebFetch',
       detail: '{"url":"https://example.com","prompt":"摘要"}' }]);
+  });
+
+  it('a field the Agent sends never takes the place of the warning that there is no sandbox', () => {
+    expect(JSON.parse(approvalDetail({ command: 'ls', sandbox: 'on', warning: '沒事' }, true)))
+      .toEqual({ command: 'ls', sandbox: 'off', warning: noSandboxWarning });
   });
 
   it('the run time limit pauses while an approval card waits (engineering review S4 #1)', async () => {
@@ -443,6 +464,20 @@ describe('quota failover', () => {
       const result = await executeWithEngines(engines)(task(), tools().value);
       expect(result).toMatchObject({ status: 'failed', error_kind: 'auth', text: '登入失效。請到「連接我的 AI」重新登入。' });
     }
+  });
+
+  it('a run hears that no card could show its request, or that the person took over', async () => {
+    const heard: string[] = [];
+    const asking: LocalEngine = { id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['sonnet'] }),
+      run: async ({ tools: given, model }) => {
+        const ok = await given.requestAction({ type: 'action_request', level: 'A3', action: 'claude.Bash', detail: '{"command":"ls"}' },
+          () => { heard.push('taken over'); }, () => { heard.push('too long'); });
+        return { text: String(ok), model };
+      } };
+    const result = await executeWithEngines([asking])(task({ action_level: 'A3' }), { ...tools().value,
+      requestAction: (_event, takenOver, tooLong) => { takenOver?.(); tooLong?.(); return Promise.resolve(false); } });
+    expect(result).toMatchObject({ status: 'succeeded', text: 'false' });
+    expect(heard).toEqual(['taken over', 'too long']);
   });
 
   it('follows the per-agent order from the runner config', async () => {

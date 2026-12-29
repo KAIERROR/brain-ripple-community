@@ -217,6 +217,15 @@ describe('dispatcher tools', () => {
     ]);
   });
 
+  it('parent_not_allowed is told in one sentence that names both a card under the parent work item and its note', async () => {
+    const from = service(() => ({ outcome: 'denied', reason: 'parent_not_allowed' }));
+    const handlers = cardHandlers(runOf(from, sends({ dispatch_parent: { work_item_id: 'wi_parent', version: 1 } })));
+    const answers = [await textOf(handlers.dispatch_request(request)), await textOf(handlers.dispatch_rollup_note({ note: '第一版' }))];
+    expect(from.steps().map(step => step.type)).toEqual(['dispatch_request', 'dispatch_rollup_note']);
+    expect(answers).toEqual([cardAnswers.refused('parent_not_allowed'), cardAnswers.refused('parent_not_allowed')]);
+    for (const words of ['把卡掛在下面', '寫彙整備註']) expect(answers[0]).toContain(words);
+  });
+
   it('waiting ends: at once with nothing to wait for, after the time asked, and for good after 20 minutes in all', async () => {
     vi.useFakeTimers();
     try {

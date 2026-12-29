@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/switch_while_repairing.rs
+# expect-red: turning the switch on is refused while a new pairing is needed
+diff --git a/apps/desktop/src-tauri/src/computer_use.rs b/apps/desktop/src-tauri/src/computer_use.rs
+index 131078eb2f..e4f4cef6e0 100644
+--- a/apps/desktop/src-tauri/src/computer_use.rs
++++ b/apps/desktop/src-tauri/src/computer_use.rs
+@@ -100,7 +100,7 @@ pub fn check_build(update: &Update, supported: bool) -> Result<(), &'static str>
+ /// pairing. Turning it off, and every other change, still works.
+ pub fn check_pairing(update: &Update, repair_needed: bool) -> Result<(), &'static str> {
+     if update.enabled == Some(true) && repair_needed {
+-        return Err("refused");
++        return Ok(());
+     }
+     Ok(())
+ }
