@@ -1,0 +1,15 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: says which part of the settings it was, and has no path and no value
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+index d46a0318f..88d0b04b7 100644
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -81,7 +81,7 @@ async function partsIn(launch: Launch, folders: readonly Located[], now: readonl
+     const add = ({ kind, name: named }: Pick<Setting, 'kind' | 'name'>, target: Used | null) => {
+       if (kind === 'working_folder' || kind === 'package_cache' || kind === 'package_settings') return;
+       found.push({ part: kind, name: named, target: !target ? 'unknown' : target.folder ? 'folder' : 'file',
+-        extension: target && !target.folder ? extensionOf(target.real) : '' });
++        extension: target && !target.folder ? target.real : '' });
+     };
+     const loads = await orNull(projectCheck([located], [...sharedFolders, user.dir, user.tmp], disk));
+     const leadsIn = async (used: Used, mayBeData: boolean) =>

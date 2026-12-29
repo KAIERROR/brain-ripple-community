@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     "bridge_connect",
     "bridge_disconnect",
     "folders_list",
+    "folders_saved",
     "folder_pick",
     "folder_add",
     "folder_update",

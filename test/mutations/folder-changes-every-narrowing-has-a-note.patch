@@ -1,15 +1,15 @@
 # test: apps/bridge/test/folder-changes.test.ts
 # expect-red: is written down before, only when it could be written
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..9e02949d5 100644
+index 54b92ee10..138bc2809 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -304,7 +304,7 @@ export function folderStore(options: FolderStoreOptions) {
+@@ -336,7 +336,7 @@ export function folderStore(options: FolderStoreOptions) {
        const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
-       if (numbers) giveToWrite(next, numbers);
+       if (numbers) giveToWrite(next, numbers, markServers);
        // Goes on without a note too: a full disk must not keep a folder open.
 -      else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
 +      else if (access === 'read') notes.takenBack(current);
        folders[index] = next;
        save(folders);
-       return view(next);
+       if (current.access === 'read_write' && access === 'read') void options.marks?.refresh([current]);
