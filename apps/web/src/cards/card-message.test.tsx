@@ -27,7 +27,7 @@ const writer = { id: 'agt_fake_writer', name: '假助理', kind: 'personal', own
 const turn = (item: StaffMessage, tasks: AgentTask[] = []) => renderToStaticMarkup(
   <Turn item={item} agent={writer} me="usr_fake_a" dm={{} as DmApi} stoppedHere={false} shown={[item]} live={new Map()} extra={undefined}
     agents={{ tasks: new Map(tasks.map(task => [task.id, task])), approvals: [] } as unknown as AgentsState}
-    decided={new Map()} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} />);
+    decided={new Map()} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} onGrow={vi.fn()} />);
 
 test('the staff chat draws the message of a card as plain words after the name it opens with', () => {
   const staff = { id: 'agt_fake_staff', name: '我的幕僚', kind: 'staff', owner_id: 'usr_fake_a', my_use: 'assign', runtime: 'cloud' } as unknown as Agent;
