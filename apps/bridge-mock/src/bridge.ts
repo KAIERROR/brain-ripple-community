@@ -41,7 +41,8 @@ export type EventsResponse = z.infer<typeof eventsResponse>;
 export type BridgeExecution = (task: BridgeTask, tools: {
   signal: AbortSignal;
   emit: (events: BridgeEvent[]) => Promise<EventsResponse>;
-  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>;
+  /** tooLong: no card was made, because one could not show all of it; nobody refused it. */
+  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void, tooLong?: () => void) => Promise<boolean>;
   kb?: BridgeKbTools;
   repo?: BridgeRepoTools;
   drive?: BridgeDriveTools;
@@ -623,7 +624,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         const result = await options.execute(task, {
           signal,
           emit,
-          requestAction: async (event, takenOver) => {
+          requestAction: async (event, takenOver, tooLong) => {
             if (event.computer_use && (task.local !== true || !options.desktop)) return false;
             if (event.mcp && task.local !== true) return false;
             const response = await emit([event]);
@@ -639,6 +640,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
               takenOver?.();
               return false;
             }
+            if (result?.too_long) tooLong?.();
             return result?.outcome === 'allowed';
           },
           ...(kb && { kb }),

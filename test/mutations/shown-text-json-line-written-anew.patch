@@ -1,0 +1,13 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a line that JSON would write back in another way changes only where the hidden id is
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -112,7 +112,6 @@
+   return text.split('\n').map((line) => {
+     if (!line.startsWith('{')) return change(line);
+     try {
+-      if (JSON.stringify(JSON.parse(line)) !== line) return change(line);
+       return JSON.stringify(JSON.parse(line, (_field, value: unknown) => typeof value === 'string' ? eachLine(value) : value));
+     } catch {
+       return change(line); // not JSON, or nested too deep to walk

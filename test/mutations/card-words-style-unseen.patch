@@ -1,0 +1,14 @@
+# test: apps/web/e2e/approval-detail.spec.ts
+# expect-red: 看不見的字換成的代號，在三個地方都有自己的底色和字色
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 9e8327a9c9..15bfdf27eb 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -692,7 +692,6 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
+ .inline-decision .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+ /* The words on a card that waits for a decision, as written (cards/plain-detail.tsx). */
+ .plain-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+-.unseen { background: var(--c-wait-soft); color: var(--c-wait-text); }
+ .decision-choices { display: flex; gap: 8px; flex-wrap: wrap; }
+ .allow-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: .9rem; }
+ .allow-tool .muted { flex: 1 1 16em; }

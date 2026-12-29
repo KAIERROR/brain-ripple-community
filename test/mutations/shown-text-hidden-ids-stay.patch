@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a hidden Agent is not told by its id, its name or a mention, in whichever fields they stand
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -148,7 +148,7 @@
+   ].join('|'), 'giu');
+   return changeParts(text, (part) => part.replace(pattern, (found, mentioned?: string, bare?: string) => {
+     const id = mentioned ?? bare;
+-    return id !== undefined && visible.has(id) ? found : mark;
++    return id !== undefined ? found : mark;
+   }));
+ }
+ 

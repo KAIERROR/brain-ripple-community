@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: a character of any kind that does not show or turns the direction stands as its code, in its place
+diff --git a/apps/web/src/cards/plain-detail.tsx b/apps/web/src/cards/plain-detail.tsx
+index 602a1f9acc..5f88f69a0f 100644
+--- a/apps/web/src/cards/plain-detail.tsx
++++ b/apps/web/src/cards/plain-detail.tsx
+@@ -26,7 +26,7 @@ export function PlainWords({ text }: { text: string }) {
+     last = match.index + match[0].length;
+   }
+   if (last < text.length) parts.push(text.slice(last));
+-  return <bdi dir="ltr" className="plain-words">{parts}</bdi>;
++  return <bdi dir="ltr" className="plain-words">{text}</bdi>;
+ }
+ 
+ const markedNote = '這張卡有看不見或會改變文字方向的字，已在原處標成 U+ 開頭的代號。';

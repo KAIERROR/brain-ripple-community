@@ -107,20 +107,29 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const secretName = /(?:token|secret|password|passwd|passphrase|pwd|credentials?|authorization|cookie|(?:api|access|private|secret)[_-]?key)$/i;
 
-/** What the card leaves out: how many values, and how many characters they had. Counted here, never read from the arguments. */
-interface Hidden { values: number; characters: number }
+/**
+ * What the card leaves out: how many values, and how many characters they had. Counted here, never read from the arguments.
+ * `host`: a part left out may hold the real host of an address, so no card may be made of it.
+ */
+interface Hidden { values: number; characters: number; host?: true }
 const hide = (hidden: Hidden, value: string) => {
   hidden.values += 1;
   hidden.characters += Array.from(value).length;
   return '[secret]';
 };
 
+/** All a sign-in in an address may be made of. A browser ends the host at a backslash, so what stands before one is no sign-in. */
+const plainSignIn = /^[\w.~%+=:-]*$/;
+
 /** A web address with the values of its query and its sign-in taken out; any other text as it is. */
 function shownText(text: string, hidden: Hidden) {
   return text.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, address => {
     const [, start = '', rest = ''] = /^(https?:\/\/)([\s\S]*)$/i.exec(address) ?? [];
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
-    const host = rest.slice(0, path).replace(/^(.*)@/, (_all, signIn: string) => hide(hidden, signIn) + '@');
+    const host = rest.slice(0, path).replace(/^(.*)@/, (_all, signIn: string) => {
+      if (!plainSignIn.test(signIn)) hidden.host = true;
+      return hide(hidden, signIn) + '@';
+    });
     return start + host + rest.slice(path).replace(/([?&#])([^=&#]*)(=?)([^&#]*)/g,
       (all, sign: string, name: string, equals: string, value: string) =>
         (equals ? sign + name + '=' + hide(hidden, value) : sign === '#' || !name ? all : sign + hide(hidden, name)));
@@ -147,10 +156,14 @@ export const userMcpRefusedText = 'The approver rejected this call.';
 export const userMcpUnknownText = 'This is not a tool the user accepted for this task, so it was not called. Tell the user; do not try another way.';
 export const userMcpTurnedOffText = 'The user turned this MCP server off or changed it, so the call was not made. Tell the user; do not try another way.';
 export const userMcpTooLongText = 'This call is too long to show on an approval card, so it was not made. Send less at once.';
+/** The server made no card of it: too long as the card writes it, or a part of it may not be hidden from the person. */
+export const userMcpNotShownText = 'This call cannot be shown in full on an approval card, so it was not made. Send less at once, and put no key,'
+  + ' private key or account password in it, also not split up.';
 
 /** The one question before a call: which tool it is comes from the run's own table, never from the name's parts. */
 export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,
-  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>, onReject: () => void) {
+  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void, tooLong?: () => void) => Promise<boolean>,
+  onReject: () => void) {
   const found = local === true && mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
   if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
   const { server_key, tool, schema_hash } = found;
@@ -173,19 +186,23 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
     if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
     const hidden: Hidden = { values: 0, characters: 0 };
     const args = shown(toolInput ?? {}, hidden);
+    if (hidden.host) return { allow: false, reason: userMcpNotShownText };
     args_json = JSON.stringify(args);
     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
   } catch {
     return { allow: false, reason: userMcpTooLongText }; // nested too deep to hash
   }
   if (detail.length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText };
-  const held = { takenOver: false };
+  const held = { takenOver: false, tooLong: false };
   const ok = await requestAction({ type: 'action_request', level: 'A3', action: mcpAction(found), detail,
-    mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } }, () => { held.takenOver = true; });
+    mcp: { server_key, tool, schema_hash, args_sha256, args_json, ...(accepted_id && { accepted_id }) } },
+    () => { held.takenOver = true; }, () => { held.tooLong = true; });
   const turnedOff = ok && await off();
   if (taken()) return await refusedAfter();
   if (ok) return turnedOff ? { allow: false, reason: userMcpTurnedOffText } : { allow: true, reason: '' };
   if (held.takenOver) return { allow: false, reason: userMcpTakenOverText };
+  // No person said no: not onReject, which would end the work as refused by them.
+  if (held.tooLong) return { allow: false, reason: userMcpNotShownText };
   onReject();
   return { allow: false, reason: userMcpRefusedText };
 }

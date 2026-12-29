@@ -1,0 +1,14 @@
+# test: apps/web/src/company-name-app.test.tsx
+# expect-red: signed in, the app takes the name from GET /api/me
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index ecaa8d4ef..97646ed5d 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -96,7 +96,6 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
+           setRole(me.tenant_role);
+           setPermissions(me.permissions);
+           setTier(me.tier);
+-          setCompanyName(me.tenant_name);
+           setIdentity('ok');
+         }, (problem: unknown) => {
+           // A later failure does not forget who was already known.
