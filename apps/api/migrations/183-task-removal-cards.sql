@@ -198,3 +198,4 @@ BEGIN
     WHERE k.tenant_id = d.tenant_id AND k.id = d.task_id AND k.output_removed_at IS NOT NULL
       AND d.speech_draft <> '已由管理員移除';
 END $$;
+
