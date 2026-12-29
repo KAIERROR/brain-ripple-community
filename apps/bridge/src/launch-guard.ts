@@ -79,3 +79,4 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user = 
     }
   };
 }
+

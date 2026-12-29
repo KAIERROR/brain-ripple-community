@@ -243,3 +243,4 @@ export function findUserMcpTool(servers: readonly UserMcpSession[], toolName: st
   const [, server, tool] = /^mcp__(u[1-9][0-9]*)__(.+)$/.exec(toolName) ?? [];
   return tool === undefined ? undefined : servers.find(item => item.name === server)?.find(tool);
 }
+
