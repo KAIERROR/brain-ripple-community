@@ -561,6 +561,10 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
 
   const limit = useRateLimit();
   const { start, link } = useStaffStart(agents.api, fixedAgent ? undefined : facts);
+  // The card of finished work is read after its message and takes its place above the last words: they stay in view.
+  const taskCards = requestIds.reduce((count, id) => count + (byRequest.get(id)?.length ?? 0), 0)
+    + shown.filter(message => !message.request_id && message.task_id && tasks.has(message.task_id)).length;
+  useEffect(() => { follow(); }, [follow, taskCards]);
   const [keyInText, setKeyInText] = useState('');
   function submit() {
     if (historyError) return;

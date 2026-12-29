@@ -57,6 +57,15 @@ async function gina(browser: Browser, userAgent: string, viewport: { width: numb
   return page;
 }
 
+/** Work for this Agent, asked through the 幕僚. */
+async function askStaff(page: Page, agent: { id: string; name: string }, about: string) {
+  const asked = await page.request.post(agentApiPaths.staffRequests, { data: { body: `@[${agent.name}](${agent.id}) ${about}` } });
+  expect(asked.status(), await asked.text()).toBe(201);
+  const work = staffRequestResult.parse(await asked.json()).task;
+  if (!work) throw new Error('the 幕僚 made no work of the request');
+  return work;
+}
+
 /** An Agent of her own, with one piece of work asked through the 幕僚 and one in its own conversation. */
 async function askTwice(page: Page) {
   const tag = crypto.randomUUID().slice(0, 6);
@@ -66,10 +75,7 @@ async function askTwice(page: Page) {
   }) });
   expect(created.status(), await created.text()).toBe(201);
   const agent = agentDetail.parse(await created.json());
-  const asked = await page.request.post(agentApiPaths.staffRequests, { data: { body: `@[${agent.name}](${agent.id}) 整理這週的待辦 ${tag}` } });
-  expect(asked.status(), await asked.text()).toBe(201);
-  const work = staffRequestResult.parse(await asked.json()).task;
-  if (!work) throw new Error('the 幕僚 made no work of the request');
+  const work = await askStaff(page, agent, '整理這週的待辦 ' + tag);
   const said = await page.request.post(dmApiPaths.messages(agent.id), { data: dmSend.parse({ body: '整理會議紀錄 ' + tag }) });
   expect(said.status(), await said.text()).toBe(201);
   const talk = dmSendResult.parse(await said.json()).task;
@@ -179,7 +185,8 @@ for (const { name, device, userAgent, viewport } of [
       await expect(card.locator('.task-reason')).toHaveText(said.work);
       const answer = page.locator('.staff-messages .message.staff-staff .body').filter({ hasText: agent.name });
       await expect(answer).toHaveText(`已交給 @${agent.name}。現在沒有連上你的電腦，工作先留著，連上後會自動開始。`);
-      await shoot(page, 'staff-card-' + name, [card.locator('.task-reason'), card.getByRole('button', { name: /^停止工作：/ }), answer]);
+      // To the answer, which is the end: from there the list goes along with the cards of earlier work that are still being read.
+      await shoot(page, 'staff-card-' + name, [answer, card.locator('.task-reason'), card.getByRole('button', { name: /^停止工作：/ })]);
 
       // The Agent's own page has no button to stop work, so the sentence does not speak of one.
       await openPage(page, '#/agent/' + agent.id);
@@ -199,6 +206,44 @@ for (const { name, device, userAgent, viewport } of [
     }
   });
 }
+
+test("the 幕僚's last answer stays in view when the cards of earlier work are read late", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const page = await gina(browser, windows, wide);
+  const { agent, work: first, talk } = await askTwice(page);
+  const second = await askStaff(page, agent, '整理上週的待辦');
+  await cancel(page, [first.id, second.id, talk.id]);
+  const last = await askStaff(page, agent, '整理下週的待辦');
+  // The answers to these reads wait until the conversation is open at its end.
+  let send = () => { /* set below */ };
+  const sent = new Promise<void>(resolve => { send = resolve; });
+  const finished: string[] = [first.id, second.id].map(id => agentApiPaths.task(id));
+  await page.route(url => finished.includes(url.pathname) || (url.pathname === agentApiPaths.tasks && url.searchParams.has('request_id')), async route => {
+    await sent;
+    await route.continue();
+  });
+  try {
+    await openPage(page, '#/staff');
+    await expect(page.getByRole('list', { name: '上手步驟' })).toBeVisible(slow);
+    const card = (id: string) => page.locator(`.staff-messages article[data-task="${id}"]`);
+    await expect(card(last.id).locator('.task-status')).toHaveText('還不能做', slow);
+    for (const { id } of [first, second]) await expect(card(id)).toHaveCount(0);
+    const question = page.locator('.staff-messages .message.staff-user').filter({ hasText: '整理上週的待辦' }).last();
+    const answer = page.locator('.staff-messages .message.staff-staff .body').filter({ hasText: agent.name }).last();
+    await answer.evaluate(element => { element.scrollIntoView({ block: 'center', behavior: 'instant' }); });
+    await expect(answer).toBeInViewport({ ratio: 1 });
+    // What comes under this question makes the list longer below what is in view.
+    await expect(question).toBeInViewport({ ratio: 1 });
+
+    send();
+    for (const { id } of [first, second]) await expect(card(id).locator('.task-status')).toHaveText('已取消', slow);
+    expect(await page.locator('.staff-messages').evaluate(list => list.scrollHeight > list.clientHeight)).toBe(true);
+    await picture(page, 'staff-late-cards', [answer]);
+  } finally {
+    send();
+    await cancel(page, [last.id]);
+  }
+});
 
 test('connecting a computer, and revoking it: the card follows when she comes back to the window', async ({ browser }) => {
   test.setTimeout(60_000);

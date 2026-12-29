@@ -225,6 +225,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const currentId = current?.id;
   const currentStatus = current?.status;
+  // Earlier work is read after its message and says above the last words how it went: they stay in view.
+  const turnsRead = asked.filter(item => item.task_id && tasks.has(item.task_id)).length;
+  useEffect(() => { follow(); }, [follow, turnsRead]);
   useEffect(() => {
     let active = true;
     dm.limits(agent.id).then(found => { if (active) setLimits(found); }, () => { /* the history read reports it */ });
