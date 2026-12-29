@@ -1,0 +1,15 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: are done one at a time, in the order they came
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..10a654e87 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -65,7 +65,7 @@ export function diskSlots(): InTurn {
+       return;
+     }
+     until.addEventListener('abort', timeIsUp, { once: true });
+-    waiting.push(one);
++    waiting.unshift(one);
+     goOn();
+   });
+ }

@@ -22,8 +22,11 @@ const maxReads = 3;
 /** An http connection that ended by itself is opened again this many times a run: waiting for an approval can outlast it. */
 const maxReopens = 3;
 
+/** The Bridge did not start it: the agent can change something it runs (agent_can_change), or it is not known whether it
+ *  can (cannot_check). */
+export type NotStarted = 'agent_can_change' | 'cannot_check';
 /** Why a server cannot be used in this run. A reason only: the problem itself may quote a key, so it is dropped. */
-export type UserMcpReason = 'not_found' | 'not_allowed' | 'timeout' | 'list_too_big' | 'failed';
+export type UserMcpReason = NotStarted | 'not_found' | 'not_allowed' | 'timeout' | 'list_too_big' | 'failed';
 export class UserMcpFailure extends Error {
   readonly reason: UserMcpReason;
   constructor(reason: UserMcpReason) {

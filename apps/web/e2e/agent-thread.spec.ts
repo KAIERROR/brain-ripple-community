@@ -19,6 +19,7 @@ async function openDm(page: Page, name: string) {
 
 const thread = (page: Page) => page.getByRole('list', { name: 'Agent 私訊' });
 const slow = { timeout: 15_000 };
+const replyWidths = [['wide', 1280], ['narrow', 390]] as const;
 
 test('A1 空對話：說明讀得到的範圍，範例只填入輸入框不送出', async ({ page }) => {
   const input = await openDm(page, '寫作助理');
@@ -103,6 +104,37 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await full.locator('summary').click();
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
 });
+
+for (const [size, width] of replyWidths) {
+  test(`new steps and text keep the older message in place until the reader returns to the end (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const input = await openDm(page, '研究助理');
+    const list = thread(page);
+    const olderQuestion = '[很長] 給我上一份清單';
+    await input.fill(olderQuestion);
+    await input.press('Enter');
+    await expect(list.locator('.dm-cut-notice')).toHaveText('……內容過長，完整結果請看工作。', slow);
+    await input.fill('[閱讀位置] 繼續核對');
+    await input.press('Enter');
+    const live = list.locator('.turn .stream');
+    await expect(live).toContainText('核對第 1 項（假資料）。', slow);
+
+    const older = list.getByText(olderQuestion, { exact: true });
+    await older.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    const top = () => list.evaluate(element => element.scrollTop);
+    const before = await top();
+    const visibleText = (await live.innerText()).length;
+    await expect.poll(async () => (await live.innerText()).length).toBeGreaterThan(visibleText);
+    await expect.poll(top).toBe(before);
+    await picture(page, `agent-dm-reading-older-${size}`, [older]);
+
+    await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    const atEnd = await top();
+    await expect.poll(top).toBeGreaterThan(atEnd);
+    await expect.poll(() => list.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1);
+    await picture(page, `agent-dm-following-end-${size}`, [live]);
+  });
+}
 
 test('別的 Agent 的工作有進度時，這個對話停在我看的地方，不會自己捲到底', async ({ page }) => {
   const input = await openDm(page, '研究助理');

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: takes no notice of empty names and dots
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..77ffe4421 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -96,7 +96,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+   let here = '/';
+   let stats = root;
+   for (let name = names.pop(); name !== undefined; name = names.pop()) {
+-    if (name === '' || name === '.') continue;
++    if (name === '') continue;
+     if (!stats.isDirectory()) return { end: 'missing', nearest: here };
+     const next = join(here, name);
+     const found = await look(next);

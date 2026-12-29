@@ -7,8 +7,8 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
      if (asked.kind !== 'mcp_server') {
        if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
        const next = await setText(root, state, texts, asked);
--      return next ? view({ state: next, sources, blocked, texts }) : notThatFile(view({ state, sources, blocked, texts }), asked.id);
-+      return next ? view({ state: next, sources, blocked, texts }) : view({ state, sources, blocked, texts });
+-      return next ? view(root, { state: next, sources, blocked, texts }) : notThatFile(await view(root, { state, sources, blocked, texts }), asked.id);
++      return next ? view(root, { state: next, sources, blocked, texts }) : view(root, { state, sources, blocked, texts });
      }
      const entry = state.mcp_servers.find(({ id }) => id === asked.id);
      if (!entry) throw new Refused('not_found');

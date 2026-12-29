@@ -18,6 +18,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import { EngineFailure, executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
+import { pairingMark } from '../src/folders.ts';
 import { scopePaths } from '../src/local-scope.ts';
 
 type Input = Parameters<LocalEngine['run']>[0];
@@ -71,7 +72,8 @@ async function conversation(key: string, folders: readonly ('one' | 'two')[], en
       await writeFile(join(path, 'notes.md'), 'as it was');
     }
     return { text: end(), model };
-  })], new Map([['agt_mine', ['claude'] as const]]), { scopeOf: () => ({ key, conversationId: 'msg_1', agent: 'staff' }), roots });
+  })], new Map([['agt_mine', ['claude'] as const]]), { scopeOf: () => ({ key, conversationId: 'msg_1', agent: 'staff' }),
+    pairing: pairingMark('fake_pairing_token'), roots });
   const [ended] = await Promise.allSettled([run(task, tools(signal))]);
   expect(found).toEqual(['file', 'file']);
   return { one, two, ended };

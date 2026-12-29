@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: have what can be written for every company, also what only the staff agents get
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..8654f1c0d 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -162,7 +162,7 @@ export type AuthorizedFolder = z.infer<typeof authorizedFolder>;
+ 
+ /** What a list let the agent write, as the notes have it. */
+ export const writableRows = (folders: readonly Stored[]): FolderRow[] =>
+-  folders.filter(({ access }) => access === 'read_write').map(({ id, path }) => ({ id, path }));
++  folders.filter(({ access, agents }) => access === 'read_write' && agents !== 'staff').map(({ id, path }) => ({ id, path }));
+ /** Before a list that gives nothing any more is gone. False: not all that it let the agent write is written down. */
+ const noteOldList = ({ version, folders }: z.infer<typeof fileSchema>, notes: Pick<FolderNotes, 'old'>) =>
+   notes.old(writableRows(folders), version === 1).length === 0;

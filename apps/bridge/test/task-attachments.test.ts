@@ -20,6 +20,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import { executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
+import { pairingMark } from '../src/folders.ts';
 import { scopePaths } from '../src/local-scope.ts';
 
 type Input = Parameters<LocalEngine['run']>[0];
@@ -59,7 +60,8 @@ async function conversation(key: string) {
       return { text: '好', model };
     },
   };
-  const run = executeWithEngines([engine], new Map(), { scopeOf: () => ({ key, conversationId: 'msg_1', agent: 'staff' }), roots });
+  const run = executeWithEngines([engine], new Map(), { scopeOf: () => ({ key, conversationId: 'msg_1', agent: 'staff' }),
+    pairing: pairingMark('fake_pairing_token'), roots });
   return { saved, elsewhere, found, run: () => run(task, tools()) };
 }
 

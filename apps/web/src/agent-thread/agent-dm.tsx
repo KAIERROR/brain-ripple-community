@@ -16,6 +16,7 @@ import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
+import { useFollowEnd } from '../follow-end.ts';
 import { draftStore, sameSession, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
 import { shownFileName } from '../removal-words.ts';
@@ -32,6 +33,7 @@ import {
 } from './dm-queue.ts';
 import type { Note, Outgoing, QueueItem, QueueStep, Settings, Skill, ThreadRead } from './dm-queue.ts';
 import { InlineDecision } from './inline-decision.tsx';
+import { LiveReply } from './live-reply.tsx';
 import { httpMemoryApi } from './memory-api.ts';
 import type { MemoryApi } from './memory-api.ts';
 import { RaiseCard } from './raise-card.tsx';
@@ -191,9 +193,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   // The current turn: the newest task asked in this DM.
   const asked = shown.filter(item => item.role === 'user' && item.task_id);
   const current = asked.length > 0 ? tasks.get(asked[asked.length - 1]?.task_id ?? '') : undefined;
-  // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list to its end.
+  // `live` holds the work of every Agent: only a new message or this turn's own progress moves the list.
   const progress = current && live.get(current.id);
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, progress]);
+  const { follow, toEnd } = useFollowEnd(list);
+  useEffect(() => { follow(); }, [follow, shown.length, progress]);
   const screen = screenFor(current?.status, shown.length > 0);
   const busy = busyScreens.has(screen);
 
@@ -390,6 +393,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     const refused: Note[] = [];
     if (direct && back.notes.length === 0) {
       try {
+        toEnd();
         await calls.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
         return;
       } catch (problem) {
@@ -477,6 +481,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (uploading || lostAction || lostData) return;
     if (limit.limited && isAhead(limit.limited.retryAt)) return;
     limit.clear();
+    toEnd();
     setSending(true);
     // What is chosen from here on is for the next message.
     const kept = { text, settings: box, files, notes: box.notes };
@@ -591,7 +596,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
             extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={(said, task) => { void again(said, task, true); }}
-            onCopy={(said, task) => { void again(said, task, false); }} />
+            onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />
         ))}
       </ol>
       {queue.length > 0 && (
@@ -706,11 +711,12 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[]; extra: Pick<DmThreadMessage, 'attachments' | 'context_start'> | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
   onRetry: (item: StaffMessage, task: AgentTask) => void; onCopy: (item: StaffMessage, task: AgentTask) => void;
+  onGrow: () => void;
 }) {
   const task: AgentTask | undefined = item.task_id ? agents.tasks.get(item.task_id) : undefined;
   if (item.role !== 'user') {
@@ -773,12 +779,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
             <p className="muted" role="status">{task.status === 'queued' ? '排隊中…' : '處理中…'}</p>
           )}
           {/* Streamed text until the final message arrives; partial text stays (marked) when stopped. */}
-          {state.text && !answered && (
-            <div className={'stream' + (screen === 'A6' ? ' partial' : '')} aria-live="polite">
-              {screen === 'A6' && <small>停止前的內容，可能不完整：</small>}
-              <AgentText text={state.text} />
-            </div>
-          )}
+          {state.text && !answered && <LiveReply text={state.text} stopped={screen === 'A6'} onGrow={onGrow} />}
           {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}

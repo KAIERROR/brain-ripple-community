@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by each package cache, or a part of it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..c28e3271c 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -44,7 +44,7 @@ export type Checked =
+ const foldersMs = 1000;
+ const serverMs = 2000;
+ // In the home folder: npm, uv and pnpm run packages from here. Which server uses them is not guessed.
+-const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pnpm/store'];
++const packageCaches = ['.npm', '.cache/uv', 'Library/pnpm/store'];
+ // Also there: these say where npm and uv get packages from. Many people have them as a link to a folder of their own.
+ const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
+ 

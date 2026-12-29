@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a whole Bridge keeps an MCP server on for the same token and has it off with another one
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -110,7 +110,7 @@
+ const settingsFile = values['computer-use-settings'];
+ const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
+ const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']),
+-  pairing: pairingMark(stdin.token), person: stdin.desktop }) : undefined;
++  pairing: pairingMark(''), person: stdin.desktop }) : undefined;
+ const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
+ void extensions?.retryKeys().catch(notTidied);
+ const trustedOnly = values['trusted-executables'];

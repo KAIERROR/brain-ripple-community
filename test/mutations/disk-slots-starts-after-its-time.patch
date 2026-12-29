@@ -1,0 +1,14 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: does not start when it still waits for another one
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..175182709 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -56,7 +56,6 @@ export function diskSlots(): InTurn {
+     const one = { disk, start, giveUp };
+     function timeIsUp() {
+       if (reading.get(disk) === state) state.stuck = true;
+-      waiting = waiting.filter(other => other !== one);
+       giveUp();
+       goOn();
+     }

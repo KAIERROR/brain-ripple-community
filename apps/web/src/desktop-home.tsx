@@ -149,7 +149,7 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   return (
     <section aria-labelledby="desktop-bridge">
       <h2 id="desktop-bridge">電腦連線</h2>
-      <p className="muted">要把這台 Mac 連接到別的帳號，先在這裡中斷，再到伺服器的「設定」重新連接這台電腦。</p>
+      <p className="muted">要把這台 Mac 連接到別的帳號，先在這裡中斷，再到伺服器的「設定」重新連接這台電腦。之後重新連接，資料夾要再選一次。</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" onClick={onDisconnect}>中斷配對</button>
     </section>

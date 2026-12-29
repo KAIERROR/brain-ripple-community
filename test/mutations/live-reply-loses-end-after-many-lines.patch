@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: a list at its end stays there when many lines come in one step
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3e16c3ed04..3de4bd3de6 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -596,7 +596,7 @@
+             extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
+             onRetry={(said, task) => { void again(said, task, true); }}
+-            onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />
++            onCopy={(said, task) => { void again(said, task, false); }} onGrow={() => { const box = list.current; if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 80) follow(); }} />
+         ))}
+       </ol>
+       {queue.length > 0 && (

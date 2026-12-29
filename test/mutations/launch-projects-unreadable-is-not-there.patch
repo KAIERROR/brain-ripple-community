@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: gives up when a folder around the program cannot be read
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..49567c136 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -45,7 +45,7 @@ export const locate = (folders: readonly WritableFolder[], disk: Disk): Promise<
+  *  those folders itself: the caller has walked to it. `shared` is sharedFolders with the home folder and the temporary folder. */
+ export async function projectCheck(located: readonly Located[], shared: readonly string[], disk: Disk) {
+   const placeOf = async (path: string): Promise<Place | null> => {
+-    const walked = await walk(path, nowhere, disk);
++    const walked = await walk(path, nowhere, disk).catch(() => ({ end: 'missing' as const }));
+     return walked.end === 'found' ? { path: walked.path, dev: walked.stats.dev, ino: walked.stats.ino } : null;
+   };
+ 

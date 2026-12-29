@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is written down before it goes, only what could be written
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..1330461d7 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -238,7 +238,7 @@ export function folderStore(options: FolderStoreOptions) {
+   /** The next save replaces a list of another pairing. False: what the agent could write with it is not written down. */
+   function oldListNoted() {
+     const saved = fileSchema.nullable().parse(JSON.parse(readSmall(file) ?? 'null'));
+-    return !saved || (saved.version === 2 && saved.pairing === options.pairing) || noteOldList(saved, notes);
++    return !saved || noteOldList(saved, notes);
+   }
+   /** Without an id: for all folders of the list. */
+   const keyOf = (id?: string) => JSON.stringify([file, id]);

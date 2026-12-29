@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: goes up from where a link leads
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 4d133bf1e..204c717d2 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -22,7 +22,7 @@ const goesUp = /(?:^|\/)\.\.(?:\/|$)/;
+  *  folder for each. */
+ function waysToRead(base: string, piece: string) {
+   const joined = isAbsolute(piece) ? piece : base + '/' + piece;
+-  return goesUp.test(joined) ? [joined, resolve(joined)] : [resolve(joined)];
++  return goesUp.test(joined) ? [resolve(joined)] : [resolve(joined)];
+ }
+ 
+ /** Everything the settings point to, from `cwd` and from each folder that one of them names: `--directory /a` with

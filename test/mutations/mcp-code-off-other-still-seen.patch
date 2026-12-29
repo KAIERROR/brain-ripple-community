@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -421,7 +421,7 @@
+@@ -460,7 +460,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      const entry = state.mcp_servers.find(({ id }) => id === asked.id);
      if (!entry) throw new Refused('not_found');
      if (!asked.enabled) {
 -      const together = unsee(state, withBlockedOff(state, [entry], blocked));
 +      const together = withBlockedOff(state, [entry], blocked);
-       return view({ state: await turnOff(root, together, entry), sources, blocked, texts });
+       return view(root, { state: await turnOff(root, together, entry), sources, blocked, texts });
      }
      if (!sources) throw new Refused('no_permission');

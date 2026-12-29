@@ -28,6 +28,9 @@ describe('desktop settings contract', () => {
     expect(folderRevoke.parse({ all: true, confirm: true })).toMatchObject({ all: true });
     expect(folderRevoke.safeParse({}).success).toBe(false);
     expect(folderRevoke.safeParse({ id: 'fld_abcd', all: true }).success).toBe(false);
+    const revoked = { revoked: 1, stopped_task_ids: [] };
+    for (const answer of [revoked, { ...revoked, not_noted: true }]) expect(desktopCommands.folder_revoke.output.parse(answer)).toEqual(answer);
+    expect(desktopError.parse('not_noted')).toBe('not_noted');
     expect(folderLogEntry.parse({
       at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: 'tsk_1', action: 'overwrite', file: '週報.md', warning: 'level_above_folder', reason: null,
     }).action).toBe('overwrite');
@@ -43,6 +46,11 @@ describe('desktop settings contract', () => {
     expect(server).not.toHaveProperty('headers');
     const list = { claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [], mcp_servers: [{ ...server, changed: true }] };
     expect(localExtensions.parse(list)).toEqual(list);
+    const why = { reason: 'agent_can_change', part: 'variable', name: 'NOTES_DIR', folder: '/Users/me/work', earlier: false };
+    for (const not_started of [why, { reason: 'lists_unreadable' }, { reason: 'cannot_check' }]) {
+      expect(localMcpServer.parse({ ...server, status: 'error', not_started })).toMatchObject({ not_started });
+    }
+    expect(localMcpServer.parse({ ...server, not_started: { ...why, value: 'Bearer x' } }).not_started).toEqual(why);
     expect(localExtensions.parse({ ...list, keys_left: ['notion'] }).keys_left).toEqual(['notion']);
     expect(localExtensions.safeParse({ ...list, keys_left: [{ id: 'mcp_notion' }] }).success).toBe(false);
     expect(localExtensions.parse({ ...list, mcp_blocked: ['notes'] }).mcp_blocked).toEqual(['notes']);

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: what arrives meanwhile goes on from where it was, and so does what arrives after a pause
+diff --git a/apps/web/src/steady-text.ts b/apps/web/src/steady-text.ts
+index fa83c66c3..5062b4509 100644
+--- a/apps/web/src/steady-text.ts
++++ b/apps/web/src/steady-text.ts
+@@ -53,7 +53,7 @@ export function useSteadyText(text: string, live: boolean) {
+   const behind = shown.upTo < text.length;
+ 
+   const newest = useRef(text);
+-  useEffect(() => { newest.current = text; }, [text]);
++  useEffect(() => { newest.current ??= text; }, [text]);
+   useEffect(() => {
+     if (!behind) return undefined;
+     let last = performance.now();

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: may start before its working folder and the caches are there
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..17c1abbee 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -69,6 +69,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   const usedFolder = async (at: string, among: readonly WritableFolder[], loadsAmong: typeof loads) => {
+     const walked = await walk(at, inAny(among), disk);
+     if (walked.end === 'stopped') return folderAt(among, walked.place);
++    if (walked.end === 'missing') return among[0] ?? null;
+     return loadsAmong({ path: at, real: walked.end === 'found' ? walked.path : at, folder: true });
+   };
+   const aroundCwd = await usedFolder(launch.cwd, folders, loads);

@@ -41,6 +41,7 @@ const ERRORS: &[&str] = &[
     "local_not_allowed",
     "invalid",
     "unsupported",
+    "not_noted",
     "off_waiting",
     "too_many_tools",
     "not_paired",
@@ -541,6 +542,10 @@ mod tests {
             Err("invalid")
         );
         assert_eq!(reply_result(json!({ "ok": "yes" })), Err("invalid"));
+        assert_eq!(
+            reply_result(json!({ "ok": false, "error": "not_noted" })),
+            Err("not_noted")
+        );
     }
 
     #[test]

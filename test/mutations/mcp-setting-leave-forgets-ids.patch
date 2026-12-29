@@ -8,8 +8,8 @@ index 08f6acb10..1de9c586c 100644
            kept.unshift(...problem.kept);
          } finally {
            // Only the ids, for the next start.
--          if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
-+          if (keys_left.length > 99) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) });
+-          if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) }, pairing);
++          if (keys_left.length > 99) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) }, pairing);
          }
          if (kept.length > 0) throw new ForgetIncomplete(kept);
        });

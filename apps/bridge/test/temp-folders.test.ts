@@ -44,6 +44,7 @@ vi.mock('../src/exec.ts', async (importOriginal) => {
 import { executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import type * as Exec from '../src/exec.ts';
+import { pairingMark } from '../src/folders.ts';
 import { syncKnowledgeOnce } from '../src/kb-sync.ts';
 import { staffPlanExecution } from '../src/staff-plan.ts';
 import { keepTempFoldersSwept, makeTempFolder, sweepTempFolders } from '../src/temp-folders.ts';
@@ -505,7 +506,7 @@ describe('making temporary folders', () => {
   it('a local task runs in a folder kept for conversations, which stays', async () => {
     let cwd = '';
     const run = executeWithEngines([engineIn((path) => { cwd = path; })], new Map(), {
-      scopeOf: () => ({ key: 'k', conversationId: 'c', agent: 'personal' }),
+      scopeOf: () => ({ key: 'k', conversationId: 'c', agent: 'personal' }), pairing: pairingMark('fake_pairing_token'),
       roots: { dataRoot: join(outside, 'data'), projectsRoot: join(outside, 'projects') },
     });
     expect(await run(task, tools())).toMatchObject({ status: 'succeeded' });

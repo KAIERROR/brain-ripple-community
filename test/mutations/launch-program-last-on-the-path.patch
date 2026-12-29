@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: is the first one on the PATH
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..fa8e62dd0 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -27,7 +27,7 @@ export async function safePath(path: string, folders: readonly WritableFolder[],
+ /** The path of a program as the settings or the PATH give it, before any link is followed. Null when there is none. */
+ export async function findProgram(name: string, path: readonly string[], disk: Disk): Promise<string | null> {
+   if (name.includes('/') && !isAbsolute(name)) return null;
+-  for (const candidate of isAbsolute(name) ? [name] : path.map(folder => folder + '/' + name)) {
++  for (const candidate of isAbsolute(name) ? [name] : path.toReversed().map(folder => folder + '/' + name)) {
+     const walked = await walk(candidate, () => false, disk);
+     if (walked.end === 'found' && walked.stats.isFile() && await disk.mayRun(walked.path)) return candidate;
+   }
