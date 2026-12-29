@@ -1,13 +1,12 @@
 # test: apps/bridge/test/desktop-waiting.test.ts
 # expect-red: takes nothing back when it is about another folder
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 4f436bd07..80825e443 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -280,7 +280,7 @@ const named = (asked: { input?: unknown }) => (asked.input ?? {}) as { id?: unkn
+@@ -291,7 +291,7 @@
  /** What the person pressed last wins, also when what they pressed before is still waiting. */
- function overtakes(later: Asked['request'], earlier: Asked['request']) {
-   if (!later || !earlier) return false;
+ function overtakes(later: Asked['request'], earlier: Entry['asked']['request']) {
+   if (!later) return false;
 -  const sameFolder = named(later).id === named(earlier).id;
 +  const sameFolder = true;
    if (later.command === 'folder_revoke') {

@@ -1,15 +1,14 @@
 # test: apps/web/src/this-mac/folder-settings.test.tsx
 # expect-red: the folder goes on under a newer id: it is not said to be out of use
 diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
-index e6f1f6f91..e150a0173 100644
 --- a/apps/web/src/this-mac/folders.tsx
 +++ b/apps/web/src/this-mac/folders.tsx
-@@ -42,7 +42,7 @@ function nextList(old: Listed | undefined, { items, stopping = [], withdrawn, gi
-   const before = old?.stopping ?? [];
-   const seen = stopping.map(item => ({ ...item, seenAt: before.find(each => each.id === item.id)?.seenAt ?? readAt }));
+@@ -43,7 +43,7 @@
+   if (!stopping) return { ...list, stopping: old.stopping, gone: old.gone, right: old.right, readAt: old.readAt };
+   const seen = stopping.map(item => ({ ...item, seenAt: old.stopping.find(each => each.id === item.id)?.seenAt ?? readAt }));
    // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
--  const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
-+  const gone = [...old?.gone ?? [], ...before].filter(item => !seen.some(each => each.id === item.id));
-   const right = { withdrawn, given_back, seenAt: old?.right.withdrawn === withdrawn ? old?.right.seenAt ?? readAt : readAt };
-   return { folders: items, stopping: seen, gone, right, readAt };
+-  const gone = [...old.gone, ...old.stopping].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
++  const gone = [...old.gone, ...old.stopping].filter(item => !seen.some(each => each.id === item.id));
+   const right = { ...now, seenAt: old.right.withdrawn === now.withdrawn ? old.right.seenAt : readAt };
+   return { ...list, stopping: seen, gone, right, readAt };
  }

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the rest of a private key begun in one field is not shown in a later one; an ordinary field is
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 635493fe0e..72be6f2fe1 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -62,7 +62,7 @@ function maskedCells(cells: readonly [string, unknown][], mask: MaskText) {
+   let keyBegan = false;
+   return '{' + cells.map(([name, value]) => {
+     const texts = [name, ...textsOf(value)];
+-    const rest = keyBegan && !alwaysShown.includes(name) && texts.some(privateKeyRest);
++    const rest = keyBegan && !alwaysShown.includes(name);
+     keyBegan ||= texts.some(privateKeyOpen);
+     const shown = maskCell(name, value, mask);
+     return JSON.stringify(rest && privateKeyRest(name) ? maskedText : shown.name) + ':' + (rest ? JSON.stringify(maskedText) : shown.json);

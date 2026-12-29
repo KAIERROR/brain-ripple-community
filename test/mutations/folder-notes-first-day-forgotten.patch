@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: is a new one each time, with the first day
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..214caca66 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -71,7 +71,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     // Listed before the new one is written: another Bridge may write one at the same time, and with both of them
+     // deleting what they find afterwards there would be none left.
+     const replaced = all().filter(note => isOf(row)(note) && sameNumbers(note.numbers, numbers));
+-    const [since] = [now().toISOString(), ...replaced.map(note => note.since)].sort();
++    const [since] = [now().toISOString()].sort();
+     const name = newName();
+     mkdirSync(dir, { recursive: true, mode: 0o700 });
+     save(join(dir, name), JSON.stringify({

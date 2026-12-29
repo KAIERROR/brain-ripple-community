@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -248,7 +248,7 @@
-         max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
-       };
-       // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
--      await change({ saved: [...folders, folder], ids: [folder.id], narrower: true }, hooks);
-+      await change({ saved: [...folders, folder], ids: [folder.id], narrower: false }, hooks);
-       return view(folder);
-     },
-     async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
+@@ -370,7 +370,7 @@
+           max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
+         };
+         // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+-        return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
++        return { saved: [...folders, added], ids: [id], narrower: false, gives: true, folder: added };
+       }, ({ folder: added }) => {
+         if (!oldListNoted()) throw new FolderFailure('not_noted');
+         if (numbers) giveToWrite(added, numbers, markServers);

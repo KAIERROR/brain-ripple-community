@@ -1,0 +1,22 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: scrolled up in an Agent's conversation, a message that has to wait does not move the list
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3e16c3ed04..803084cbf9 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -467,6 +467,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       after: lastRead(readNow.current, shown), state: 'waiting', notes: [],
+     };
+     const ahead = queue.findLast(item => item.state !== 'held');
++    toEnd();
+     if (busy || ahead) {
+       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
+       if (uploading) { setError(queueWords.uploading); return; }
+@@ -481,7 +482,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     if (uploading || lostAction || lostData) return;
+     if (limit.limited && isAhead(limit.limited.retryAt)) return;
+     limit.clear();
+-    toEnd();
+     setSending(true);
+     // What is chosen from here on is for the next message.
+     const kept = { text, settings: box, files, notes: box.notes };

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: what a command runs or a page opens stays on its card, also after a private key begun in an earlier field
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 635493fe0e..546054ea24 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -56,7 +56,7 @@ export function maskCell(name: string, value: unknown, mask: MaskText) {
+ }
+ 
+ /** Cells a private key begun in an earlier cell never takes away: what is done. */
+-const alwaysShown = ['command', 'url'];
++const alwaysShown = ['url'];
+ 
+ function maskedCells(cells: readonly [string, unknown][], mask: MaskText) {
+   let keyBegan = false;

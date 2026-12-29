@@ -1,0 +1,13 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: revoke takes one folder or all of them; the log keeps names only and says what happened
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -8,7 +8,6 @@
+ export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
+   'unsupported',
+   // A folder that the agent could write cannot be written down, so nothing was changed.
+-  'not_noted',
+   // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
+   'still_stopping',
+   // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.

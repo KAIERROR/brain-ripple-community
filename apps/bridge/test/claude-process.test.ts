@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { claudeEngine } from '../src/claude.ts';
 import { claudeQuery, keptStderrChars, type StartedClaude } from '../src/claude-process.ts';
 import { classifyEngine, executeWithEngines, type LocalEngine } from '../src/engine.ts';
+import { pairingMark } from '../src/folders.ts';
 import { projectFolderName, scopePaths, sessionStore } from '../src/local-scope.ts';
 import { slowCli } from './slow-cli.ts';
 import { alive, claudeAnswers, newPlace, pidsOf, program, removePlace, until, type Place } from './bridge-place.ts';
@@ -216,7 +217,7 @@ describe('a stored session that Claude Code no longer has', () => {
     }`);
     const engine = claudeEngine(bin, undefined, { ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
       sandbox: () => Promise.resolve({ available: true, reason: '' }) });
-    const run = executeWithEngines([engine], new Map(), { scopeOf: () => ({ key, conversationId: 'msg_conv1', agent: 'staff' }), roots })(task, {
+    const run = executeWithEngines([engine], new Map(), { scopeOf: () => ({ key, conversationId: 'msg_conv1', agent: 'staff' }), pairing: pairingMark('fake_pairing_token'), roots })(task, {
       signal: AbortSignal.timeout(limitMs), emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true),
     });
     const late = new Promise<string>((resolve) => { setTimeout(() => { resolve('no answer'); }, limitMs); });

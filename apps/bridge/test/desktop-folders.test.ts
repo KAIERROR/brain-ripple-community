@@ -6,8 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { folderCommand, type FolderCommandDeps } from '../src/desktop-folders.ts';
 import { FolderUse } from '../src/folder-use.ts';
-import { folderLog, folderStore } from '../src/folders.ts';
+import { folderLog, folderStore, pairingMark } from '../src/folders.ts';
 
+const pairing = pairingMark('fake_pairing_token');
 let home = '';
 let deps: FolderCommandDeps;
 beforeAll(async () => {
@@ -18,7 +19,7 @@ beforeAll(async () => {
   await writeFile(join(home, 'Projects', 'readme.txt'), 'hello');
   const root = join(home, '.brain-ripple', 'scopes', 'k1');
   deps = {
-    store: folderStore({ root, home, now: () => new Date('2026-12-11T03:00:00+08:00') }),
+    store: folderStore({ root, home, pairing, now: () => new Date('2026-12-11T03:00:00+08:00') }),
     log: folderLog(root),
     places: { home },
   };
@@ -106,7 +107,7 @@ describe('folderCommand', () => {
   it('a list file the Bridge cannot read answers no_permission', async () => {
     if (process.getuid?.() === 0) return; // root reads anything
     const root = join(home, '.brain-ripple', 'scopes', 'locked');
-    const locked = { ...deps, store: folderStore({ root, home }) };
+    const locked = { ...deps, store: folderStore({ root, home, pairing }) };
     await mkdir(root, { recursive: true });
     await writeFile(join(root, 'folders.json'), '{"version":1,"folders":[]}');
     await chmod(join(root, 'folders.json'), 0o000);

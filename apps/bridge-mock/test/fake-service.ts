@@ -39,6 +39,8 @@ export interface FakeService {
   cards: Map<string, { approval_id: string; issued_at: string }[]>;
   /** events: false = an older service, whose 'pending' replies do not name the card. */
   namesCards: { events: boolean };
+  /** A denied action request also says that no card could show it. */
+  noCard: { tooLong: boolean };
   /** Holds the reply to an action request, so a heartbeat can answer its card first. A status replaces the reply (lost). */
   beforeActionReply?: () => Promise<number | undefined>;
   /** localKey: the key of the person's own folders on this computer. When set, every heartbeat names it. localKeyOff: the
@@ -114,6 +116,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     completions: new Map(),
     violations: [],
     outcomes: { action: 'pending', handoff: 'allowed', raise: 'pending', decision: 'pending' },
+    noCard: { tooLong: false },
     speech: [],
     attachments: new Map(),
     cancelDeliveredAt: new Map(),
@@ -284,7 +287,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
             return [{ index, outcome: 'pending' as const, ...(service.namesCards.events && { approval_id: card.approval_id }),
               ...((event.computer_use ?? event.mcp) && { issued_at: card.issued_at }) }];
           }
-          if (event.type === 'action_request') return [{ index, outcome: service.outcomes.action }];
+          if (event.type === 'action_request') return [{ index, outcome: service.outcomes.action, ...(service.noCard.tooLong && { too_long: true as const }) }];
           if (event.type === 'level_raise_request') return [{ index, outcome: service.outcomes.raise }];
           if (event.type === 'decision_request') return [{ index, outcome: service.outcomes.decision }];
           if (event.type === 'handoff_request') {

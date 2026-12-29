@@ -3,14 +3,14 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -441,7 +441,9 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+@@ -487,7 +487,9 @@
      if (!entry) throw new Refused('not_found');
      if (!asked.enabled) {
        const together = unsee(state, withBlockedOff(state, [entry], blocked));
--      return view({ state: await turnOff(root, together, entry), sources, blocked, texts });
+-      return view(root, { state: await turnOff(root, together, entry), sources, blocked, texts });
 +      const off = await turnOff(root, together, entry);
 +      mustStillHave(right);
-+      return view({ state: off, sources, blocked, texts });
++      return view(root, { state: off, sources, blocked, texts });
      }
      if (!sources) throw new Refused('no_permission');
      return prepare(root, { state, sources }, entry, right);

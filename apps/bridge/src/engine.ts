@@ -14,10 +14,12 @@ import { askRun } from './ask-tools.ts';
 import type { AskRun } from './ask-tools.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
 import { NotAllowed, NotNoted } from './folder-use.ts';
 import type { Arrival, FolderRun, FolderUse } from './folder-use.ts';
 import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { holdFolders } from './folders-in-use.ts';
 import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
 import { withdrawnText } from './local-rights.ts';
@@ -198,6 +200,8 @@ async function attachmentBytes(task: Task, tools: Tools) {
 
 export interface LocalSetup {
   scopeOf: (task: Task) => LocalScope | undefined;
+  /** pairingMark of this Bridge's token: only folders allowed under this pairing go to a run. */
+  pairing: string;
   /** The user's own limits (Bridge settings file, next to allowedDomains); read for every task, with the folders the
    *  run may write. */
   limits?: (writable: readonly string[]) => Promise<RunLimits>;
@@ -308,8 +312,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     const asks = askRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
-      requestAction: async (request, takenOver) => {
-        const ok = await tools.requestAction(request, takenOver);
+      requestAction: async (request, ...told) => {
+        const ok = await tools.requestAction(request, ...told);
         if (ok && request.level === 'A3') done.approvedA3 = true;
         return ok;
       },
@@ -349,6 +353,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       lastAttempt = { engine: engine.id, model_used: model, account: account.account };
       const paths = scope && scopePaths(scope, localSetup?.roots);
       let local: LocalRun | undefined;
+      let mayWrite: readonly string[] = [];
       if (scope && paths) {
         const attempt = lastAttempt;
         const notHere = (why: string): Awaited<ReturnType<BridgeExecution>> => {
@@ -375,7 +380,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         tools.signal.throwIfAborted();
         mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
         mkdirSync(paths.root, { recursive: true, mode: 0o700 });
-        const store = folderStore({ root: paths.root });
+        const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });
         const load = () => store.load().catch((): StoredFolder[] => {
           console.warn('[bridge] ' + task.task_id + ': the authorized folder list cannot be read; running without folders');
           return [];
@@ -395,8 +400,11 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         const problem = await privateFolderProblem(paths.cwd,
           [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
         if (problem) return notHere('local working folder ' + problem);
+        // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
+        await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
         const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
+        mayWrite = writable;
         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
         try {
           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
@@ -419,8 +427,14 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       }
       const cwd = paths ? paths.cwd : await makeTempFolder('task');
       const denied = await otherScopeFolders(scope, localSetup?.roots);
+      const release = holdFolders(mayWrite);
       try {
-        for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+        for (const file of files.values()) {
+          const path = join(cwd, file.name);
+          // Deletes a link itself, not what it points to; 'wx' then fails if anything has the name again.
+          await rm(path, { force: true });
+          await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+        }
         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
           ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
         tools.signal.throwIfAborted();
@@ -465,9 +479,16 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           if (back && (!retryAt || back < retryAt)) retryAt = back;
         }
       } finally {
+        release();
         local?.use?.returned();
-        if (!paths) await rm(cwd, { recursive: true, force: true });
-        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true });
+        // A command may have put another folder at the path of a given one.
+        if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
+        // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
+        let left = 0;
+        const kept = () => { left += 1; };
+        if (!paths) await rm(cwd, { recursive: true, force: true }).catch(kept);
+        else for (const file of files.values()) await rm(join(cwd, file.name), { force: true }).catch(kept);
+        if (left > 0) console.warn('[bridge] ' + task.task_id + ': files or folders not deleted: ' + String(left));
       }
     }
     if (quotaSeen && lastAttempt) return {

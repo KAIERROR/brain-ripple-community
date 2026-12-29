@@ -1,13 +1,12 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: a task of the key before, when the folder is made staff only: it is listed as that
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
-index e24fc3bdf..5920a72a3 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -417,7 +417,7 @@ export class FolderUse {
-    *  the same change that are there already; a run may have come or ended since. */
-   private taken(scope: string, change: FolderChange, prepared: readonly TakenAway[]) {
+@@ -494,7 +494,7 @@
      const taken: TakenAway[] = [];
+     // Another command took the folder away after `check`, and has its own record of it.
+     for (const { id, file } of prepared) if (!change.targets.some(target => target.id === id)) this.options.files?.removeStopping(scope, file);
 -    if (!change.narrower) return taken;
 +    if (!change.revoked && !change.read_only) return taken;
      for (const target of change.targets) {

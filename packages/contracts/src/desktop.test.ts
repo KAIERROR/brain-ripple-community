@@ -28,6 +28,9 @@ describe('desktop settings contract', () => {
     expect(folderRevoke.parse({ all: true, confirm: true })).toMatchObject({ all: true });
     expect(folderRevoke.safeParse({}).success).toBe(false);
     expect(folderRevoke.safeParse({ id: 'fld_abcd', all: true }).success).toBe(false);
+    const revoked = { revoked: 1, stopped_task_ids: [] };
+    for (const answer of [revoked, { ...revoked, not_noted: true }]) expect(desktopCommands.folder_revoke.output.parse(answer)).toEqual(answer);
+    expect(desktopError.parse('not_noted')).toBe('not_noted');
     expect(folderLogEntry.parse({
       at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: 'tsk_1', action: 'overwrite', file: '週報.md', warning: 'level_above_folder', reason: null,
     }).action).toBe('overwrite');
@@ -46,7 +49,7 @@ describe('desktop settings contract', () => {
     expect(list.parse({ items: [], stopping: [{ ...one, path: '/Users/me/報告' }] }).stopping).toEqual([one]);
     expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read' })).toEqual({ id: 'fld_abcd', access: 'read' });
     expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read', confirm: true }).confirm).toBe(true);
-    expect(desktopError.parse('still_stopping')).toBe('still_stopping');
+    for (const code of ['still_stopping', 'still_stopping_not_noted']) expect(desktopError.parse(code)).toBe(code);
   });
 
   test('MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id', () => {
@@ -57,6 +60,11 @@ describe('desktop settings contract', () => {
     expect(server).not.toHaveProperty('headers');
     const list = { claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [], mcp_servers: [{ ...server, changed: true }] };
     expect(localExtensions.parse(list)).toEqual(list);
+    const why = { reason: 'agent_can_change', part: 'variable', name: 'NOTES_DIR', folder: '/Users/me/work', earlier: false };
+    for (const not_started of [why, { reason: 'lists_unreadable' }, { reason: 'cannot_check' }]) {
+      expect(localMcpServer.parse({ ...server, status: 'error', not_started })).toMatchObject({ not_started });
+    }
+    expect(localMcpServer.parse({ ...server, not_started: { ...why, value: 'Bearer x' } }).not_started).toEqual(why);
     expect(localExtensions.parse({ ...list, keys_left: ['notion'] }).keys_left).toEqual(['notion']);
     expect(localExtensions.safeParse({ ...list, keys_left: [{ id: 'mcp_notion' }] }).success).toBe(false);
     expect(localExtensions.parse({ ...list, mcp_blocked: ['notes'] }).mcp_blocked).toEqual(['notes']);
@@ -131,6 +139,18 @@ describe('desktop settings contract', () => {
     // The app takes the click off before it asks the Bridge, which refuses one.
     expect(folderAdd.safeParse({ ...add, click }).success).toBe(false);
     expect(desktopCommands.folder_add.input).toBe(folderAddInput);
+  });
+
+  test('a folder can come without a status: nobody looked yet, or it could not be read', () => {
+    const folder = { id: 'fld_abcd', name: 'notes', path: '/Volumes/work/notes', access: 'read', max_data_level: 'public', agents: 'staff',
+      synced_cloud: false, last_used: null, created_at: '2026-01-02T03:04:05.000Z' };
+    for (const status of ['ok', 'missing', 'no_permission', 'not_read', 'unreadable']) {
+      for (const command of ['folders_saved', 'folders_list'] as const) {
+        expect(desktopCommands[command].output.parse({ items: [{ ...folder, status }] }).items).toEqual([{ ...folder, status }]);
+      }
+    }
+    expect(desktopCommands.folders_saved.output.safeParse({ items: [folder] }).success).toBe(false);
+    expect(desktopCommands.folders_saved.input.safeParse({ path: '/Volumes/work' }).success).toBe(false);
   });
 
   test('the Bridge\'s settings copy: signed text, its own prefix, this Bridge only', () => {
@@ -214,7 +234,8 @@ describe('desktop settings contract', () => {
   test('cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve', () => {
     const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'type', target: 's1:4', text_preview: '季報', text_length: 2 } as const;
     expect(computerUseRequest.parse(step)).toEqual(step);
-    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(81) }).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(4000), text_length: 4000 }).success).toBe(true);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(4001), text_length: 4001 }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve' })).toEqual({ decision: 'approve', via: 'button', scope: 'once' });
     expect(approvalDecision.safeParse({ decision: 'reject', scope: 'conversation_app' }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve', scope: 'conversation_app', desktop_proof: 'A'.repeat(86) }).scope).toBe('conversation_app');

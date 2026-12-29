@@ -1,6 +1,6 @@
 // The list of folder tasks on its own: the real folder commands and the real store, with a ps, signals and Claude Codes that
 // the test holds in its hand. What needs real programs is in folder-stop.test.ts and folder-run.test.ts.
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
@@ -10,10 +10,11 @@ import { decideTool } from '../src/claude.ts';
 import { folderCommand } from '../src/desktop-folders.ts';
 import type { LocalEngine } from '../src/engine.ts';
 import { FolderUse, stopWaitMs, type FolderRun } from '../src/folder-use.ts';
-import { folderLog, folderStore, type AgentKind, type StoredFolder } from '../src/folders.ts';
+import { folderLog, folderStore, pairingMark, type AgentKind, type StoredFolder } from '../src/folders.ts';
 import { bridgeGroup, Claude, World } from './folder-world.ts';
 
 const user = process.getuid?.() ?? 0;
+const pairing = pairingMark('fake_pairing_token');
 /** For an answer that has to be that something still runs: long enough for the first looks when ps is quick. */
 const soonMs = 400;
 /** Longer than it takes from the request to end until a program is made to. */
@@ -61,7 +62,7 @@ afterEach(async () => {
 function person(name = 'mine') {
   const key = 'lk_' + name;
   const root = join(home, '.brain-ripple', 'scopes', name);
-  const store = folderStore({ root, home });
+  const store = folderStore({ root, home, pairing });
   const ask = (command: string, input: unknown = {}, waitMs = patientMs) => folderCommand(command, input, {
     store, log: folderLog(root), places: { home }, key, use,
     moment: { readAt: performance.now() - stopWaitMs + waitMs, saved: () => undefined },
@@ -294,6 +295,46 @@ describe('a task that starts while the list changes', () => {
     expect(stopped).toEqual([]);
     expect(await me.list()).toMatchObject({ items: [{ id }] });
     expect(await stopping(me)).toEqual([]);
+  });
+});
+
+describe('two changes at the same time', () => {
+  /** Runs `meanwhile` once, after a change has asked about the tasks and before it is saved. */
+  const once = (meanwhile: () => Promise<unknown>) => {
+    hooks.saving = async () => {
+      delete hooks.saving;
+      await meanwhile();
+    };
+  };
+
+  it('a folder that was revoked while another one was being changed stays revoked', async () => {
+    const me = person();
+    const [id, gone] = [await me.add(app), await me.add(inner)];
+    once(() => me.done('folder_revoke', { id: gone }));
+    await me.done('folder_update', { id, max_data_level: 'public' });
+    expect((await me.list()).items).toMatchObject([{ id, max_data_level: 'public' }]);
+  });
+
+  it('a folder that was changed while another one was being revoked stays changed', async () => {
+    const me = person();
+    const [id, gone] = [await me.add(app), await me.add(inner)];
+    once(() => me.done('folder_update', { id, access: 'read' }));
+    await me.done('folder_revoke', { id: gone });
+    expect((await me.list()).items).toMatchObject([{ id, access: 'read' }]);
+  });
+});
+
+describe('a revoke of which there is no note', () => {
+  it('and a task that has not stopped: the answer says both', async () => {
+    const me = person();
+    const id = await me.add(app);
+    await work(me, 'one', { stays: true });
+    const notes = join(home, '.brain-ripple', 'folder-notes');
+    await rm(notes, { recursive: true });
+    await writeFile(notes, 'not a folder');
+    expect(await me.ask('folder_revoke', { id, confirm: true }, soonMs)).toEqual({ ok: false, error: 'still_stopping_not_noted' });
+    expect((await me.list()).items).toEqual([]);
+    expect(await stopping(me)).toMatchObject([{ id, change: 'revoked' }]);
   });
 });
 

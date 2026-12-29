@@ -4,15 +4,14 @@
 # expect-red: without a key, the folder is not made wider
 # expect-red: with another key, the folder is not made wider
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 817fbf1b4..78c1eb524 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -215,7 +215,7 @@ export function folderRunner(key: KeyFor, roots: ScopeRoots = {}, places: Folder
-     if (current === null) return { ok: false, error: 'local_not_allowed' };
-     const { root } = scopePaths({ key: current }, roots);
-     return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, key: current, use, moment,
--      allowed: () => having?.aborted !== true });
-+      allowed: () => right?.().aborted !== true });
-   };
- }
- 
+@@ -222,7 +222,7 @@
+     try {
+       return await folderCommand(command, input, {
+         store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
+-        allowed: () => having?.aborted !== true,
++        allowed: () => right?.().aborted !== true,
+       });
+     } finally {
+       // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.

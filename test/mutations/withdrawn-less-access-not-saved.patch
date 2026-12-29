@@ -5,12 +5,12 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -282,7 +282,7 @@ export function folderStore(options: FolderStoreOptions) {
-         || dataLevelRank[next.max_data_level] > dataLevelRank[current.max_data_level];
-       // Nobody has to be allowed to give less: like a folder that is revoked, it is saved also when the right goes meanwhile.
-       await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only },
--        wider ? hooks : { ...hooks, allowed: undefined });
-+        hooks);
-       return view(next);
-     },
-     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
+@@ -314,7 +314,7 @@
+     try {
+       if (hooks.saving) await hooks.saving();
+       now = look();
+-      if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
++      if (hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+       note(now);
+       save(now.saved);
+     } catch (problem) {

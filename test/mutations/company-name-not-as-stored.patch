@@ -1,0 +1,15 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: GET /api/me tells a member the company name as it is stored
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+index 75960f9b6..bf6344834 100644
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -565,7 +565,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       const claim_work = await changesWork(tx);
+       return meView.parse({ user_id: session.userId, tenant_id: session.tenantId, tenant_role: role, tier,
+         permissions: { create_channel, manage_team_agents, manage_tiers, approve_high_risk, workspace_admin, claim_work,
+-          invite: tiers.filter((tier, index) => invites[index] && (tier !== 'core' || workspace_admin)) }, tenant_name: company?.name });
++          invite: tiers.filter((tier, index) => invites[index] && (tier !== 'core' || workspace_admin)) }, tenant_name: company && 'Bell Tech' });
+     }));
+   });
+ 

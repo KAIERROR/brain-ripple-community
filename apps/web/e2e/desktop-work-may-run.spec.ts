@@ -20,7 +20,7 @@ const refused: Fake = {
     launch_at_login: false, restore_workspace: true, hold_to_quit: 'when_busy', menu_bar: true, keep_awake: false, keep_awake_on_battery: false,
     notch: { show: true, show_when_idle: false, external_displays: false, approve_in_notch: true, hide_when_sharing: true },
   },
-  folders: { items: [] },
+  folders: [],
 };
 
 /** The state of the connection says it, whole and within the width of the window; then the picture. */

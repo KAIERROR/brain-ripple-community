@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -433,7 +433,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+@@ -479,7 +479,6 @@
        : { kind: 'mcp_server' as const, enabled: true, ...commands.mcp_prepare.input.parse(input) };
      const { state, sources, blocked, texts } = await current(root);
      if (asked.kind !== 'mcp_server') {
 -      if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
        const next = await setText(root, state, texts, asked, right);
-       return next ? view({ state: next, sources, blocked, texts }) : notThatFile(view({ state, sources, blocked, texts }), asked.id);
+       return next ? view(root, { state: next, sources, blocked, texts }) : notThatFile(await view(root, { state, sources, blocked, texts }), asked.id);
      }

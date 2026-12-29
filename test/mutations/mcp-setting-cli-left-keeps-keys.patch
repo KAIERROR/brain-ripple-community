@@ -1,10 +1,9 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: has these servers, and it stops and forgets them in this order
 diff --git a/apps/bridge/src/leaving.ts b/apps/bridge/src/leaving.ts
-index 9a1faf37b..fc50c2fcd 100644
 --- a/apps/bridge/src/leaving.ts
 +++ b/apps/bridge/src/leaving.ts
-@@ -19,5 +19,5 @@ export async function leaveWorkspace(key: string, { use, commands, extensions, f
+@@ -19,5 +19,5 @@
    // A command that already started may still write in the folder: it ends first, then everything is deleted.
    // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.
    await Promise.all([extensions?.stop(), commands.leave()]);

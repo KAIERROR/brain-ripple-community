@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: each argument with something hidden in it says so, and no other line does
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..db5ffb036c 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -80,7 +80,7 @@ const maskedArgs = (call: McpCall, mask: MaskText) =>
+ /** The tool, then every argument with its whole value. Each line of a value with line breaks begins with a mark of its own. */
+ function argLines(call: McpCall, args: ReturnType<typeof maskedArgs>) {
+   return ['工具：' + call.tool, '參數：' + String(args.length) + ' 個', ...args.map(({ name, text }) => {
+-    const label = '・' + shownName(name) + (hiddenCount(text) > 0 ? '（有遮掉的字）' : '') + '：';
++    const label = '・' + shownName(name) + (hiddenCount(text.replace(/"[^"]*":/g, '')) > 0 ? '（有遮掉的字）' : '') + '：';
+     return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => '　│ ' + line)].join('\n') : label + text;
+   })];
+ }

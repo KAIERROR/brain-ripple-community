@@ -96,6 +96,15 @@ pub fn check_build(update: &Update, supported: bool) -> Result<(), &'static str>
     Ok(())
 }
 
+/// While this Mac needs to be paired again the switch can't be turned on: the person turns it on, and confirms it, after
+/// pairing. Turning it off, and every other change, still works.
+pub fn check_pairing(update: &Update, repair_needed: bool) -> Result<(), &'static str> {
+    if update.enabled == Some(true) && repair_needed {
+        return Err("refused");
+    }
+    Ok(())
+}
+
 /// A `COMPUTER_USE` line → the Bridge's state. Not that prefix: None. The prefix with an unreadable body counts as
 /// running (fail closed) until the next readable line.
 pub fn parse_line(line: &str) -> Option<Active> {
@@ -528,6 +537,36 @@ mod tests {
             .unwrap();
         assert!(forced_off(prefs.settings(true, true), false).status.enabled);
         assert!(!forced_off(prefs.settings(true, true), true).status.enabled);
+    }
+
+    #[test]
+    fn only_turning_the_switch_on_waits_for_a_new_pairing() {
+        let on = Update {
+            enabled: Some(true),
+            ..Update::default()
+        };
+        assert_eq!(check_pairing(&on, true), Err("refused"));
+        assert_eq!(check_pairing(&on, false), Ok(()));
+        let others = [
+            Update {
+                enabled: Some(false),
+                ..Update::default()
+            },
+            Update {
+                browser: Some(Browser::MyBrowser),
+                ..Update::default()
+            },
+            Update {
+                app: Some(AppChange {
+                    bundle_id: "com.apple.mail".into(),
+                    decision: AppDecision::Allow,
+                }),
+                ..Update::default()
+            },
+        ];
+        for update in others {
+            assert_eq!(check_pairing(&update, true), Ok(()), "{update:?}");
+        }
     }
 
     #[test]

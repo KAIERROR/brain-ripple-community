@@ -15,13 +15,16 @@ import { executeWithEngines } from './engine.ts';
 import { FolderUse } from './folder-use.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
+import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';
+import { forgetUnpaired, pairingMark } from './folders.ts';
 import { helperLink } from './helper-link.ts';
 import { leaveWorkspace } from './leaving.ts';
 import { channelLines, folderRunner, folderWaiting, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { LocalRights } from './local-rights.ts';
-import { ForgetIncomplete, forgetScope, localScopeOf, runLimitsReader } from './local-scope.ts';
+import { ForgetIncomplete, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { noteProcessesReadable } from './ps-check.ts';
+import { serverMarks } from './server-marks.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
@@ -78,9 +81,14 @@ if (positionals[0] === 'api-key') {
   process.exit(0);
 }
 if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
-  const gone = await userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }).forgetAll();
-  console.log(gone ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
-  process.exit(gone ? 0 : 1);
+  const marks = serverMarks({ pairing: null });
+  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null, marks }));
+  console.log(gone.keys ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
+  console.log(gone.lists ? '選過的資料夾清單也清掉了（資料夾和裡面的檔案都還在），之後要再選一次。'
+    : '選過的資料夾清單沒有刪掉，桌面 App 可能還會用。要停掉，請在桌面 App 按「中斷配對」。');
+  await marks.settled();
+  // The desktop app reads this as "the keys are gone"; a list that stays authorizes nothing after the next pairing.
+  process.exit(gone.keys ? 0 : 1);
 }
 const claudeAuth = values['claude-auth'];
 if (!['subscription', 'api-key'].includes(claudeAuth)) throw new Error('--claude-auth 只能是 subscription 或 api-key。');
@@ -123,7 +131,10 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
+const startedWith = stdin ? pairingMark(stdin.token) : null;
+const marks = stdin?.desktop ? serverMarks({ pairing: startedWith }) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']),
+  pairing: startedWith, person: stdin.desktop, marks }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -165,6 +176,10 @@ async function pairFixture(name: string) {
   }
 }
 const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
+const pairing = pairingMark(token);
+noteOldFolders(pairing);
+// Not waited for: a disk that does not answer must not hold the start.
+void noteCurrentFolders(pairing);
 
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
@@ -180,7 +195,7 @@ const folderUse: FolderUse = new FolderUse({
 // Whether the person may use local work now. Here once: every task and every command of the App asks it.
 const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
 const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
-const runFolder = folderRunner(keyFor, {}, {}, folderUse, () => rights.signal());
+const runFolder = folderRunner(keyFor, pairing, {}, {}, folderUse, marks, () => rights.signal());
 const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
   : extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: 'unsupported' }));
 const order = new Map(Object.entries(config).map(([id, entries]) =>
@@ -194,6 +209,7 @@ const bridge = startBridge({
   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
+    pairing,
     use: folderUse,
     arriving: (key, signal) => rights.arriving(key, signal),
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
@@ -233,7 +249,7 @@ const bridge = startBridge({
   onNotMember: async key => {
     rights.leave();
     try {
-      await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetScope });
+      await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetCompany });
     } catch (problem) {
       forgot.kept = problem instanceof ForgetIncomplete ? [...problem.kept] : ['（位置不明）'];
       throw problem;
@@ -248,7 +264,7 @@ if (stdin?.channel && stdinLines) {
     write: line => { process.stdout.write(line); },
     secrets: () => [...stdinSecrets(stdin), ...rights.secrets()],
     log: line => { console.error(line); },
-    waiting: folderWaiting(folderUse, keyFor, commands.onLeave),
+    waiting: folderWaiting(folderUse, keyFor, pairing, commands.onLeave),
   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
     // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
     .then(stop);
@@ -276,9 +292,9 @@ try {
       process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
-      ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n'
+      ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。只有一種例外：路徑裡有「.claude/projects」的捷徑是對話紀錄，Bridge 不會清它指到的地方，那裡可能還有這個工作區的舊對話。移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。不是你的資料，不要刪，請找這台電腦的管理員：\n'
         + forgot.kept.join('\n')
-      : '你已不是這個工作空間的成員。這台電腦上你在這個工作空間的工作階段和資料夾已刪除，Bridge 停止接工作。');
+      : '你已不是這個工作區的成員。這台電腦上你在這個工作區的工作階段和資料夾已刪除，Bridge 停止接工作。');
     process.exitCode = 3;
   } else {
     if (error instanceof HttpError && error.status === 401) await tellApp({ ...nowSaid(), running: 0, pairing_rejected: true });
@@ -290,6 +306,7 @@ try {
   await extensions?.stop();
   knowledge.abort();
   await kbSync;
+  await marks?.settled();
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
   if (stdinLines) process.stdin.destroy();
 }

@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: each folder says what is known of it and can be taken back, also without a status
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -176,7 +176,7 @@
+           </div>
+           <div className="row-actions">
+             <button type="button" onClick={() => { onLog(folder); }}>讀寫紀錄</button>
+-            <button type="button" className="danger" disabled={asking} onClick={() => { onRevoke(folder); }}>撤銷</button>
++            <button type="button" className="danger" hidden={folder.status !== 'ok'} disabled={asking} onClick={() => { onRevoke(folder); }}>撤銷</button>
+           </div>
+         </li>
+       ))}

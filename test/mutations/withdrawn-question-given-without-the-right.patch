@@ -2,18 +2,17 @@
 # expect-red: is not kept for later when the right goes while its keys are being deleted again
 # expect-red: is not kept for later when the right goes while what the person will be asked is being made
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index 12d8fde68..e5a6ddecb 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -271,7 +271,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+@@ -351,7 +351,6 @@
        // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.
      }
      if (forNow) await dropKeys(root, named);
 -    mustStillHave(right);
-     if (!tools) {
-       seen.set(entry.id, { status: 'error', tools: entry.accepted?.tools ?? [] });
-       throw new Refused('refused');
-@@ -283,7 +282,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+     if (!tools) throw failed();
+     if (!entry.accepted) seen.delete(entry.id);
+     else seen.set(entry.id, { status: sameTools(tools, entry.accepted.tools) ? 'ok' : 'tools_changed', tools });
+@@ -360,7 +359,6 @@
        tools: tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) });
      const fingerprint = await mcpChangeFingerprint(change);
      // Nothing is waited for from here on: what is kept now goes when the right goes.

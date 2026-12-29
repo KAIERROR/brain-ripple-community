@@ -11,16 +11,19 @@ import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
 
 import { folderRunner, folderWaiting, memberGate, replyPrefix, serveDesktop } from '../src/desktop-channel.ts';
 import { executeWithEngines, type LocalEngine } from '../src/engine.ts';
+import { forgetCompany } from '../src/folder-lists.ts';
 import { FolderUse, stopWaitMs, type FolderRun } from '../src/folder-use.ts';
-import { folderStore, type AgentKind, type StoredFolder } from '../src/folders.ts';
+import { folderStore, pairingMark, type AgentKind, type StoredFolder } from '../src/folders.ts';
 import { leaveWorkspace } from '../src/leaving.ts';
 import { LocalRights } from '../src/local-rights.ts';
-import { forgetScope, localScopeOf, scopePaths, unlimited } from '../src/local-scope.ts';
+import { localScopeOf, scopePaths, unlimited } from '../src/local-scope.ts';
 import type { ProcessesRead } from '../src/processes.ts';
 import { UseFiles, useFileActions, type RunningKept, type StoppingKept, type UseFileActions } from '../src/use-files.ts';
 import { until } from './bridge-place.ts';
 import { Claude, World } from './folder-world.ts';
 
+/** Every Bridge on this Mac runs with the same pairing. */
+const pairing = pairingMark('fake_pairing_token');
 /** For an answer that has to be that something still runs: long enough for the first looks when ps is quick. */
 export const soonMs = 400;
 /** Longer than it takes from the request to end until a program is made to. */
@@ -94,7 +97,7 @@ export class Mac {
     this.boot = randomUUID();
   }
 
-  store(key: string) { return folderStore({ root: scopePaths({ key }, this.roots).root, home: this.home }); }
+  store(key: string) { return folderStore({ root: scopePaths({ key }, this.roots).root, pairing, home: this.home }); }
   /** What this key has here: its folder with the lists, and the one its tasks work in. */
   places(key: string) {
     const { root, cwd } = scopePaths({ key }, this.roots);
@@ -207,14 +210,14 @@ export class Bridge {
     const key = 'key' in setup ? setup.key : 'lk_mine';
     if (key !== undefined) this.key = key;
     const keyFor = (command: string, input: unknown) => this.rights.keyFor(command, input);
-    this.commands = memberGate(folderRunner(keyFor, mac.roots, { home: mac.home }, this.use, () => this.rights.signal()));
+    this.commands = memberGate(folderRunner(keyFor, pairing, mac.roots, { home: mac.home }, this.use, undefined, () => this.rights.signal()));
     void serveDesktop(this.read(), {
       run: (command, input, moment) => this.commands.run(command, input,
-        { readAt: performance.now() - stopWaitMs + this.waitMs, saved: () => { moment?.saved(); } }),
+        { readAt: performance.now() - stopWaitMs + this.waitMs, saved: () => { moment?.saved?.(); } }),
       write: line => { this.told(line); },
       secrets: () => this.rights.secrets(),
       waiting: {
-        ...folderWaiting(this.use, keyFor, this.commands.onLeave, mac.roots),
+        ...folderWaiting(this.use, keyFor, pairing, this.commands.onLeave, mac.roots),
         now: () => this.clock,
         after: (ms, run) => {
           const timer = { at: this.clock + ms, run };
@@ -380,7 +383,7 @@ export class Bridge {
       run: ({ task }) => { this.opened.push(task.task_id); return Promise.resolve({ text: '好', model: 'fake' }); },
     };
     const result = executeWithEngines([engine], new Map(), {
-      scopeOf: localScopeOf, roots: this.mac.roots, use: this.use, limits: () => Promise.resolve(unlimited),
+      scopeOf: localScopeOf, roots: this.mac.roots, pairing, use: this.use, limits: () => Promise.resolve(unlimited),
       arriving: (key, signal) => {
         const arrival = this.rights.arriving(key, signal);
         return {
@@ -415,7 +418,7 @@ export class Bridge {
         this.forgetting = true;
         this.forgets?.();
         await this.alive();
-        await forgetScope(left, this.mac.roots);
+        await forgetCompany(left, this.mac.roots);
       },
     });
   }

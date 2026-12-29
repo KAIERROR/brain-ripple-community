@@ -10,4 +10,4 @@ diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 -    ...changed.map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.changed),
      ...(reopen ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.reopen),
      ...(blocked ?? []).map(name => 'MCP 「' + cutText(name, 100) + '」這次沒有用到：' + whyNot.code_in_command),
-     ...left.map(({ server_key, reason }) => 'MCP ' + nameOf(server_key) + '這次沒有用到：' + whyNot[reason]),
+     ...left.map(({ server_key, reason }) => notUsed(nameOf(server_key), reason)),

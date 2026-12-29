@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts when the file is a script
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..e3fc47e96 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -93,7 +93,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+     const file = await walk(real, nowhere, disk);
+     if (file.end !== 'found' || !file.stats.isFile() || (file.stats.mode & 0o111n) !== 0n) return false;
+     try {
+-      return !(await disk.head(real)).startsWith('#!');
++      return true;
+     } catch {
+       return false;
+     }

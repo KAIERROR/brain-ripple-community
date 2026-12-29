@@ -46,29 +46,14 @@ const added = async (name: string) => ({ path: await mac.folder(name), access: '
 const waiting = (bridge: Bridge, count = 1) => expect.poll(() => bridge.aside, { timeout: answerMs }).toBe(count);
 const names = (key = mine) => mac.listed(key).map(folder => folder.name);
 
-/** Every save stops until `free`, and `begun` says how many there were. */
+/** Every save stops until `free`. */
 function slowSaves(bridge: Bridge) {
   const [reached, free] = [gate(), gate()];
-  const saves = { begun: 0 };
   bridge.saving = async () => {
-    saves.begun += 1;
     reached.open();
     await free.opened;
   };
-  return { reached, free, saves };
-}
-
-/** A folder that is being added waits, and its turn comes only after a change that is still being saved. */
-async function behindASave() {
-  const { bridge, read, id } = await startingWith();
-  const add = bridge.ask('folder_add', await added('plan'));
-  await waiting(bridge);
-  const { reached, free, saves } = slowSaves(bridge);
-  const narrowed = bridge.ask('folder_update', { id, access: 'read' });
-  await reached.opened;
-  read.open();
-  await bridge.use.whenReady();
-  return { bridge, add, narrowed, free, saves };
+  return { reached, free };
 }
 
 describe('while the files are read, taking away does not wait', () => {
@@ -225,13 +210,19 @@ describe('what is asked for while something waits', () => {
 });
 
 describe('a command that waited', () => {
-  it('begins only after the change that is being saved', async () => {
-    const { add, narrowed, free, saves } = await behindASave();
-    expect(await within(shortMs, add)).toBe(nothing);
-    expect(saves.begun).toBe(1);
+  it('does not wait for a change that is still being saved, and neither of the two is lost', async () => {
+    const { bridge, read, id } = await startingWith();
+    const add = bridge.ask('folder_add', await added('plan'));
+    await waiting(bridge);
+    const { reached, free } = slowSaves(bridge);
+    const narrowed = bridge.ask('folder_update', { id, access: 'read' });
+    await reached.opened;
+    bridge.saving = undefined;
+    read.open();
+    expect(await within(answerMs, add)).toMatchObject({ ok: true });
+    expect(mac.listed(mine)).toMatchObject([{ name: 'quote', access: 'read_write' }, { name: 'plan', access: 'read_write' }]);
     free.open();
     expect(await narrowed).toMatchObject({ ok: true });
-    expect(await add).toMatchObject({ ok: true });
     expect(mac.listed(mine)).toMatchObject([{ name: 'quote', access: 'read' }, { name: 'plan', access: 'read_write' }]);
   });
 
@@ -258,20 +249,12 @@ describe('a command that waited', () => {
     expect(await within(answerMs, list)).toEqual(offline);
   });
 
-  it('is given up after five seconds also when only its turn has not come', async () => {
-    const { bridge, add, narrowed, free } = await behindASave();
-    bridge.advance(waitMs);
-    free.open();
-    expect(await narrowed).toMatchObject({ ok: true });
-    expect(await within(answerMs, add)).toEqual(offline);
-    expect(names()).toEqual(['quote']);
-  });
-
-  it('is given up when the person has another key by the time its turn comes', async () => {
-    const { bridge, add, narrowed, free } = await behindASave();
+  it('is given up when the person has another key by the time the files are read', async () => {
+    const { bridge, read } = await startingWith();
+    const add = bridge.ask('folder_add', await added('plan'));
+    await waiting(bridge);
     bridge.key = other;
-    free.open();
-    expect(await narrowed).toMatchObject({ ok: true });
+    read.open();
     expect(await within(answerMs, add)).toEqual(offline);
     expect([names(), names(other)]).toEqual([['quote'], []]);
   });

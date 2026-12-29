@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: are also those of a company that the person leaves: written down when possible, and gone in any case
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..61fc95e81 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -54,5 +54,6 @@ export function noteOldFolders(pairing: string, roots: ScopeRoots = {}, notes?:
+ export async function forgetCompany(key: string, roots: ScopeRoots = {}) {
+   // With no pairing each list is an old one, also the one of this company.
+   noteOldFolders('', roots);
+-  await forgetScope(key, roots);
++  const data = roots.dataRoot ?? bridgeDataRoot();
++  if (readFolderLists(join(data, 'scopes'), '').old.every(row => folderNotes(notesFolder(data)).isOldNoted(row, row.eachRun))) await forgetScope(key, roots);
+ }

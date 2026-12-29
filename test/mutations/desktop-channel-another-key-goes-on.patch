@@ -1,15 +1,14 @@
 # test: apps/bridge/test/desktop-waiting.test.ts
-# expect-red: is given up when the person has another key by the time its turn comes
+# expect-red: is given up when the person has another key by the time the files are read
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 817fbf1b4..83232a5f6 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -344,7 +344,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
-       void whenReady().then(() => {
-         inTurn(async () => {
-           if (!open.has(entry)) return;
--          if (entry.overtaken || gone || keyOf(entry.asked, key) !== entry.key || now() - entry.readAt >= readyWaitMs) {
-+          if (entry.overtaken || gone || now() - entry.readAt >= readyWaitMs) {
-             giveUp();
-             return;
-           }
+@@ -332,7 +332,7 @@
+     const stopClock = after(Math.max(readAt + readyWaitMs - now(), 0), entry.giveUp);
+     void whenReady().then(() => {
+       if (!aside.has(entry)) return;
+-      if (keyNow() !== before || now() - readAt >= readyWaitMs) {
++      if (now() - readAt >= readyWaitMs) {
+         entry.giveUp();
+         return;
+       }

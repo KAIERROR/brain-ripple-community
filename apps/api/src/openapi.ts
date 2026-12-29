@@ -277,7 +277,7 @@ function chatPaths() {
       responses: { 200: ok(aboveTierRowList), ...chatFailure } } },
     '/api/workspace/above-tier-rows/resolve': { post: { summary: 'Take the person out of the channel, or keep them as an exception (the workspace admin only; 404 when the row is no longer above the tier)',
       requestBody: body(aboveTierResolve), responses: { 200: ok(aboveTierRow), ...chatFailure } } },
-    '/api/workspace/storage-usage': { get: { summary: 'Who uses the workspace\'s room, as files and as document versions (the core tier only; bytes per person, no file or document names; user_id null for versions from a sync or an import). Personal data: names and ids of members',
+    '/api/workspace/storage-usage': { get: { summary: 'Who uses the workspace\'s room, as files and as document versions (the core tier only; bytes per person, no file or document names; user_id null for versions from a sync or an import). Files in direct messages, with a person or with an agent, are not in these numbers, so together they can be less than what the workspace keeps. Personal data: names and ids of members',
       responses: { 200: ok(storageUsage), ...chatFailure } } },
     '/api/workspace/late-changes': { get: { summary: 'How many permission changes the permission service has not taken for more than five minutes, and since when (the workspace admin only)',
       responses: { 200: ok(lateChanges), ...chatFailure } } },
@@ -851,7 +851,7 @@ function dispatchReviewPaths() {
       summary: 'A parent work item\'s 成果總整理: the note and each child card, { visible: false } when the reader cannot read it',
       parameters: [pathId], responses: { 200: ok(dispatchRollup), ...common } } },
     '/api/work-items/{id}/rollup/note': { put: {
-      summary: 'Write or clear the rollup note (the parent\'s owner, or a person who dispatched one of its child cards)',
+      summary: 'Write or clear the rollup note (an inner or core person who can read the note and either owns the parent work or dispatched one of its child cards that they can read)',
       parameters: [pathId], requestBody: body(rollupNoteUpdate), responses: { 200: ok(dispatchRollup), ...common,
         403: chatError('A reader who may not write the note'), 409: chatError('CARD_CHANGED: the note moved since read'),
         429: chatError('Too many writes') } } },

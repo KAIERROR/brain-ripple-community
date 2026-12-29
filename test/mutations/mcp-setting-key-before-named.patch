@@ -8,7 +8,7 @@ index 12d8fde68..f84170b19 100644
      let tools: readonly McpTool[] | null = null;
      try {
        if (forNow) {
--        await saveExtensions(root, named);
+-        await saveExtensions(root, named, pairing);
          await store.save(entry.id, entry.server_key, written.keys);
        }
        tools = await toolsNow(root, entry, written.address, has_keys, right);

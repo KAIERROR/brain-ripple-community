@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a card keeps words that only another card of the list makes the name of a hidden Agent
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -181,7 +181,7 @@
+   const visible = await access.visibleIds(tx, session, all);
+   const hidden = await access.hiddenAgents(tx, all, visible);
+   return cards.map(({ approval, ids }): Approval => visible.has(approval.agent_id)
+-    ? { ...approval, ...cardWords(approval, visible, only(hidden, ids)) }
++    ? { ...approval, ...cardWords(approval, visible, only(hidden, new Set(all))) }
+     : { ...approval, hidden: true, agent_id: hiddenAgentId, action: hiddenTaskTitle, detail: hiddenTaskInstructions,
+       ...(approval.kind && { computer_use: null, bridge_id: null }),
+       decided_by: approval.decided_by === null || approval.decided_by === session.userId ? approval.decided_by : hiddenUserId });

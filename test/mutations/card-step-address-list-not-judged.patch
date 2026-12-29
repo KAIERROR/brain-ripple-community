@@ -1,0 +1,13 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an address sent as a list in the detail of a step is looked at too
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..45f8641ee2 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -120,5 +120,5 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
+   const cells = cellsOf(detail);
+   if (!cells) return fits(detail);
+   const url = new Map(cells).get('url');
+-  return url === undefined || fits(typeof url === 'string' ? url : JSON.stringify(url), true);
++  return typeof url !== 'string' || fits(url, true);
+ }

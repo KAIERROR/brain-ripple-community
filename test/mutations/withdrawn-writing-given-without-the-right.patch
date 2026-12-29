@@ -4,13 +4,13 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -277,8 +277,7 @@ export function folderStore(options: FolderStoreOptions) {
-       folders[index] = next;
-       const read_only = current.access === 'read_write' && next.access === 'read';
-       const staff_only = current.agents === 'staff_and_personal' && next.agents === 'staff';
--      const wider = (current.access === 'read' && next.access === 'read_write')
--        || (current.agents === 'staff' && next.agents === 'staff_and_personal')
-+      const wider = (current.agents === 'staff' && next.agents === 'staff_and_personal')
-         || dataLevelRank[next.max_data_level] > dataLevelRank[current.max_data_level];
-       // Nobody has to be allowed to give less: like a folder that is revoked, it is saved also when the right goes meanwhile.
-       await change({ targets: [current], ids: [current.id], saved: folders, narrower: read_only || staff_only, read_only, staff_only },
+@@ -395,8 +395,7 @@
+         const changed: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
+         const read_only = current.access === 'read_write' && changed.access === 'read';
+         const staff_only = current.agents === 'staff_and_personal' && changed.agents === 'staff';
+-        const gives = (current.access === 'read' && changed.access === 'read_write')
+-          || (current.agents === 'staff' && changed.agents === 'staff_and_personal')
++        const gives = (current.agents === 'staff' && changed.agents === 'staff_and_personal')
+           || dataLevelRank[changed.max_data_level] > dataLevelRank[current.max_data_level];
+         return {
+           targets: [current], ids: [id], saved: folders.map(folder => folder === current ? changed : folder),

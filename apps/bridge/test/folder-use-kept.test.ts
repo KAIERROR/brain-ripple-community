@@ -352,6 +352,23 @@ describe('a folder that was taken away while a task has it', () => {
     expect(mac.files('stopping').map(file => file.says.held)).toEqual([mac.files('running').map(file => file.id)]);
   });
 
+  it('is noted once when it was taken away while all of them were being taken away', async () => {
+    const { bridge, id } = await withFolder();
+    await bridge.add(await mac.folder('plan'));
+    const { claude } = await bridge.work('quote', { stays: true });
+    bridge.waitMs = soonMs;
+    bridge.saving = async () => {
+      bridge.saving = undefined;
+      expect(mac.files('stopping')).toHaveLength(1);
+      expect(await bridge.ask('folder_revoke', { id, confirm: true })).toEqual(stillStopping);
+    };
+    expect(await bridge.ask('folder_revoke', { all: true, confirm: true })).toEqual(stillStopping);
+    expect(mac.listed(mine)).toEqual([]);
+    expect(mac.files('stopping').map(file => file.says.id)).toEqual([id]);
+    claude.end();
+    await expect.poll(() => mac.files('stopping')).toEqual([]);
+  });
+
   it('was not taken away when the Bridge ended before the list was saved', async () => {
     const { bridge: before, id } = await withFolder();
     await before.work('quote');

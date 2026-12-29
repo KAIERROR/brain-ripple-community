@@ -17,7 +17,7 @@ interface Answer { local_key?: string | undefined; local_key_off?: string | unde
 
 /** Commands that can only take something away, or show what is left to take away. They work without the right. */
 const onlyLess = (command: string, input: unknown) =>
-  ['folders_list', 'folder_revoke', 'extensions_list', 'mcp_off_sent'].includes(command)
+  ['folders_list', 'folders_saved', 'folder_revoke', 'extensions_list', 'mcp_off_sent'].includes(command)
   || (command === 'extension_set' && (input as { enabled?: unknown } | null | undefined)?.enabled === false);
 
 export class LocalRights {

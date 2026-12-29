@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { button, FakeElement, installFakeDom, press } from '../agent-thread/fake-dom.ts';
 import type { DesktopApi } from './desktop-api.ts';
-import { innerFolderText, restartBeforeText, restartNowText, restartText } from './folder-words.ts';
+import { innerFolderText, notNotedText, restartBeforeText, restartNowText, restartText } from './folder-words.ts';
 import type { Stopping } from './folder-words.ts';
 
 const page = installFakeDom();
@@ -42,6 +42,7 @@ async function open(folders: Folder[], { stopping, revoke = [] }: { stopping?: S
       mac.listed += 1;
       return mac.list?.() ?? Promise.resolve({ items: mac.folders, ...(mac.stopping && { stopping: mac.stopping }) });
     },
+    folders_saved: () => Promise.resolve({ items: mac.folders.map(each => ({ ...each, status: 'not_read' })) }),
     folder_revoke: input => {
       mac.revoked.push(input);
       const answer = revoke.shift() ?? [];
@@ -127,6 +128,26 @@ test('a task has not stopped and the list cannot be read: it still says that the
   await at.press('撤銷');
   expect(at.text()).toContain('設定已經改了，但無法確認之前的工作是否停下來了，可能還在讀寫這個資料夾。' + restartText);
   expect(at.text()).not.toContain(looksAgain);
+});
+
+test('a task has not stopped and there is no note of the folder: it says that too, whatever the list says next', async () => {
+  const at = await open([plan], { revoke: ['in_use', 'still_stopping_not_noted'] });
+  await at.press('撤銷');
+  at.mac.stopping = [late()];
+  await at.press('要求停下並撤銷');
+  expect(at.text()).not.toContain('要求停下並撤銷');
+  expect(at.text()).toContain(mayStill);
+  expect(at.text()).toContain(notNotedText);
+  at.mac.stopping = undefined;
+  await at.wait(3);
+  expect(at.text()).not.toContain(mayStill);
+  expect(at.text()).toContain(notNotedText);
+});
+
+test('it stopped before the list was read and there is no note of the folder: it says what is revoked, and that', async () => {
+  const at = await open([plan], { revoke: ['still_stopping_not_noted'] });
+  await at.press('撤銷');
+  expect(at.text()).toContain('已撤銷，新的工作不能再用。' + restartBeforeText + '但' + notNotedText);
 });
 
 test('the list is read again every 3 seconds only while a task has not stopped', async () => {

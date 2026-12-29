@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by a settings file of npm or uv that is a link
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..cfc9aad3a 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -46,7 +46,7 @@ const serverMs = 2000;
+ // In the home folder: npm, uv and pnpm run packages from here. Which server uses them is not guessed.
+ const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pnpm/store'];
+ // Also there: these say where npm and uv get packages from. Many people have them as a link to a folder of their own.
+-const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
++const packageSettings = ['.npmrc'];
+ 
+ async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk): Promise<Checked> {
+   const located = [...given, ...always];

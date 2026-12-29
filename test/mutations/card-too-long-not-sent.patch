@@ -1,0 +1,14 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP card one character too long is not made: no card, no chat message, and the task goes on
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 464adf7e87..999bad67bd 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1568,7 +1568,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+                 mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
+               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
+             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
+-              ...('too_long' in asked && { too_long: asked.too_long }),
+               ...('approvalId' in asked && { approval_id: asked.approvalId }),
+               ...('issued_at' in asked && { issued_at: asked.issued_at }) });
+           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {

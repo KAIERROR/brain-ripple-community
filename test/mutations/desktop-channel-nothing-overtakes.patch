@@ -4,15 +4,14 @@
 # expect-red: a wider folder gives way to taking all away
 # expect-red: a wider folder gives way to a later change of it
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 4f436bd07..fdfa09032 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -279,7 +279,7 @@ const named = (asked: { input?: unknown }) => (asked.input ?? {}) as { id?: unkn
+@@ -290,7 +290,7 @@
  
  /** What the person pressed last wins, also when what they pressed before is still waiting. */
- function overtakes(later: Asked['request'], earlier: Asked['request']) {
--  if (!later || !earlier) return false;
-+  if (!later || !earlier || later.command !== '') return false;
+ function overtakes(later: Asked['request'], earlier: Entry['asked']['request']) {
+-  if (!later) return false;
++  if (!later || later.command !== '') return false;
    const sameFolder = named(later).id === named(earlier).id;
    if (later.command === 'folder_revoke') {
      // A folder that is only being added has no id yet: it may be the one that was meant.

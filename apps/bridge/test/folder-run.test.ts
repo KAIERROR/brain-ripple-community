@@ -11,7 +11,7 @@ import type { ClaudeQuery } from '../src/claude-process.ts';
 import { folderRunner } from '../src/desktop-channel.ts';
 import { executeWithEngines, type LocalEngine } from '../src/engine.ts';
 import { FolderUse, type FolderUseOptions } from '../src/folder-use.ts';
-import { folderStore } from '../src/folders.ts';
+import { folderStore, pairingMark } from '../src/folders.ts';
 import { localScopeOf, projectFolderName, scopePaths, sessionStore, unlimited, type RunLimits } from '../src/local-scope.ts';
 import { readProcesses } from '../src/processes.ts';
 import { UseFiles, useFileActions, type UseFileActions } from '../src/use-files.ts';
@@ -20,6 +20,7 @@ import { slowCli } from './slow-cli.ts';
 
 type Input = Parameters<LocalEngine['run']>[0];
 const key = 'lk_' + '1'.repeat(32);
+const pairing = pairingMark('fake_pairing_token');
 const limitMs = 60_000;
 const task: Input['task'] = {
   task_id: 'tsk_one', agent: { id: 'agt_mine', name: '助理', system_prompt: '你是助理。', model: { engine: 'claude', model: '' } },
@@ -66,15 +67,15 @@ async function start(claude: FakeClaude, setup: Setup = {}) {
   const over = new AbortController();
   const use = new FolderUse({ stopTasks: () => { over.abort(); }, ...(setup.read && { read: setup.read }),
     ...(setup.write && { files: new UseFiles({ boot: randomUUID(), root: roots().dataRoot, actions: { write: setup.write } }) }) });
-  const run = folderRunner(() => key, roots(), { home: place.home }, use);
-  const { id } = await folderStore({ root: scopePaths({ key }, roots()).root, home: place.home })
+  const run = folderRunner(() => key, pairing, roots(), { home: place.home }, use);
+  const { id } = await folderStore({ root: scopePaths({ key }, roots()).root, home: place.home, pairing })
     .add({ path: folder, access: 'read_write', max_data_level: 'internal', agents: 'staff_and_personal' });
   const engine = claudeEngine(await program(place, 'claude', claudeThat(place, claude)), setup.ask, {
     ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
     sandbox: () => { setup.before?.(); return Promise.resolve({ available: true, reason: '' }); },
   });
   const result = executeWithEngines([engine], new Map(), {
-    scopeOf: localScopeOf, roots: roots(), use, limits: () => Promise.resolve(setup.limits ?? unlimited),
+    scopeOf: localScopeOf, pairing, roots: roots(), use, limits: () => Promise.resolve(setup.limits ?? unlimited),
   })(task, {
     signal: over.signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true),
     ...(setup.onInstruction && { onInstruction: setup.onInstruction }),
@@ -181,7 +182,7 @@ describe('a task that was stopped', () => {
   }, limitMs);
 
   it('gets no tool any more, not even one that it may use without asking', async () => {
-    const list = [await folderStore({ root: join(place.dir, 'data'), home: place.home })
+    const list = [await folderStore({ root: join(place.dir, 'data'), home: place.home, pairing })
       .add({ path: folder, access: 'read_write', max_data_level: 'internal', agents: 'staff_and_personal' })];
     const over = new AbortController();
     const input = { model: '', cwd: place.temp, task, tools: { signal: over.signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true) },

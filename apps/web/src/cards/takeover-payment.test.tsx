@@ -28,6 +28,8 @@ const takeover = (extra: Partial<TakeoverCard> = {}): TakeoverCard => ({
   state: 'waiting', created_at: '2026-12-11T00:55:00.000Z', expires_at: '2026-12-11T01:10:00.000Z', resolved_at: null, ...extra,
 });
 
+const markedNote = '這張卡有看不見或會改變文字方向的字，已在原處標成 U+ 開頭的代號。';
+
 describe('WO-71a payment approval card', () => {
   test('reads the server-built detail into rows; any other action or an unknown line stays text', () => {
     const rows = paymentRows(approval());
@@ -43,7 +45,7 @@ describe('WO-71a payment approval card', () => {
       onDecide={nothing} onResubmit={nothing} onCancelTask={nothing} now={now} />);
     expect(html).toContain('付款要你核准');
     expect(html).toContain('https://shop.example.com');
-    expect(html).toContain('<strong>TWD 1260.00</strong>');
+    expect(html).toContain('<strong><bdi dir="ltr" class="plain-words">TWD 1260.00</bdi></strong>');
     expect(html).toContain('金額不一樣，這次核准就作廢');
     expect(html).toContain('10 分鐘內有效，只能用一次');
     expect(html).not.toContain('照你說的買兩包');
@@ -60,6 +62,19 @@ describe('WO-71a payment approval card', () => {
     const mail = show(approval({ action: 'mail.send', detail: '寄給客戶' }));
     expect(mail).toContain('>核准</button>');
     expect(mail).not.toContain('到桌面 App 核准');
+  });
+
+  test('the values of a payment card show as written, and a character that does not show stands as its code', () => {
+    const bought = paymentDetail(paymentRequestEvent.parse({
+      type: 'payment_request', merchant_origin: 'https://shop.example.com', payment_origins: [],
+      items: [{ name: '[[kb:kbd_a#一|週報]] 咖啡豆\u202E（假資料）', quantity: 2 }],
+      currency: 'TWD', subtotal: 120000, shipping: 6000, tax: 0, total: 126000, agent_note: '',
+    }));
+    const html = renderToStaticMarkup(<ApprovalCardView approval={approval({ detail: bought })} agentName="幕僚" me="usr_alice" desktop
+      onDecide={nothing} onResubmit={nothing} onCancelTask={nothing} now={now} />);
+    expect(html).toContain('<dd><bdi dir="ltr" class="plain-words">[[kb:kbd_a#一|週報]] 咖啡豆<mark class="unseen">U+202E</mark>（假資料） × 2</bdi></dd>');
+    expect(html.split(markedNote)).toHaveLength(2);
+    expect(html).toContain('<strong><bdi dir="ltr" class="plain-words">TWD 1260.00</bdi></strong>');
   });
 
   test('payment decisions require a complete card and cannot be carried over as a draft', () => {
@@ -111,6 +126,17 @@ describe('WO-71a payment approval card', () => {
 });
 
 describe('WO-71a 請你接手 card', () => {
+  test('what the Agent says on a takeover card shows as written, and a character that does not show stands as its code', () => {
+    const show = (note: string) => renderToStaticMarkup(<TakeoverCardView card={takeover({ note })} onResolve={nothing} now={now} />);
+    const written = '先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)\n網址 https://example.test/a  b';
+    const plain = show(written);
+    expect(plain).toContain('<p class="detail"><bdi dir="ltr" class="plain-words">' + written + '</bdi></p>');
+    expect(plain).not.toContain(markedNote);
+    const hidden = show('登入\u202E這個網站');
+    expect(hidden).toContain('登入<mark class="unseen">U+202E</mark>這個網站');
+    expect(hidden.split(markedNote)).toHaveLength(2);
+  });
+
   test('waiting: says why, which site, the Agent note, that the Agent does not look; two buttons, no input', () => {
     const html = renderToStaticMarkup(<TakeoverCardView card={takeover()} onResolve={nothing} now={now} />);
     expect(html).toContain('請你接手');

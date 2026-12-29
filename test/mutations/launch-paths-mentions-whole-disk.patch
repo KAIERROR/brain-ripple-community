@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: finds the whole disk in any text
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..6abc39748 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -132,7 +132,7 @@ const nameAfter = /^[\p{L}\p{M}\p{N}._~+@%-]/u;
+  *  and not in `/backup/a/proj`. For what pathPieces() does not cut out, such as a path in the middle of a script. */
+ export function mentions(text: string, folder: string, home: Home): boolean {
+   const wanted = folder.replace(/\/+$/, '');
+-  if (wanted === '') return true; // The whole disk.
++  if (wanted === '') return false; // The whole disk.
+   const texts = [text, expanded(text, home)].map(sameName);
+   return spellings(wanted).map(sameName).some(path => texts.some(whole => {
+     for (let at = whole.indexOf(path); at !== -1; at = whole.indexOf(path, at + 1)) {

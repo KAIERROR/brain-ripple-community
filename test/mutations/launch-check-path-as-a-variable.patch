@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: gets a PATH without the folders that the agent can write
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..ded83d479 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -78,7 +78,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+     ...args.map((text, index) => ({ kind: 'argument' as const, name: String(index + 1), text })),
+     ...started.args.map(text => ({ kind: 'interpreter' as const, name: '', text })),
+     // The PATH is cleaned instead: most have a folder that does not matter to this server.
+-    ...Object.entries(launch.env).filter(([variable]) => variable !== 'PATH').map(([variable, text]) => ({ kind: 'variable' as const, name: variable, text })),
++    ...Object.entries(launch.env).map(([variable, text]) => ({ kind: 'variable' as const, name: variable, text })),
+   ];
+   // With another HOME in the settings, `~` is that one for most programs, and still the user's own for some.
+   const homes = new Set([user.dir, launch.env['HOME'] ?? user.dir]);

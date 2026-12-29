@@ -100,6 +100,30 @@ test.describe('mock page', () => {
     await confirm.getByRole('button', { name: '要求停下並撤銷' }).click();
     await expect(folders.getByRole('status')).toContainText('已要求 1 件正在使用的工作停下來');
     await expect(clients).toHaveCount(0);
+
+    // None left: the page also asks a person who allowed folders before to allow them again.
+    // This one was added with write access: the FAKE Mac has a task in it, which does not end when it is asked to.
+    await folders.getByRole('listitem').getByRole('button', { name: '撤銷' }).click();
+    await expect(confirm).toContainText('正在使用「報價」');
+    await confirm.getByRole('button', { name: '要求停下並撤銷' }).click();
+    await expect(folders.getByRole('alert')).toContainText('「報價」已經撤銷，新的工作不能再用。但還有工作沒有停下來');
+    await expect(folders.locator('.empty')).toHaveText('還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。');
+    await folders.screenshot({ path: test.info().outputPath('folders-empty.png') });
+    const page = folders.page();
+    // Taller than a real phone, so the bars at the top and the bottom cover nothing of the section.
+    await page.setViewportSize({ width: 390, height: 1300 });
+    // The pictures above may have closed the second column; the check below finds one that still lies over the text.
+    const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+    if (await close.isVisible()) await close.click();
+    const empty = folders.locator('.empty');
+    await empty.scrollIntoViewIfNeeded();
+    // Visible is not enough: the menu may lie over the sentences.
+    await expect.poll(() => empty.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    await expect.poll(() => empty.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await folders.screenshot({ path: test.info().outputPath('folders-empty-narrow.png') });
   });
 
   for (const [size, width] of [['wide', 1280], ['narrow', 390]] as const) {

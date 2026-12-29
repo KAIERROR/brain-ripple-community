@@ -15,9 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const at = vi.hoisted((): { save?: ((state: ExtensionsState) => void) | undefined; fingerprint?: (() => void) | undefined } => ({}));
 vi.mock('../src/extensions-file.ts', async original => {
   const real = await original<typeof ExtensionsFile>();
-  const saveExtensions: typeof real.saveExtensions = (root, state, last) => {
+  const saveExtensions: typeof real.saveExtensions = (root, state, pairing, last) => {
     at.save?.(state);
-    return real.saveExtensions(root, state, last);
+    return real.saveExtensions(root, state, pairing, last);
   };
   return { ...real, saveExtensions };
 });
@@ -34,6 +34,7 @@ vi.mock('@brain-ripple/contracts/mcp-identity', async original => {
 import type * as ExtensionsFile from '../src/extensions-file.ts';
 import { loadExtensions, type ExtensionsState } from '../src/extensions-file.ts';
 import { userExtensions, type UserExtensions } from '../src/extensions.ts';
+import { pairingMark } from '../src/folders.ts';
 import { LocalRights } from '../src/local-rights.ts';
 import { scopePaths } from '../src/local-scope.ts';
 import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
@@ -42,6 +43,7 @@ type List = DesktopOutput<'extensions_list'>;
 type Prepared = Parameters<typeof mcpChangeFingerprint>[0];
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
 const mine = 'lk_mine';
+const pairing = pairingMark('fake_pairing_token');
 const notAllowed = { ok: false, error: 'local_not_allowed' };
 /** The heartbeat that comes in between. */
 const next: [string, string | undefined][] = [['without the key', undefined], ['with another key', 'lk_other']];
@@ -72,7 +74,7 @@ async function done(name: string, input: unknown = {}) {
   return answer.output;
 }
 const list = async () => await done('extensions_list') as List;
-const saved = () => loadExtensions(root());
+const saved = () => loadExtensions(root(), pairing);
 
 /** The settings file with one server that needs a key. `out` is where the fake one writes what it saw. */
 async function server(out: string, extra: string[] = []) {
@@ -87,7 +89,7 @@ const prepared = async (id: string) => await done('mcp_prepare', { id }) as Prep
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'extensions-withdrawn-')));
   await mkdir(skills(), { recursive: true });
-  extensions = userExtensions({ store, person: { tenant_id: 'tnt_a', user_id: 'usr_me' }, roots: roots(),
+  extensions = userExtensions({ store, pairing, person: { tenant_id: 'tnt_a', user_id: 'usr_me' }, roots: roots(),
     files: () => [{ source: 'claude', path: join(dir, 'claude.json') }], texts: () => ({ claude_md: claudeMd(), skills: skills() }) });
   rights = new LocalRights({ use: { heard: () => undefined } });
   beat(mine);

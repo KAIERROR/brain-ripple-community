@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: is stopped by the temporary folders of the sandbox, also before they are there
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..76feb58b2 100644
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -43,7 +43,7 @@ export const thisUser = (): User => ({ dir: homedir(), user: userInfo().username
+  */
+ async function alwaysWritable(user: User, workRoot: string): Promise<WritableFolder[]> {
+   const own = (await readdir(user.tmp)).filter(name => name.startsWith('brain-ripple-')).map(name => join(user.tmp, name));
+-  const shared = ['/tmp/claude', '/private/tmp/claude', '/tmp/claude-' + String(process.getuid?.() ?? '')];
++  const shared = ['/tmp/claude', '/private/tmp/claude'];
+   const inHome = ['.npm/_logs', '.claude/debug'].map(name => join(user.dir, name));
+   const places = [...new Set([workRoot, ...own, ...shared, ...inHome])];
+   const real = await Promise.all(places.map(place => realpath(place).catch(() => place)));

@@ -1,15 +1,19 @@
 # test: apps/bridge/test/desktop-waiting.test.ts
 # expect-red: counts also when both come in the same moment
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
-index 7eae981c59..0466ae6c96 100644
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -357,7 +357,7 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
-     }
-     const leftMeanwhile = () => gone;
-     putAside(entry, waiting);
--    if (entry.overtaken || leftMeanwhile()) entry.giveUp?.();
-+    if (leftMeanwhile()) entry.giveUp?.();
+@@ -348,8 +348,11 @@
+     const asked = line.request;
+     for (const earlier of [...aside]) if (overtakes(asked, earlier.asked.request)) earlier.giveUp();
+     // The next line is read only after this: `needs` reads one small file at most, and the lines begin in their order.
+-    if (waiting && asked && !waiting.isReady() && await waiting.needs(asked.command, asked.input) && !person.left) {
+-      putAside({ id: line.id, request: asked }, readAt, waiting);
++    if (waiting && asked && !waiting.isReady()) {
++      void waiting.needs(asked.command, asked.input).then(needs => {
++        if (needs && !person.left) putAside({ id: line.id, request: asked }, readAt, waiting);
++        else begin(line, readAt);
++      });
+     } else begin(line, readAt);
    }
- 
-   for (let next = await lines.next(); !next.done; next = await lines.next()) {
+ }

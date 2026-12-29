@@ -1,12 +1,13 @@
 # test: apps/bridge/test/work-folder-cleanup.test.ts
 # expect-red: leaving lists a file with the name of the working folder, and keeps it
+# expect-red: dropping old transcripts keeps a file in place of the folder, and says so
 diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
-index e862fee..f4d7856 100644
+index ccc53cb..b151df2 100644
 --- a/apps/bridge/src/local-scope.ts
 +++ b/apps/bridge/src/local-scope.ts
-@@ -209,7 +209,7 @@ async function workFolderPlace(cwd: string): Promise<string> {
- async function firstNotFolder(cwd: string): Promise<string | undefined> {
-   for (const folder of [dirname(cwd), cwd]) {
+@@ -210,7 +210,7 @@ async function workFolderPlace(cwd: string): Promise<string> {
+ export async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd]): Promise<string | undefined> {
+   for (const folder of folders) {
      try {
 -      if (!(await lstat(folder)).isDirectory()) return folder;
 +      if ((await lstat(folder)).isSymbolicLink()) return folder;

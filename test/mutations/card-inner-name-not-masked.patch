@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a key as the name of an argument is not shown, outside and inside a value
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..88144eaabc 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -38,7 +38,7 @@ function maskedJson(value: unknown, mask: MaskText): string {
+   if (typeof value === 'string') return JSON.stringify(mask(value));
+   if (Array.isArray(value)) return '[' + value.map((item) => maskedJson(item, mask)).join(',') + ']';
+   if (typeof value === 'object' && value !== null) {
+-    return '{' + Object.entries(value).map(([name, item]) => JSON.stringify(mask(name)) + ':' + maskedJson(item, mask)).join(',') + '}';
++    return '{' + Object.entries(value).map(([name, item]) => JSON.stringify(name) + ':' + maskedJson(item, mask)).join(',') + '}';
+   }
+   return JSON.stringify(value);
+ }

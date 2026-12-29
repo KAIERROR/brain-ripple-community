@@ -1,15 +1,14 @@
 # test: apps/web/src/this-mac/folder-settings.test.tsx
 # expect-red: the person may not use local work: the folders stay on the page and can be revoked, and it says what became of the work until they may again
 diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
-index e6f1f6f91..db4dc10fd 100644
 --- a/apps/web/src/this-mac/folders.tsx
 +++ b/apps/web/src/this-mac/folders.tsx
-@@ -70,7 +70,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
-   }, [desktop]);
-   useLoad('folders_list', reload, () => undefined, problem => { setError(said(problem)); });
+@@ -75,7 +75,7 @@
+     return () => { reader.stop(); };
+   }, [reader]);
  
--  const waiting = (list?.stopping.length ?? 0) > 0 || list?.right.withdrawn !== undefined;
-+  const waiting = (list?.stopping.length ?? 0) > 0;
-   const withdrawn = list && withdrawnText(list.right, list.right.seenAt, list.readAt);
+-  const waiting = list.stopping.length > 0 || list.right.withdrawn !== undefined;
++  const waiting = list.stopping.length > 0;
+   const withdrawn = withdrawnText(list.right, list.right.seenAt, list.readAt);
    // A read that fails here keeps what is on the page: the tasks may still be using the folder.
-   useEffect(() => waiting ? startPolling(() => { reload().catch(() => undefined); }, stoppingEveryMs) : undefined, [waiting, reload]);
+   useEffect(() => waiting ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);

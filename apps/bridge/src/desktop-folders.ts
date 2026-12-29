@@ -7,7 +7,7 @@ import type { CommandMoment } from './desktop-channel.ts';
 import type { FolderUse, Using } from './folder-use.ts';
 import { checkFolder, FolderFailure, outerWider, type FolderChange, type FolderHooks, type FolderLog, type FolderPlaces, type FolderStore, type StoredFolder } from './folders.ts';
 
-export const folderCommandNames = ['folders_list', 'folder_check', 'folder_add', 'folder_update', 'folder_revoke', 'folder_log'] as const;
+export const folderCommandNames = ['folders_list', 'folders_saved', 'folder_check', 'folder_add', 'folder_update', 'folder_revoke', 'folder_log'] as const;
 export type FolderCommand = (typeof folderCommandNames)[number];
 export type DesktopErrorCode = z.infer<typeof desktopError>;
 export type FolderCommandResult = { ok: true; output: unknown } | { ok: false; error: DesktopErrorCode };
@@ -25,16 +25,22 @@ export interface FolderCommandDeps {
 }
 
 /** The change is saved. A task that it is about, or a program that the task left behind, may still use the folder. */
-class StillStopping extends Error {}
+class StillStopping extends Error {
+  readonly notNoted: boolean;
+  constructor(notNoted: boolean) {
+    super();
+    this.notNoted = notNoted;
+  }
+}
 
 /** Runs a change of the list, then waits for the tasks that `use` names. Gives their ids, or throws when time is up. */
-async function changed<T>({ use, key = '', moment }: FolderCommandDeps, confirm: boolean, change: (hooks: FolderHooks) => Promise<T>) {
+async function changed<T extends object>({ use, key = '', moment }: FolderCommandDeps, confirm: boolean, change: (hooks: FolderHooks) => Promise<T>) {
   const readAt = moment?.readAt ?? performance.now();
   const told: { using?: Using } = {};
   const hooks = use?.hooks(key, confirm, using => { told.using = using; });
-  const result = await change({ ...hooks, saved: saved => { hooks?.saved?.(saved); moment?.saved(); } });
+  const result = await change({ ...hooks, saved: saved => { hooks?.saved?.(saved); moment?.saved?.(); } });
   const tasks = [...new Set([...told.using ?? []].map(held => held.taskId))];
-  if (use && told.using && !await use.ended(told.using, readAt)) throw new StillStopping();
+  if (use && told.using && !await use.ended(told.using, readAt)) throw new StillStopping('not_noted' in result);
   return { result, tasks };
 }
 
@@ -72,6 +78,9 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
     case 'folders_list':
       desktopCommands.folders_list.input.parse(input ?? {});
       return listed(deps);
+    case 'folders_saved':
+      desktopCommands.folders_saved.input.parse(input ?? {});
+      return { items: await deps.store.saved() };
     case 'folder_check': {
       const { path } = folderCheck.parse(input);
       const checked = await checkFolder(path, deps.places);
@@ -99,9 +108,9 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
         const change = again(asked.id, saved);
         await hooks.check?.(change);
         hooks.saved?.(change);
-        return 0;
+        return { revoked: 0 };
       });
-      return { revoked: result, stopped_task_ids: tasks };
+      return { ...result, stopped_task_ids: tasks };
     }
     case 'folder_log':
       return deps.log.read(desktopCommands.folder_log.input.parse(input ?? {}));
@@ -116,7 +125,7 @@ export async function folderCommand(command: string, input: unknown, deps: Folde
     output = await run(command, input, deps);
   } catch (problem) {
     if (problem instanceof FolderFailure) return { ok: false, error: problem.code };
-    if (problem instanceof StillStopping) return { ok: false, error: 'still_stopping' };
+    if (problem instanceof StillStopping) return { ok: false, error: problem.notNoted ? 'still_stopping_not_noted' : 'still_stopping' };
     if (problem instanceof z.ZodError) return { ok: false, error: 'invalid' };
     const code = (problem as NodeJS.ErrnoException).code;
     if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: 'no_permission' };

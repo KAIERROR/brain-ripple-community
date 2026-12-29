@@ -1,0 +1,15 @@
+# test: apps/web/src/company-name.test.tsx
+# expect-red: the sign-in page keeps its words: nobody is signed in, so no company has been told
+diff --git a/apps/web/src/auth-shell.tsx b/apps/web/src/auth-shell.tsx
+index 19ef344fe..3d5fe9ee1 100644
+--- a/apps/web/src/auth-shell.tsx
++++ b/apps/web/src/auth-shell.tsx
+@@ -127,7 +127,7 @@ export function SignInPage({ error, busy, onSignIn, notice = '', withoutWorkspac
+     <main className="signin">
+       <section className="signin-card">
+         <BrainRippleLogo className="signin-logo" />
+-        <h1>{`登入 ${defaultCompanyName} 工作區`}</h1>
++        <h1>登入工作區</h1>
+         <SignInButtons busy={busy} onSignIn={onSignIn} />
+         {withoutWorkspace && !notice && <p>{withoutWorkspaceText}</p>}
+         {withoutWorkspace && onSignOut && <button type="button" disabled={busy} onClick={onSignOut}>登出</button>}

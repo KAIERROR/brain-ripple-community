@@ -21,6 +21,8 @@ export const maskRuleCodes: readonly [MaskRule, ...MaskRule[]] = ['bridge_token'
   ...maskRules.map(rule => rule.code)];
 
 const tokenChar = /[A-Za-z0-9._~+/=-]/;
+const pemRule = credentialRules.filter(rule => rule.code === 'pem');
+const pemStart = credentialPattern(pemRule);
 const pemEnd = /-----END [A-Z ]*PRIVATE KEY-----/g;
 
 /** Exact values shorter than this are not masked (they would hit ordinary words). */
@@ -61,7 +63,11 @@ export function basicCredential(match: string) {
   return text.length >= 2 && text.includes(':') && !/[\x00-\x08\x0a-\x1f\x7f]/.test(text);
 }
 
-function maskString(text: string, exact: readonly { code: MaskRule; value: string }[], add: (code: MaskRule) => void) {
+/** Where a masked piece lies: `text` with the exact values already masked, and the piece from `from` up to `to`. */
+interface MaskedPiece { text: string; from: number; to: number }
+
+function maskString(text: string, exact: readonly { code: MaskRule; value: string }[],
+  add: (code: MaskRule, piece?: MaskedPiece) => void) {
   let out = text;
   for (const { code, value } of exact) {
     if (!out.includes(value)) continue;
@@ -83,7 +89,7 @@ function maskString(text: string, exact: readonly { code: MaskRule; value: strin
       // Only the password: scheme://user: and @host stay readable.
       const colon = match[0].indexOf(':', match[0].indexOf('://') + 3);
       result += out.slice(from, match.index + colon + 1) + maskedText + '@';
-      add(code);
+      add(code, { text: out, from: match.index + colon + 1, to: end - 1 });
       from = end;
       pattern.lastIndex = end;
       continue;
@@ -97,11 +103,19 @@ function maskString(text: string, exact: readonly { code: MaskRule; value: strin
       while (end < out.length && tokenChar.test(out[end] ?? '')) end += 1;
     }
     result += out.slice(from, match.index) + maskedText;
-    add(code);
+    add(code, { text: out, from: match.index, to: end });
     from = end;
     pattern.lastIndex = end;
   }
   return from === 0 ? out : result + out.slice(from);
+}
+
+/** The exact values to mask, longest first. */
+function exactOf(options: MaskOptions) {
+  return [
+    ...(options.bridgeToken ? [{ code: 'bridge_token' as const, value: options.bridgeToken }] : []),
+    ...(options.serverSecrets ?? []).map(secret => ({ code: 'server_secret' as const, value: secret })),
+  ].filter(entry => entry.value.length >= minExactLength).sort((left, right) => right.value.length - left.value.length);
 }
 
 /**
@@ -110,10 +124,7 @@ function maskString(text: string, exact: readonly { code: MaskRule; value: strin
  * quantifiers, the JWT header is capped, a PEM block is closed with one search, and at most 1 MB is scanned.
  */
 export function maskSecrets<T>(value: T, options: MaskOptions = {}): MaskResult<T> {
-  const exact = [
-    ...(options.bridgeToken ? [{ code: 'bridge_token' as const, value: options.bridgeToken }] : []),
-    ...(options.serverSecrets ?? []).map(secret => ({ code: 'server_secret' as const, value: secret })),
-  ].filter(entry => entry.value.length >= minExactLength).sort((left, right) => right.value.length - left.value.length);
+  const exact = exactOf(options);
   const counts: Partial<Record<MaskRule, number>> = {};
   const add = (code: MaskRule) => { counts[code] = (counts[code] ?? 0) + 1; };
   let budget = maxScanChars;
@@ -139,6 +150,92 @@ export function maskSecrets<T>(value: T, options: MaskOptions = {}): MaskResult<
 /** True when maskSecrets changed something. */
 export function masked(counts: MaskResult<unknown>['counts']) {
   return Object.keys(counts).length > 0;
+}
+
+/** True when a private key begins in `text` and does not end there: its other lines may lie in the next text. */
+export function privateKeyOpen(text: string) {
+  let last = -1;
+  for (const start of text.matchAll(credentialPattern(pemRule, 'g'))) last = start.index + start[0].length;
+  if (last < 0) return false;
+  pemEnd.lastIndex = last;
+  return !pemEnd.test(text);
+}
+
+/** True when `text` can be the next lines of a private key: a long run of base64, or the key's last line. */
+export function privateKeyRest(text: string) {
+  pemEnd.lastIndex = 0;
+  return /[A-Za-z0-9+/=]{40}/.test(text) || pemEnd.test(text);
+}
+
+/** The only characters a hidden password of an address may hold on a card: none that a shell or a browser gives a meaning. */
+const plainPassword = /^[A-Za-z0-9._~%+=:-]*$/;
+/** The same for any other hidden key. With a dot or a slash it could be a host or a path, not only a key. */
+const plainKey = /^[A-Za-z0-9_~+=-]*$/;
+
+/**
+ * Tells, for places in `text` asked in rising order, whether each one is where an address has its host: after the last
+ * space there is `//` (or `\\`, or `http:`, `ws:` or `ftp:` with fewer slashes) and since then no `/`, `?` or `#`. Read once, forward.
+ * Only the ASCII spaces end an address: a browser drops others, like U+FEFF, and goes on reading the same host.
+ */
+function hostReader(text: string) {
+  let at = 0;
+  let open = false;
+  /** Where the last `http:`, `https:`, `ws:`, `wss:` or `ftp:` has its colon. */
+  let scheme = -2;
+  return (place: number) => {
+    for (; at < place; at += 1) {
+      const char = text[at] ?? '';
+      const slashBefore = at > 0 && (text[at - 1] === '/' || text[at - 1] === '\\');
+      if (/[ \t\n\v\f\r?#]/.test(char)) open = false;
+      else if (char === ':' && /(?:https?|wss?|ftp)$/i.test(text.slice(Math.max(0, at - 5), at))) { open = true; scheme = at; }
+      else if (char === '/') open = slashBefore || scheme === at - 1;
+      // A shell reads one `\` as part of the host, so it opens a host but never ends one.
+      else if (char === '\\') open ||= slashBefore;
+    }
+    return open;
+  };
+}
+
+export interface CardText {
+  text: string;
+  /** How many places were masked. */
+  count: number;
+  /** False when a person could be misled by what is hidden: no card may be made with this text. */
+  fits: boolean;
+}
+
+/**
+ * Masks one text that a person reads before saying yes, and says whether a card may show it so. It may not when what is
+ * hidden could change what the action does: a private key (its lines can be a command's), the server's own secrets, a
+ * password or a key with a character that means something to a shell or a browser, or a key where the host or the
+ * receiver of the action stands. `url`: the text is one address; a browser drops the control characters inside it.
+ */
+export function maskForCard(text: string, options: MaskOptions & { url?: boolean } = {}): CardText {
+  if (text.length > maxScanChars) return { text: maskedText, count: 1, fits: false };
+  let count = 0;
+  let fits = !pemStart.test(text);
+  let hostAt: ((place: number) => boolean) | undefined;
+  const shown = maskString(text, exactOf(options), (code, piece) => {
+    count += 1;
+    if (!piece) { fits = false; return; } // an exact value
+    const { text: whole, from, to } = piece;
+    const hidden = whole.slice(from, to);
+    if (code === 'url_password') {
+      if (!plainPassword.test(hidden)) fits = false;
+      return;
+    }
+    if (code === 'pem') return; // looked for above, also where another key swallowed its first line
+    const key = code === 'bearer' || code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
+    if (!plainKey.test(key)) fits = false;
+    if (key.startsWith('-')) fits = false; // an option of the command, not a key
+    hostAt ??= hostReader(whole);
+    if (hostAt(from)) fits = false;
+    if (whole[from - 1] === '@') fits = false;
+    if (whole[to] === ':' || whole[to] === '@') fits = false;
+  });
+  // eslint-disable-next-line no-control-regex -- exactly what a browser drops from an address, and the space.
+  if (options.url && count > 0 && /[\x00-\x20\x7f-\x9f]/.test(text)) fits = false;
+  return { text: shown, count, fits };
 }
 
 export const maxStreamHold = 4096;

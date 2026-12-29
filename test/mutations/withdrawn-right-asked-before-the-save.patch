@@ -4,17 +4,17 @@
 # expect-red: without a key, the folder is not made wider
 # expect-red: with another key, the folder is not made wider
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index b354a0b01..920b5065c 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -220,8 +220,9 @@ export function folderStore(options: FolderStoreOptions) {
-     await mkdir(options.root, { recursive: true, mode: 0o700 });
-     const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-     await writeFile(temporary, JSON.stringify({ version: 1, folders }, null, 2) + '\n', { mode: 0o600 });
-+    const may = allowed?.();
-     await saving?.();
--    if (allowed?.() === false) {
-+    if (may === false) {
-       await rm(temporary, { force: true });
-       throw new FolderFailure('local_not_allowed');
-     }
+@@ -312,9 +312,10 @@
+     if (hooks.check) await hooks.check(whole(look()));
+     let now: T;
+     try {
++      const may = hooks.allowed?.();
+       if (hooks.saving) await hooks.saving();
+       now = look();
+-      if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
++      if (now.gives && may === false) throw new FolderFailure('local_not_allowed');
+       note(now);
+       save(now.saved);
+     } catch (problem) {

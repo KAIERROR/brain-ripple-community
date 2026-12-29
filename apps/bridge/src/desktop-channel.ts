@@ -6,9 +6,12 @@ import {
   folderCommand, folderCommandNames, waitsForUse, type DesktopErrorCode, type FolderCommandResult,
 } from './desktop-folders.ts';
 import { isExtensionCommand } from './extensions.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
+import { folderNotes, notesFolder } from './folder-notes.ts';
 import type { FolderUse } from './folder-use.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
-import { scopePaths, type ScopeRoots } from './local-scope.ts';
+import { bridgeDataRoot, scopePaths, type ScopeRoots } from './local-scope.ts';
+import type { ServerMarks } from './server-marks.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
 export const maxLineBytes = 64 * 1024;
@@ -122,8 +125,8 @@ const isFolderCommand = (name: string) => (folderCommandNames as readonly string
 export interface CommandMoment {
   /** When the line was read, in performance.now() time: the wait for tasks to end is counted from here. */
   readAt: number;
-  /** What the command changes is on the disk. The next line may be read; the answer may come later. */
-  saved: () => void;
+  /** What the command changes is on the disk. The answer may come later. */
+  saved?: () => void;
 }
 
 export interface DesktopChannel {
@@ -134,7 +137,7 @@ export interface DesktopChannel {
   /** Values no answer may contain (stdinSecrets, the current local_key). */
   secrets: () => readonly string[];
   log?: (line: string) => void;
-  /** Without it, no command waits for anything but its turn. */
+  /** Without it, no command waits for anything. */
   waiting?: Waiting | undefined;
 }
 
@@ -177,11 +180,11 @@ function askedIn(line: ChannelLine): Asked {
   return { id };
 }
 
-async function answer({ id, request: asked }: Asked, channel: DesktopChannel, moment?: CommandMoment) {
+async function answer({ id, request: asked }: Asked, channel: DesktopChannel, readAt = performance.now()) {
   let result: FolderCommandResult = { ok: false, error: 'invalid' };
   if (asked) {
     try {
-      result = await channel.run(asked.command, asked.input, moment);
+      result = await channel.run(asked.command, asked.input, { readAt });
     } catch (problem) {
       // Only the error's kind goes to the log: a message could quote a path or a value from the request.
       channel.log?.('[bridge] desktop ' + asked.command + ' failed: ' + (problem as Error).name);
@@ -204,30 +207,39 @@ function tell(id: Asked['id'], result: FolderCommandResult, channel: DesktopChan
  * lives only in memory. `key()`: undefined = no heartbeat answer yet (bridge_offline); null = the heartbeat came
  * without a local_key, so this person may not use local folders now (local_not_allowed), and only the commands that take
  * something away still get a key. A changed key simply wins: the old key's folder stays where it is, handled by the
- * existing forgetScope rule. `right`: aborted when the key that is there now is taken away.
+ * existing forgetScope rule. `pairing` is the pairingMark of this Bridge's token: folders that were allowed under
+ * another pairing are not in the list. `right`: aborted when the key that is there now is taken away.
  */
-export function folderRunner(key: KeyFor, roots: ScopeRoots = {}, places: FolderPlaces = {},
-  use?: FolderUse, right?: () => AbortSignal): DesktopChannel['run'] {
+export function folderRunner(key: KeyFor, pairing: string, roots: ScopeRoots = {}, places: FolderPlaces = {},
+  use?: FolderUse, marks?: ServerMarks, right?: () => AbortSignal): DesktopChannel['run'] {
   return async (command, input, moment) => {
     const current = key(command, input);
     const having = right?.();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
-    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, key: current, use, moment,
-      allowed: () => having?.aborted !== true });
+    const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
+    try {
+      return await folderCommand(command, input, {
+        store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
+        allowed: () => having?.aborted !== true,
+      });
+    } finally {
+      // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
+      void noteCurrentFolders(pairing, roots);
+    }
   };
 }
 
-/** For `channel.waiting`, with the same key and places as the folderRunner. */
-export function folderWaiting(use: FolderUse, key: Waiting['key'], onLeave: Waiting['onLeave'], roots: ScopeRoots = {}): Waiting {
+/** For `channel.waiting`, with the same key, pairing and places as the folderRunner. */
+export function folderWaiting(use: FolderUse, key: Waiting['key'], pairing: string, onLeave: Waiting['onLeave'], roots: ScopeRoots = {}): Waiting {
   return {
     isReady: () => use.isReady,
     whenReady: () => use.whenReady(),
     // Without a key the command is refused at once.
     needs: async (command, input) => {
       const current = key(command, input);
-      return typeof current === 'string' && waitsForUse(command, input, folderStore({ root: scopePaths({ key: current }, roots).root }).load);
+      return typeof current === 'string' && waitsForUse(command, input, folderStore({ root: scopePaths({ key: current }, roots).root, pairing }).load);
     },
     key, onLeave,
   };
@@ -246,10 +258,7 @@ export function memberGate(run: DesktopChannel['run']) {
   const gated: DesktopChannel['run'] = (command, input, moment) => {
     if (left) return Promise.resolve({ ok: false, error: 'bridge_offline' });
     const saving = signal();
-    const work = run(command, input, {
-      readAt: moment?.readAt ?? performance.now(),
-      saved: () => { saving.give(); moment?.saved(); },
-    });
+    const work = run(command, input, { readAt: moment?.readAt ?? performance.now(), saved: saving.give });
     // Once it is saved, nothing of the command writes in the folder; ending the tasks is the Bridge's own business.
     const settled = Promise.race([saving.given, work.then(() => undefined, () => undefined)]);
     started.add(settled);
@@ -270,24 +279,18 @@ export function memberGate(run: DesktopChannel['run']) {
 
 export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
 
-/** One line of the App, until it begins or is given up. */
+/** One line of the App that was put aside, until it begins or is given up. */
 interface Entry {
-  asked: Asked;
-  readAt: number;
-  key: string | null | undefined;
-  /** A later line takes back what it asks for. Counts only when it lets that line go first. */
-  overtaken: boolean;
-  /** Put aside: it is answered with bridge_offline when this is called. */
-  giveUp?: () => void;
+  asked: Asked & { request: NonNullable<Asked['request']> };
+  /** It is answered with bridge_offline when this is called. */
+  giveUp: () => void;
 }
-
-const keyOf = ({ request: asked }: Asked, key: KeyFor) => key(asked?.command ?? '', asked?.input);
 
 const named = (asked: { input?: unknown }) => (asked.input ?? {}) as { id?: unknown; all?: unknown };
 
 /** What the person pressed last wins, also when what they pressed before is still waiting. */
-function overtakes(later: Asked['request'], earlier: Asked['request']) {
-  if (!later || !earlier) return false;
+function overtakes(later: Asked['request'], earlier: Entry['asked']['request']) {
+  if (!later) return false;
   const sameFolder = named(later).id === named(earlier).id;
   if (later.command === 'folder_revoke') {
     // A folder that is only being added has no id yet: it may be the one that was meant.
@@ -301,85 +304,52 @@ const afterMs = (ms: number, run: () => void) => {
   return () => { clearTimeout(timer); };
 };
 
-/** Answers the App's lines in their order. A line that has to wait for the tasks in use lets the next ones go first, and
- *  goes to the end of the line when it may begin: whatever it would have read before may have changed. */
+/** No command waits for another one: a folder that does not answer must not keep the person from taking one back. The App
+ *  finds each answer by its id. Only what needs to know the tasks in use is put aside until that is known (Waiting). */
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   const { waiting } = channel;
   const now = waiting?.now ?? (() => performance.now());
-  /** Everything that has not begun, in the order of the lines. */
-  const open = new Set<Entry>();
-  const aside = new Set<Promise<void>>();
-  let gone = false;
+  const aside = new Set<Entry>();
+  const person = { left: false };
   waiting?.onLeave(() => {
-    gone = true;
-    for (const entry of [...open]) entry.giveUp?.();
+    person.left = true;
+    for (const entry of [...aside]) entry.giveUp();
   });
+  const begin = (asked: Asked, readAt: number) => { void answer(asked, channel, readAt).catch(() => undefined); };
 
-  let last = Promise.resolve();
-  const inTurn = (work: () => Promise<void> | void) => { last = last.then(work).catch(() => undefined); };
-
-  // From here on it counts as started: nothing is waited for between the last look at it and this.
-  function begin(entry: Entry) {
-    open.delete(entry);
-    const saving = signal();
-    const answered = answer(entry.asked, channel, { readAt: entry.readAt, saved: saving.give });
-    if (entry.asked.request && isExtensionCommand(entry.asked.request.command)) {
-      void answered.catch(() => undefined);
-      return undefined;
-    }
-    // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
-    return Promise.race([saving.given, answered]);
-  }
-
-  function putAside(entry: Entry, { whenReady, key, after = afterMs }: Waiting) {
-    aside.add(new Promise<void>(resolve => {
-      const giveUp = () => {
-        if (!open.delete(entry)) return;
+  function putAside(asked: Entry['asked'], readAt: number, { whenReady, key, after = afterMs }: Waiting) {
+    const keyNow = () => key(asked.request.command, asked.request.input);
+    const before = keyNow();
+    const entry: Entry = {
+      asked,
+      giveUp: () => {
+        if (!aside.delete(entry)) return;
         stopClock();
-        tell(entry.asked.id, { ok: false, error: 'bridge_offline' }, channel);
-        resolve();
-      };
-      const stopClock = after(Math.max(entry.readAt + readyWaitMs - now(), 0), giveUp);
-      entry.giveUp = giveUp;
-      void whenReady().then(() => {
-        inTurn(async () => {
-          if (!open.has(entry)) return;
-          if (entry.overtaken || gone || keyOf(entry.asked, key) !== entry.key || now() - entry.readAt >= readyWaitMs) {
-            giveUp();
-            return;
-          }
-          stopClock();
-          const work = begin(entry);
-          resolve();
-          await work;
-        });
-      });
-    }));
-  }
-
-  async function first(entry: Entry) {
-    const { request: asked } = entry.asked;
-    if (!waiting || !asked || gone || waiting.isReady() || !await waiting.needs(asked.command, asked.input) || waiting.isReady()) {
-      await begin(entry);
-      return;
-    }
-    const leftMeanwhile = () => gone;
-    putAside(entry, waiting);
-    if (entry.overtaken || leftMeanwhile()) entry.giveUp?.();
+        tell(asked.id, { ok: false, error: 'bridge_offline' }, channel);
+      },
+    };
+    aside.add(entry);
+    const stopClock = after(Math.max(readAt + readyWaitMs - now(), 0), entry.giveUp);
+    void whenReady().then(() => {
+      if (!aside.has(entry)) return;
+      if (keyNow() !== before || now() - readAt >= readyWaitMs) {
+        entry.giveUp();
+        return;
+      }
+      stopClock();
+      aside.delete(entry);
+      begin(asked, readAt);
+    });
   }
 
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const asked = askedIn(next.value);
-    const entry: Entry = { asked, readAt: now(), key: waiting && keyOf(asked, waiting.key), overtaken: false };
-    for (const earlier of open) {
-      if (!overtakes(entry.asked.request, earlier.asked.request)) continue;
-      earlier.overtaken = true;
-      earlier.giveUp?.();
-    }
-    open.add(entry);
-    inTurn(() => first(entry));
+    const readAt = now();
+    const line = askedIn(next.value);
+    const asked = line.request;
+    for (const earlier of [...aside]) if (overtakes(asked, earlier.asked.request)) earlier.giveUp();
+    // The next line is read only after this: `needs` reads one small file at most, and the lines begin in their order.
+    if (waiting && asked && !waiting.isReady() && await waiting.needs(asked.command, asked.input) && !person.left) {
+      putAside({ id: line.id, request: asked }, readAt, waiting);
+    } else begin(line, readAt);
   }
-  await last;
-  await Promise.all(aside);
-  await last;
 }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: are not read through a link
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..01310ec38 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -21,7 +21,7 @@ export const headBytes = 1024;
+ 
+ /** Does not wait for the other end of a pipe, and follows no link: the caller gives the real path. */
+ async function head(path: string) {
+-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
++  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+   try {
+     if (!(await file.stat()).isFile()) throw new CannotWalk('not a file');
+     const { buffer, bytesRead } = await file.read(Buffer.alloc(headBytes), 0, headBytes, 0);

@@ -492,6 +492,8 @@ export class FolderUse {
    *  the same change that are there already; a run may have come or ended since. */
   private taken(scope: string, change: FolderChange, prepared: readonly TakenAway[]) {
     const taken: TakenAway[] = [];
+    // Another command took the folder away after `check`, and has its own record of it.
+    for (const { id, file } of prepared) if (!change.targets.some(target => target.id === id)) this.options.files?.removeStopping(scope, file);
     if (!change.narrower) return taken;
     for (const target of change.targets) {
       const held = new Set([...this.list].filter(each => this.meets(each, scope, target, change)));

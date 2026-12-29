@@ -3,11 +3,11 @@
 diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
 --- a/apps/web/src/this-mac/folders.tsx
 +++ b/apps/web/src/this-mac/folders.tsx
-@@ -92,7 +92,6 @@
-       if (code === 'in_use') setConfirm(target);
-       else if (code === 'still_stopping') {
-         // It is revoked, so the list is read again. When that fails, the text of `still_stopping` is shown.
+@@ -98,7 +98,6 @@
+       else if (code === 'still_stopping' || code === 'still_stopping_not_noted') {
+         const notNoted = code === 'still_stopping_not_noted' && { not_noted: true as const };
+         // It is revoked, so the list is read again. When that fails, the text of the code is shown.
 -        setConfirm(undefined);
-         const now = await reload().catch(() => undefined);
-         if (!now) throw problem;
-         if (!now.stopping?.some(item => target.all === true || item.id === target.id)) setNotice(changedText('revoked', 0, near));
+         const stopping = await new Promise<Stopping[] | undefined>(resolve => { reader.read(resolve); });
+         if (!stopping) throw problem;
+         if (!stopping.some(item => target.all === true || item.id === target.id)) {

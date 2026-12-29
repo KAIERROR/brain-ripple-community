@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: come with what the script passes on
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..2af6a2a37 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -81,7 +81,6 @@ export async function programsOf(path: string, search: readonly string[], folder
+     const line = await interpreterLine(used, disk);
+     if (line === null) return { writable: null, programs, args };
+     if (level === mostInterpreters) throw new CannotWalk('too many scripts that start each other');
+-    args.push(line.rest);
+     used = await use(line.program);
+     if (typeof used === 'string' && [line.program, used].some(name => /^g?env$/.test(basename(name)))) {
+       if (await interpreterLine(used, disk)) throw new CannotWalk('env is a script');

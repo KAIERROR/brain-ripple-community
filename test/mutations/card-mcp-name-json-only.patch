@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a line break in the name of an argument or of a server is written out, in quotes
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..c033cc39e8 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -64,7 +64,7 @@ export async function auditAllowedByMark(tx: DbTransaction, session: DbSession,
+ const lineBreak = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+ 
+ /** A text in quotes on one line. JSON leaves U+0085, U+2028 and U+2029 as they are, so these are written out too. */
+-const quoted = (text: string) => JSON.stringify(text).replace(/[\u007f-\u009f\u2028\u2029]/g,
++const quoted = (text: string) => JSON.stringify(text).replace(/[\u007f-\u009f]/g,
+   (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+ /** An argument's name comes from the tool: any but a plain one is quoted, so it cannot pass for a line or a label of the card. */
+ const shownName = (name: string) => /^[A-Za-z0-9_.-]{1,100}$/.test(name) ? name : quoted(name);

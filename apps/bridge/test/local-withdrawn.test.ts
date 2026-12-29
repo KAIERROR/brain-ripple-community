@@ -155,7 +155,9 @@ describe('without the key, the folder commands', () => {
     const { bridge, id } = await withFolder();
     await bridge.add(await mac.folder('plan'));
     bridge.key = null;
-    expect(await bridge.ask('folders_list')).toMatchObject({ ok: true, output: { items: [{ name: 'quote' }, { name: 'plan' }] } });
+    for (const command of ['folders_saved', 'folders_list'] as const) {
+      expect(await bridge.ask(command)).toMatchObject({ ok: true, output: { items: [{ name: 'quote' }, { name: 'plan' }] } });
+    }
     expect(await bridge.ask('folder_revoke', { id })).toEqual(revoked([]));
     expect(names()).toEqual(['plan']);
   });

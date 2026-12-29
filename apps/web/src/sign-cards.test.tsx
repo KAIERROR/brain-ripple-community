@@ -90,7 +90,7 @@ const takeover: TakeoverCard = {
 /** Called when a card was answered and leaves the list. */
 const settled = vi.fn();
 const agents: AgentsState = {
-  api: httpAgentsApi, role: 'member', permissions: undefined, tier: undefined, identity: 'ok', isAdmin: false,
+  api: httpAgentsApi, role: 'member', permissions: undefined, tier: undefined, companyName: undefined, identity: 'ok', isAdmin: false,
   agents: [], agentMap: new Map(), tasks: new Map(), openTasks: [], openTasksRead: 'ok', approvals: [approval()], staff: [],
   loaded: true, resync: 0, refresh: vi.fn(), reloadAgents: vi.fn(), remember: vi.fn(), addStaff: vi.fn(), addAgent: vi.fn(),
   settle: settled, report: vi.fn(),

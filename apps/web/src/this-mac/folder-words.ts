@@ -10,6 +10,8 @@ type Change = Stopping['change'];
 export const restartText = '如果工作在背景留下程式，重新開機可以確定停止。';
 export const restartBeforeText = '如果之前的工作在背景留下程式，重新開機可以確定停止。';
 export const restartNowText = '要確定停下來，請把這台 Mac 重新開機。';
+/** After a revoke of which there is no note. */
+export const notNotedText = '這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。';
 export const innerFolderText = '裡面另外授權的資料夾，照自己的設定，還可以用。';
 /** stoppingText asks for a restart when the list was read this long after `since` or, without it, after `seenAt`. */
 const restartAfterMs = 60_000;

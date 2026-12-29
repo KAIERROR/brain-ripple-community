@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
-import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { notesFolder } from '../src/folder-notes.ts';
+import { pairingMark } from '../src/folders.ts';
 import { startFakeService } from '../../bridge-mock/test/fake-service.ts';
 import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
 
@@ -20,6 +22,8 @@ let hold: 'reply' | 'quiet' | undefined;
 let replied = Promise.resolve();
 // When set, called at the next request, which then gets no answer: the Bridge has started and waits for work.
 let asked: (() => void) | undefined;
+// When set, the stand-in service holds its next answer until this is done: the Bridge has started by then.
+let beforeAnswer: (() => Promise<void>) | undefined;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'bridge-s6p12f-'));
@@ -28,10 +32,11 @@ beforeAll(async () => {
     if (asked) { asked(); return; }
     const answer = () => response.writeHead(401, { 'content-type': 'application/json' })
       .end(JSON.stringify(body ?? { error: { code: 'UNAUTHORIZED', message: 'x', retryable: false } }));
-    const held = hold;
-    hold = undefined;
+    const [held, first] = [hold, beforeAnswer];
+    hold = beforeAnswer = undefined;
     if (held === 'reply') void replied.then(answer);
     else if (held === 'quiet') setTimeout(answer, 1500);
+    else if (first) void first().then(answer);
     else answer();
   });
   await new Promise<void>(resolve => server?.listen(0, '127.0.0.1', resolve));
@@ -167,9 +172,22 @@ describe('a Bridge whose owner left the workspace', () => {
     const result = await runBridge(home, temp, false, 't'.repeat(40) + '\n');
     expect(result.code).toBe(3);
     expect(result.stdout).toContain('BRIDGE_STATUS {"running":0,"member_left":true}');
-    expect(result.stderr).toContain('你已不是這個工作空間的成員');
+    expect(result.stderr).toContain('你已不是這個工作區的成員。這台電腦上你在這個工作區的工作階段和資料夾已刪除，Bridge 停止接工作。');
     for (const path of places.get(leaving) ?? []) expect(await exists(path), path).toBe(false);
     for (const path of places.get(staying) ?? []) expect(await exists(path), path).toBe(true);
+  }, 40_000);
+
+  it('writes down which folders the agent could write there before that company is deleted', async () => {
+    const { home, temp, roots } = await machine('left-folders');
+    const list = join(scopePaths({ key: leaving }, roots).root, 'folders.json');
+    // Only once the Bridge has started, which writes down what it finds then: this folder is written down at the end, or never.
+    beforeAnswer = () => writeFile(list, JSON.stringify({ version: 2, pairing: pairingMark('t'.repeat(40)), folders: [{ id: 'fld_left', path: join(home, 'work'), name: 'work',
+      access: 'read_write', max_data_level: 'internal', agents: 'staff', last_used: null, created_at: '2026-01-01T00:00:00.000Z' }] }));
+    body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
+    expect((await runBridge(home, temp)).code).toBe(3);
+    expect(await exists(list)).toBe(false);
+    const [name = ''] = await readdir(notesFolder(roots.dataRoot));
+    expect(JSON.parse(await readFile(join(notesFolder(roots.dataRoot), name), 'utf8'))).toMatchObject({ folder_id: 'fld_left', path: join(home, 'work') });
   }, 40_000);
 
   it('ends although the desktop app keeps stdin open', async () => {
@@ -249,7 +267,7 @@ describe('a Bridge whose owner left the workspace', () => {
       body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
       const result = await runBridge(home, temp, false, appStdin, false);
       expect(result.code).toBe(3);
-      expect(result.stderr).toContain('你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n' + transcripts + '\n');
+      expect(result.stderr).toContain('你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。只有一種例外：路徑裡有「.claude/projects」的捷徑是對話紀錄，Bridge 不會清它指到的地方，那裡可能還有這個工作區的舊對話。移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。不是你的資料，不要刪，請找這台電腦的管理員：\n' + transcripts + '\n');
     } finally {
       await chmod(transcripts, 0o700);
     }

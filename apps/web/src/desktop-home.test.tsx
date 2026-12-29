@@ -42,6 +42,7 @@ test('unpairing is on the app\'s own page, only when paired', () => {
   const html = renderToStaticMarkup(<BridgePairing bridge={{ phase: 'running', running: 1 }} error="" onDisconnect={vi.fn()} />);
   expect(html).toContain('中斷配對');
   expect(html).toContain('先在這裡中斷');
+  expect(html).toContain('之後重新連接，資料夾要再選一次。');
 });
 
 test('a damaged token offers 「清除權杖」; a locked keychain only says to unlock it', () => {
@@ -112,7 +113,7 @@ test('the question says the deletion will not be retried and lists the kept fold
 test('the question shows its whole text above the kept folders', () => {
   const html = renderToStaticMarkup(<KeptDataQuestion end={{ action: 'disconnect' }}
     kept={['/Users/fake/kept']} onConfirm={vi.fn()} onCancel={vi.fn()} />);
-  expect(html).toContain('<p id="desktop-kept-text">還有本機工作資料沒刪掉。中斷之後，App 不會再自動刪除這些資料。裡面可能有捷徑或別人的資料，請不要自己刪。先不要結束 App，請把這段字和下面的清單一起拍下來，交給公司的技術人員。給技術人員：確定拍好以後，再關掉這台電腦上還開著的 Bridge；路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。沒刪掉的資料：</p><ul><li><code>/Users/fake/kept</code></li></ul>');
+  expect(html).toContain('<p id="desktop-kept-text">還有本機工作資料沒刪掉。中斷之後，App 不會再自動刪除這些資料。裡面可能有捷徑或別人的資料，請不要自己刪。先不要結束 App，請把這段字和下面的清單一起拍下來，交給公司的技術人員。給技術人員：確定拍好以後，再關掉這台電腦上還開著的 Bridge；路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。路徑裡有「.claude/projects」的捷徑例外：它指到的地方可能還有這個工作區的舊對話，移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。沒刪掉的資料：</p><ul><li><code>/Users/fake/kept</code></li></ul>');
 });
 
 test('the app\'s own page: tauri://localhost, or the tauri dev Vite; never the server\'s page or a browser', () => {

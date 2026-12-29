@@ -1,15 +1,14 @@
 # test: apps/web/src/this-mac/folder-settings.test.tsx
 # expect-red: a read that fails keeps what the page says about the task
-diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
-index e6f1f6f91..974b7ba29 100644
---- a/apps/web/src/this-mac/folders.tsx
-+++ b/apps/web/src/this-mac/folders.tsx
-@@ -73,7 +73,7 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
-   const waiting = (list?.stopping.length ?? 0) > 0 || list?.right.withdrawn !== undefined;
-   const withdrawn = list && withdrawnText(list.right, list.right.seenAt, list.readAt);
-   // A read that fails here keeps what is on the page: the tasks may still be using the folder.
--  useEffect(() => waiting ? startPolling(() => { reload().catch(() => undefined); }, stoppingEveryMs) : undefined, [waiting, reload]);
-+  useEffect(() => waiting ? startPolling(() => { reload().catch(() => { setList(undefined); }); }, stoppingEveryMs) : undefined, [waiting, reload]);
- 
-   async function run(work: () => Promise<void>) {
-     setError('');
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -63,7 +63,7 @@
+       const mine = ++round;
+       desktop.call('folders_list', {}).then(({ items, stopping = [], ...right }) => {
+         if (mine === round) show({ folders: items }, stopping, right);
+-      }, () => undefined);
++      }, () => { show({}, []); });
+     },
+     stop() { round += 1; },
+   };

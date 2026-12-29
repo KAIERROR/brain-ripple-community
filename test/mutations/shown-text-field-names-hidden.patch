@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a card keeps the name of a field that a hidden Agent has too
+# expect-red: the message of a card in the chat keeps the name of a field that a hidden Agent has too
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -110,7 +110,7 @@
+ function changeParts(text: string, change: (part: string) => string) {
+   const eachLine = (value: string) => value.split('\n').map(change).join('\n');
+   return text.split('\n').map((line) => {
+-    if (!line.startsWith('{')) return change(line);
++    if (line) return change(line);
+     try {
+       if (JSON.stringify(JSON.parse(line)) !== line) return change(line);
+       return JSON.stringify(JSON.parse(line, (_field, value: unknown) => typeof value === 'string' ? eachLine(value) : value));

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-keys.test.ts
+# expect-red: a server that must not start is out before its keys are read, and the check gets none of them
+diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
+index a79744be7..86b10ffce 100644
+--- a/apps/bridge/src/user-mcp-keys.ts
++++ b/apps/bridge/src/user-mcp-keys.ts
+@@ -147,7 +147,6 @@ async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore, guard:
+   if (setting.address.transport === 'stdio') {
+     // Before its keys are read. openUserMcps() checks again with them, right before the start.
+     const why = whyNotStarted(await guard({ ...setting.address, env: {} }));
+-    if (why) return why;
+   }
+   let keys: UserMcpKeys | null = { env: {}, headers: {} };
+   if (setting.has_keys) {

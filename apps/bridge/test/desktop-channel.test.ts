@@ -8,8 +8,10 @@ import {
   type ChannelLine,
   type DesktopChannel,
 } from '../src/desktop-channel.ts';
+import { pairingMark } from '../src/folders.ts';
 
 const token = 'fake_pairing_token_0123456789abcdef';
+const pairing = pairingMark(token);
 const keyA = 'lk_' + 'a'.repeat(32);
 const keyB = 'lk_' + 'b'.repeat(32);
 
@@ -66,7 +68,7 @@ describe('answerLine', () => {
   it('answers a folder command with its id, behind the prefix', async () => {
     const { value, spy, replies } = channel();
     await answerLine(JSON.stringify({ id: 'r-1', command: 'folders_list', input: {} }), value);
-    expect(spy).toHaveBeenCalledWith('folders_list', {}, undefined);
+    expect(spy).toHaveBeenCalledWith('folders_list', {});
     expect(replies()).toEqual([{ id: 'r-1', ok: true, output: { items: [] } }]);
   });
 
@@ -128,7 +130,7 @@ describe('folderRunner', () => {
 
   it('bridge_offline before any heartbeat, local_not_allowed when the heartbeat brought no key', async () => {
     const heartbeat: { key?: string | null } = {};
-    const run = folderRunner(() => heartbeat.key, { dataRoot: join(home, '.brain-ripple') }, { home });
+    const run = folderRunner(() => heartbeat.key, pairing, { dataRoot: join(home, '.brain-ripple') }, { home });
     expect(await run('folders_list', {})).toEqual({ ok: false, error: 'bridge_offline' });
     heartbeat.key = null;
     expect(await run('folders_list', {})).toEqual({ ok: false, error: 'local_not_allowed' });
@@ -136,7 +138,7 @@ describe('folderRunner', () => {
 
   it("each key has its own list; a new key wins and never sees the old key's folders", async () => {
     let key: string | null | undefined = keyA;
-    const run = folderRunner(() => key, { dataRoot: join(home, '.brain-ripple') }, { home });
+    const run = folderRunner(() => key, pairing, { dataRoot: join(home, '.brain-ripple') }, { home });
     const notes = join(home, 'Projects', 'notes');
     expect(await run('folder_add', { path: notes })).toMatchObject({ ok: true, output: { path: notes } });
     expect(await run('folders_list', {})).toMatchObject({ ok: true, output: { items: [{ path: notes }] } });
@@ -209,7 +211,7 @@ describe('memberGate', () => {
 });
 
 describe('serveDesktop', () => {
-  it('answers every line after the token in order, until stdin closes', async () => {
+  it('answers every line after the token, each with its own id, until stdin closes', async () => {
     const lines = channelLines(chunks(
       token + '\n',
       JSON.stringify({ id: 'a', command: 'folders_list', input: {} }) + '\n',
@@ -219,38 +221,39 @@ describe('serveDesktop', () => {
     expect(tokenFromLine((await lines.next()).value as ChannelLine)).toBe(token);
     const { value, spy, replies } = channel();
     await serveDesktop(lines, value);
+    await vi.waitFor(() => { expect(replies()).toHaveLength(3); });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(replies()).toEqual([
+    expect(replies()).toEqual(expect.arrayContaining([
       { id: 'a', ok: true, output: { items: [] } },
       { id: null, ok: false, error: 'invalid' },
       { id: 'b', ok: false, error: 'invalid' },
-    ]);
+    ]));
   });
 
-  it('passes the three extension commands on, and no folder command waits while a server is opened', async () => {
-    const commands = ['extension_set', 'folders_list', 'folder_log', 'mcp_prepare', 'extensions_list', 'extensions_forget'];
+  it('passes the three extension commands on, and no command waits for another one', async () => {
+    const slow = ['extension_set', 'folders_list'];
+    const quick = ['folders_saved', 'folder_revoke', 'mcp_prepare', 'extensions_list'];
+    const commands = [...slow, ...quick, 'extensions_forget'];
     const lines = channelLines(chunks(...commands.map(command => JSON.stringify({ id: command, command, input: {} }) + '\n')))[Symbol.asyncIterator]();
-    let opened: () => void = () => undefined;
-    const slow = new Promise<void>(resolve => { opened = resolve; });
-    let folders = 0;
+    let answered: () => void = () => undefined;
+    const waiting = new Promise<void>(resolve => { answered = resolve; });
     const { value, spy, replies } = channel(async name => {
-      if (name === 'extension_set') await slow;
-      if (name.startsWith('folder')) {
-        expect(folders += 1).toBe(1);
-        await new Promise(resolve => { setTimeout(resolve, 5); });
-        folders -= 1;
-      }
+      if (slow.includes(name)) await waiting;
       return { ok: true, output: name };
     });
-    const served = serveDesktop(lines, value).then(() => true);
-    const finished = await Promise.race([served, new Promise<false>(resolve => { setTimeout(() => { resolve(false); }, 2_000); })]);
-    if (!finished) opened();
-    expect(finished, 'the other commands waited for the server being opened').toBe(true);
-    const done = commands.slice(1, 5).map(id => ({ id, ok: true, output: id }));
-    expect(replies()).toEqual([...done, { id: 'extensions_forget', ok: false, error: 'invalid' }]);
-    opened();
-    await vi.waitFor(() => { expect(replies()).toContainEqual({ id: 'extension_set', ok: true, output: 'extension_set' }); });
-    expect(spy.mock.calls.map(([name]) => name)).toEqual(commands.slice(0, 5));
+    const served = serveDesktop(lines, value);
+    const done = (ids: string[]) => ids.map(id => ({ id, ok: true, output: id }));
+    const refused = { id: 'extensions_forget', ok: false, error: 'invalid' };
+    try {
+      await vi.waitFor(() => { expect(replies()).toHaveLength(quick.length + 1); }, 2_000);
+      expect(replies()).toEqual(expect.arrayContaining([...done(quick), refused]));
+    } finally {
+      answered();
+    }
+    await served;
+    await vi.waitFor(() => { expect(replies()).toHaveLength(commands.length); });
+    expect(replies()).toEqual(expect.arrayContaining([...done([...slow, ...quick]), refused]));
+    expect(spy.mock.calls.map(([name]) => name)).toEqual([...slow, ...quick]);
   });
 });
 

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is written down in the own folder of the Bridge, with its numbers
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -191,7 +191,7 @@
+     if (current === undefined) return { ok: false, error: 'bridge_offline' };
+     if (current === null) return { ok: false, error: 'local_not_allowed' };
+     const { root } = scopePaths({ key: current }, roots);
+-    const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
++    const notes = folderNotes(notesFolder(bridgeDataRoot(places.home)));
+     try {
+       return await folderCommand(command, input, {
+         store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
