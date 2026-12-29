@@ -34,7 +34,7 @@ npx --yes pnpm@12.18.0 check          # lint, types, unit tests
 npx --yes pnpm@12.18.0 license:scan   # dependency licenses
 ```
 
-Each patch in `test/mutations/` breaks the product code in one place and names a test that must then fail. A pull request runs the patches it adds or changes, and `scripts/mutation-check.mjs` explains the rules. A patch may only change files that the pull request changes, with one exception: when `main` already has the patch and the pull request changes only its `# expect-red:` lines, for example after a test was renamed, the patch keeps the files it changes.
+Each patch in `test/mutations/` breaks the product code in one place and names a test that must then fail. A pull request runs the patches it adds or changes, and `scripts/mutation-check.mjs` explains the rules. A patch may only change files that the pull request changes, with two exceptions. When `main` already has the patch and the pull request changes only its `# expect-red:` lines, for example after a test was renamed, the patch keeps the files it changes. And when a later migration has replaced the function such a patch changes, the pull request may point the patch at the last version of that function, with the same changed lines and the same tests, in a test file that the pull request leaves alone.
 
 ## License
 
