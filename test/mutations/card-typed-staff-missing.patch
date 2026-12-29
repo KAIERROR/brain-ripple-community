@@ -1,0 +1,15 @@
+# test: apps/web/src/agents.test.tsx
+# expect-red: an approval card in the 幕僚 chat shows the words a step types, says when only their start is here, and has no such line without them
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 0a449f6ea2..fd1839eb68 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -266,7 +266,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
+         <div><dt>Agent</dt><dd>{agentName}</dd></div>
+         <div><dt>要做的事</dt><dd>{fill ? fillTitle : approval.action}</dd></div>
+         {fill ? fill.map(row => <div key={row.label}><dt>{row.label}</dt><dd><bdi>{row.value}</bdi></dd></div>)
+-          : <div><dt>細節</dt><dd><PlainDetail text={approval.detail} typed={typedText(approval)} /></dd></div>}
++          : <div><dt>細節</dt><dd><PlainDetail text={approval.detail} /></dd></div>}
+         <div><dt>到期</dt><dd><time dateTime={approval.expires_at}>{timeFormat.format(new Date(approval.expires_at))}</time></dd></div>
+       </dl>
+       {notice && open && <p className="muted">{notice}</p>}

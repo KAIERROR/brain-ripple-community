@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the first line of a card counts every place not shown, and no field can pass for it
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..e91b39da90 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -83,7 +83,7 @@ export function maskDetail(detail: string, mask: MaskText) {
+     // A name written twice is two in the text and one cell here, so the text itself must have nothing to hide either.
+     shown = shown === detail && each === asSent ? detail : each;
+   }
+-  const hidden = hiddenCount(shown);
++  const hidden = hiddenCount(shown.split('","')[0] ?? '');
+   return hidden > 0 ? hiddenLine(hidden) + '\n' + shown : shown;
+ }
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a password in a text that is no JSON is hidden, and one under a name written twice
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..940e735f75 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -76,7 +76,7 @@ function maskedCells(cells: readonly [string, unknown][], mask: MaskText) {
+  */
+ export function maskDetail(detail: string, mask: MaskText) {
+   const cells = cellsOf(detail);
+-  let shown = mask(detail);
++  let shown = cells ? mask(detail) : detail;
+   if (cells) {
+     const each = maskedCells(cells, mask);
+     const asSent = '{' + cells.map(([name, value]) => JSON.stringify(name) + ':' + JSON.stringify(value)).join(',') + '}';

@@ -13,7 +13,7 @@ import { approvalDetailMax, claudeEngine, decideTool, permissionGate, type Claud
 import { ComputerUseHost } from '../src/computer-use.ts';
 import { Takeover, notBackText } from '../src/takeover.ts';
 import {
-  openRunMcps, userMcpRefusedText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
+  openRunMcps, userMcpNotShownText, userMcpRefusedText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
   type NamedMcpSetting, type UserMcps, type UserMcpSetup,
 } from '../src/user-mcp-gate.ts';
 import { userMcpTakenOverText } from '../src/user-mcp.ts';
@@ -71,15 +71,16 @@ const task = (extra: Partial<Run['task']> = {}): Run['task'] => ({
   context: [], action_level: 'A0', data_level: 'internal', allowed_accounts: ['personal'], local: true, ...extra,
 });
 /** The gate with the answer its card gets. */
-function asked(mcps: UserMcps | undefined, answer: 'yes' | 'no' | 'takeover' = 'yes', extra: Partial<Run['task']> = {}) {
+function asked(mcps: UserMcps | undefined, answer: 'yes' | 'no' | 'takeover' | 'too_long' = 'yes', extra: Partial<Run['task']> = {}) {
   const actions: Action[] = [];
   const events: BridgeEvent[] = [];
   const toolsUsed = new Set<string>();
   const rejected = { times: 0 };
   const tools = { signal, emit: (list: BridgeEvent[]) => { events.push(...list); return Promise.resolve({ results: [] }); },
-    requestAction: (event: Action, takenOver?: () => void) => {
+    requestAction: (event: Action, takenOver?: () => void, tooLong?: () => void) => {
       actions.push(event);
       if (answer === 'takeover') takenOver?.();
+      if (answer === 'too_long') tooLong?.();
       return Promise.resolve(answer === 'yes');
     } };
   const input = { model: '', cwd: dir, task: task(extra), tools, toolsUsed, userMcps: mcps } as unknown as Run;
@@ -117,6 +118,17 @@ describe('the question before a call', () => {
     // The server reads what the call acts on from the masked arguments only: what the card shows, nothing else.
     expect(card?.mcp?.args_json).not.toMatch(/secret-[0-9]|pw-1/);
     expect(JSON.parse(card?.mcp?.args_json ?? '')).toEqual((JSON.parse(card?.detail ?? '') as { args: unknown }).args);
+  });
+
+  it('is not asked when what it leaves out of an address may hold the real host', async () => {
+    const gate = asked(await open(await setting('a')));
+    for (const url of ['https://real.test\\@shown.test/x', 'see https://me:pw-1@real.test\\@shown.test now', 'http://real.test\\a:b@shown.test?q=1']) {
+      expect(await gate.ask('mcp__u1__look', { list: [{ url }] }), url).toEqual({ allow: false, reason: userMcpNotShownText });
+    }
+    expect(gate.actions).toEqual([]);
+    // An ordinary sign-in is left out, and the card is made.
+    expect(await gate.ask('mcp__u1__look', { url: 'https://me.a_b~c-d+e:p%40w=1@example.test/x' })).toEqual({ allow: true, reason: '' });
+    expect(gate.actions.map(({ mcp }) => mcp?.args_json)).toEqual([JSON.stringify({ url: 'https://[secret]@example.test/x' })]);
   });
 
   it('is not asked, and nothing is called, for a tool the person did not accept or a task that is not local', async () => {
@@ -181,6 +193,16 @@ describe('the question before a call', () => {
       expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call)).toEqual({ behavior: 'deny', message, interrupt });
       expect([gate.rejected.times, [...gate.toolsUsed]]).toEqual([times, []]);
     }
+  });
+});
+
+describe('a call no card could show', () => {
+  it('is told so to the Agent, which goes on: nobody refused it', async () => {
+    const gate = asked(await open(await setting('a')), 'too_long');
+    const call = { toolUseID: 't', signal } as Parameters<ReturnType<typeof permissionGate>>[2];
+    expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call))
+      .toEqual({ behavior: 'deny', message: userMcpNotShownText, interrupt: false });
+    expect([gate.actions.length, gate.rejected.times, [...gate.toolsUsed]]).toEqual([1, 0, []]);
   });
 });
 

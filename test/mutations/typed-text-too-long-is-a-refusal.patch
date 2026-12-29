@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: a text to type that no card could show is told so to the Agent, which goes on: nobody refused it
+# expect-red: an address to open that no card could show is told so to the Agent, which goes on: nobody refused it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index fbf6a25b7f..8fce813a0f 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -204,7 +204,6 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
+   if (!ok) {
+     if (takenOver()) return await refusedAfterTakeover(input, cu);
+     if (held.takenOver) return { allow: false, reason: takenOverText };
+-    if (held.tooLong) return { allow: false, reason: stepNotShownText };
+     onReject();
+     return { allow: false, reason: 'The approver rejected this step.' };
+   }

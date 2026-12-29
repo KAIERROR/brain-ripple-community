@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: no line of a value can pass for a line of the MCP card, whatever breaks it
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..617ad55c63 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -81,7 +81,7 @@ const maskedArgs = (call: McpCall, mask: MaskText) =>
+ function argLines(call: McpCall, args: ReturnType<typeof maskedArgs>) {
+   return ['工具：' + call.tool, '參數：' + String(args.length) + ' 個', ...args.map(({ name, text }) => {
+     const label = '・' + shownName(name) + (hiddenCount(text) > 0 ? '（有遮掉的字）' : '') + '：';
+-    return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => '　│ ' + line)].join('\n') : label + text;
++    return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => line)].join('\n') : label + text;
+   })];
+ }
+ 

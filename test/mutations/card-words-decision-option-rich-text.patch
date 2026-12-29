@@ -1,0 +1,23 @@
+# test: apps/web/src/s5a-screens.test.tsx
+# expect-red: every word of the Agent on a decision card shows exactly as written: question, draft, options, reason and risk
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index e244e7f84e..39596e0ab4 100644
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -9,6 +9,7 @@
+ import { useId, useRef, useState } from 'react';
+ import type { DecisionCard } from '@brain-ripple/contracts/a2a';
+ 
++import { AgentText } from '../agent-text.tsx';
+ import { pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
+ import type { ButtonClick } from '../notch.tsx';
+ import {
+@@ -172,7 +173,7 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer,
+             <span>
+               <strong><PlainWords text={option.label} /></strong>
+               {option.id === recommended?.id && <span className="recommended-tag">建議</span>}
+-              {option.detail && <small id={`${id}-${option.id}`}><PlainWords text={option.detail} /></small>}
++              {option.detail && <small id={`${id}-${option.id}`}><AgentText text={option.detail} className="option-detail" /></small>}
+             </span>
+           </label>
+         ))}

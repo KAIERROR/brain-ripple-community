@@ -1,0 +1,17 @@
+# test: apps/api/test/channel-member-leave.integration.ts
+# expect-red: work asked for in a private channel by a person taken out since: no knowledge for it, nothing posted, and it ends as usual
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 147ff9963..edb6b8088 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2116,7 +2116,9 @@ export class Orchestrator {
+     const chain = await this.chainCeiling(tx, session, task.handoff.chain);
+     const ceiling = task.a2a_data_ceiling && dataLevelRank[task.a2a_data_ceiling] < dataLevelRank[chain]
+       ? task.a2a_data_ceiling : chain;
+-    const channelId = this.resultChannel(task);
++    const asked = this.resultChannel(task);
++    const channelId = asked && (await sql`select 1 from channels where tenant_id = ${session.tenantId} and id = ${asked}`
++      .execute(tx)).rows.length > 0 ? asked : undefined;
+     if (!channelId) {
+       const onCard = await this.cardAudience(tx, session, task, ceiling);
+       return onCard ?? (ceiling === 'secret' ? null : { docs: null, maxLevel: ceiling });

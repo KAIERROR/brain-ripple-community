@@ -1,0 +1,16 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a text to type with a key between its words opens a card with the key hidden, shorter than what was sent
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 84667bd7b1..0bb63250f4 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1555,7 +1555,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+               continue;
+             }
+             const detail = mcpDetail ?? maskDetail(raw.detail, show);
+-            const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
++            const shows = raw.computer_use ? (event.computer_use?.text_preview ?? '').length === (raw.computer_use.text_length ?? 0)
++              && stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
+             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';
+             const match = matchOf(raw);
+             const checks = checked.actions.get(index);

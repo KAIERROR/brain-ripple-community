@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a command with a private key in it has no card and does not run, with an end to the key or without
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 147ff9963e..b1d4122c83 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2350,7 +2350,7 @@ export class Orchestrator {
+     } else if (request.fresh) {
+       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
+     } else {
+-      if (request.noCard) return { outcome: 'denied' as const, ...(request.noCard === 'too_long' && { too_long: true as const }) };
++      if (request.noCard) return { outcome: 'denied' as const, };
+       // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
+       const approvalId = request.approval_id ?? checks.approver?.approvalId;
+       if (approvalId !== undefined

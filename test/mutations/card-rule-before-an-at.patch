@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a hidden key right before a colon or an @
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 9f31df3b4b..dca67f26cc 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -231,7 +231,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+     hostAt ??= hostReader(whole);
+     if (hostAt(from)) fits = false;
+     if (whole[from - 1] === '@') fits = false;
+-    if (whole[to] === ':' || whole[to] === '@') fits = false;
++    if (whole[to] === ':') fits = false;
+   });
+   // eslint-disable-next-line no-control-regex -- exactly what a browser drops from an address, and the space.
+   if (options.url && count > 0 && /[\x00-\x20\x7f-\x9f]/.test(text)) fits = false;
