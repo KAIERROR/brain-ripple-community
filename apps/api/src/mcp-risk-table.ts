@@ -190,3 +190,4 @@ export const mcpCanMark = (index: McpRiskIndex, call: { server_key: string; tool
   const rule = index.get(call.server_key + '\n' + call.tool);
   return rule !== undefined && rowMarkable(rule);
 };
+
