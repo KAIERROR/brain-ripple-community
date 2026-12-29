@@ -187,7 +187,7 @@ export async function routeStaffRequest(o: Orchestrator, tx: DbTransaction, sess
     });
     const given = '已交給 ' + token(agent) + (auto ? '（依能力卡）' : '');
     await say(placement.status === 'waiting_bridge'
-      ? given + '。你的電腦目前沒有連線，工作會在電腦連線後自動開始（等待中）。'
+      ? given + '。現在沒有連上你的電腦，工作先留著，連上後會自動開始。'
       : input.channel ? given + ' 處理。'
         : given + (auto ? '：「' : ' 處理：「') + task.handoff.task.title + '」。', task.id, auto);
     if (cloudStart) cloudStarts.push(task.id);

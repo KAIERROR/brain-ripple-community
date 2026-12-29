@@ -1,4 +1,5 @@
 import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
+import { aiDevice, macNoAiText, notYetStatus, notYetText, settingsWords } from './ai-device.ts';
 import { AiSettings } from './ai-settings.tsx';
 import { BuiltInBridgeRefused, BuiltInBridgeStatus, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
@@ -150,6 +151,10 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
   return task.hidden ? '—' : '未執行';
 }
 
+/** The state of a task. `unpaired`: it is my own and I have no computer connected (waitsForFirst). */
+export const taskStatusName = (task: Pick<AgentTask, 'status'>, unpaired: boolean) =>
+  unpaired && task.status === 'waiting_bridge' ? notYetStatus : taskStatusNames[task.status];
+
 export const bridgeOfflineText = '等待中：你的電腦沒有連線，連上後會繼續。工作照常等待，不會取消。';
 
 /** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
@@ -160,8 +165,10 @@ export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer
  * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
  * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
  */
-export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents }: {
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents, unpaired = false }: {
   task: AgentTask; agentName: string; busy?: boolean;
+  /** The work is my own and I have no computer connected (waitsForFirst). */
+  unpaired?: boolean;
   /** For the picture; left out when I cannot see the Agent. */
   agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
@@ -170,7 +177,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的電腦' : '雲端（示範用）';
-  const reason = taskReason(task);
+  const reason = unpaired && task.status === 'waiting_bridge' ? notYetText(onCancel !== undefined) : taskReason(task);
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
     : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
   const personalAi = taskPersonalAiText(task);
@@ -179,7 +186,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>
       <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
         {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
-        <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
+        <span className="task-status" data-status={task.status}>{taskStatusName(task, unpaired)}</span>
       </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
         <dl>
           <div><dt>來源</dt><dd>{entry}</dd></div>
@@ -314,6 +321,10 @@ function myId(agents: AgentsState) {
   return agents.agents.find(agent => agent.kind === 'staff')?.owner_id ?? '';
 }
 
+/** This work is mine and I have no computer that could take it: never paired one, or revoked them all. */
+export const waitsForFirst = (agents: Pick<AgentsState, 'bridges'>, task: AgentTask, me: string) =>
+  noComputer(agents.bridges) && isAsker(task, me);
+
 export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState; requestId: string; tasks: readonly AgentTask[] }) {
   const { busy, error, run } = useRun(agents);
   const sorted = [...tasks].sort(requestOrder);
@@ -346,6 +357,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       <div className="task-grid">
         {sorted.map(task => (
           <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
+            unpaired={waitsForFirst(agents, task, me)}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -417,7 +429,7 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
   return (
     <section className="agent-work content" aria-label="我在等：Agent 工作">
       <header className="section-header"><h2 id="home-waiting">我在等</h2></header>
-      {noAccount && <p>你的電腦已連線，但沒有可用的 AI。<a href="#settings">連接我的 AI</a></p>}
+      {noAccount && <p>{aiDevice() === 'other' ? macNoAiText : <>你的電腦已連線，但沒有可用的 AI。<a href="#settings">連接我的 AI</a></>}</p>}
       {groups.length === 0
         ? <p className="muted">目前沒有你發起、還沒結束的 Agent 工作。</p>
         : groups.map(group => <Fragment key={group.requestId}>
@@ -612,6 +624,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
                 <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
+                  unpaired={waitsForFirst(agents, task, myId(agents))}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
@@ -756,7 +769,8 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
       )}
       <h2>它正在處理我的事</h2>
       {mine.length === 0 ? <p className="muted">目前沒有。</p>
-        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
+        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent}
+          unpaired={waitsForFirst(agents, task, me)} />)}</div>}
       {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
       {agent.kind !== 'staff' && (agent.owner_id === me
         ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
@@ -1002,6 +1016,9 @@ export function liveBridges(bridges: readonly Bridge[]): Bridge[] {
   return bridges.filter(item => !item.revoked_at);
 }
 
+/** No computer at all. One that is only off, or a list not read yet, is not that. */
+export const noComputer = (bridges: readonly Bridge[] | undefined) => bridges !== undefined && liveBridges(bridges).length === 0;
+
 export function sortBridges(bridges: readonly Bridge[]): Bridge[] {
   return [...liveBridges(bridges), ...bridges.filter(item => item.revoked_at)];
 }
@@ -1031,14 +1048,18 @@ export function BridgeItem({ bridge, revoking, busy, onAskRevoke, onConfirm, onC
 
 export function BridgeSettings({ agents }: { agents: AgentsState }) {
   const { busy, error, run } = useRun(agents);
-  const [bridges, setBridges] = useState<Bridge[]>([]);
+  // Undefined until they are read, and when that fails: then the page stays as it is for someone who has a computer.
+  const [bridges, setBridges] = useState(agents.bridges);
   const [device, setDevice] = useState('');
   // Shown once: kept only in this component's memory, never stored or logged.
   const [token, setToken] = useState<{ device: string; value: string }>();
   const [revoking, setRevoking] = useState('');
   const [builtIn, setBuiltIn] = useState('');
   const [leftBehind, setLeftBehind] = useState(false);
-  const { api } = agents;
+  const { api, readBridges } = agents;
+  const here = aiDevice();
+  const none = noComputer(bridges);
+  const cannotConnect = none && here === 'other';
   useEffect(() => {
     let active = true;
     api.bridges().then(list => { if (active) setBridges(list); }, () => { /* shown as empty */ });
@@ -1048,7 +1069,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
   return (
     <section className="content settings">
       <header className="section-header"><h1>設定</h1></header>
-      <p className="muted">連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。</p>
+      <p className="muted">{cannotConnect ? settingsWords.other : <>連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。{none && here === 'mac' && settingsWords.mac}</>}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {error && leftBehind && <p><a href={new URL('/#/settings', window.location.origin).href} target="_blank" rel="noreferrer">在瀏覽器開啟網頁版設定頁</a></p>}
       {builtIn && <p role="status">已把 <strong>{builtIn}</strong> 連接到這個 App，權杖存在這台 Mac 的鑰匙圈。</p>}
@@ -1064,7 +1085,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
           <p className="muted">離開這個畫面後就看不到權杖；忘了貼可以撤銷後重新配對。</p>
           <button onClick={() => { setToken(undefined); }}>我已經貼好了</button>
         </div>
-      ) : (
+      ) : !cannotConnect && (
         <form className="entry-form" aria-label="連接這台電腦" onSubmit={event => {
           event.preventDefault();
           void run(async () => {
@@ -1079,6 +1100,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
               setDevice('');
             } finally {
               setBridges(await api.bridges().catch(() => bridges));
+              readBridges();
             }
           });
         }}>
@@ -1087,7 +1109,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
           <div className="form-actions"><button className="primary" type="submit" disabled={busy || !device.trim()}>連接這台電腦</button></div>
         </form>
       )}
-      <AiSettings />
+      {!cannotConnect && <AiSettings />}
       <BuiltInBridgeStatus />
       <DriveSettings />
       <ThisMacSettings />
@@ -1095,13 +1117,13 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
       <AiExcludeSettingsSection />
       <h2>已連線的電腦</h2>
       <ul className="card-list" aria-label="已連線的電腦">
-        {bridges.length === 0 && <li className="empty">還沒有連線的電腦。</li>}
-        {sortBridges(bridges).map(bridge => (
+        {(bridges ?? []).length === 0 && <li className="empty">還沒有連線的電腦。</li>}
+        {sortBridges(bridges ?? []).map(bridge => (
           <BridgeItem key={bridge.id} bridge={bridge} revoking={revoking === bridge.id} busy={busy}
             onAskRevoke={() => { setRevoking(bridge.id); }}
             onCancel={() => { setRevoking(''); }}
             onConfirm={() => {
-              void run(async () => { await api.revokeBridge(bridge.id); setRevoking(''); setBridges(await api.bridges()); });
+              void run(async () => { await api.revokeBridge(bridge.id); setRevoking(''); setBridges(await api.bridges()); readBridges(); });
             }} />
         ))}
       </ul>

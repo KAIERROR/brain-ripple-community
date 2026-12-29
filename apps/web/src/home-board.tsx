@@ -11,7 +11,8 @@ import type { WorkItem, WorkStatus } from '@brain-ripple/contracts/work-graph';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import type { Bridge } from './agents-api.ts';
-import { agentLabel, liveBridges, RequestTasks } from './agents-views.tsx';
+import { aiDevice, homeWords, macAppPage, macNoAiText } from './ai-device.ts';
+import { agentLabel, liveBridges, noComputer, RequestTasks } from './agents-views.tsx';
 import { ApiFailure, changeWork, listWorkspace, reloadWork } from './api.ts';
 import { ComputerStrip } from './computer-strip.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -37,27 +38,20 @@ import { StaffTodayView, useStaffToday } from './staff-today.tsx';
 import { StatusSelect } from './status-select.tsx';
 import type { AgentsState } from './use-agents.ts';
 
-/** My Brain Bridges, read again when the person comes back to the window (one paired or signed in meanwhile). */
-function useBridges(api: AgentsState['api']) {
-  const [bridges, setBridges] = useState<Bridge[]>();
-  useEffect(() => {
-    let active = true;
-    const read = () => { api.bridges().then(list => { if (active) setBridges(list); }, () => { /* settings can still be opened */ }); };
-    read();
-    window.addEventListener('focus', read);
-    return () => { active = false; window.removeEventListener('focus', read); };
-  }, [api]);
-  return bridges;
-}
-
 /** Why work does not start: no paired Bridge at all, or the ones that are online have no AI to use. */
-export function BridgeHint({ bridges }: { bridges: readonly Bridge[] | undefined }) {
+export function BridgeHint({ bridges, appPage = macAppPage }: { bridges: readonly Bridge[] | undefined; appPage?: string | undefined }) {
   if (!bridges) return null;
+  const here = aiDevice();
   const live = liveBridges(bridges);
   const online = live.filter(bridge => bridge.online);
   const settings = routeHash({ view: 'settings' });
+  if (noComputer(bridges) && here !== 'app') {
+    return <p className="board-hint">{homeWords[here]}{here === 'mac' && appPage
+      && <a href={appPage} target="_blank" rel="noopener noreferrer">怎麼接上</a>}</p>;
+  }
   if (live.length === 0) return <p className="board-hint">還沒有連線的電腦，Agent 工作會先等著。<a href={settings}>到設定連接這台電腦</a></p>;
   if (online.length > 0 && online.every(bridge => bridge.accounts.length === 0)) {
+    if (here === 'other') return <p className="board-hint">{macNoAiText}</p>;
     return <p className="board-hint">你的電腦已連線，但沒有可用的 AI。<a href={settings}>連接我的 AI</a></p>;
   }
   return null;
@@ -143,7 +137,8 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   /** Reminders that belong to the signed-in person, shown above the columns (the Agent limit reminder). */
   notices?: ReactNode;
 }) {
-  const bridges = useBridges(agents.api);
+  const { bridges, readBridges } = agents;
+  useEffect(() => { readBridges(); }, [readBridges]);
   const { work, failed, reload, busy, problem, change } = useWork();
   const staffDay = useStaffToday(agents, user.id);
   const [showDay, setShowDay] = useState(false);
@@ -218,7 +213,7 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
           empty={failed || company.invitationsFailed || memberRequests.failed ? undefined : '目前沒有在等的工作。'} footer={<>
           <button type="button" className="link" aria-expanded={showDay} onClick={() => { setShowDay(shown => !shown); }}>
             幕僚今天替我做了{staffDay.today ? ` ${String(staffDay.today.done)} 件` : '什麼'}</button>
-          {showDay && <StaffTodayView today={staffDay.today} failed={staffDay.failed} onRetry={staffDay.retry}
+          {showDay && <StaffTodayView today={staffDay.today} unpaired={noComputer(bridges)} failed={staffDay.failed} onRetry={staffDay.retry}
             agentName={id => agentLabel(agents, id)} onNavigate={onNavigate}
             onNeedsMe={() => { onColumn('needs-me'); jumpToColumn('needs-me'); }} />}
           <a href={routeHash({ view: 'work-items', list: 'done' })}>看已完成的工作</a>
