@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste between people becomes a file of the message; put back, it is text again and the file is dropped
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 35347cc73..cfe03c83d 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1132,7 +1132,6 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+ 
+   function remove(item: PendingFile) {
+     // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
+-    if (files && item.record) void files.discard(item.record.id).catch(() => undefined);
+     if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
+     setPending(current => current.filter(other => other.key !== item.key));
+   }

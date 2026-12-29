@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste is not listed again when its conversation is left while the skills for its message are read and it is then sent
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..304ba4f93a 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -611,7 +611,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, filesNow.current), pastes); }
+   // Only while the skills are read is a listed paste about to go out: a message on its way has taken its pastes along.
+-  const answered = useKeptPastes(draftKey, files, reading, attachPastes);
++  const answered = useKeptPastes(draftKey, files, false, attachPastes);
+ 
+   const dataWord = data && (lostData ? queueWords.unavailableOption(dataWords[data]) : dataWords[data]);
+   const limitWords = lostAction && action ? { ...actionWords, [action]: queueWords.unavailableOption(actionWords[action]) } : actionWords;
