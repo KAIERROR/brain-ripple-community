@@ -349,8 +349,8 @@ mod macos {
 
 #[cfg(test)]
 mod tests {
-    use super::{end_group, find, runs_in, Descendants, Listed, System};
-    use std::io;
+    use super::{end_group, find, runs_in, Descendants, Listed, System, GROUP_ENDS_ITSELF};
+    use std::{io, time::Duration};
 
     const TERM: libc::c_int = libc::SIGTERM;
     const KILL: libc::c_int = libc::SIGKILL;
@@ -468,6 +468,12 @@ mod tests {
         fn pids(&self) -> Vec<libc::pid_t> {
             self.running.iter().map(|one| one.pid).collect()
         }
+    }
+
+    /// The tests in spawn.rs count on this number (`TIME_TO_END`).
+    #[test]
+    fn what_is_told_to_end_gets_two_seconds() {
+        assert_eq!(GROUP_ENDS_ITSELF, Duration::from_secs(2));
     }
 
     #[test]

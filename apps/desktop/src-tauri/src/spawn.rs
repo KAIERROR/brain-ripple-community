@@ -509,8 +509,24 @@ mod tests {
     }
 
     /// Takes a moment to end when it is told to. `$$` is the shell's pid, which must still be taken then.
-    const ENDS_WHEN_TOLD: &str = "trap 'sleep 0.3; kill -0 $$ && echo left ended; exit' TERM; \
-                                  echo ready; sleep 20 >/dev/null & wait";
+    const ENDS_WHEN_TOLD: &str = "trap 'echo told; sleep 0.3; \
+                                  if kill -0 $$; then echo left ended; else echo leader gone; fi; exit' TERM; \
+                                  sleep 20 >/dev/null & echo ready; wait";
+
+    /// How long that may take before it is killed: `GROUP_ENDS_ITSELF`, which a test in descendants.rs compares with
+    /// the same number. Written out here, so that a shorter limit fails these tests too.
+    const TIME_TO_END: Duration = Duration::from_secs(2);
+
+    /// What `ENDS_WHEN_TOLD` said after "ready", and how long it took to reap the shell. On a slow computer it may be
+    /// killed before it has said the last line, but never before `TIME_TO_END` is over.
+    #[track_caller]
+    fn assert_it_could_end(said: &str, took: Duration) {
+        if said == "told\n" {
+            assert!(took >= TIME_TO_END, "killed too early, after {took:?}");
+        } else {
+            assert_eq!(said, "told\nleft ended\n", "after {took:?}");
+        }
+    }
 
     fn rest(mut said: BufReader<File>) -> String {
         let mut rest = String::new();
@@ -521,13 +537,17 @@ mod tests {
     #[test]
     fn what_an_ended_program_leaves_in_its_group_ends_before_the_program_is_reaped() {
         let (mut process, said) = shell_with(ENDS_WHEN_TOLD, "exit 7");
+        let started = Instant::now();
         assert_eq!(process.wait().unwrap().code(), Some(7));
-        assert_eq!(rest(said), "left ended\n");
+        let took = started.elapsed();
+        assert_it_could_end(&rest(said), took);
         // The same when the program was killed and could end nothing itself.
         let (mut process, said) = shell_with(ENDS_WHEN_TOLD, "exit 7");
         process.kill().unwrap();
+        let started = Instant::now();
         assert_eq!(process.wait().unwrap().code(), None);
-        assert_eq!(rest(said), "left ended\n");
+        let took = started.elapsed();
+        assert_it_could_end(&rest(said), took);
     }
 
     #[test]
@@ -555,10 +575,19 @@ mod tests {
         let (mut process, said) = shell_with(ENDS_WHEN_TOLD, "sleep 0.5; echo shell ended");
         assert_eq!(process.try_wait().unwrap(), None);
         drop(process.stdin.take());
-        while process.try_wait().unwrap().is_none() {
+        // Only the call that finds the shell ended waits for what it left.
+        let took = loop {
+            let started = Instant::now();
+            if process.try_wait().unwrap().is_some() {
+                break started.elapsed();
+            }
             std::thread::sleep(Duration::from_millis(20));
-        }
-        assert_eq!(rest(said), "shell ended\nleft ended\n");
+        };
+        let said = rest(said);
+        let Some(left) = said.strip_prefix("shell ended\n") else {
+            panic!("the shell did not say first that it ended: {said:?}");
+        };
+        assert_it_could_end(left, took);
     }
 
     /// Linux has no number that finds them (descendants.rs).
