@@ -80,7 +80,7 @@ describe('the walk along a path', () => {
   });
 
   it('follows a link to something that is not there yet', async () => {
-    expect(await walk(at('safe', 'new'), never)).toEqual({ end: 'missing', nearest: at('writable'), path: at('writable', 'new') });
+    expect(await walk(at('safe', 'new'), never)).toEqual({ end: 'missing', nearest: at('writable'), path: at('writable', 'not-there-yet') });
   });
 
   it('has nothing behind a file', async () => {

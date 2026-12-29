@@ -190,7 +190,7 @@ for (const size of ['wide', 'narrow'] as const) {
     await expect(files).toContainText('Agent 以前可以改這台 Mac 下載程式的地方：~/.npmrc');
     await expect(files).toContainText('裡面如果有登入金鑰，也會一起刪掉，之後要重新登入。');
     // Tall enough for all three: the page scrolls inside the window, and a picture has only what is on the screen.
-    await page.setViewportSize({ width: size === 'narrow' ? 390 : 1280, height: 2400 });
+    await page.setViewportSize({ width: size === 'narrow' ? 390 : 1280, height: 2800 });
     for (const one of [notes, crm, files]) {
       await expect(one).toContainText('沒有啟動');
       await expect.poll(() => one.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);

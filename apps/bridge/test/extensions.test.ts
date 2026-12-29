@@ -603,8 +603,9 @@ describe('a server that the agent could change', () => {
     expect(one(await list())).toMatchObject({ enabled: false, status: 'error', not_started: whyLater() });
     expect(one(await fails('notes'))).toMatchObject({ enabled: false, status: 'error', tools: [], not_started: whyLater() });
     expect([saved.times, items.size, started('a'), await ons()]).toEqual([0, 0, false, []]);
-    // Installed again in another place, and with another name in the settings.
-    await write({ again: withKey('a') });
+    // Installed again in another place, and with another name in the settings. Nothing that it uses is next to `work`.
+    await mkdir(join(dir, 'new'));
+    await write({ again: withKey('new/a') });
     expect(one(await turnOn('again'), 'again')).toMatchObject({ enabled: true, status: 'ok' });
   });
 

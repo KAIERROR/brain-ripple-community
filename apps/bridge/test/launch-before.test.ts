@@ -424,16 +424,17 @@ describe('the places of npm and uv', () => {
   });
 
   it('a server in a cache that was made again starts, and one in the old cache does not, wherever that was moved', async () => {
+    // Not right in the cache: every command may write to its _logs.
     for (const cache of ['.npm', 'new']) {
-      await mkdir(at(cache));
-      await writeFile(at(cache + '/server.js'), 'its text');
+      await mkdir(at(cache + '/_npx'), { recursive: true });
+      await writeFile(at(cache + '/_npx/server.js'), 'its text');
     }
     await (await give('.npm'))();
     await rename(at('.npm'), at('old'));
     expect(await says()).toBe('may start');
     // Made before the other one was gone, so the two never have the same numbers.
     await rename(at('new'), at('.npm'));
-    await settings({ again: { args: [at('.npm/server.js')] }, old: { args: [at('old/server.js')] } });
+    await settings({ again: { args: [at('.npm/_npx/server.js')] }, old: { args: [at('old/_npx/server.js')] } });
     expect([await says('again'), await says('old')]).toEqual(['may start', 'was_writable']);
   });
 
