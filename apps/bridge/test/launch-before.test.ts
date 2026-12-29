@@ -95,11 +95,14 @@ describe('after a folder was taken back', () => {
 
   it('the PATH has neither the folder of before nor the one that the agent can write now', async () => {
     await (await give())();
-    await mkdir(at('now'));
-    await copyFile(at('given/tool'), at('now/tool'));
-    await chmod(at('now/tool'), 0o755);
+    // A folder that is given now is one of before too, from the moment it is given. The working folder never is.
+    for (const folder of ['now', 'work']) {
+      await mkdir(at(folder));
+      await copyFile(at('given/tool'), at(folder + '/tool'));
+      await chmod(at(folder + '/tool'), 0o755);
+    }
     await give('now');
-    const env = { PATH: ['now', 'given', 'bin'].map(at).join(':') };
+    const env = { PATH: ['work', 'now', 'given', 'bin'].map(at).join(':') };
     expect(await launchGuard({ roots: roots(), pairing: mine, user: user() })({ argv: ['tool'], env, cwd: at('mcp'), from: { source: 'claude', name: 'other' } }))
       .toEqual({ ok: true, program: { path: at('bin/tool'), real: at('bin/tool'), folder: false }, path: at('bin') });
   });
