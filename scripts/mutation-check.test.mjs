@@ -273,6 +273,107 @@ describe('what a patch may change', () => {
       expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
     });
   });
+  describe('a patch of main with other lines', () => {
+    const other = 'packages/demo/src/other.mjs';
+    const third = 'packages/demo/src/third.mjs';
+    const notProduct = 'scripts/third.mjs';
+    // The branch changes guardTest, so these patches name another test file.
+    const [stillTest, nextTest] = ['still', 'next'].map((name) => `packages/demo/src/${name}.test.mjs`);
+    const known = 'test/mutations/known.patch';
+    const files = {
+      [third]: 'export const third = 1;\n',
+      [notProduct]: 'export const third = 1;\n',
+      [stillTest]: "import { expect, test } from 'vitest';\nimport { other } from './other.mjs';\n"
+        + "test('other is one', () => { expect(other).toBe(1); });\ntest('other is small', () => { expect(other).toBeLessThan(5); });\n",
+      [nextTest]: "import { test } from 'vitest';\ntest('other is one', () => {});\n",
+    };
+    const head = header(stillTest, 'other is one');
+    /** A patch that puts `value` in for the 1 of other.mjs or third.mjs. */
+    const puts = (value, file = other) => {
+      const name = path.basename(file, '.mjs');
+      return `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-export const ${name} = 1;\n+export const ${name} = ${value};\n`;
+    };
+    /** main has known.patch as `was`, and the branch makes it `now`. */
+    const rewrite = ({ was = head + puts(9), now = head + puts(2) } = {}) => {
+      const repo = project({ ...files, [known]: was });
+      repo.add('known.patch', now);
+      return repo;
+    };
+
+    test.each(['changes', 'list'])('is taken, and is one of the patches to run (--from %s)', (from) => {
+      const repo = rewrite();
+      if (from === 'list') list(repo, known + '\n');
+      const { items, problems } = plan(repo.root, 'main', from);
+      expect(problems).toEqual([]);
+      expect(items.map(({ name, test: file, expect: names, files: changed, kept, rewritten, moved }) => [name, file, names, changed, kept, rewritten, moved]))
+        .toEqual([[known, stillTest, ['other is one'], [other], undefined, true, undefined]]);
+    });
+    test('may keep two files', () => {
+      const { items, problems } = plan(rewrite({ was: head + puts(9) + puts(9, third), now: head + puts(2, third) + puts(2) }).root, 'main', 'changes');
+      expect(problems).toEqual([]);
+      expect(items.map(({ files: changed, rewritten }) => [changed, rewritten])).toEqual([[[other, third], true]]);
+    });
+    test('is named in the plan, and a patch of a file this branch changes is not', () => {
+      const repo = rewrite();
+      repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`  ${known} -> ${stillTest}\n    rewritten: ${known} has other lines than on main, for the same files and the same tests\n`);
+      expect(result.stdout.match(/rewritten:/g)).toHaveLength(1);
+      expect(result.stdout).toContain('\n2 checks\n');
+    });
+    test('runs with its new lines, and must turn its test red', { timeout: slow }, async () => {
+      const red = await run(rewrite(), { from: 'changes' });
+      expect(red.log).toContain(`ok   ${known}\n  red: "other is one"`);
+      expect(red.done).toBe(1);
+      // main's lines turn the test red, and the new ones do not.
+      const green = await run(rewrite({ now: head + puts('1 + 0') }), { from: 'changes' });
+      expect(green.log).toContain(`FAIL ${known}`);
+      expect(green.done).toBe(0);
+    });
+
+    const either = 'It may not have other lines than on main either: ';
+    const lines = either + 'its "# test:" and "# expect-red:" lines must stay the same';
+    const elsewhere = 'On main it changes other files, or does not apply. It does not follow a function to its last version either: ';
+    test.each([
+      ['another test file', { now: header(nextTest, 'other is one') + puts(2) }, other, lines],
+      ['another test', { now: header(stillTest, 'other is small') + puts(2) }, other, lines],
+      ['one test more', { now: header(stillTest, 'other is one', 'other is small') + puts(2) }, other, lines],
+      ['one test less', { was: header(stillTest, 'other is one', 'other is small') + puts(9) }, other, lines],
+      ['its tests in another order', { was: header(stillTest, 'other is one', 'other is small') + puts(9), now: header(stillTest, 'other is small', 'other is one') + puts(2) }, other, lines],
+      ['another file', { now: head + puts(2, third) }, third, elsewhere],
+      ['one file more', { now: head + puts(2) + puts(2, third) }, other, elsewhere],
+      ['one file less', { was: head + puts(9) + puts(9, third) }, other, elsewhere],
+    ])('is refused with %s', (_, options, file, reason) => {
+      const reasons = why(rewrite(options));
+      expect(reasons).toContain(`only change files this branch changes, not "${file}"`);
+      expect(reasons).toContain(reason);
+    });
+    test.each([
+      ['a file more that this branch changes', (repo) => head + puts(2) + change(repo, guard, without(noGuard)), elsewhere],
+      ['a change to its test file', (repo) => { appendFileSync(path.join(repo.root, stillTest), '\n'); return head + puts(2); }, either + 'this branch also changes its test file'],
+    ])('is refused with %s', (_, make, reason) => {
+      const repo = project({ ...files, [known]: head + puts(9) });
+      repo.add('known.patch', make(repo));
+      const reasons = why(repo);
+      expect(reasons).toContain(`only change files this branch changes, not "${other}"`);
+      expect(reasons).toContain(reason);
+    });
+    test('is refused under another name, also when the old one goes', () => {
+      const copied = project({ ...files, [known]: head + puts(9) });
+      copied.add('copy.patch', head + puts(2));
+      const renamed = project({ ...files, [known]: head + puts(9) });
+      renamed.git('mv', known, 'test/mutations/copy.patch');
+      renamed.add('copy.patch', head + puts(2));
+      for (const repo of [copied, renamed]) expect(why(repo)).toBe(`it may only change files this branch changes, not "${other}"`);
+    });
+    test('is refused when it does not apply on main', () => {
+      expect(why(rewrite({ was: head + puts(9).replace('= 1;', '= 7;') }))).toContain(`only change files this branch changes, not "${other}". ${elsewhere}`);
+    });
+    test('may still not change a file that is not product code', () => {
+      expect(why(rewrite({ was: head + puts(9, notProduct), now: head + puts(2, notProduct) }))).toBe(`it may only change product code, not "${notProduct}"`);
+    });
+  });
   describe('a patch that follows a function to a later migration', () => {
     const migration = (name) => `apps/api/migrations/${name}.sql`;
     const [first, second, third, later] = ['001-first', '002-second', '003-third', '004-later'].map(migration);
