@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a whole run: one step for each call, its states after it, and all of them before the answer
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 04dfa9867..9433388d9 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1146,7 +1146,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+                 if (!queue?.waiting) queue?.close();
+               }
+             }
+-            if (text) await steps.flush();
+             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);
+           } catch (problem) {
+             input.tools.signal.throwIfAborted();

@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: an older Bridge sends steps without an id: they have no state, so nobody is told that they are done
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..bb0e0193b 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -76,7 +76,7 @@ const isStateRow = sql`payload->>'type' is not distinct from 'step_state'`;
+ /** A step whose Bridge reports states is running until its first state row. */
+ const toStreamEvent = (row: StreamRow, latest?: StreamRow): TaskStreamEvent => row.type === 'step'
+   ? { type: 'step', seq: row.seq, label: cutText(row.payload.label ?? '', 200), at: iso(row.created_at),
+-    ...(row.payload.step_id && { step_id: row.payload.step_id, ...stepStatus(latest?.payload ?? {}),
++    ...({ step_id: row.payload.step_id, ...stepStatus(latest?.payload ?? {}),
+       state_at: iso((latest ?? row).created_at), state_seq: (latest ?? row).seq }) }
+   : { type: 'text_delta', seq: row.seq, text: cutText(row.payload.text ?? '', 20000), at: iso(row.created_at) };
+ 

@@ -397,7 +397,7 @@ void test('an approval still on its way to the Mac that asked is left to it', as
   assert.deepEqual(await state(task, card), { card: 'approved', task: 'running' });
   assert.deepEqual(await decided(card), []);
   // It is past its time: the Mac hears no, and asks again.
-  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card }]);
+  assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card, delivery_refused: true }]);
   assert.equal(await used(card), true);
   assert.equal(await asksAgain(task, token), 'pending');
 });
@@ -446,7 +446,7 @@ for (const [how, approver, loses] of [
   void test('the Mac that asked hears no, and asks again, once the approver ' + how, async () => {
     const { task, card } = await onItsWay(approver);
     await loses();
-    assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card }]);
+    assert.deepEqual(await heartbeat(token, task), [{ task_id: task, decision: 'reject', approval_id: card, delivery_refused: true }]);
     assert.deepEqual(await refusals(card), [{ task_id: task }]);
     assert.equal(await used(card), true);
     assert.equal(await asksAgain(task, token), 'pending');
@@ -644,7 +644,7 @@ void test('an approval by someone the database says may no longer approve is not
 void test('the Mac that asked hears no once the database says its approver may no longer approve', async () => {
   const { task, card } = await onItsWay(carol);
   assert.deepEqual(await leftOutInDatabase(carol, () => heartbeat(token, task)),
-    [{ task_id: task, decision: 'reject', approval_id: card }]);
+    [{ task_id: task, decision: 'reject', approval_id: card, delivery_refused: true }]);
   assert.deepEqual(await refusals(card), [{ task_id: task }]);
 });
 
@@ -669,7 +669,7 @@ void test('when the database cannot answer who may approve, nobody may', async (
   assert.equal((await state(task, card)).card, 'pending');
   const sent = await onItsWay(carol);
   assert.deepEqual(await unanswerable('br_approval_approver_may', () => heartbeat(token, sent.task)),
-    [{ task_id: sent.task, decision: 'reject', approval_id: sent.card }]);
+    [{ task_id: sent.task, decision: 'reject', approval_id: sent.card, delivery_refused: true }]);
   await call('/approvals/' + card, { decision: 'approve', via: 'button' }, 200);
 });
 

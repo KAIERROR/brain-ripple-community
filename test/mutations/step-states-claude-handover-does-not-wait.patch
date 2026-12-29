@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a question to the asker and a handover wait for a person as soon as they run
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 9433388d9..05a6bf125 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -352,7 +352,7 @@ export function approvalDetail(toolInput: unknown, unsandboxed = false) {
+ 
+ /** The tools that wait for a person as soon as they run, and for what. */
+ const personTools: Partial<Record<string, StepWaitingFor>> = {
+-  mcp__task__request_decision: 'decision', [agentBrowserToolPrefix + 'request_takeover']: 'takeover',
++  mcp__task__request_decision: 'decision',
+ };
+ 
+ export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string): Promise<ToolDecision> {
