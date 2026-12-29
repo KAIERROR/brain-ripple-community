@@ -217,7 +217,7 @@ describe('when a mark cannot be written', () => {
   it('it is taken back all the same', async () => {
     await give();
     const marks = marksOf();
-    expect(await store(marks).revoke({ id: 'fld_given' })).toEqual({ revoked: 1, stopped_task_ids: [] });
+    expect(await store(marks).revoke({ id: 'fld_given' })).toEqual({ revoked: 1 });
     expect(await store(marks).load()).toEqual([]);
     await expect(marks.refresh()).resolves.toBeUndefined();
   });
