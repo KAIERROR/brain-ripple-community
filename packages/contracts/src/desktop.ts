@@ -11,6 +11,8 @@ export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permis
   'not_noted',
   // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
   'still_stopping',
+  // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.
+  'still_stopping_not_noted',
   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
@@ -86,7 +88,8 @@ export const folderUpdate = z.strictObject({
   confirm: z.boolean().optional(),
 });
 /** Takes its settings off the list. `in_use`, unless confirm: before the save the Bridge found a task, or what one may have left,
- *  that was not told to stop for a folder yet. `still_stopping`: it is saved, but the Bridge could not tell in time that all that has ended. */
+ *  that was not told to stop for a folder yet. `still_stopping`: it is saved, but the Bridge could not tell in time that all that has ended;
+ *  `still_stopping_not_noted` is that with `not_noted` below. */
 export const folderRevoke = z.strictObject({ id: LocalId.optional(), all: z.boolean().default(false), confirm: z.boolean().default(false) })
   .refine(input => input.all !== (input.id !== undefined), 'id or all');
 export const folderRevokeResult = z.object({

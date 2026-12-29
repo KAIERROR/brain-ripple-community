@@ -6,7 +6,7 @@ import { startPolling } from '../hooks/core.ts';
 import type { DesktopApi, DomClick } from './desktop-api.ts';
 import { clickOf, DesktopFailure } from './desktop-api.ts';
 import { folderReader, type Folder, type FolderList } from './folder-list.ts';
-import { addedText, around, askText, changedText, notSeenText, stoppingText } from './folder-words.ts';
+import { addedText, around, askText, changedText, notNotedText, notSeenText, stoppingText } from './folder-words.ts';
 import type { Stopping } from './folder-words.ts';
 
 type Picked = NonNullable<DesktopOutput<'folder_pick'>['picked']>;
@@ -48,7 +48,7 @@ function nextList(old: Listed, list: FolderList, stopping: Stopping[] | undefine
 /** Without `not_noted` it says nothing about it: an older Bridge does not send it. */
 export function revokedText({ stopped_task_ids, not_noted }: DesktopOutput<'folder_revoke'>, near: ReturnType<typeof around>) {
   return changedText('revoked', stopped_task_ids.length, near)
-    + (not_noted ? '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。' : '');
+    + (not_noted ? '但' + notNotedText : '');
 }
 
 export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
@@ -95,12 +95,15 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
     } catch (problem) {
       const code = problem instanceof DesktopFailure ? problem.code : '';
       if (code === 'in_use') setConfirm(target);
-      else if (code === 'still_stopping') {
-        // It is revoked, so the list is read again. When that fails, the text of `still_stopping` is shown.
+      else if (code === 'still_stopping' || code === 'still_stopping_not_noted') {
+        const notNoted = code === 'still_stopping_not_noted' && { not_noted: true as const };
+        // It is revoked, so the list is read again. When that fails, the text of the code is shown.
         setConfirm(undefined);
         const stopping = await new Promise<Stopping[] | undefined>(resolve => { reader.read(resolve); });
         if (!stopping) throw problem;
-        if (!stopping.some(item => target.all === true || item.id === target.id)) setNotice(changedText('revoked', 0, near));
+        if (!stopping.some(item => target.all === true || item.id === target.id)) {
+          setNotice(revokedText({ revoked: 1, stopped_task_ids: [], ...notNoted }, near));
+        } else if (notNoted) setNotice(notNotedText);
       } else throw problem;
     } finally {
       setAsking(false);

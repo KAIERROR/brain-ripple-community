@@ -5,7 +5,7 @@ import type { DesktopCommand, DesktopInput, DesktopOutput } from '@brain-ripple/
 import type { MouseEvent } from 'react';
 
 import { desktopInvoke } from '../desktop-ipc.tsx';
-import { restartText } from './folder-words.ts';
+import { notNotedText, restartText } from './folder-words.ts';
 import { createMockDesktop } from './mock-desktop.ts';
 
 export type DomClick = NonNullable<DesktopInput<'computer_use_set'>['click']>;
@@ -24,11 +24,13 @@ export class DesktopFailure extends Error {
   }
 }
 
+const stillStoppingText = `設定已經改了，但無法確認之前的工作是否停下來了，可能還在讀寫這個資料夾。${restartText}`;
 const desktopFailureText: Record<string, string> = {
   not_found: '找不到這個項目，可能已經被移除。',
   refused: '這台 Mac 不允許這項設定。',
   in_use: '有工作正在使用，要先停止它們。',
-  still_stopping: `設定已經改了，但無法確認之前的工作是否停下來了，可能還在讀寫這個資料夾。${restartText}`,
+  still_stopping: stillStoppingText,
+  still_stopping_not_noted: stillStoppingText + notNotedText,
   no_permission: 'macOS 沒有給 Brain Ripple 權限。',
   bridge_offline: '這台電腦的連線沒有在執行，請稍後再試。',
   local_not_allowed: '你的身分不能用本機資料夾。',

@@ -22,16 +22,22 @@ export interface FolderCommandDeps {
 }
 
 /** The change is saved. A task that it is about, or a program that the task left behind, may still use the folder. */
-class StillStopping extends Error {}
+class StillStopping extends Error {
+  readonly notNoted: boolean;
+  constructor(notNoted: boolean) {
+    super();
+    this.notNoted = notNoted;
+  }
+}
 
 /** Runs a change of the list, then waits for the tasks that `use` names. Gives their ids, or throws when time is up. */
-async function changed<T>({ use, key = '', moment }: FolderCommandDeps, confirm: boolean, change: (hooks: FolderHooks) => Promise<T>) {
+async function changed<T extends object>({ use, key = '', moment }: FolderCommandDeps, confirm: boolean, change: (hooks: FolderHooks) => Promise<T>) {
   const readAt = moment?.readAt ?? performance.now();
   let using: Using = new Set();
   const hooks = use?.hooks(key, confirm, held => { using = held; });
   const result = await change({ ...hooks, saved: saved => { hooks?.saved?.(saved); moment?.saved(); } });
   const tasks = [...new Set([...using].map(held => held.taskId))];
-  if (use && !await use.ended(using, readAt)) throw new StillStopping();
+  if (use && !await use.ended(using, readAt)) throw new StillStopping('not_noted' in result);
   return { result, tasks };
 }
 
@@ -102,7 +108,7 @@ export async function folderCommand(command: string, input: unknown, deps: Folde
     output = await run(command, input, deps);
   } catch (problem) {
     if (problem instanceof FolderFailure) return { ok: false, error: problem.code };
-    if (problem instanceof StillStopping) return { ok: false, error: 'still_stopping' };
+    if (problem instanceof StillStopping) return { ok: false, error: problem.notNoted ? 'still_stopping_not_noted' : 'still_stopping' };
     if (problem instanceof z.ZodError) return { ok: false, error: 'invalid' };
     const code = (problem as NodeJS.ErrnoException).code;
     if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: 'no_permission' };

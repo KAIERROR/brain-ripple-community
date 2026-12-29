@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
 --- a/apps/web/src/this-mac/folders.tsx
 +++ b/apps/web/src/this-mac/folders.tsx
-@@ -99,7 +99,7 @@
-         // It is revoked, so the list is read again. When that fails, the text of `still_stopping` is shown.
+@@ -100,7 +100,7 @@
+         // It is revoked, so the list is read again. When that fails, the text of the code is shown.
          setConfirm(undefined);
          const stopping = await new Promise<Stopping[] | undefined>(resolve => { reader.read(resolve); });
 -        if (!stopping) throw problem;
 +        if (!stopping) return;
-         if (!stopping.some(item => target.all === true || item.id === target.id)) setNotice(changedText('revoked', 0, near));
-       } else throw problem;
-     } finally {
+         if (!stopping.some(item => target.all === true || item.id === target.id)) {
+           setNotice(revokedText({ revoked: 1, stopped_task_ids: [], ...notNoted }, near));
+         } else if (notNoted) setNotice(notNotedText);

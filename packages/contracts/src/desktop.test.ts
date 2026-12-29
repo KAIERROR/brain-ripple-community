@@ -49,7 +49,7 @@ describe('desktop settings contract', () => {
     expect(list.parse({ items: [], stopping: [{ ...one, path: '/Users/me/報告' }] }).stopping).toEqual([one]);
     expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read' })).toEqual({ id: 'fld_abcd', access: 'read' });
     expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read', confirm: true }).confirm).toBe(true);
-    expect(desktopError.parse('still_stopping')).toBe('still_stopping');
+    for (const code of ['still_stopping', 'still_stopping_not_noted']) expect(desktopError.parse(code)).toBe(code);
   });
 
   test('MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id', () => {

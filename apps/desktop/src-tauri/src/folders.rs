@@ -38,6 +38,7 @@ const ERRORS: &[&str] = &[
     "refused",
     "in_use",
     "still_stopping",
+    "still_stopping_not_noted",
     "no_permission",
     "bridge_offline",
     "local_not_allowed",
@@ -558,10 +559,12 @@ mod tests {
 
     #[test]
     fn tasks_that_have_not_stopped_reach_the_page_as_their_own_code() {
-        assert_eq!(
-            reply_result(json!({ "id": "r1", "ok": false, "error": "still_stopping" })),
-            Err("still_stopping")
-        );
+        for code in ["still_stopping", "still_stopping_not_noted"] {
+            assert_eq!(
+                reply_result(json!({ "id": "r1", "ok": false, "error": code })),
+                Err(code)
+            );
+        }
     }
 
     #[test]

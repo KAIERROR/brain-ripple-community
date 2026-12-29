@@ -3,11 +3,11 @@
 diff --git a/apps/desktop/src-tauri/src/folders.rs b/apps/desktop/src-tauri/src/folders.rs
 --- a/apps/desktop/src-tauri/src/folders.rs
 +++ b/apps/desktop/src-tauri/src/folders.rs
-@@ -36,7 +36,6 @@
+@@ -37,7 +37,6 @@
      "not_found",
      "refused",
      "in_use",
 -    "still_stopping",
+     "still_stopping_not_noted",
      "no_permission",
      "bridge_offline",
-     "local_not_allowed",

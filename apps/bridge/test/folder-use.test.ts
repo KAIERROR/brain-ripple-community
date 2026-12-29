@@ -1,6 +1,6 @@
 // The list of folder tasks on its own: the real folder commands and the real store, with a ps, signals and Claude Codes that
 // the test holds in its hand. What needs real programs is in folder-stop.test.ts and folder-run.test.ts.
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
@@ -362,6 +362,46 @@ describe('a task that starts while the list changes', () => {
     expect(stopped).toEqual([]);
     expect(await me.list()).toMatchObject({ items: [{ id }] });
     expect(await stopping(me)).toEqual([]);
+  });
+});
+
+describe('two changes at the same time', () => {
+  /** Runs `meanwhile` once, after a change has asked about the tasks and before it is saved. */
+  const once = (meanwhile: () => Promise<unknown>) => {
+    hooks.saving = async () => {
+      delete hooks.saving;
+      await meanwhile();
+    };
+  };
+
+  it('a folder that was revoked while another one was being changed stays revoked', async () => {
+    const me = person();
+    const [id, gone] = [await me.add(app), await me.add(inner)];
+    once(() => me.done('folder_revoke', { id: gone }));
+    await me.done('folder_update', { id, max_data_level: 'public' });
+    expect((await me.list()).items).toMatchObject([{ id, max_data_level: 'public' }]);
+  });
+
+  it('a folder that was changed while another one was being revoked stays changed', async () => {
+    const me = person();
+    const [id, gone] = [await me.add(app), await me.add(inner)];
+    once(() => me.done('folder_update', { id, access: 'read' }));
+    await me.done('folder_revoke', { id: gone });
+    expect((await me.list()).items).toMatchObject([{ id, access: 'read' }]);
+  });
+});
+
+describe('a revoke of which there is no note', () => {
+  it('and a task that has not stopped: the answer says both', async () => {
+    const me = person();
+    const id = await me.add(app);
+    await work(me, 'one', { stays: true });
+    const notes = join(home, '.brain-ripple', 'folder-notes');
+    await rm(notes, { recursive: true });
+    await writeFile(notes, 'not a folder');
+    expect(await me.ask('folder_revoke', { id, confirm: true }, soonMs)).toEqual({ ok: false, error: 'still_stopping_not_noted' });
+    expect((await me.list()).items).toEqual([]);
+    expect(await stopping(me)).toMatchObject([{ id, change: 'revoked' }]);
   });
 });
 
