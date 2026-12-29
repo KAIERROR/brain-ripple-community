@@ -1,0 +1,24 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: taking a folder back has its answer at once, and the other servers get their marks
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 54b92ee10..87e81c2bf 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -344,7 +344,7 @@ export function folderStore(options: FolderStoreOptions) {
+     },
+     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
+      *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
+-    revoke: (input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) => atOnce(() => {
++    revoke: (input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) => (async () => { await options.marks?.refresh(); return atOnce(() => {
+       ask(input.all ? undefined : input.id);
+       const folders = load();
+       const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
+@@ -357,7 +357,7 @@ export function folderStore(options: FolderStoreOptions) {
+       // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+       if (writableRows(gone).length > 0) void options.marks?.refresh(writableRows(gone));
+       return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
+-    }),
++    }); })(),
+     touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {
+       const folders = load();
+       const folder = folders.find(each => each.id === id);

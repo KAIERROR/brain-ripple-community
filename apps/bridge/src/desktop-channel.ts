@@ -10,6 +10,7 @@ import { noteCurrentFolders } from './folder-lists.ts';
 import { folderNotes, notesFolder } from './folder-notes.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
 import { bridgeDataRoot, scopePaths, type ScopeRoots } from './local-scope.ts';
+import type { ServerMarks } from './server-marks.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
 export const maxLineBytes = 64 * 1024;
@@ -176,7 +177,7 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
  * this Bridge's token: folders that were allowed under another pairing are not in the list.
  */
 export function folderRunner(key: () => string | null | undefined, pairing: string, roots: ScopeRoots = {},
-  places: FolderPlaces = {}, running?: FolderCommandDeps['running']): DesktopChannel['run'] {
+  places: FolderPlaces = {}, running?: FolderCommandDeps['running'], marks?: ServerMarks): DesktopChannel['run'] {
   return async (command, input) => {
     const current = key();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
@@ -184,7 +185,7 @@ export function folderRunner(key: () => string | null | undefined, pairing: stri
     const { root } = scopePaths({ key: current }, roots);
     const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
     try {
-      return await folderCommand(command, input, { store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, running });
+      return await folderCommand(command, input, { store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, running });
     } finally {
       // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
       void noteCurrentFolders(pairing, roots);
@@ -214,11 +215,10 @@ export function memberGate(run: DesktopChannel['run']) {
 
 export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
 
+/** No command waits for another one: a folder that does not answer must not keep the person from taking one back. The App
+ *  finds each answer by its id. */
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const asked = askedIn(next.value);
-    const answered = answer(asked, channel);
-    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
-    else await answered;
+    void answer(askedIn(next.value), channel).catch(() => undefined);
   }
 }

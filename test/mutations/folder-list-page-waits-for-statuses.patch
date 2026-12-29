@@ -1,0 +1,16 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: the rows are there while no folder has answered, and get their statuses when all did
+# expect-red: read again after a folder was taken back: the new rows come at once, and no earlier answer brings it back
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+index 90caa8215..d3a29ae7d 100644
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -30,7 +30,7 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
+       };
+       desktop.call('folders_saved', {}).then(({ items }) => {
+         saved = items;
+-        if (looked !== 'here') showSaved(items);
++        if (looked === 'failed') showSaved(items);
+       }, (problem: unknown) => {
+         savedFailed = true;
+         if (looked === 'failed') tell({ problem });

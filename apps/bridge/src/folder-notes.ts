@@ -67,7 +67,8 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
     return names.filter(name => noteName.test(name)).flatMap(read);
   }
 
-  function write(row: FolderRow, numbers: FolderNumbers) {
+  /** Gives the name of the note. */
+  function write(row: FolderRow, numbers: FolderNumbers): string {
     // Listed before the new one is written: another Bridge may write one at the same time, and with both of them
     // deleting what they find afterwards there would be none left.
     const replaced = all().filter(note => isOf(row)(note) && sameNumbers(note.numbers, numbers));
@@ -87,6 +88,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
         // One note too many: the person is asked once more than needed.
       }
     }
+    return name;
   }
   /** Writes the notes that are missing, and gives the folders that still have none. */
   const complete = <Row extends FolderRow>(rows: readonly Row[], isThere: (row: Row) => boolean, numbersOf: (row: Row) => FolderNumbers) =>
@@ -121,6 +123,9 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
         return false;
       }
     },
+    /** Every folder with a note that it could be written, also one that was taken back since. */
+    everGiven: () => all().filter(note => note.access === 'read_write')
+      .map(({ folder_id, path, numbers, name }) => ({ id: folder_id, path, numbers, note: name })),
     /** These folders for checkLaunch, by their path and by every number they had: one that was moved is still found. */
     reach(rows: readonly FolderRow[]): WritableFolder[] {
       let notes: Note[] = [];

@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: without a folder there is no status to miss
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+index 90caa8215..90e79c897 100644
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -25,7 +25,7 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
+       let savedFailed = false;
+       let looked: 'waiting' | 'here' | 'failed' = 'waiting';
+       const showSaved = (folders: Folder[]) => {
+-        if (looked === 'failed') tell({ folders: folders.map(folder => ({ ...folder, status: 'unreadable' })), noStatus: folders.length > 0 });
++        if (looked === 'failed') tell({ folders: folders.map(folder => ({ ...folder, status: 'unreadable' })), noStatus: true });
+         else tell({ folders });
+       };
+       desktop.call('folders_saved', {}).then(({ items }) => {
