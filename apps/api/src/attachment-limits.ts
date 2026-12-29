@@ -61,3 +61,4 @@ export function uploadLimitCode(dbCode: unknown) {
 export function uploadLimitOf(problem: unknown) {
   return uploadLimitCode(problem && typeof problem === 'object' && 'code' in problem ? problem.code : undefined);
 }
+

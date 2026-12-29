@@ -119,3 +119,4 @@ CREATE FUNCTION br_attachment_limit_settings() RETURNS TABLE (member_daily_bytes
   AS $$ SELECT l.member_daily_bytes, l.workspace_bytes FROM attachment_limits l $$;
 REVOKE ALL ON FUNCTION br_attachment_limit_settings() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_attachment_limit_settings() TO brain_ripple_app;
+
