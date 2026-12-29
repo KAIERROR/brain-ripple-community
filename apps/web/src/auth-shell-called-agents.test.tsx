@@ -9,6 +9,9 @@ import { createMockChat } from './mock-chat.ts';
 import { createMockWorkspace } from './mock-workspace.ts';
 import { openPage } from './test-page.ts';
 
+// The editor can mount before the channel list arrives and needs a real browser.
+vi.mock('./composer/rich-input.tsx', async (original) => ({ ...await original<object>(), RichInput: () => null }));
+
 const alice: SessionUser = { id: 'usr_alice', name: '小艾' };
 const signInButton = '用 Google 帳號登入';
 const stop = '停止工作：研究助理';
@@ -32,7 +35,7 @@ beforeEach(() => { vi.resetModules(); });
 // The page and the server stay until the next test puts its own in place: React may still finish work for the closed one.
 afterEach(() => { close(); close = () => undefined; });
 
-/** Opens, signed in, an archived channel (it has no message box, which needs a real browser) with one's message that called Agents. */
+/** Opens an archived channel with a message that called Agents from the signed-in person. */
 async function openChannel() {
   fakeSession();
   const chat = createMockChat(alice);
