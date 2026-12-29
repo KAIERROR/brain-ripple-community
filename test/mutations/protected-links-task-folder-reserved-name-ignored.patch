@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: the reserved name is in use in the task folder
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -203,7 +203,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       const pin = join(dir, reservedName);
+       if (await lstat(pin).then(() => true, () => false)) {
+         const at = relative(root.path, pin);
+-        if (root === task) throw new NoRun(texts.taskReserved(at));
+         closeAll(texts.reserved(root.folder?.name ?? '', at), 'reserved name in use');
+       }
+       if (!pattern.test(pin)) pins.add(pin);

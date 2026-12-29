@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
@@ -379,7 +380,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           } }),
         };
       }
-      const cwd = paths ? paths.cwd : await makeTempFolder('task');
+      // A run gets the real path of its task folder.
+      const cwd = paths ? await realpath(paths.cwd) : await makeTempFolder('task', await realpath(tmpdir()));
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       const release = holdFolders(mayWrite);
       try {

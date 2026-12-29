@@ -1,0 +1,14 @@
+# test: apps/bridge/test/real-task-folder.test.ts
+# expect-red: on macOS Claude Code gets the real path of /tmp for a run with commands, and no setting anywhere else
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index c26bd3bab..e8fe92150 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -754,7 +754,6 @@ export async function claudeOptions(input: Run, abortController: AbortController
+   const { local } = input;
+   const limits = local?.limits ?? companyLimits;
+   const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
+-    ...(commands && input.sandbox && commandTempEnv()),
+     ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
+     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
+   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;

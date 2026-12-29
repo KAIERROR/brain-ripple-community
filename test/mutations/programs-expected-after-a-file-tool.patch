@@ -8,6 +8,6 @@ diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
    if (toolName === 'WebSearch') return { allow: true, reason: '' };
    if (!externalTools.includes(toolName)) {
 +    input.local?.use?.allowed();
-     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
+     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied, input.links)
        ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
          ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
