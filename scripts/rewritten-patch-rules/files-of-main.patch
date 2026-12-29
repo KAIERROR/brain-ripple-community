@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch of main with other lines > is refused with another file
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index d3d679322a..5f1cca2fe7 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -447,7 +447,7 @@ function filesChangedBy(branch, name, commit = 'HEAD') {
+     let patch = name;
+     if (commit !== 'HEAD') {
+       patch = path.join(temp, 'patch');
+-      writeFileSync(patch, readBytes(branch, `${commit}:${name}`), 'latin1');
++      writeFileSync(patch, readBytes(branch, `HEAD:${name}`), 'latin1');
+     }
+     git(branch.root, ['read-tree', commit], env);
+     try {

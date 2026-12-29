@@ -1,0 +1,14 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch of main with other lines > is named in the plan, and a patch of a file this branch changes is not
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index 5a040afafc..83302e7505 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -701,7 +701,6 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
+       if (branch.changed.has(test)) throw new Error('this branch also changes its test file');
+       if (same) checkSameHeader(branch, name);
+       else moved = movedWith(branch, name, entries);
+-      rewritten = same;
+     } catch (error) {
+       const why = same ? 'It may not have other lines than on main either'
+         : 'On main it changes other files, or does not apply. It does not follow a function to its last version either';

@@ -1,0 +1,16 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch of main with other lines > is refused with one file less
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index d3d679322a..19066938fd 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -483,7 +483,8 @@ function patchAtStart(branch, name) {
+ function changesSameFiles(branch, name, entries) {
+   const names = (list) => JSON.stringify(list.map(({ file }) => file));
+   try {
+-    return names(filesChangedBy(branch, name, branch.from)) === names(entries);
++    const old = names(filesChangedBy(branch, name, branch.from));
++    return entries.every(({ file }) => old.includes(names([{ file }]).slice(1, -1)));
+   } catch {
+     return false;
+   }

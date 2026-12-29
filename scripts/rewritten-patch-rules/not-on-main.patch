@@ -1,0 +1,15 @@
+# test: scripts/mutation-check.test.mjs
+# expect-red: what a patch may change > a patch of main with other lines > is refused when it does not apply on main
+diff --git a/scripts/mutation-check.mjs b/scripts/mutation-check.mjs
+index d3d679322a..541425ab24 100644
+--- a/scripts/mutation-check.mjs
++++ b/scripts/mutation-check.mjs
+@@ -485,7 +485,7 @@ function changesSameFiles(branch, name, entries) {
+   try {
+     return names(filesChangedBy(branch, name, branch.from)) === names(entries);
+   } catch {
+-    return false;
++    return true;
+   }
+ }
+ 
