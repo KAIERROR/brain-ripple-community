@@ -1,0 +1,14 @@
+# test: apps/api/test/decisions.integration.ts
+# expect-red: the audit keeps every reason a release can be refused for
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -486,7 +486,7 @@
+     reply_to: objectId.nullable(),
+     decision: z.enum(['allowed', 'refused']),
+     reason: z.enum(['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+-      'daily_limit', 'hourly_limit', 'thread_limit', 'level', 'reply_closed', 'reply_depth', 'limited_source',
++      'daily_limit', 'hourly_limit', 'level', 'reply_closed', 'reply_depth', 'limited_source',
+       'channel_archived']).nullable(),
+     late: z.boolean(),
+     edited: z.boolean(),

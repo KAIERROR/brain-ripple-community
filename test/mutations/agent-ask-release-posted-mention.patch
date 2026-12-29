@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
 --- a/apps/api/src/a2a-speech.ts
 +++ b/apps/api/src/a2a-speech.ts
-@@ -163,7 +163,6 @@
+@@ -171,7 +171,6 @@
    const members = new Map(rows.map((row) => [row.id, row]));
    const text = namedByServer(body, members);
    if (audienceMention.test(text.normalize('NFKC'))) return null;
 -  if (namedByServer(text, members) !== text) return null;
+   if (text.length > limits.body) return null;
    return { body: text, mentions: rows.map(({ id }) => id) };
  }
- 

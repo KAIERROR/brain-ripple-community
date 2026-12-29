@@ -87,8 +87,9 @@ export const workItemIdFormat = /^wi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const postsInChannel = (task: Pick<TaskRow, 'origin'>) => task.origin !== 'a2a';
 
 /** why an Agent message or one asked Agent was refused (br_post_agent_message, br_a2a_recheck). */
-export type A2aReason = 'permission' | 'not_usable' | 'not_accepting' | 'agent_paused' | 'guest_present'
-  | 'auto_speak_off' | 'daily_limit' | 'hourly_limit' | 'thread_limit' | 'level';
+const a2aReasons = ['permission', 'not_usable', 'not_accepting', 'agent_paused', 'guest_present', 'auto_speak_off',
+  'daily_limit', 'hourly_limit', 'thread_limit', 'level'] as const;
+export type A2aReason = (typeof a2aReasons)[number];
 export type A2aClaimReason = A2aReason | 'removed';
 export interface A2aTargetResult {
   agent_id: string; owner_id: string | null; decision: 'allowed' | 'refused'; reason: A2aReason | null;
@@ -100,7 +101,8 @@ export interface A2aPostResult {
 /** A knowledge document of an attached source; `ref` is the context item its text is in. */
 export interface SourceDoc extends DeliveredDoc { ref: string }
 /** Why a reply was refused (br_post_agent_reply, and limited_source by the route). */
-export type A2aReplyReason = A2aReason | 'reply_closed' | 'reply_depth' | 'limited_source' | 'channel_archived';
+export const a2aReplyReasons = [...a2aReasons, 'reply_closed', 'reply_depth', 'limited_source', 'channel_archived'] as const;
+export type A2aReplyReason = (typeof a2aReplyReasons)[number];
 export interface A2aReplyResult {
   refused?: A2aReplyReason; message_id?: string; channel_id?: string; late?: boolean; merged_task_id?: string | null;
   asker_id?: string | null; asker_agent_id?: string | null;

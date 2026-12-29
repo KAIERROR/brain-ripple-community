@@ -39,6 +39,26 @@ void test('never sends audience-wide mentions, including in a message needing re
   }
 });
 
+void test('an audience mention is read without hidden characters and spaces, in both scripts; an address or a person\'s name is none', () => {
+  const words = ['所有人', '頻道', '频道', '此頻道', '此频道', '全體', '全体', '大家', 'everyone', 'channel', 'here', 'all'];
+  // Hidden: zero-width characters, a joiner, a soft hyphen, a byte order mark, a direction mark, a filler.
+  const hidden = ['\u200b', '\u200d', '\u2060', '\u00ad', '\ufeff', '\u200e', '\u3164'];
+  const bodies = words.flatMap((word) => [
+    '@' + word + ' 已完成', '@ ' + word + ' 已完成', '＠\u3000' + word, '@\t[ ' + word + '](usr_test)',
+    ...hidden.flatMap((mark) => ['@' + mark + word, '@' + word[0] + mark + word.slice(1), '@' + word + mark + 'x']),
+  ]);
+  for (const body of bodies) {
+    assert.deepEqual(checkA2aSpeech({ ...speech, body }), { outcome: 'denied', reason: 'permission' }, JSON.stringify(body));
+  }
+  for (const body of ['amy@example.com 已完成', 'amy@allied.example', '@Allison 已完成', '@ Heremond', '@小明 已完成', '大家 @ 三樓',
+    '全體 amy@example.com', '@[Allen\u200b](usr_a) 進行中。']) {
+    assert.notEqual(checkA2aSpeech({ ...speech, body }).outcome, 'denied', JSON.stringify(body));
+  }
+  assert.deepEqual(checkA2aSpeech({ ...speech, body: '@[小明](usr_a) 進行中。' }), {
+    outcome: 'allow', level: 'internal', mentions: ['usr_a'], body: '進行中。',
+  });
+});
+
 void test('sends locked or unknown text to its owner for review and deduplicates personal mentions', () => {
   assert.deepEqual(checkA2aSpeech({ ...speech, body: '報價 NT$1' }), { outcome: 'review', reason: 'money' });
   assert.deepEqual(checkA2aSpeech({ ...speech, body: '請幫忙處理外部事務' }), { outcome: 'review', reason: 'unclassified' });

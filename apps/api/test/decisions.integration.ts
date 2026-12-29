@@ -28,7 +28,7 @@ import type { RateBucket } from '../src/chat.ts';
 import { openDb, withSession, withSystemTenant } from '../src/db.ts';
 import type { DbSession } from '../src/db.ts';
 import { DecisionCards } from '../src/decisions.ts';
-import { Orchestrator, readTaskRow } from '../src/orchestration.ts';
+import { Orchestrator, a2aReplyReasons, readTaskRow } from '../src/orchestration.ts';
 import type { TaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import { TestAuthzSync } from './fga-test.ts';
@@ -789,4 +789,16 @@ void test('after 改寫 a held question is given 核准 and 放棄 only, and a t
   } finally {
     await bridge.retire();
   }
+});
+
+void test('the audit keeps every reason a release can be refused for', async () => {
+  const session = { tenantId, userId: people.bob.id };
+  const messageId = 'msg_' + randomUUID();
+  await withSession(db, session, async (tx) => {
+    for (const refused of a2aReplyReasons) {
+      await assert.doesNotReject(orchestrator.releaseAudit(tx, session, messageId, { refused }, false), refused);
+    }
+  });
+  assert.deepEqual(audited.filter((entry) => entry.objectId === messageId && entry.action === 'a2a.released')
+    .map((entry) => entry.metadata?.reason), [...a2aReplyReasons]);
 });

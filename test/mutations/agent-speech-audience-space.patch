@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-speech-authz.integration.ts
+# expect-red: an audience mention is read without hidden characters and spaces, in both scripts
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -26,7 +26,7 @@
+ type SpeechTask = Pick<TaskRow, 'origin_user_id' | 'origin' | 'agent_id' | 'status' | 'data_level' | 'kb_level'
+   | 'thread_level' | 'local_touched' | 'limited_touched' | 'local_notes_read'> & { handoff: Pick<TaskRow['handoff'], 'entry' | 'context'> };
+ 
+-const audienceWord = /@\s*(?:\[\s*)?(?:所有人|此?[頻频]道|全[體体]|大家|(?:everyone|channel|here|all)\b)/iu;
++const audienceWord = /@\[?(?:所有人|此?[頻频]道|全[體体]|大家|(?:everyone|channel|here|all)\b)/iu;
+ /**
+  * Whether a text (NFKC) calls everybody at once. It is read as it is written, where a hidden character ends a word, and
+  * as people see it, without the hidden characters.

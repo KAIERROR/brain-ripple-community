@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a member whose name begins like an audience word is not named in an approved answer
+diff --git a/apps/api/src/a2a-speech.ts b/apps/api/src/a2a-speech.ts
+--- a/apps/api/src/a2a-speech.ts
++++ b/apps/api/src/a2a-speech.ts
+@@ -170,7 +170,7 @@
+       and m.user_id = any(${extractMentions(body)}::text[])`.execute(tx);
+   const members = new Map(rows.map((row) => [row.id, row]));
+   const text = namedByServer(body, members);
+-  if (audienceMention.test(text.normalize('NFKC'))) return null;
++  if (audienceMention.test(text.replace(mentionPattern, '').normalize('NFKC'))) return null;
+   if (namedByServer(text, members) !== text) return null;
+   if (text.length > limits.body) return null;
+   return { body: text, mentions: rows.map(({ id }) => id) };
