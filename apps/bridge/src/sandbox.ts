@@ -291,3 +291,4 @@ export async function sandboxSettings(input: CommandSandbox): Promise<SandboxSet
 
 /** Shown on the approval card when commands cannot be sandboxed (K-4: allowed after approval, with a warning). */
 export const noSandboxWarning = '這台電腦無法使用指令沙箱：核准後，這個指令會直接在你的電腦上執行，不受資料夾和網路限制。';
+
