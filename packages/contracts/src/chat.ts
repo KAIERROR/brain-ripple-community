@@ -429,3 +429,4 @@ export const chatApiError = z.strictObject({
   }),
 });
 export type ChatErrorCode = z.infer<typeof chatApiError>['error']['code'];
+
