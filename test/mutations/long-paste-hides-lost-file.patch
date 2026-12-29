@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: another file does not come back with a long paste after the conversation was left, and the box says so
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..a716ce1330 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -128,7 +128,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     setFiles(filesNow.current);
+     const has = filesNow.current;
+     // Attached again is what the note asks for; a long paste, which comes back on its own, is not that.
+-    const again = has.some(file => !isPaste(file)) && had.every(isPaste);
++    const again = has.length > 0 && had.length === 0;
+     if (had.length > 0 === has.length > 0 && !again) return;
+     const kept = readBox(draftStore.get(boxKey));
+     draftStore.set(boxKey, writeBox({ ...kept, attached: has.length > 0, notes: again ? kept.notes.filter(item => item !== 'files') : kept.notes }));
