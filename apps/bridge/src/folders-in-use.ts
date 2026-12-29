@@ -9,3 +9,4 @@ export function holdFolders(folders: readonly string[]) {
   return () => { held.delete(own); };
 }
 export const foldersInUse = (): readonly string[] => [...held].flat();
+
