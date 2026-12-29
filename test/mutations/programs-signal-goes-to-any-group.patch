@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: a program in the group of the Bridge ends alone: the Bridge and another task go on
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -153,7 +153,7 @@
+       this.ask('group ' + String(group), -group, now);
+     }
+     for (const [pid, started] of this.known) {
+-      if (!inGroup.has(pid) && rows.get(pid)?.uid === user) this.ask(String(pid) + ' ' + started, pid, now);
++      if (!inGroup.has(pid) && rows.get(pid)?.uid === user) this.ask(String(pid) + ' ' + started, -(rows.get(pid)?.pgid ?? pid), now);
+     }
+   }
+ 

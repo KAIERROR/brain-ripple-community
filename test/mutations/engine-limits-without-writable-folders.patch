@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -354,7 +354,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+@@ -406,7 +406,7 @@
          await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
          // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
          const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];

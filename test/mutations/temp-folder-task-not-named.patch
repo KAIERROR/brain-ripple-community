@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -373,7 +373,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+@@ -426,7 +426,7 @@
            } }),
          };
        }
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 +      const cwd = paths ? paths.cwd : await (await import('node:fs/promises')).mkdtemp((await import('node:os')).tmpdir() + '/brain-ripple-task-');
        const denied = await otherScopeFolders(scope, localSetup?.roots);
        try {
-         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+         for (const file of files.values()) {

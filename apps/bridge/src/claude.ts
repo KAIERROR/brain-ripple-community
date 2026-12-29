@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -35,12 +35,13 @@ import {
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { decideUserMcp, openRunMcps, userMcpNotShownText, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
 import { userMcpTakenOverText } from './user-mcp.ts';
 import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
+import { claudeQuery, type ClaudeQuery } from './claude-process.ts';
 import type { FallbackReason } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
@@ -198,14 +199,15 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
   if (step.detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
   }
-  const held = { takenOver: false };
+  const held = { takenOver: false, tooLong: false };
   const ok = await input.tools.requestAction({
     type: 'action_request', level: 'A3', action: 'computer_use.' + step.request.act, detail: step.detail,
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
-  }, () => { held.takenOver = true; });
+  }, () => { held.takenOver = true; }, () => { held.tooLong = true; });
   if (!ok) {
     if (takenOver()) return await refusedAfterTakeover(input, cu);
     if (held.takenOver) return { allow: false, reason: takenOverText };
+    if (held.tooLong) return { allow: false, reason: stepNotShownText };
     onReject();
     return { allow: false, reason: 'The approver rejected this step.' };
   }
@@ -341,9 +343,19 @@ export { approvalDetailMax };
 export function approvalDetail(toolInput: unknown, unsandboxed = false) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const { command, url, ...rest } = fields;
-  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }), ...rest });
+  // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
+  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }) });
 }
+
+/** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */
+export const notShownText = 'This action cannot be shown in full on an approval card, so it was not run. Do not put a key, a private key or'
+  + ' an account password in a command or an address, and do not split one up; put `/` after the port of an address.'
+  + ' If it is long, use a shorter command.';
+/** The same for a Computer Use step. */
+export const stepNotShownText = 'This step cannot be shown in full on an approval card, so it was not done. Do not type a key, a private key or'
+  + ' an account password, and do not split one up. In an address, put no account password, and put `/` after the port.'
+  + ' If the text is long, type it in several steps, less each time.';
 
 export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
@@ -352,6 +364,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
 }
 
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+  if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.' };
   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
   if (toolName === askToolId) {
     if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
@@ -393,8 +406,18 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
   }
-  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+  const card = { tooLong: false };
+  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+    undefined, () => { card.tooLong = true; });
+  if (card.tooLong) return { allow: false, reason: notShownText };
   if (!ok) onReject();
+  // The time of the yes: a card may wait for hours.
+  if (ok && toolName === 'Bash' && input.local?.use) {
+    const stoppedMeanwhile = () => input.tools.signal.aborted;
+    const noted = await input.local.use.allowed();
+    if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.' };
+    if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.' };
+  }
   return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
 }
 
@@ -438,7 +461,10 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
-      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText };
+      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+        // Nor to one no card could show.
+        && decision.reason !== stepNotShownText
+        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
   };
 }
 
@@ -912,6 +938,8 @@ export interface ClaudeEngineOptions {
   userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
+  /** Masked in what is told of the stderr of Claude Code. Asked when Claude Code failed, not before. */
+  bridgeToken?: () => string | undefined;
 }
 
 export async function computerUseFor(local: boolean | undefined, setup: ClaudeEngineOptions['computerUse']): Promise<ComputerUseRun | undefined> {
@@ -935,7 +963,8 @@ function computerUseEnded(cu: ComputerUseRun, taskId: string) {
   cu.report(computerUseLine(false, null, null));
 }
 
-export function claudeEngine(bin = 'claude', run: typeof query = query, options: ClaudeEngineOptions = {}): LocalEngine {
+export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeEngineOptions = {}): LocalEngine {
+  const ask = run ?? claudeQuery(options.bridgeToken);
   let install: ClaudeInstall | undefined;
   let prompted = '';
   const log = options.log ?? ((message: string) => { console.warn(message); });
@@ -987,6 +1016,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       signal.throwIfAborted();
       const abort = () => { abortController.abort(); };
       signal.addEventListener('abort', abort, { once: true });
+      // Every stop, also one that comes from here: the time limit, or an MCP server from outside.
+      abortController.signal.addEventListener('abort', () => { local?.use?.aborted(); }, { once: true });
       let text = '';
       let model = input.model || claudeModelDefault;
       let tokens = 0;
@@ -1057,7 +1088,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
           queue?.close();
-          queue = input.tools.onInstruction ? new PromptQueue() : undefined;
+          // Always one for a run with folders: the SDK ends the input of a plain text by itself, maybe before `look`.
+          queue = input.tools.onInstruction || local?.use ? new PromptQueue() : undefined;
           queue?.push(first);
           for (const body of instructions) queue?.push(instructionPrompt(body));
           const prompt = queue ?? first;
@@ -1066,7 +1098,10 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           let session: string | undefined;
           failure = undefined;
           try {
-            for await (const message of run({ prompt, options: sdkOptions })) {
+            signal.throwIfAborted();
+            await local?.use?.opening((userMcps?.servers.length ?? 0) > 0);
+            signal.throwIfAborted();
+            for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
               session ??= sessionOf(message);
               if (message.type === 'system' && message.subtype === 'init') {
                 model = message.model;
@@ -1100,8 +1135,15 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                     + ', cache read ' + String(message.usage.cache_read_input_tokens)
                     + ', cache write ' + String(message.usage.cache_creation_input_tokens));
                 }
-                // One result per turn: end the run unless a 補充指示 is still waiting for its own turn.
-                if (!queue?.waiting) queue?.close();
+                // When Claude Code is gone, a program of its own that no look has seen yet may not be known as such: look
+                // first. One result per turn: end the run unless a 補充指示 is still waiting for its own turn, or came
+                // meanwhile. The SDK reads the queue at once, so only the number of them shows that.
+                const before = instructions.length;
+                try {
+                  if (local?.use) await waiting(local.use.look)();
+                } finally {
+                  if (!queue?.waiting && instructions.length === before) queue?.close();
+                }
               }
             }
             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);

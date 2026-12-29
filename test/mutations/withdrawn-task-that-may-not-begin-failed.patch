@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: does not begin when the key goes while its folders are read
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 74a2cdb79..15d990d85 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -388,7 +388,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+             uses.push(use);
+           } else folders = await load();
+         } catch (problem) {
+-          if (problem instanceof NotAllowed) return notAllowed();
++          if (problem instanceof NotAllowed) return notHere('its person may not run tasks here now');
+           if (problem instanceof NotNoted) return notHere(notNoted);
+           throw problem;
+         }

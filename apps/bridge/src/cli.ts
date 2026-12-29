@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport';
+import { HttpError, memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport';
 import { fixtureSignIn, pairBridge } from '@brain-ripple/bridge-mock/pair';
 import { z } from 'zod';
 
@@ -12,14 +12,18 @@ import { codexEngine } from './codex.ts';
 import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './computer-use.ts';
 import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
+import { FolderUse } from './folder-use.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';
 import { forgetUnpaired, pairingMark } from './folders.ts';
 import { helperLink } from './helper-link.ts';
-import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
+import { leaveWorkspace } from './leaving.ts';
+import { channelLines, folderRunner, folderWaiting, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
+import { LocalRights } from './local-rights.ts';
 import { ForgetIncomplete, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
+import { noteProcessesReadable } from './ps-check.ts';
 import { serverMarks } from './server-marks.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
@@ -28,6 +32,7 @@ import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
 import { keepTempFoldersSwept } from './temp-folders.ts';
+import { bootId, UseFiles } from './use-files.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
 
@@ -99,7 +104,19 @@ if ([Boolean(tokenFile), Boolean(person), tokenStdin].filter(Boolean).length !==
 if (person && !isLoopback(api)) throw new Error('--pair-fixture 只能用在本機 API。');
 const desktop = values['desktop-status'];
 if (desktop) console.log = console.info = console.debug = (...items: unknown[]) => { console.error(...items); };
-const status = (running: number) => { if (desktop) process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running }) + '\n'); };
+/** Gives when the line has left this process: the App reads it also when the Bridge is killed after that. */
+const tellApp = (said: { running: number; [more: string]: unknown }) => new Promise<void>(resolve => {
+  if (desktop) process.stdout.write('BRIDGE_STATUS ' + JSON.stringify(said) + '\n', () => { resolve(); });
+  else resolve();
+});
+let runningNow = 0;
+/** Whether a local task here may not have ended. Undefined: not known yet, and then the App is not told anything. */
+let unfinished: boolean | undefined;
+const nowSaid = () => ({ running: runningNow, ...(unfinished !== undefined && { unfinished }) });
+const status = (running: number) => {
+  runningNow = running;
+  void tellApp(nowSaid());
+};
 const stdinLines = tokenStdin ? channelLines(process.stdin)[Symbol.asyncIterator]() : undefined;
 
 const detectFlag = values['detect-timeout-ms'];
@@ -128,6 +145,7 @@ const codex = trustedOnly
   ? (codexBin && codexCdhash ? [codexEngine(codexBin, { ...detect, requireSignature: true, cdhash: codexCdhash })] : [])
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+  bridgeToken: () => token,
   requireSignature: trustedOnly,
   ...(apiKey && { apiKey }),
   computerUse: {
@@ -165,12 +183,25 @@ void noteCurrentFolders(pairing);
 
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
-let localKeyNow: string | null | undefined;
-const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, undefined, marks);
-const commands = memberGate((command, input) => !isExtensionCommand(command) ? runFolder(command, input)
-  : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
+// Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
+const folderUse: FolderUse = new FolderUse({
+  stopTasks: (ids, why) => { bridge.stopTasks(ids, why); },
+  files: new UseFiles({ boot: await bootId() }),
+  onUnfinished: now => {
+    unfinished = now;
+    return tellApp(nowSaid());
+  },
+});
+// Whether the person may use local work now. Here once: every task and every command of the App asks it.
+const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
+const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
+const runFolder = folderRunner(keyFor, pairing, {}, {}, folderUse, marks, () => rights.signal());
+const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
+  : extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: 'unsupported' }));
 const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
+// The service has answered a heartbeat of this Bridge.
+let accepted = false;
 const forgot: { kept: string[] } = { kept: [] };
 const bridge = startBridge({
   apiUrl: api.origin, token, accounts, features,
@@ -179,6 +210,8 @@ const bridge = startBridge({
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
     pairing,
+    use: folderUse,
+    arriving: (key, signal) => rights.arriving(key, signal),
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
@@ -192,10 +225,15 @@ const bridge = startBridge({
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
+  // What an earlier Bridge left here is known before the service is asked anything, so whoever may not use local work
+  // any more has all of it stopped by the first answer.
+  before: folderUse.whenReady(),
   onHeartbeat: answer => {
-    const before = localKeyNow;
-    localKeyNow = answer.local_key ?? null;
-    if (localKeyNow && localKeyNow !== before) void extensions?.tidy(localKeyNow).catch(notTidied);
+    if (!accepted) {
+      accepted = true;
+      void tellApp({ ...nowSaid(), pairing_rejected: false });
+    }
+    rights.heard(answer);
     // while a 「請你接手」 card of this person waits, nothing here uses the screen (takeover.ts).
     agentBrowser?.takeover.heard(answer.takeover_waiting === true);
   },
@@ -207,12 +245,11 @@ const bridge = startBridge({
       cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
     },
   } }),
+  beforeEnd: (rejected, limitMs) => folderUse.end(rejected, limitMs),
   onNotMember: async key => {
-    // A command that already started may still write in the folder: it ends first, then everything is deleted.
-    // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.
-    await Promise.all([extensions?.stop(), commands.leave()]);
+    rights.leave();
     try {
-      await (extensions ? extensions.forget(key, () => forgetCompany(key)) : forgetCompany(key));
+      await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetCompany });
     } catch (problem) {
       forgot.kept = problem instanceof ForgetIncomplete ? [...problem.kept] : ['（位置不明）'];
       throw problem;
@@ -220,12 +257,14 @@ const bridge = startBridge({
   },
 });
 status(0);
+if (desktop) noteProcessesReadable(trustedOnly);
 if (stdin?.channel && stdinLines) {
   void serveDesktop(stdinLines, {
     run: commands.run,
     write: line => { process.stdout.write(line); },
-    secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
+    secrets: () => [...stdinSecrets(stdin), ...rights.secrets()],
     log: line => { console.error(line); },
+    waiting: folderWaiting(folderUse, keyFor, pairing, commands.onLeave),
   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
     // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
     .then(stop);
@@ -253,11 +292,12 @@ try {
       process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
-      ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）；不是你的資料，不要刪，請找這台電腦的管理員：\n'
+      ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。只有一種例外：路徑裡有「.claude/projects」的捷徑是對話紀錄，Bridge 不會清它指到的地方，那裡可能還有這個工作區的舊對話。移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。不是你的資料，不要刪，請找這台電腦的管理員：\n'
         + forgot.kept.join('\n')
-      : '你已不是這個工作空間的成員。這台電腦上你在這個工作空間的工作階段和資料夾已刪除，Bridge 停止接工作。');
+      : '你已不是這個工作區的成員。這台電腦上你在這個工作區的工作階段和資料夾已刪除，Bridge 停止接工作。');
     process.exitCode = 3;
   } else {
+    if (error instanceof HttpError && error.status === 401) await tellApp({ ...nowSaid(), running: 0, pairing_rejected: true });
     console.error('Brain Bridge 已離線。請檢查配對狀態。');
     process.exitCode = 1;
   }

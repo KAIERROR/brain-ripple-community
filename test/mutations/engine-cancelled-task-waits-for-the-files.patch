@@ -1,0 +1,15 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: does not start when it was cancelled meanwhile, and ends at once
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index e88951dca..ed5a560cf 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -356,7 +356,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         };
+         const notNoted = 'what this task uses cannot be noted on this computer';
+         try {
+-          if (localSetup?.use) await unlessStopped(localSetup.use.ready(), tools.signal);
++          if (localSetup?.use) await localSetup.use.ready();
+         } catch (problem) {
+           tools.signal.throwIfAborted();
+           if (problem instanceof NotNoted) return notHere(notNoted);

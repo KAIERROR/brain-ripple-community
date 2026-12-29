@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: while the files are read, these wait > the list of folders
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index acdc0efd0..813bb83e9 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -48,7 +48,6 @@ const isCommand = (name: string): name is FolderCommand => (folderCommandNames a
+ /** Whether this may only begin when it is known which tasks still have folders: the list says so, and a folder that can
+  *  be written in must not be given while an earlier task may still be told to stop. Taking away never waits. */
+ export async function waitsForUse(command: string, input: unknown, load: () => Promise<StoredFolder[]>): Promise<boolean> {
+-  if (command === 'folders_list') return true;
+   if (command === 'folder_add') return folderAdd.safeParse(input).data?.access === 'read_write';
+   if (command !== 'folder_update') return false;
+   const { data } = desktopCommands.folder_update.input.safeParse(input);

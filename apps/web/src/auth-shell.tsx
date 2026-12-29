@@ -10,6 +10,7 @@ import {
 import type { SignInProvider } from './api.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
+import { defaultCompanyName } from './company-name.tsx';
 import { desktopSignedIn, desktopSignedOut } from './desktop-ipc.tsx';
 import { errorMessage } from './home.tsx';
 import { setSigner } from './human-press.ts';
@@ -111,7 +112,7 @@ export function SignOutFailed({ busy, onRetry }: { busy: boolean; onRetry: () =>
   );
 }
 
-export const signInFailedText = '登入未完成。請確認帳號已獲准加入 Bell Tech。';
+export const signInFailedText = `登入未完成。請確認帳號已獲准加入 ${defaultCompanyName}。`;
 export const githubSignInFailedText = signInFailedText
   + 'GitHub 的公開 email 要和收到邀請的 email 相同且已驗證（或把 email 設成不公開）。';
 
@@ -119,7 +120,7 @@ export function signInFailedFor(provider: SignInProvider | undefined) {
   return provider === 'github' ? githubSignInFailedText : signInFailedText;
 }
 
-export const withoutWorkspaceText = '這個帳號還沒加入 Bell Tech 工作區。收到邀請的話，請在瀏覽器打開邀請連結，按「接受邀請」，再回來登入。';
+export const withoutWorkspaceText = `這個帳號還沒加入 ${defaultCompanyName} 工作區。收到邀請的話，請在瀏覽器打開邀請連結，按「接受邀請」，再回來登入。`;
 
 export function SignInPage({ error, busy, onSignIn, notice = '', withoutWorkspace = false, onSignOut }: {
   error: string; busy: boolean; onSignIn: (provider: SignInProvider) => void; notice?: string; withoutWorkspace?: boolean;
@@ -129,7 +130,7 @@ export function SignInPage({ error, busy, onSignIn, notice = '', withoutWorkspac
     <main className="signin">
       <section className="signin-card">
         <BrainRippleLogo className="signin-logo" />
-        <h1>登入 Bell Tech 工作區</h1>
+        <h1>{`登入 ${defaultCompanyName} 工作區`}</h1>
         <SignInButtons busy={busy} onSignIn={onSignIn} />
         {withoutWorkspace && !notice && <p>{withoutWorkspaceText}</p>}
         {withoutWorkspace && onSignOut && <button type="button" disabled={busy} onClick={onSignOut}>登出</button>}

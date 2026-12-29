@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is free in time although the last note of its task hangs, and that note does not count any more
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..f63fd3eb7 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -490,6 +490,7 @@ export class FolderUse {
+     let timer: ReturnType<typeof setTimeout> | undefined;
+     const late = new Promise<void>(resolve => { timer = setTimeout(resolve, Math.max(readAt + stopWaitMs - performance.now(), 0)); timer.unref(); });
+     await Promise.race([Promise.all([...using].map(held => held.ended)), late]);
++    if (!await Promise.race([Promise.all([...using].map(held => held.noting)).then(() => true), late.then(() => false)])) return false;
+     clearTimeout(timer);
+     return [...using].every(held => !this.list.has(held));
+   }

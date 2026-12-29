@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 
+import type { FolderRun } from './folder-use.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
 
 export interface LocalScope {
@@ -15,6 +16,9 @@ export interface LocalScope {
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
+
+/** The name of a key's folder. The key itself is never written to the disk. */
+export const scopeId = (key: string) => digest(key);
 
 /** The Bridge's own data folder; commands and file tools can never reach it (sandbox.ts credentialLocations). */
 export const bridgeDataRoot = (home = homedir()) => join(home, '.brain-ripple');
@@ -76,6 +80,8 @@ export interface LocalRun {
     /** Records each access to an authorized folder (folder_log). Throws when it cannot: the gate then refuses. */
     log?: ((note: FolderLogNote) => Promise<void>) | undefined;
   } | undefined;
+  /** Hears what this run starts and when it ends, so that a folder can be taken from it. Unset: it has no folder. */
+  use?: FolderRun | undefined;
 }
 
 const sessionId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
@@ -184,11 +190,17 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
   // The working folder is one of the places to delete only when both checks find nothing. What they find is listed.
   const notFolder = (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));
   const places = [...[...projects].map(name => join(projectsRoot, name)), paths.root, ...(notFolder === undefined ? [paths.work] : [])];
-  const results = await Promise.allSettled(places.map(place => rm(place, { recursive: true, force: true })));
+  const results = await Promise.allSettled(places.map(async place => {
+    // A link in place of a transcripts folder stays and is listed: without it nobody finds what it points to.
+    if (place !== paths.root && place !== paths.work && await isLink(place)) throw new Error('a link');
+    await rm(place, { recursive: true, force: true });
+  }));
   const kept = places.filter((_, index) => results[index]?.status === 'rejected');
   if (notFolder !== undefined) kept.push(notFolder);
   if (kept.length) throw new ForgetIncomplete(kept);
 }
+
+const isLink = (path: string) => lstat(path).then(found => found.isSymbolicLink(), () => false);
 
 async function realpathOfNearest(path: string): Promise<string> {
   try {
@@ -207,8 +219,9 @@ async function workFolderPlace(cwd: string): Promise<string> {
 }
 
 /** The first of the same two folders that exists and is not a real folder, or gives an error other than ENOENT. */
-export async function firstNotFolder(cwd: string): Promise<string | undefined> {
-  for (const folder of [dirname(cwd), cwd]) {
+// `folders` is for a caller that looks at another one.
+export async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd]): Promise<string | undefined> {
+  for (const folder of folders) {
     try {
       if (!(await lstat(folder)).isDirectory()) return folder;
     } catch (problem) {
@@ -241,7 +254,8 @@ export async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<st
   return undefined;
 }
 
-/** `kept`, from forgetScope: the places where a deletion failed, and the path that a check found, if any. */
+/** `kept`, from forgetScope: the places where a deletion failed or a link stays in place of a transcripts folder, and the
+ *  path that a check of the working folder found, if any. */
 export class ForgetIncomplete extends Error {
   readonly kept: readonly string[];
   constructor(kept: readonly string[]) {
@@ -363,6 +377,12 @@ export const defaultProjectsRoot = () => join(homedir(), '.claude', 'projects');
 
 export const projectFolderName = (path: string) => path.replace(/[^A-Za-z0-9]/g, '-');
 
+/** Says that a transcripts folder was skipped, and where to look. It gives no full path and not what a link points to.
+ *  `workFolder` is the name of the working folder. The transcripts folder ends in it; the data folder has the same one. */
+const skippedText = (workFolder: string, own: boolean) =>
+  `[bridge] 舊對話紀錄沒有清，已跳過。${own ? `~/.brain-ripple/scopes/${workFolder}/claude/projects` : '~/.claude/projects'}`
+  + ` 裡結尾是 ${workFolder} 的項目中，有一個不是一般資料夾（可能是捷徑或檔案），或是看不了。請先查看，不要直接刪。`;
+
 export async function pruneTranscripts(cwd: string, days: number, projectsRoot = defaultProjectsRoot(), now = Date.now()) {
   const names = new Set([projectFolderName(cwd)]);
   names.add(projectFolderName(await workFolderPlace(cwd)));
@@ -370,6 +390,11 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
   let removed = 0;
   for (const name of names) {
     const folder = join(projectsRoot, name);
+    // Reading and deleting would follow a link. The folder above may be one: people may keep all transcripts elsewhere.
+    if ((await firstNotFolder(folder, [folder])) !== undefined) {
+      console.warn(skippedText(basename(cwd), projectsRoot !== defaultProjectsRoot()));
+      continue;
+    }
     let entries: string[];
     try { entries = await readdir(folder); } catch { continue; }
     for (const entry of entries.filter(item => item.endsWith('.jsonl'))) {
@@ -378,8 +403,9 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
         if ((await stat(file)).mtimeMs >= oldest) continue;
       } catch { continue; }
       await rm(file, { force: true });
-      // A session's own folder (subagents, large tool results) goes with its transcript.
-      await rm(join(folder, entry.slice(0, -'.jsonl'.length)), { recursive: true, force: true });
+      // Only a session's own folder (subagents, large tool results) goes with its transcript.
+      const session = entry.slice(0, -'.jsonl'.length);
+      if (!['', '.', '..'].includes(session)) await rm(join(folder, session), { recursive: true, force: true });
       removed += 1;
     }
   }

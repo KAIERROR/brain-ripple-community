@@ -1,5 +1,6 @@
 # test: apps/bridge/test/work-folder-cleanup.test.ts
 # expect-red: leaving lists nothing when the folder around the working folder is empty or does not exist
+# expect-red: dropping old transcripts says nothing when there never were any
 diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
 index e862fee..bf20f8e 100644
 --- a/apps/bridge/src/local-scope.ts

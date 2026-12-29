@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { desktopOnlyText, folderRefusalText } from '@brain-ripple/contracts/desktop';
 
+import type { FakeLocalWork } from '../src/this-mac/mock-desktop.ts';
 import { rail, sidebar, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const contexts: BrowserContext[] = [];
@@ -94,13 +96,17 @@ test.describe('mock page', () => {
     const clients = folders.getByRole('listitem').filter({ hasText: '客戶提案（假資料）' });
     await clients.getByRole('button', { name: '撤銷' }).click();
     const confirm = folders.getByRole('alertdialog', { name: '撤銷確認' });
-    await expect(confirm).toContainText('撤銷會立刻停止那些工作');
-    await confirm.getByRole('button', { name: '停止工作並撤銷' }).click();
-    await expect(folders.getByRole('status')).toContainText('停止了 1 件正在使用的工作');
+    await expect(confirm).toContainText('撤銷後會要求它們停下來');
+    await confirm.getByRole('button', { name: '要求停下並撤銷' }).click();
+    await expect(folders.getByRole('status')).toContainText('已要求 1 件正在使用的工作停下來');
     await expect(clients).toHaveCount(0);
 
     // None left: the page also asks a person who allowed folders before to allow them again.
+    // This one was added with write access: the FAKE Mac has a task in it, which does not end when it is asked to.
     await folders.getByRole('listitem').getByRole('button', { name: '撤銷' }).click();
+    await expect(confirm).toContainText('正在使用「報價」');
+    await confirm.getByRole('button', { name: '要求停下並撤銷' }).click();
+    await expect(folders.getByRole('alert')).toContainText('「報價」已經撤銷，新的工作不能再用。但還有工作沒有停下來');
     await expect(folders.locator('.empty')).toHaveText('還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。');
     await folders.screenshot({ path: test.info().outputPath('folders-empty.png') });
     const page = folders.page();
@@ -119,6 +125,107 @@ test.describe('mock page', () => {
     await expect.poll(() => empty.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await folders.screenshot({ path: test.info().outputPath('folders-empty-narrow.png') });
   });
+
+  for (const [size, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    test(`授權資料夾：身分不能用本機工作時、上次沒有正常結束時各說什麼（${size}）`, async ({ browser }) => {
+      const mac = await settings(browser, 'mockUrl');
+      const folders = mac.getByRole('region', { name: '授權資料夾' });
+      const page = folders.page();
+      // Taller than a real screen, so that the bars at the top and the bottom cover nothing of the section.
+      await page.setViewportSize({ width, height: 1600 });
+      if (size === 'narrow') await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+      const said = folders.getByRole('alert');
+      const noEffect = folders.getByText('這些授權和工具現在沒有作用。身分改回來以後會再生效，不想留的可以先撤銷或關掉。', { exact: true });
+      /** Opens the folders again with this said about earlier tasks (FAKE), and takes the picture once the page tells it. */
+      const tells = async (name: string, fake: FakeLocalWork, text: string) => {
+        await page.evaluate(value => { window.__fakeLocalWork = value; }, fake);
+        await tab(mac, '長時間工作').click();
+        await expect(folders).toHaveCount(0);
+        await tab(mac, '授權資料夾').click();
+        await expect(said).toHaveText(text);
+        const off = fake.withdrawn !== undefined && !fake.given_back;
+        await expect(noEffect).toHaveCount(off ? 1 : 0);
+        // The folders stay on the list and can be revoked.
+        const revoke = folders.getByRole('button', { name: '撤銷', exact: true });
+        await expect(revoke).toBeEnabled();
+        await said.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+        // The whole text fits the width of the window.
+        expect(await said.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+        await picture(page, `${name}-${size}`, off ? [said, noEffect, revoke] : [said, revoke]);
+      };
+
+      await tells('folder-withdrawn-stopping', { withdrawn: 'stopping' },
+        '你現在的身分不能用這台 Mac 上的資料夾，但還有本機工作沒有停下來，現在可能還在讀寫。我們會繼續停止它。');
+      await tells('folder-withdrawn-stopped', { withdrawn: 'stopped' },
+        '你現在的身分不能用這台 Mac 上的資料夾，本機工作已經停止。已寫出的檔案不會收回。如果工作在背景留下程式，重新開機可以確定停止。');
+      await tells('folder-withdrawn-restart', { withdrawn: 'restart_needed' },
+        '你現在的身分不能用這台 Mac 上的資料夾。沒辦法確認之前的本機工作都停了，請把這台 Mac 重新開機。');
+      await tells('folder-given-back-stopping', { withdrawn: 'stopping', given_back: true },
+        '之前的本機工作還沒停下來，現在可能還在讀寫。我們會繼續停止它。');
+      await tells('folder-not-ended-cleanly', {
+        stopping: [{ id: 'fld_mock_before', name: '去年的提案（假資料）', change: 'revoked', since: new Date().toISOString(), restart_needed: true, not_ended_cleanly: true }],
+      }, '「去年的提案（假資料）」已經撤銷，新的工作不能再用。Brain Ripple 上次沒有正常結束，沒辦法確認之前的工作都停了。請把這台 Mac 重新開機。');
+    });
+
+    test(`授權資料夾：撤銷使用中的資料夾，先問、回答、還沒停、要重新開機（${size}）`, async ({ browser }) => {
+      const mac = await settings(browser, 'mockUrl');
+      const folders = mac.getByRole('region', { name: '授權資料夾' });
+      const page = folders.page();
+      // Taller than a real screen, so that the bars at the top and the bottom cover nothing of the section.
+      await page.setViewportSize({ width, height: 1600 });
+      if (size === 'narrow') await sidebar(page).getByRole('button', { name: '收起', exact: true }).click();
+      const show = async (name: string, shown: Locator) => {
+        await shown.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+        // The whole text fits the width of the window.
+        expect(await shown.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+        await picture(page, `${name}-${size}`, [shown]);
+      };
+
+      // Both are added with write access: this FAKE Mac then has a task in each, and neither ends when it is asked to.
+      const form = folders.getByRole('form', { name: '授權這個資料夾' });
+      const rows = folders.getByRole('list', { name: '已授權的資料夾' }).getByRole('listitem');
+      for (const count of [2, 3]) {
+        await folders.getByRole('button', { name: '加入資料夾…' }).click();
+        await form.getByRole('radio', { name: '讀寫' }).check();
+        await form.getByRole('button', { name: '授權', exact: true }).click();
+        await expect(rows).toHaveCount(count);
+      }
+
+      const question = folders.getByRole('alertdialog', { name: '撤銷確認' });
+      const revoke = async (name: string) => {
+        await rows.filter({ hasText: name }).getByRole('button', { name: '撤銷', exact: true }).click();
+        await expect(question.getByRole('paragraph')).toHaveText(`有工作，或之前的工作留下的程式，正在使用「${name}」。撤銷後會要求它們停下來，`
+          + '已寫出的檔案不會收回。如果工作在背景留下程式，重新開機可以確定停止。');
+      };
+      const stopAndRevoke = question.getByRole('button', { name: '要求停下並撤銷', exact: true });
+
+      await revoke('客戶提案（假資料）');
+      await show('folder-revoke-question', question);
+      await stopAndRevoke.click();
+      const answer = folders.getByRole('status');
+      await expect(answer).toHaveText('已撤銷，新的工作不能再用。已要求 1 件正在使用的工作停下來。已寫出的檔案不會收回。'
+        + '如果工作在背景留下程式，重新開機可以確定停止。');
+      await expect(rows).toHaveCount(2);
+      await show('folder-revoke-answer', answer);
+
+      await revoke('報價');
+      await stopAndRevoke.click();
+      const goesOn = folders.getByRole('alert').filter({ hasText: '「報價」' });
+      await expect(goesOn).toHaveText('「報價」已經撤銷，新的工作不能再用。但還有工作沒有停下來，現在可能還在讀寫這個資料夾。'
+        + '這一頁開著時會自己重新檢查。如果工作在背景留下程式，重新開機可以確定停止。');
+      await expect(answer).toHaveCount(0);
+      await expect(rows).toHaveCount(1);
+      await show('folder-still-stopping', goesOn);
+
+      await revoke('會議紀錄');
+      await stopAndRevoke.click();
+      const restart = folders.getByRole('alert').filter({ hasText: '「會議紀錄」' });
+      await expect(restart).toHaveText('「會議紀錄」已經撤銷，新的工作不能再用。但無法確認之前的工作是否停下來了，可能還在讀寫這個資料夾。'
+        + '要確定停下來，請把這台 Mac 重新開機。');
+      await expect(rows).toHaveCount(0);
+      await show('folder-restart-now', restart);
+    });
+  }
 
   test('Computer Use：兩項權限都開才能打開總開關；放寬要按確認鈕、不是真人的點擊不生效；密碼 App 固定不開放；我的瀏覽器要警告；收回「這次對話都允許」', async ({ browser }) => {
     const mac = await settings(browser, 'mockUrl');

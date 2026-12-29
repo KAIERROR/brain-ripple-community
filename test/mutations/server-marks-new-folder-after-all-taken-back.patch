@@ -3,13 +3,14 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -315,8 +315,8 @@
+@@ -370,9 +370,9 @@
        const checked = await checkFolder(parsed.data.path, options);
        if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
        const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
 +      if (!stillAsked()) throw new FolderFailure('refused');
        const markServers = numbers ? await marksFor(checked.real, numbers) : undefined;
--      if (!stillAsked()) throw new FolderFailure('refused');
-       const folders = load();
-       if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
-       const folder: Stored = {
+       const { folder } = await change(() => {
+-        if (!stillAsked()) throw new FolderFailure('refused');
+         const folders = load();
+         if (folders.some(each => each.path === checked.real)) throw new FolderFailure('refused', 'already_added');
+         const added: Stored = {

@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: a whole Bridge keeps the folders for the same token and has none with another one
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index 1dd6a2aab..f4e589126 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -163,7 +163,7 @@ noteOldFolders(pairing);
- const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
- const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
- let localKeyNow: string | null | undefined;
--const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, undefined, marks);
-+const runFolder = folderRunner(() => localKeyNow, pairingMark('other'), {}, {}, undefined, marks);
- const commands = memberGate((command, input) => !isExtensionCommand(command) ? runFolder(command, input)
-   : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
+@@ -195,7 +195,7 @@
+ // Whether the person may use local work now. Here once: every task and every command of the App asks it.
+ const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
+ const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
+-const runFolder = folderRunner(keyFor, pairing, {}, {}, folderUse, marks, () => rights.signal());
++const runFolder = folderRunner(keyFor, pairingMark('other'), {}, {}, folderUse, marks, () => rights.signal());
+ const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
+   : extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: 'unsupported' }));
  const order = new Map(Object.entries(config).map(([id, entries]) =>

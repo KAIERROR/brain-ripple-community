@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -296,8 +296,8 @@
+@@ -438,8 +438,8 @@
  
  /** Unpaired: the folder lists go first, then the keys of the person's MCP servers, as deleting those can fail or wait. */
  export async function forgetUnpaired(extensions: { forgetAll: () => Promise<boolean> }, roots: ScopeRoots = {}) {
@@ -13,4 +13,4 @@ diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 +  return { lists: await forgetFolderLists(roots), keys };
  }
  
- const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
+ export const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';

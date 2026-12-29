@@ -39,9 +39,13 @@ export interface FakeService {
   cards: Map<string, { approval_id: string; issued_at: string }[]>;
   /** events: false = an older service, whose 'pending' replies do not name the card. */
   namesCards: { events: boolean };
+  /** A denied action request also says that no card could show it. */
+  noCard: { tooLong: boolean };
   /** Holds the reply to an action request, so a heartbeat can answer its card first. A status replaces the reply (lost). */
   beforeActionReply?: () => Promise<number | undefined>;
-  registered: { desktopKey: string | null | undefined };
+  /** localKey: the key of the person's own folders on this computer. When set, every heartbeat names it. localKeyOff: the
+   *  same key for a person who may not use local work now. */
+  registered: { desktopKey: string | null | undefined; localKey?: string; localKeyOff?: string };
   takeover: { waiting: boolean };
   /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
   takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
@@ -60,6 +64,7 @@ export interface FakeService {
   cancelDeliveredAt: Map<string, number>;
   /** Fault injection: return a status code to answer with, or 'drop' to reset the connection. */
   fault: ((path: string) => number | 'drop' | 'silent' | undefined) | null;
+  /** What an injected status answers with: a text as it is, anything else as JSON. */
   faultBody: unknown;
   faultHeaders: Record<string, string>;
   /** Holds the rest of a claim's answer with work or a fault, once it has begun, until `rest` ends. */
@@ -111,6 +116,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     completions: new Map(),
     violations: [],
     outcomes: { action: 'pending', handoff: 'allowed', raise: 'pending', decision: 'pending' },
+    noCard: { tooLong: false },
     speech: [],
     attachments: new Map(),
     cancelDeliveredAt: new Map(),
@@ -159,7 +165,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
   const pathOf = new WeakMap<ServerResponse, string>();
   function send(response: ServerResponse, status: number, value?: unknown, headers: Record<string, string> = {}) {
     service.answers.push({ path: pathOf.get(response) ?? '', status });
-    response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(value === undefined ? '' : JSON.stringify(value));
+    const text = value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value);
+    response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(text);
   }
   async function heldAnswer(response: ServerResponse, status: number, value: unknown, rest: Promise<void>) {
     response.writeHead(status, { 'content-type': 'application/json' }).write(' ');
@@ -238,6 +245,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           ...(service.changeDrafts.service === 'on' && { change_draft_protocol: 1 as const }),
           ...(service.takeover.waiting && { takeover_waiting: true }),
           ...(service.registered.desktopKey !== undefined && { desktop_public_key: service.registered.desktopKey }),
+          ...(service.registered.localKey !== undefined && { local_key: service.registered.localKey }),
+          ...(service.registered.localKeyOff !== undefined && { local_key_off: service.registered.localKeyOff }),
           ...(raised.length > 0 && { level_raises: raised }), ...(told.length > 0 && { instructions: told }),
           ...(answered.length > 0 && { decisions: answered }),
         })); return; }
@@ -278,7 +287,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
             return [{ index, outcome: 'pending' as const, ...(service.namesCards.events && { approval_id: card.approval_id }),
               ...((event.computer_use ?? event.mcp) && { issued_at: card.issued_at }) }];
           }
-          if (event.type === 'action_request') return [{ index, outcome: service.outcomes.action }];
+          if (event.type === 'action_request') return [{ index, outcome: service.outcomes.action, ...(service.noCard.tooLong && { too_long: true as const }) }];
           if (event.type === 'level_raise_request') return [{ index, outcome: service.outcomes.raise }];
           if (event.type === 'decision_request') return [{ index, outcome: service.outcomes.decision }];
           if (event.type === 'handoff_request') {

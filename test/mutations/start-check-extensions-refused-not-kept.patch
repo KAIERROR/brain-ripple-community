@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -291,7 +291,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
-       return new Refused('refused');
-     };
-     if (await notStarted(root, nameOf(entry), written)) {
+@@ -340,7 +340,6 @@
+     const why = await notStarted(root, nameOf(entry), written);
+     mustStillHave(right);
+     if (why) {
 -      refused.add(entry.id);
        throw new Refused('refused');
      }

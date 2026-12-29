@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: is open when it begins and does not end, whatever ended before
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 9f31df3b4b..789adb69ec 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -157,7 +157,7 @@ export function privateKeyOpen(text: string) {
+   let last = -1;
+   for (const start of text.matchAll(credentialPattern(pemRule, 'g'))) last = start.index + start[0].length;
+   if (last < 0) return false;
+-  pemEnd.lastIndex = last;
++  pemEnd.lastIndex = 0;
+   return !pemEnd.test(text);
+ }
+ 

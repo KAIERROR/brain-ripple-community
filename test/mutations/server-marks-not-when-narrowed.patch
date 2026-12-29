@@ -1,14 +1,13 @@
 # test: apps/bridge/test/server-marks.test.ts
 # expect-red: when the folder becomes one to read
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..8c3590d25 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -339,7 +339,6 @@ export function folderStore(options: FolderStoreOptions) {
-       else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
-       folders[index] = next;
-       save(folders);
--      if (current.access === 'read_write' && access === 'read') void options.marks?.refresh([current]);
+@@ -390,7 +390,6 @@
+         // Goes on without a note too: a full disk must not keep a folder open.
+         else if (read_only) notes.takenBack(current);
+       }, hooks);
+-      if (onlyRead) void options.marks?.refresh([narrowed]);
        return shown()(next);
      },
-     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
+     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */

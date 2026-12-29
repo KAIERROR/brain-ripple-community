@@ -487,7 +487,7 @@ void test('an approval_id with another key that reads the same opens a new card 
   const action = { type: 'action_request', level: 'A3', action: 'deploy.run', detail: '用 ' + key('FakeA1') + ' 部署' } as const;
   await events(bridge.token, sent.task.id, [action]);
   const card = await approvalOf(sent.task.id);
-  assert.equal(card.detail, '用 [已遮蔽] 部署');
+  assert.equal(card.detail, '有 1 處寫著 [secret] 或 [已遮蔽]，原本的字沒有顯示\n用 [已遮蔽] 部署');
   await ok(call('alice', '/approvals/' + card.id, { decision: 'keep_draft' }));
   await heartbeat(bridge.token, [sent.task.id]);
   await complete(bridge.token, sent.task.id, '草稿', 'on_hold');

@@ -38,6 +38,20 @@ describe('desktop settings contract', () => {
     expect(Object.keys(folderLogEntry.parse({ at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: null, action: 'read', file: 'a', warning: null, reason: null, text: '內容' }))).not.toContain('text');
   });
 
+  test('a folder that a task may still use says what was taken away; an answer without it stays valid', () => {
+    const list = desktopCommands.folders_list.output;
+    expect(list.parse({ items: [] })).toEqual({ items: [] });
+    const one = { id: 'fld_abcd', name: '報告', change: 'revoked' };
+    const all = { ...one, outer_name: '專案', inner_granted: true, since: at, restart_needed: true, not_ended_cleanly: true, authorized_again: true };
+    expect(list.parse({ items: [], stopping: [one, all] }).stopping).toEqual([one, all]);
+    expect(list.safeParse({ items: [], stopping: [{ id: 'fld_abcd', name: '報告' }] }).success).toBe(false);
+    // Where the folder is stays out of it.
+    expect(list.parse({ items: [], stopping: [{ ...one, path: '/Users/me/報告' }] }).stopping).toEqual([one]);
+    expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read' })).toEqual({ id: 'fld_abcd', access: 'read' });
+    expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read', confirm: true }).confirm).toBe(true);
+    for (const code of ['still_stopping', 'still_stopping_not_noted']) expect(desktopError.parse(code)).toBe(code);
+  });
+
   test('MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id', () => {
     const server = localMcpServer.parse({
       id: 'mcp_notion', name: 'notion', transport: 'http', target: 'https://mcp.notion.com/mcp', has_headers: true, enabled: false,
@@ -222,7 +236,8 @@ describe('desktop settings contract', () => {
   test('cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve', () => {
     const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'type', target: 's1:4', text_preview: '季報', text_length: 2 } as const;
     expect(computerUseRequest.parse(step)).toEqual(step);
-    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(81) }).success).toBe(false);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(4000), text_length: 4000 }).success).toBe(true);
+    expect(computerUseRequest.safeParse({ ...step, text_preview: 'x'.repeat(4001), text_length: 4001 }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve' })).toEqual({ decision: 'approve', via: 'button', scope: 'once' });
     expect(approvalDecision.safeParse({ decision: 'reject', scope: 'conversation_app' }).success).toBe(false);
     expect(approvalDecision.parse({ decision: 'approve', scope: 'conversation_app', desktop_proof: 'A'.repeat(86) }).scope).toBe('conversation_app');

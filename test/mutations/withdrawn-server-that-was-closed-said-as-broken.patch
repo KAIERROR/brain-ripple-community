@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: is closed at once although it does not answer, and another one can be turned on when the person may again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -351,7 +351,6 @@
+       // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.
+     }
+     if (forNow) await dropKeys(root, named);
+-    mustStillHave(right);
+     if (!tools) throw failed();
+     if (!entry.accepted) seen.delete(entry.id);
+     else seen.set(entry.id, { status: sameTools(tools, entry.accepted.tools) ? 'ok' : 'tools_changed', tools });

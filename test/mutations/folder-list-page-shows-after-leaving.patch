@@ -1,12 +1,11 @@
 # test: apps/web/src/this-mac/folder-list.test.tsx
 # expect-red: nothing is shown any more after the page has gone
 diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
-index 90caa8215..38919fa07 100644
 --- a/apps/web/src/this-mac/folder-list.ts
 +++ b/apps/web/src/this-mac/folder-list.ts
-@@ -44,6 +44,6 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
-         else if (savedFailed) tell({ problem });
-       });
+@@ -65,6 +65,6 @@
+         if (mine === round) show({ folders: items }, stopping, right);
+       }, () => undefined);
      },
 -    stop() { round += 1; },
 +    stop() { round += 0; },

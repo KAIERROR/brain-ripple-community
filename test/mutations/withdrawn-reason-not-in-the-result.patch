@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: stopTasks with a reason: the result of the task says it, and the first reason stays
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -772,7 +772,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     } catch (error) {
+       if (error instanceof Stopped || signal.aborted) {
+         const ended = kept() ? complete(task.task_id, onHold(base))
+-          : finish('stopped', running.get(task.task_id)?.why ?? '工作已停止（取消或停止）。');
++          : finish('stopped', '工作已停止（取消或停止）。');
+         await ended.catch((cause: unknown) => {
+           if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
+           if (failFatal(cause)) return;

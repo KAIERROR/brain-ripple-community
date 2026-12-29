@@ -1,10 +1,13 @@
 import { folderRefusalText, folderTrashReason } from '@brain-ripple/contracts/desktop';
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import type { DesktopOutput, LocalWorkWithdrawn } from '@brain-ripple/contracts/desktop';
 import { useEffect, useState } from 'react';
 
+import { startPolling } from '../hooks/core.ts';
 import type { DesktopApi, DomClick } from './desktop-api.ts';
 import { clickOf, DesktopFailure } from './desktop-api.ts';
 import { folderReader, type Folder, type FolderList } from './folder-list.ts';
+import { addedText, around, askText, changedText, noEffectText, notNotedText, notSeenText, stoppingText, withdrawnText } from './folder-words.ts';
+import type { Stopping } from './folder-words.ts';
 
 type Picked = NonNullable<DesktopOutput<'folder_pick'>['picked']>;
 type LogEntry = DesktopOutput<'folder_log'>['items'][number];
@@ -21,44 +24,93 @@ export const noStatusText = '現在讀不到資料夾的狀態，不知道還有
 const time = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';
 
+/** How often the list is read again while it names such folders and the page is visible. */
+const stoppingEveryMs = 3000;
+
+interface Listed extends FolderList {
+  /** Folders that a task may still be using, and when this page first saw each. */
+  stopping: (Stopping & { seenAt: number })[];
+  /** What was in `stopping` before this page's last action or since, and is not any more. */
+  gone: Stopping[];
+  /** What became of the local work of a person who may not use it, and since when this page has seen that. */
+  right: LocalWorkWithdrawn & { seenAt: number };
+  /** When `stopping` and `right` were read. */
+  readAt: number;
+}
+
+/** Until it is known again which tasks have not stopped, the page keeps what it says about them. */
+function nextList(old: Listed, list: FolderList, stopping: Stopping[] | undefined, now: LocalWorkWithdrawn, readAt: number): Listed {
+  if (!stopping) return { ...list, stopping: old.stopping, gone: old.gone, right: old.right, readAt: old.readAt };
+  const seen = stopping.map(item => ({ ...item, seenAt: old.stopping.find(each => each.id === item.id)?.seenAt ?? readAt }));
+  // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
+  const gone = [...old.gone, ...old.stopping].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
+  const right = { ...now, seenAt: old.right.withdrawn === now.withdrawn ? old.right.seenAt : readAt };
+  return { ...list, stopping: seen, gone, right, readAt };
+}
+
 /** Without `not_noted` it says nothing about it: an older Bridge does not send it. */
-export function revokedText({ stopped_task_ids: { length: stopped }, not_noted }: DesktopOutput<'folder_revoke'>) {
-  const done = stopped > 0 ? `已撤銷，並停止了 ${String(stopped)} 件正在使用的工作。已寫出的檔案不會收回。` : not_noted ? '已撤銷。' : '已撤銷，立即生效。';
-  return done + (not_noted ? '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。' : '');
+export function revokedText({ stopped_task_ids, not_noted }: DesktopOutput<'folder_revoke'>, near: ReturnType<typeof around>) {
+  return changedText('revoked', stopped_task_ids.length, near)
+    + (not_noted ? '但' + notNotedText : '');
 }
 
 export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
-  const [list, setList] = useState<FolderList>({});
-  const [reader] = useState(() => folderReader(desktop, setList));
+  const [list, setList] = useState<Listed>({ stopping: [], gone: [], right: { seenAt: 0 }, readAt: 0 });
+  const [reader] = useState(() => folderReader(desktop, (next, stopping, right = {}) => {
+    const readAt = Date.now();
+    setList(old => nextList(old, next, stopping, right, readAt));
+  }));
   const [picked, setPicked] = useState<Picked>();
   const [log, setLog] = useState<{ folder: Folder | undefined; items: LogEntry[] }>();
   const [confirm, setConfirm] = useState<{ id?: string; all?: boolean; name: string }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-
+  const [asking, setAsking] = useState(false);
   const { folders } = list;
   const refused = error || (list.problem === undefined ? '' : said(list.problem));
+  const saidNow = [...new Set([...notice ? [notice] : [], ...list.gone.map(notSeenText)])];
 
   useEffect(() => {
     reader.read();
     return () => { reader.stop(); };
   }, [reader]);
 
+  const waiting = list.stopping.length > 0 || list.right.withdrawn !== undefined;
+  const withdrawn = withdrawnText(list.right, list.right.seenAt, list.readAt);
+  // A read that fails here keeps what is on the page: the tasks may still be using the folder.
+  useEffect(() => waiting ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);
+
   async function run(work: () => Promise<void>) {
     setError('');
     setNotice('');
+    setList(old => ({ ...old, gone: [] }));
     try { await work(); } catch (problem) { setError(said(problem)); }
   }
 
   async function revoke(target: { id?: string; all?: boolean; name: string }, confirmed: boolean) {
+    // The folders around it and inside it, from the list before the change: afterwards it is not there to compare with.
+    const near = around(target.id, folders ?? []);
+    setAsking(true);
     try {
       const result = await desktop.call('folder_revoke', { ...(target.id && { id: target.id }), all: Boolean(target.all), confirm: confirmed });
       setConfirm(undefined);
-      setNotice(revokedText(result));
+      setNotice(revokedText(result, near));
       reader.read();
     } catch (problem) {
-      if (problem instanceof DesktopFailure && problem.code === 'in_use') setConfirm(target);
-      else throw problem;
+      const code = problem instanceof DesktopFailure ? problem.code : '';
+      if (code === 'in_use') setConfirm(target);
+      else if (code === 'still_stopping' || code === 'still_stopping_not_noted') {
+        const notNoted = code === 'still_stopping_not_noted' && { not_noted: true as const };
+        // It is revoked, so the list is read again. When that fails, the text of the code is shown.
+        setConfirm(undefined);
+        const stopping = await new Promise<Stopping[] | undefined>(resolve => { reader.read(resolve); });
+        if (!stopping) throw problem;
+        if (!stopping.some(item => target.all === true || item.id === target.id)) {
+          setNotice(revokedText({ revoked: 1, stopped_task_ids: [], ...notNoted }, near));
+        } else if (notNoted) setNotice(notNotedText);
+      } else throw problem;
+    } finally {
+      setAsking(false);
     }
   }
 
@@ -68,21 +120,24 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
       <p className="muted">你的幕僚和個人 Agent 在私訊裡可以用這些資料夾；公司 Agent 和別人的工作一律拿不到。</p>
       {refused && <p className="error" role="alert">{refused}</p>}
       {list.noStatus && <p className="error" role="alert">{noStatusText}</p>}
-      {notice && <p className="muted" role="status">{notice}</p>}
+      {saidNow.length > 0 && <div className="muted" role="status">{saidNow.map(text => <p key={text}>{text}</p>)}</div>}
+      {withdrawn && <p className="notice" role="alert">{withdrawn}</p>}
+      {withdrawn && !list.right.given_back && <p className="muted">{noEffectText}</p>}
+      {list.stopping.map(item => <p key={item.id} className="notice" role="alert">{stoppingText(item, list.readAt)}</p>)}
       {folders?.length === 0 && (
         <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。</p>
       )}
       {folders && folders.length > 0 && (
-        <FolderRows folders={folders}
+        <FolderRows folders={folders} asking={asking}
           onLog={folder => { void run(async () => { setLog({ folder, items: (await desktop.call('folder_log', { folder_id: folder.id, limit: 100 })).items }); }); }}
           onRevoke={folder => { void run(() => revoke({ id: folder.id, name: folder.name }, false)); }} />
       )}
       {confirm && (
         <div className="notice" role="alertdialog" aria-label="撤銷確認">
-          <p>{confirm.all ? '有工作正在使用這些資料夾。' : `有工作正在使用「${confirm.name}」。`}撤銷會立刻停止那些工作，已寫出的檔案不會收回。</p>
+          <p>{askText('revoked', confirm.all ? undefined : confirm.name)}</p>
           <div className="form-actions">
-            <button type="button" className="danger" onClick={() => { void run(() => revoke(confirm, true)); }}>停止工作並撤銷</button>
-            <button type="button" onClick={() => { setConfirm(undefined); }}>先不要</button>
+            <button type="button" className="danger" disabled={asking} onClick={() => { void run(() => revoke(confirm, true)); }}>{asking ? '正在要求工作停下來…' : '要求停下並撤銷'}</button>
+            <button type="button" disabled={asking} onClick={() => { setConfirm(undefined); }}>先不要</button>
           </div>
         </div>
       )}
@@ -92,16 +147,16 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
           setPicked(result.picked ?? undefined);
         }); }}>加入資料夾…</button>
         {folders && folders.length > 1 && (
-          <button type="button" className="danger" onClick={() => { void run(() => revoke({ all: true, name: '全部' }, false)); }}>全部撤銷</button>
+          <button type="button" className="danger" disabled={asking} onClick={() => { void run(() => revoke({ all: true, name: '全部' }, false)); }}>全部撤銷</button>
         )}
         <button type="button" onClick={() => { void run(async () => { setLog({ folder: undefined, items: (await desktop.call('folder_log', { limit: 100 })).items }); }); }}>全部讀寫紀錄</button>
       </div>
       {picked && (
         <AddFolder picked={picked} onCancel={() => { setPicked(undefined); }} onAdd={async (input, click) => {
           await run(async () => {
-            await desktop.call('folder_add', { path: picked.path, ...input, click });
+            const added = await desktop.call('folder_add', { path: picked.path, ...input, click });
             setPicked(undefined);
-            setNotice('已授權。');
+            setNotice(addedText(added.outer_wider));
             reader.read();
           });
         }} />
@@ -111,7 +166,9 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
   );
 }
 
-export function FolderRows({ folders, onLog, onRevoke }: { folders: readonly Folder[]; onLog: (folder: Folder) => void; onRevoke: (folder: Folder) => void }) {
+export function FolderRows({ folders, asking, onLog, onRevoke }: {
+  folders: readonly Folder[]; asking?: boolean; onLog: (folder: Folder) => void; onRevoke: (folder: Folder) => void;
+}) {
   return (
     <ul className="card-list" aria-label="已授權的資料夾">
       {folders.map(folder => (
@@ -128,7 +185,7 @@ export function FolderRows({ folders, onLog, onRevoke }: { folders: readonly Fol
           </div>
           <div className="row-actions">
             <button type="button" onClick={() => { onLog(folder); }}>讀寫紀錄</button>
-            <button type="button" className="danger" onClick={() => { onRevoke(folder); }}>撤銷</button>
+            <button type="button" className="danger" disabled={asking} onClick={() => { onRevoke(folder); }}>撤銷</button>
           </div>
         </li>
       ))}

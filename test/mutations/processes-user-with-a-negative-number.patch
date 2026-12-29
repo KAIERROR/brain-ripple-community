@@ -1,0 +1,14 @@
+# test: apps/bridge/test/processes.test.ts
+# expect-red: a user with a negative number is one too
+diff --git a/apps/bridge/src/processes.ts b/apps/bridge/src/processes.ts
+--- a/apps/bridge/src/processes.ts
++++ b/apps/bridge/src/processes.ts
+@@ -28,7 +28,7 @@
+ 
+ // One -o for each column: macOS takes the rest of a list after an empty heading as the heading.
+ const columns = ['pid', 'ppid', 'pgid', 'uid', 'lstart'].flatMap(name => ['-o', name + '=']);
+-const line = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s(.*)$/;
++const line = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s(.*)$/;
+ const startTime = /^(?=.*\b\d{2}:\d{2}:\d{2}\b)(?=.*\b\d{4}\b)/;
+ 
+ export function parseProcesses(text: string): ProcessesRead {

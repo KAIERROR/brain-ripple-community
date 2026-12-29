@@ -3,11 +3,11 @@
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -7,7 +7,6 @@ export const desktopOnlyText = '請在桌面 App 設定';
+@@ -8,7 +8,6 @@
  export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
    'unsupported',
    // A folder that the agent could write cannot be written down, so nothing was changed.
 -  'not_noted',
    // An MCP server of the user runs on this Mac: until it ends the agent gets no folder to write.
    'mcp_running',
-   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
+   // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.

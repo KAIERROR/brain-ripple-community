@@ -1,0 +1,12 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: it cannot write there: nothing is thrown, and ps is not even started
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -57,5 +57,5 @@
+     const text = await told(tests.bin);
+     // Another Bridge may have started since: its line stays.
+     if (/^\S+ Bridge (\d+) /.exec(await readFile(file, 'utf8'))?.[1] === String(process.pid)) await write(text);
+-  })().catch(() => undefined).then(() => { tests.done?.(); });
++  })().then(() => { tests.done?.(); });
+ }

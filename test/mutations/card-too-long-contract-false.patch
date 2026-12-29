@@ -1,0 +1,15 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: a refused action says when a card could not show it; a Bridge reads past a word it does not know
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 34ce3b7c5f..8be0fdba84 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -350,7 +350,7 @@ export const eventsResponse = z.object({
+       ...dispatchRefusal.options]).optional(),
+     // Only on a 'denied' action_request: a card could not show all of it, so no card was made and nobody refused it.
+     // A field of its own, not a `reason`: an older Bridge reads past it, but fails on a reason it does not know.
+-    too_long: z.literal(true).optional(),
++    too_long: z.boolean().optional(),
+   }).array(),
+ });
+ 

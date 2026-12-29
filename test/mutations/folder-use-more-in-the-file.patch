@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: hold what a later Bridge needs and nothing else
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..e3c580fae 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -245,7 +245,7 @@ export class FolderUse {
+         ...held.claudes.map(claude => claude.kept()),
+         ...(held.opening ? [{ state: 'opening' as const, programs: [], groups: [], allowed: false, whole: false }] : []),
+       ],
+-      user_mcp: held.userMcp,
++      user_mcp: held.userMcp, ...{ scope: held.scope },
+     };
+   }
+ 

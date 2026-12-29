@@ -5,12 +5,12 @@ import { desktopError } from '@brain-ripple/contracts/desktop';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { folderCommand, type FolderCommandDeps } from '../src/desktop-folders.ts';
+import { FolderUse } from '../src/folder-use.ts';
 import { folderLog, folderStore, pairingMark } from '../src/folders.ts';
 
 const pairing = pairingMark('fake_pairing_token');
 let home = '';
 let deps: FolderCommandDeps;
-const running = new Map<string, string>();
 beforeAll(async () => {
   home = await realpath(await mkdtemp(join(tmpdir(), 'bridge-s5d02-cmd-')));
   for (const folder of ['Projects/app', 'Projects/notes', '.ssh', 'Library/Mobile Documents/com~apple~CloudDocs/報告']) {
@@ -22,7 +22,6 @@ beforeAll(async () => {
     store: folderStore({ root, home, pairing, now: () => new Date('2026-12-11T03:00:00+08:00') }),
     log: folderLog(root),
     places: { home },
-    running: ids => ids.flatMap(id => { const task = running.get(id); return task ? [task] : []; }),
   };
 });
 afterAll(async () => { await rm(home, { recursive: true, force: true }); });
@@ -84,9 +83,11 @@ describe('folderCommand', () => {
     const added = await folderCommand('folder_add', { path: app, access: 'read_write' }, deps);
     if (!added.ok) throw new Error('add failed');
     const id = (added.output as { id: string }).id;
-    running.set(id, 'tsk_running');
-    expect(await folderCommand('folder_revoke', { id }, deps)).toEqual({ ok: false, error: 'in_use' });
-    expect(await folderCommand('folder_revoke', { id, confirm: true }, deps))
+    const use: FolderUse = new FolderUse({ stopTasks: () => { task.run.returned(); } });
+    const task = await use.start({ taskId: 'tsk_running', agent: 'staff', key: 'k1' }, deps.store.load);
+    const inUse = { ...deps, use, key: 'k1' };
+    expect(await folderCommand('folder_revoke', { id }, inUse)).toEqual({ ok: false, error: 'in_use' });
+    expect(await folderCommand('folder_revoke', { id, confirm: true }, inUse))
       .toEqual({ ok: true, output: { revoked: 1, stopped_task_ids: ['tsk_running'] } });
     expect((await folderCommand('folders_list', {}, deps) as { output: { items: { path: string }[] } }).output.items.map(each => each.path))
       .not.toContain(app);

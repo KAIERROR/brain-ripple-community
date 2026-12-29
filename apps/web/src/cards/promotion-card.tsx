@@ -5,7 +5,6 @@ import { promotionExpiryDays, promotionTargetLabels } from '@brain-ripple/contra
 import type { PromotionMade, PromotionResult } from '@brain-ripple/contracts/promotions';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
-import { AgentText } from '../agent-text.tsx';
 import { ApiFailure } from '../api.ts';
 import { errorMessage } from '../home.tsx';
 import { HumanPressRefused, pressedByHuman } from '../human-press.ts';
@@ -62,7 +61,7 @@ export function PromotionCardView({ request, state, busy, error, me, name, tierN
               <li key={message.id}>
                 <div className="meta"><strong>{name(message.author_id)}</strong><time dateTime={message.created_at}>{when(message.created_at)}</time></div>
                 {message.deleted_at ? <p className="removed">這則訊息已被刪除</p>
-                  : message.body.includes('](agt_') ? <AgentText text={message.body} me={me} /> : <MessageBody body={message.body} me={me} />}
+                  : <MessageBody body={message.body} me={me} />}
                 {message.files.length > 0 && <small className="muted">有 {message.files.length} 個附檔，不會複製。</small>}
               </li>
             ))}

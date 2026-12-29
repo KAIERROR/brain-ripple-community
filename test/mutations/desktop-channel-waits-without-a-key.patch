@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: without a key the answer comes at once
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -239,7 +239,7 @@
+     // Without a key the command is refused at once.
+     needs: async (command, input) => {
+       const current = key(command, input);
+-      return typeof current === 'string' && waitsForUse(command, input, folderStore({ root: scopePaths({ key: current }, roots).root, pairing }).load);
++      return typeof current !== 'string' || waitsForUse(command, input, folderStore({ root: scopePaths({ key: current }, roots).root, pairing }).load);
+     },
+     key, onLeave,
+   };

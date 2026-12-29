@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: a Claude Code that was started again after a stored session was gone ends too
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..2b9ebb685 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -310,7 +310,7 @@ export class FolderUse {
+       },
+       started: claude => {
+         held.opening = false;
+-        held.claudes.push(new Programs(claude, this.options.send ?? sendSignal));
++        if (held.claudes.length === 0) held.claudes.push(new Programs(claude, this.options.send ?? sendSignal));
+         claude.onGone(() => { void this.settle(held); });
+         if (!this.options.files) return;
+         // Its number at once, and when it started as soon as ps says so.

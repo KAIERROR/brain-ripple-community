@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: the list of cards keeps the lines between a mention begun in one argument and ended in another
+# expect-red: a pushed card keeps the lines between a mention begun in one argument and ended in another
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -166,7 +166,7 @@
+   const isCode = action === paymentAction || isMcpAction(action);
+   const words = (mark?: string) => ({
+     action: isCode ? action : hideAgentsOnly(action, visible, hidden, mark),
+-    detail: hideAgentsOnly(detail, visible, hidden, mark),
++    detail: redactAgents(detail, visible, hidden.values()),
+   });
+   const shown = words();
+   if (shown.action.length > approvalActionMax || shown.detail.length > approvalDetailMax) return words('◇');

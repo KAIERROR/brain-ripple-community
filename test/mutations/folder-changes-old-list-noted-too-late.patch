@@ -2,17 +2,16 @@
 # expect-red: is written down before it goes, only what could be written
 # expect-red: stays when it cannot be written down, and nothing is given
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 54b92ee10..0f432763b 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -313,9 +313,9 @@ export function folderStore(options: FolderStoreOptions) {
-         id: newId(), path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
-         max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
-       };
--      if (!oldListNoted()) throw new FolderFailure('not_noted');
-       if (numbers) giveToWrite(folder, numbers, markServers);
-       save([...folders, folder]);
+@@ -372,9 +372,9 @@
+         // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+         return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
+       }, ({ folder: added }) => {
+-        if (!oldListNoted()) throw new FolderFailure('not_noted');
+         if (numbers) giveToWrite(added, numbers, markServers);
+       }, hooks);
 +      if (!oldListNoted()) throw new FolderFailure('not_noted');
        return shown()(folder);
      },
-     async update(input: DesktopInput<'folder_update'>) {
+     async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {

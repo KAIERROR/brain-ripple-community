@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { BridgeId, TenantId, UserId } from './ids.ts';
+import { approvalDetailMax } from './text.ts';
 
 export const desktopOnlyText = '請在桌面 App 設定';
 
@@ -10,6 +11,10 @@ export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permis
   'not_noted',
   // An MCP server of the user runs on this Mac: until it ends the agent gets no folder to write.
   'mcp_running',
+  // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
+  'still_stopping',
+  // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.
+  'still_stopping_not_noted',
   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
@@ -81,8 +86,12 @@ export const folderUpdate = z.strictObject({
   access: z.enum(['read', 'read_write']).optional(),
   max_data_level: folderDataLevel.optional(),
   agents: folderAgents.optional(),
+  /** Sent only after `in_use`: a Bridge from before this field refuses it. Never sent = false. */
+  confirm: z.boolean().optional(),
 });
-/** Revoking takes effect at once. With running tasks using it: `in_use` unless confirm (which stops them). */
+/** Takes its settings off the list. `in_use`, unless confirm: before the save the Bridge found a task, or what one may have left,
+ *  that was not told to stop for a folder yet. `still_stopping`: it is saved, but the Bridge could not tell in time that all that has ended;
+ *  `still_stopping_not_noted` is that with `not_noted` below. */
 export const folderRevoke = z.strictObject({ id: LocalId.optional(), all: z.boolean().default(false), confirm: z.boolean().default(false) })
   .refine(input => input.all !== (input.id !== undefined), 'id or all');
 export const folderRevokeResult = z.object({
@@ -90,6 +99,24 @@ export const folderRevokeResult = z.object({
   stopped_task_ids: z.string().max(80).array(),
   /** Revoked, but it could not be written down which folders the agent could write. */
   not_noted: z.literal(true).optional(),
+});
+/** A folder that was revoked or narrowed, and that a task may still be using. One for each path on the disk. */
+export const folderStillStopping = z.object({
+  id: LocalId,
+  name: z.string().max(255),
+  /** What was taken away. With more than one, the first of these. */
+  change: z.enum(['revoked', 'staff_only', 'read_only']),
+  /** Only when revoked: the innermost authorized folder around it. Its settings count now, unless `authorized_again`. */
+  outer_name: z.string().max(255).optional(),
+  /** Another folder inside it is authorized on its own. */
+  inner_granted: z.boolean().optional(),
+  since: timestamp.optional(),
+  /** Nobody can tell any more whether everything has ended. */
+  restart_needed: z.boolean().optional(),
+  /** With restart_needed: the Bridge that ran them ended before they did, so nothing goes on to stop them. */
+  not_ended_cleanly: z.boolean().optional(),
+  /** What was taken away has been given again. After a revoke: the folder is authorized again, with whatever settings. */
+  authorized_again: z.boolean().optional(),
 });
 /** One line of the read/write log (design 1-4, 1-5). File names only, relative to the folder; never contents. */
 export const folderLogEntry = z.object({
@@ -256,8 +283,10 @@ export const vaultItemName = asWritten(200);
 
 /** One Computer Use step: what the card shows (a2a.ts approvalRecord.computer_use) and what the Bridge sends
  *  (bridge.ts action_request.computer_use). `app.name` comes from macOS, never from the agent. `target` is the
- *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview (first 80 characters,
- *  masked by the Bridge in a password field); it is never in the action's detail and never in the audit log.
+ *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview, whole, up to
+ *  approvalDetailMax characters; it is never in the action's detail and never in the audit log. The Bridge does not
+ *  know a password field and masks nothing there: what looks like a key is masked by the service, any other text is on
+ *  the card as it was typed. It stays there after the decision until the text of the work is removed; backups hold it too.
  *  act 'fill' types a vault item's user name, password or code into a login field. `fill` says which, and is
  *  there for that act only: item_name is the person's own name for the item and site the page's origin, both from the
  *  signed helper through the Bridge, never from the agent. The name is the owner's: it is on their card, and nowhere
@@ -267,8 +296,8 @@ export const computerUseRequest = z.object({
   /** read: look at a window or tab; navigate: open a URL in the browser; launch: open an app. */
   act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']),
   target: z.string().max(200),
-  text_preview: z.string().max(80).nullable(),
-  /** Length of the typed text when text_preview shows only its start. */
+  text_preview: z.string().max(approvalDetailMax).nullable(),
+  /** Length of the typed text, always sent with it. The service makes a card only when text_preview is that long: all of it. */
   text_length: z.number().int().nonnegative().optional(),
   fill: z.strictObject({
     item_name: vaultItemName,
@@ -387,13 +416,25 @@ export const workLimits = z.strictObject({
   keep_days: z.number().int().min(1).max(3650).default(90),
 });
 
+/**
+ * The person may not use local work now, or could not a moment ago. `withdrawn`: what became of the tasks that ran here.
+ * restart_needed: nobody can tell whether they ended. `given_back`: they may again, and earlier tasks have not all ended.
+ */
+export const localWorkWithdrawn = z.object({
+  withdrawn: z.enum(['stopping', 'stopped', 'restart_needed']).optional(),
+  given_back: z.literal(true).optional(),
+});
+export type LocalWorkWithdrawn = z.infer<typeof localWorkWithdrawn>;
+
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
+    ...localWorkWithdrawn.shape }) },
   /** The same folders at once, all with the status not_read: no folder is looked at. */
   folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
   folder_pick: { input: folderPickInput, output: folderPick },
-  folder_add: { input: folderAddInput, output: authorizedFolder },
+  /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
+  folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },
   folder_update: { input: folderUpdate, output: authorizedFolder },
   folder_revoke: { input: folderRevoke, output: folderRevokeResult },
   folder_log: { input: folderLogQuery, output: z.object({ items: folderLogEntry.array() }) },

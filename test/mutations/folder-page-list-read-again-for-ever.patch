@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: the list is read again every 3 seconds only while a task has not stopped
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -78,7 +78,7 @@
+   const waiting = list.stopping.length > 0 || list.right.withdrawn !== undefined;
+   const withdrawn = withdrawnText(list.right, list.right.seenAt, list.readAt);
+   // A read that fails here keeps what is on the page: the tasks may still be using the folder.
+-  useEffect(() => waiting ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);
++  useEffect(() => waiting || list.readAt > 0 ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);
+ 
+   async function run(work: () => Promise<void>) {
+     setError('');

@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -338,7 +338,6 @@
-       const before = load().find(folder => folder.id === id);
+@@ -398,7 +398,6 @@
        const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
        const markServers = before && numbers ? await marksFor(before.path, numbers) : undefined;
--      if (!stillAsked()) throw new FolderFailure('refused');
-       const folders = load();
-       const index = folders.findIndex(folder => folder.id === id);
-       const current = folders[index];
+       const { current: narrowed, next, read_only: onlyRead } = await change(() => {
+-        if (!stillAsked()) throw new FolderFailure('refused');
+         const folders = load();
+         const current = folders.find(folder => folder.id === id);
+         if (!current) throw new FolderFailure('not_found');

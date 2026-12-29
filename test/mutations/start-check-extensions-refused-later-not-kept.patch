@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -344,7 +344,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
-       prepared.delete(id);
+@@ -404,7 +404,6 @@
        if (await notStarted(root, nameOf(entry), { address, keys: copy.keys })) {
          await turnOff(root, now.state, entry);
+         mustStillHave(right);
 -        refused.add(id);
          throw new Refused('refused');
        }

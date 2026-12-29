@@ -9,6 +9,18 @@ test('validates the tenant and work-item prefixes', () => {
   expect(WorkItemId.safeParse('wi_../escape').success).toBe(false);
 });
 
+test('the session answer refuses a malformed company id, and may have none', async () => {
+  const { sessionView } = await import('./auth.ts');
+  const session = (activeOrganizationId?: unknown) =>
+    sessionView.safeParse({ user: { id: 'usr_alice', name: 'Alice' }, session: { activeOrganizationId } }).success;
+  for (const id of ['', 'tnt_', 'belltech', 'usr_belltech', 'TNT_belltech', ' tnt_belltech', 'tnt_belltech ', 'tnt_bell tech', 'tnt_../belltech',
+    'tnt_' + 'a'.repeat(65), 7, {}]) {
+    expect(session(id), JSON.stringify(id)).toBe(false);
+  }
+  for (const id of ['tnt_belltech', null, undefined]) expect(session(id), String(id)).toBe(true);
+  expect(sessionView.parse(null)).toBeNull();
+});
+
 // an Agent's channel message as the Bridge sends it. The Bridge names only the asked Agents, the text and the
 // reply fields; who speaks (agent_id) and whose Agent it is (owner_id) come from the task on the server, never from
 // the Bridge, so a strict object refuses them.
@@ -255,6 +267,15 @@ test('a posted question says how many Agents it did not reach: a whole number fr
   for (const bad of [-1, 1.5, '1', null, true, ['agt_b'], { count: 1 }, { agt_b: 'not_accepting' }]) {
     expect(accepts(bad), JSON.stringify(bad)).toBe(false);
   }
+});
+
+test('a refused action says when a card could not show it; a Bridge reads past a word it does not know', async () => {
+  const { eventsResponse } = await import('./bridge.ts');
+  const denied = { index: 0, outcome: 'denied' };
+  expect(eventsResponse.parse({ results: [{ ...denied, too_long: true }] }).results).toEqual([{ ...denied, too_long: true }]);
+  expect(eventsResponse.safeParse({ results: [{ ...denied, too_long: false }] }).success).toBe(false);
+  // What an older Bridge does with too_long, and this one with whatever comes next.
+  expect(eventsResponse.parse({ results: [{ ...denied, told_later: true }] }).results).toEqual([denied]);
 });
 
 test('message mark and question card: optional for older servers, the release request takes no list', async () => {

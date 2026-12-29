@@ -1,0 +1,17 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: an Agent id that begins a line inside a value is found: hidden with its name, or left alone when visible
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -124,10 +124,7 @@
+ export function agentIdsIn(texts: Iterable<string>) {
+   const ids = new Set<string>();
+   for (const text of texts) {
+-    changeParts(text, (part) => {
+-      for (const [id] of part.matchAll(bareAgentId)) ids.add(id);
+-      return part;
+-    });
++    for (const [id] of text.matchAll(bareAgentId)) ids.add(id);
+   }
+   return ids;
+ }

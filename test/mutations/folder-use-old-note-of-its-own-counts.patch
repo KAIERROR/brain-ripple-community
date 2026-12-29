@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is free in time although the last note of its task hangs, and that note does not count any more
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..479591b05 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -187,7 +187,6 @@ export class FolderUse {
+     for (const { scope, id, kept } of read.running) {
+       there.add(id);
+       // This Bridge has written or deleted it: what is in memory is newer.
+-      if (files.touched.has(id)) continue;
+       const held = byId.get(id);
+       if (!held) byId.set(id, this.found(scope, id, kept));
+       else if (held.theirs && !late) Object.assign(held, this.said(kept));

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a folder that was revoked while another one was being changed stays revoked
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -309,7 +309,7 @@
+    *  it to give less: that is saved also when the right goes meanwhile. */
+   async function change<T extends Partial<FolderChange> & { saved: Stored[]; gives: boolean }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
+     const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
+-    if (hooks.check) await hooks.check(whole(look()));
++    if (hooks.check) await hooks.check(whole(now));
+     let now: T;
+     try {
+       if (hooks.saving) await hooks.saving();

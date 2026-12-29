@@ -1,0 +1,17 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: type_text sends 4,000 characters whole
+# expect-red: set_value sends 4,000 characters whole
+# expect-red: browser_type sends 4,000 characters whole
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index 1990f4529c..eda3fae667 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -412,7 +412,7 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
+   const request: ComputerUseRequest = {
+     app, act, target: cutForSending(target, 200),
+     // Longer text is cut here, and text_length tells the service: it makes no card of a part.
+-    text_preview: typed === undefined ? null : cutForSending(typed, approvalDetailMax),
++    text_preview: typed === undefined ? null : cutForSending(typed, 80),
+     ...(typed !== undefined && { text_length: typed.length }),
+   };
+   // The card's detail shows the tool and its fields, never the typed text (contract: only text_preview has it).

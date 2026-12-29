@@ -1,0 +1,17 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an address to type opens a card with its password hidden and its host shown
+# expect-red: an address to open opens a card with its password hidden and its host shown
+# expect-red: an address to open with a key in its query opens a card with the key hidden
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 84667bd7b1..3384e64fb1 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1555,7 +1555,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+               continue;
+             }
+             const detail = mcpDetail ?? maskDetail(raw.detail, show);
+-            const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
++            const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, (text) => show(text) === text) : detailFits(raw.detail, fits);
+             const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';
+             const match = matchOf(raw);
+             const checks = checked.actions.get(index);

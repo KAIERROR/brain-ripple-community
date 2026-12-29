@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is noted later when that did not work at first
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..e9c53ed67 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -460,7 +460,6 @@ export class FolderUse {
+         }
+         record.made = true;
+       }
+-      if (!record.written) this.write(record);
+       this.tidy(record);
+     }
+   }

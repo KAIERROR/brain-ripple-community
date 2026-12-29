@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: while the tasks are asked to stop, the change cannot be asked for a second time
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -138,7 +138,7 @@
+         <div className="notice" role="alertdialog" aria-label="撤銷確認">
+           <p>{askText('revoked', confirm.all ? undefined : confirm.name)}</p>
+           <div className="form-actions">
+-            <button type="button" className="danger" disabled={asking} onClick={() => { void run(() => revoke(confirm, true)); }}>{asking ? '正在要求工作停下來…' : '要求停下並撤銷'}</button>
++            <button type="button" className="danger" onClick={() => { void run(() => revoke(confirm, true)); }}>{asking ? '正在要求工作停下來…' : '要求停下並撤銷'}</button>
+             <button type="button" disabled={asking} onClick={() => { setConfirm(undefined); }}>先不要</button>
+           </div>
+         </div>

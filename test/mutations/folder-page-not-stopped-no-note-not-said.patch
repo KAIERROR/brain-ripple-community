@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a task has not stopped and there is no note of the folder: it says that too, whatever the list says next
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -103,7 +103,7 @@
+         if (!stopping) throw problem;
+         if (!stopping.some(item => target.all === true || item.id === target.id)) {
+           setNotice(revokedText({ revoked: 1, stopped_task_ids: [], ...notNoted }, near));
+-        } else if (notNoted) setNotice(notNotedText);
++        }
+       } else throw problem;
+     } finally {
+       setAsking(false);

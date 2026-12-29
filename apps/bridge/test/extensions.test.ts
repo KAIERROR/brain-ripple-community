@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mcpCodeText, mcpPrepared, type DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { mcpChangeFingerprint, mcpServerKey } from '@brain-ripple/contracts/mcp-identity';
@@ -11,7 +11,7 @@ import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
 import { notesFolder } from '../src/folder-notes.ts';
 import { pairingMark } from '../src/folders.ts';
-import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
+import { ForgetIncomplete, forgetScope, projectFolderName, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
 import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
 import { giveFolder, takeBack } from './start-checks.ts';
@@ -27,7 +27,7 @@ const first = pairingMark('fake_first_pairing_token_0123456789');
 const second = pairingMark('fake_second_pairing_token_012345678');
 
 let dir = '';
-let roots: { dataRoot: string; sessionRoot: string };
+let roots: { dataRoot: string; workRoot: string; projectsRoot: string };
 let extensions: UserExtensions;
 /** What is in the made-up keychain, by setting id. */
 const items = new Map<string, { serverKey: string; keys: UserMcpKeys }>();
@@ -107,7 +107,9 @@ const onlyTexts = { claude_md: 'b'.repeat(64), skills: [{ folder: 'weekly', name
 
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'extensions-')));
-  roots = { dataRoot: join(dir, 'data'), sessionRoot: join(dir, 'projects') };
+  // Not in `dir`: a run can write here, so no server may start from a folder that has this one in it.
+  const workRoot = await realpath(await mkdtemp(join(tmpdir(), 'extensions-work-')));
+  roots = { dataRoot: join(dir, 'data'), workRoot, projectsRoot: join(dir, 'projects') };
   extensions = start();
 });
 afterEach(async () => {
@@ -116,6 +118,7 @@ afterEach(async () => {
   delete on.remove;
   await extensions.stop();
   items.clear();
+  await rm(roots.workRoot, { recursive: true, force: true });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -1107,12 +1110,27 @@ describe('the file', () => {
 });
 
 describe('leaving', () => {
+  /** The working folder of `key` and its transcripts, both in folders of this test. Gives whether each is there. */
+  const workAndTranscripts = async () => {
+    const work = join(roots.workRoot, basename(scopePaths({ key }).work));
+    const folders = [work, join(roots.projectsRoot, projectFolderName(work))];
+    for (const folder of folders) {
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'a.jsonl'), '{}');
+    }
+    const there = () => folders.map(folder => existsSync(folder));
+    expect(there()).toEqual([true, true]);
+    return there;
+  };
+
   it('the keys go before the folder that names them', async () => {
     await stateWithKeys();
+    const there = await workAndTranscripts();
     const order: string[] = [];
     on.remove = () => { order.push('keys'); return Promise.resolve(); };
     await extensions.forget(key, async () => { order.push('folder'); await forgetScope(key, roots); });
     expect([order, items.size, existsSync(root())]).toEqual([['keys', 'folder'], 0, false]);
+    expect(there()).toEqual([false, false]);
   });
 
   it('a key the keychain kept is told, and only its id stays for the next start', async () => {
@@ -1151,9 +1169,11 @@ describe('leaving', () => {
 
   it('leaving with a damaged list tells the person where to look for keys', async () => {
     await damaged();
+    const there = await workAndTranscripts();
     const problem = await extensions.forget(key, () => forgetScope(key, roots)).catch((error: unknown) => error);
     expect((problem as ForgetIncomplete).kept).toEqual([keychainPlace]);
     expect(existsSync(root())).toBe(false);
+    expect(there()).toEqual([false, false]);
   });
 
   it('unpaired: every workspace\'s servers are off and their keys deleted, also one the person is no longer in', async () => {
@@ -1185,7 +1205,7 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toContain('const extensions = stdin?.desktop ? userExtensions(');
   expect(cli.match(/userMcp:|userTexts:/g)).toHaveLength(2);
   expect(cli).toContain('...(extensions && { userMcp: extensions.setup, userTexts: extensions.texts })');
-  expect(cli).toContain(': extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: \'unsupported\' })');
+  expect(cli).toContain(': extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: \'unsupported\' })');
   expect(cli).toContain('void extensions?.retryKeys()');
   // Its lists are of this pairing; unpairing knows no token, and closes the lists of all of them.
   expect(cli.match(/\bpairingMark\(stdin\.token\)/g)).toHaveLength(1);
@@ -1194,8 +1214,10 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toMatch(/\n {2}await marks\.settled\(\);\n(?: *\/\/.*\n)* {2}process\.exit\(gone\.keys/);
   expect(cli).toContain('pairing: startedWith, person: stdin.desktop, marks }) : undefined;');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
-  expect(cli).toMatch(/localKeyNow !== before\) void extensions\?\.tidy\(localKeyNow\)/);
-  expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetCompany\(key\)\)/);
+  expect(cli).toContain('new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } })');
+  expect(cli).toContain('await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetCompany });');
+  const leaving = await readFile(new URL('../src/leaving.ts', import.meta.url), 'utf8');
+  expect(leaving).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*await \(extensions \? extensions\.forget\(key, forgetFiles\) : forgetFiles\(\)\);/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
   expect(last).toContain('await marks?.settled();');

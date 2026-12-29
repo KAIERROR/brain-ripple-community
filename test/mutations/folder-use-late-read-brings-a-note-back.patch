@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: does not bring back a note that was deleted since
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..634ab6bfc 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -198,7 +198,7 @@ export class FolderUse {
+       else this.over(held);
+     }
+     for (const { scope, id, kept } of read.stopping) {
+-      if (files.touched.has(id) || [...this.records].some(record => record.file === id)) continue;
++      if ([...this.records].some(record => record.file === id)) continue;
+       this.records.add({ ...kept, scope, held: new Set(), missing: kept.held, file: id, written: true, made: false });
+     }
+     for (const record of this.records) {

@@ -41,7 +41,8 @@ export type EventsResponse = z.infer<typeof eventsResponse>;
 export type BridgeExecution = (task: BridgeTask, tools: {
   signal: AbortSignal;
   emit: (events: BridgeEvent[]) => Promise<EventsResponse>;
-  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void) => Promise<boolean>;
+  /** tooLong: no card was made, because one could not show all of it; nobody refused it. */
+  requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void, tooLong?: () => void) => Promise<boolean>;
   kb?: BridgeKbTools;
   repo?: BridgeRepoTools;
   drive?: BridgeDriveTools;
@@ -188,6 +189,10 @@ export interface BridgeOptions {
   desktop?: BridgeStdinIdentity;
   computerUse?: { enabled: () => boolean | Promise<boolean>; heard: (enabled: boolean, keyMatches: boolean) => void };
   onNotMember?: (localKey: string) => Promise<void>;
+  /** Nothing is asked of the service before this is over, whatever comes of it. */
+  before?: Promise<unknown>;
+  /** Runs while the Bridge stops, which waits for it. `rejected`: the service does not take this Bridge any more. */
+  beforeEnd?: (rejected: boolean, limitMs: number) => Promise<void>;
 }
 
 export class HttpError extends Error {
@@ -273,6 +278,8 @@ export interface RunningBridge {
   done: Promise<void>;
   /** Stops claiming, reports running tasks as stopped, then resolves `done`. */
   stop(): Promise<void>;
+  /** Ends these tasks the way the service does; an id that does not run is skipped. `why`: what their result says. */
+  stopTasks(ids: readonly string[], why?: string): void;
   runningTaskIds(): string[];
 }
 
@@ -301,6 +308,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     updated?: (update: DispatchUpdate) => void;
     decision?: (answer: DecisionDelivery) => void;
     kept?: boolean;
+    /** What its result says when it was stopped for a reason of this computer. */
+    why?: string;
   }
   const running = new Map<string, Running>();
   const pendingRaises = new Map<string, RaiseDecision>();
@@ -373,6 +382,15 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     return false;
   }
 
+  async function mayBegin(over: AbortSignal) {
+    if (!options.before || over.aborted) return;
+    let stopped = noop;
+    const ended = new Promise<void>(resolve => { stopped = resolve; });
+    over.addEventListener('abort', stopped, { once: true });
+    await Promise.race([options.before.catch(noop), ended]);
+    over.removeEventListener('abort', stopped);
+  }
+
   // ---- Heartbeat ------------------------------------------------------------
   let serverAcceptsCapabilities = false;
   let serverHasChangeDrafts = false;
@@ -394,7 +412,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     options.onHeartbeat?.(answer);
     if (options.desktop) desktopKeyMismatch = answer.desktop_public_key !== options.desktop.desktop_public_key;
     if (enabled !== undefined) options.computerUse?.heard(enabled, Boolean(options.desktop) && !desktopKeyMismatch);
-    for (const taskId of answer.cancel_task_ids) running.get(taskId)?.abort.abort();
+    stopTasks(answer.cancel_task_ids);
     if (answer.takeover_waiting !== true) for (const go of takeoverWaiters.splice(0)) go();
     for (const entry of answer.approvals) {
       const task = running.get(entry.task_id);
@@ -429,6 +447,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     }
   }
   const heartbeatLoop = (async () => {
+    await mayBegin(lifetime.signal);
     let failures = 0;
     while (!lifetime.signal.aborted) {
       let wait = heartbeatMs;
@@ -619,7 +638,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         const result = await options.execute(task, {
           signal,
           emit,
-          requestAction: async (event, takenOver) => {
+          requestAction: async (event, takenOver, tooLong) => {
             if (event.computer_use && (task.local !== true || !options.desktop)) return false;
             if (event.mcp && task.local !== true) return false;
             const response = await emit([event]);
@@ -635,6 +654,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
               takenOver?.();
               return false;
             }
+            if (result?.too_long) tooLong?.();
             return result?.outcome === 'allowed';
           },
           ...(kb && { kb }),
@@ -667,7 +687,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
         if (!signal.aborted) throw error;
         const base = { engine: 'mock' as const, account: task.allowed_accounts[0] ?? 'personal', model_used: '' };
         await complete(task.task_id, kept() ? onHold(base) : {
-          status: 'stopped', text: '工作已停止（取消或停止）。', summary: '', ...base,
+          status: 'stopped', text: running.get(task.task_id)?.why ?? '工作已停止（取消或停止）。', summary: '', ...base,
         });
       }
       return;
@@ -769,7 +789,8 @@ export function startBridge(options: BridgeOptions): RunningBridge {
       await finish('succeeded', text);
     } catch (error) {
       if (error instanceof Stopped || signal.aborted) {
-        const ended = kept() ? complete(task.task_id, onHold(base)) : finish('stopped', '工作已停止（取消或停止）。');
+        const ended = kept() ? complete(task.task_id, onHold(base))
+          : finish('stopped', running.get(task.task_id)?.why ?? '工作已停止（取消或停止）。');
         await ended.catch((cause: unknown) => {
           if (classifyFailure(cause) === 'task_final') return; // already stopped on the service: fine
           if (failFatal(cause)) return;
@@ -1052,6 +1073,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
   }
 
   const claimLoop = (async () => {
+    await mayBegin(claiming.signal);
     let failures = 0;
     while (!claiming.signal.aborted) {
       if (running.size >= maxTasks) {
@@ -1075,12 +1097,27 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     state.claims = false;
   })();
 
+  function stopTasks(ids: readonly string[], why?: string) {
+    for (const id of ids) {
+      const task = running.get(id);
+      if (!task) continue;
+      // One that was already told to stop keeps its first reason.
+      if (why !== undefined && !task.abort.signal.aborted) task.why = why;
+      task.abort.abort();
+    }
+  }
+
   function stop() {
     state.stopping ??= (async () => {
       claiming.abort();
       for (const { abort } of running.values()) abort.abort();
       const deadline = Date.now() + 5000;
+      const knew = state.fatal !== null;
+      const ended = Promise.resolve(options.beforeEnd?.(knew, 5000)).catch(noop);
       while ((state.claims || running.size) && Date.now() < deadline) await sleep(50);
+      await ended;
+      // An answer that came during the stop may have been the first to say that this Bridge is not taken any more.
+      if (!knew && state.fatal !== null) await Promise.resolve(options.beforeEnd?.(true, 5000)).catch(noop);
       lifetime.abort();
       await Promise.allSettled([heartbeatLoop, claimLoop]);
     })();
@@ -1100,7 +1137,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
     if (state.fatal) throw state.fatal;
   })();
 
-  return { done, stop, runningTaskIds: () => [...running.keys()] };
+  return { done, stop, stopTasks, runningTaskIds: () => [...running.keys()] };
 }
 
 function noop() {
