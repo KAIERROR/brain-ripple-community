@@ -410,7 +410,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     stop: () => {
       if (options.role === 'member') return Promise.reject(new ApiFailure(403));
       const stopped = tasks.filter(task => !finalTaskStatuses.includes(task.status)).map(task => task.id);
-      for (const taskId of stopped) update(taskId, { status: 'stopped' });
+      for (const taskId of stopped) update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
       for (const [index, approval] of approvals.entries()) {
         if (approval.status !== 'pending') continue;
         approvals[index] = { ...approval, status: 'stopped' };

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: deletes every folder list, also a damaged one, and nothing else
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..2ac1d6432 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -345,7 +345,7 @@ function mayGo(file: string, notes: Pick<FolderNotes, 'old'>) {
+   return noteOldList(saved, notes);
+ }
+ 
+-const listFile = /^folders\.json(?:\.[0-9a-f]{12}\.tmp)?$/;
++const listFile = /^folders\.json$/;
+ /**
+  * Deletes every key's folder list on this Mac, also one that cannot be read, and nothing else in the keys' folders.
+  * What a list let the agent write is written down first, and the list stays when that fails: it is tried again at the

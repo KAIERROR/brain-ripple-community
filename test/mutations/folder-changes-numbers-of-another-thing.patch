@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is written down in the own folder of the Bridge, with its numbers
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..0492c0018 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -204,7 +204,7 @@ async function numbersOf(path: string) {
+   const until = AbortSignal.timeout(lookMs);
+   try {
+     const walked = await walk(path, () => false, diskInTime(() => until));
+-    if (walked.end === 'found' && walked.path === path && walked.stats.isDirectory()) return { dev: walked.stats.dev, ino: walked.stats.ino };
++    if (walked.end === 'found' && walked.path === path && walked.stats.isDirectory()) return { dev: walked.stats.dev, ino: walked.stats.dev };
+   } catch (problem) {
+     if (!(problem instanceof CannotWalk)) throw problem;
+   }

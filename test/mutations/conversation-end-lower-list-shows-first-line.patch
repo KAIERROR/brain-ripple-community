@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: when the list gets lower or higher, the last line in view stays in view
+diff --git a/apps/web/src/follow-end.ts b/apps/web/src/follow-end.ts
+index 8d1524d73..7a50b358f 100644
+--- a/apps/web/src/follow-end.ts
++++ b/apps/web/src/follow-end.ts
+@@ -25,7 +25,6 @@ export function followEnd(list: HTMLElement) {
+     height = list.clientHeight;
+     look();
+     if (following) goToEnd();
+-    else list.scrollTop += lost;
+   };
+   list.addEventListener('scroll', look);
+   const sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onResize);

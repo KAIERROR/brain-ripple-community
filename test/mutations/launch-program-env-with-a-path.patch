@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are not guessed when env gets anything else
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..289577e5b 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -53,7 +53,7 @@ async function interpreterLine(file: string, disk: Disk) {
+  *  change which program it is. */
+ function programOfEnv(rest: string) {
+   for (const word of rest.replace(/^-S[ \t]*/, '').split(/[ \t]+/)) {
+-    if (/^-|^PATH=|['"\\]/.test(word)) break;
++    if (/^-|['"\\]/.test(word)) break;
+     if (word !== '' && !word.includes('=')) return word;
+   }
+   throw new CannotWalk('the first line of a script cannot be read');

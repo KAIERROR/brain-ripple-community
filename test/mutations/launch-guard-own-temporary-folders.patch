@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: is stopped by the folders that every command can write
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..58fdab36c 100644
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -45,7 +45,7 @@ async function alwaysWritable(user: User, workRoot: string): Promise<WritableFol
+   const own = (await readdir(user.tmp)).filter(name => name.startsWith('brain-ripple-')).map(name => join(user.tmp, name));
+   const shared = ['/tmp/claude', '/private/tmp/claude', '/tmp/claude-' + String(process.getuid?.() ?? '')];
+   const inHome = ['.npm/_logs', '.claude/debug'].map(name => join(user.dir, name));
+-  const places = [...new Set([workRoot, ...own, ...shared, ...inHome])];
++  const places = [...new Set([workRoot, ...shared, ...inHome])];
+   const real = await Promise.all(places.map(place => realpath(place).catch(() => place)));
+   return [...new Set(real)].map(path => ({ path }));
+ }

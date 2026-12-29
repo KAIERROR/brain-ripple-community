@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a damaged list is refused and never replaced, also one of another pairing
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -152,7 +152,7 @@
+ /** Version 1 did not say which pairing a list belongs to. */
+ const fileSchema = z.discriminatedUnion('version', [
+   z.object({ version: z.literal(1), folders: stored.array() }),
+-  z.object({ version: z.literal(2), pairing: z.string().regex(/^[0-9a-f]{64}$/), folders: stored.array() }),
++  z.object({ version: z.literal(2), pairing: z.string(), folders: stored.array() }),
+ ]);
+ export type AuthorizedFolder = z.infer<typeof authorizedFolder>;
+ 

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: takes no other name for the home folder
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..8a70a2eed 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -17,7 +17,7 @@ function homeEnd(text: string, at: number, user: string) {
+   if (text.startsWith('$HOME', at)) return /^\w/.test(text.slice(at + 5, at + 6)) ? -1 : at + 5;
+   for (const name of ['~' + user, '~']) {
+     const end = at + name.length;
+-    if (text.startsWith(name, at) && (end === text.length || text[end] === '/')) return end;
++    if (text.startsWith(name, at)) return end;
+   }
+   return -1;
+ }

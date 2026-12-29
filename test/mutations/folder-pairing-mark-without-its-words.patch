@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: is fixed for one token, another for another, and not the token
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..ab22bc658 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -168,7 +168,7 @@ const noteOldList = ({ version, folders }: z.infer<typeof fileSchema>, notes: Pi
+   notes.old(writableRows(folders), version === 1).length === 0;
+ 
+ /** Names one pairing of this Mac in its folder lists. The pairing token itself is in no list. */
+-export const pairingMark = (token: string) => createHash('sha256').update('brain-ripple folders pairing v1\n' + token).digest('hex');
++export const pairingMark = (token: string) => createHash('sha256').update(token).digest('hex');
+ 
+ const newId = () => 'fld_' + randomBytes(12).toString('base64url');
+ 

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: is not waited for, by those in the line and those that come later
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..451285a4d 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -55,7 +55,6 @@ export function diskSlots(): InTurn {
+     };
+     const one = { disk, start, giveUp };
+     function timeIsUp() {
+-      if (reading.get(disk) === state) state.stuck = true;
+       waiting = waiting.filter(other => other !== one);
+       giveUp();
+       goOn();

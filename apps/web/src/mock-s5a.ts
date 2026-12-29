@@ -151,6 +151,12 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (body.includes('[別人停止]')) {
       // An emergency stop pressed by someone else (假資料): the asker's screen must not say 「你停止」.
       await sleep();
+      update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
+      return;
+    }
+    if (body.includes('[電腦停止]')) {
+      // The person's own computer ended the work (假資料), as when the app is closed: no reason comes with it.
+      await sleep();
       update(taskId, { status: 'stopped' });
       return;
     }
@@ -311,6 +317,16 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         await sleep();
       }
       if (isOpen(taskId)) finish(agent.id, taskId, '慢工作完成（假資料）。');
+      return;
+    }
+    if (body.includes('[閱讀位置]')) {
+      for (let step = 1; step <= 20 && isOpen(taskId); step += 1) {
+        const text = `核對第 ${String(step)} 項（假資料）。`;
+        stream(taskId, { type: 'step', label: text });
+        stream(taskId, { type: 'text_delta', text });
+        await sleep();
+      }
+      if (isOpen(taskId)) finish(agent.id, taskId, '核對完畢（假資料）。');
       return;
     }
     if (body.includes('[很長]')) {

@@ -143,7 +143,7 @@ const turn = (work: AgentTask, files: Attachment[] = [], shown: StaffMessage[] =
     agents={{ ...viewer('core'), tasks: new Map([[work.id, work]]), approvals: [{ id: 'apr_1', task_id: work.id, action: '寄出 ' + secret,
       detail: secret, status: 'pending', origin_user_id: 'usr_alice', expires_at: '2099-01-01T00:00:00.000Z' }] } as unknown as AgentsState}
     live={new Map([[work.id, { steps: [{ seq: 1, label: '讀取 ' + secret }], text: secret, seen: [1, 2], raises: [] }]])}
-    extra={{ attachments: files }} decided={new Map()} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} />);
+    extra={{ attachments: files }} decided={new Map()} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} onGrow={vi.fn()} />);
 
 test('after the removal the original text is on no screen: work card, streamed text, steps, approval cards', () => {
   const before = turn(task({ status: 'running' }));

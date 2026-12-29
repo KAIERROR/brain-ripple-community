@@ -1,0 +1,15 @@
+# test: apps/web/e2e/pairing-repair.spec.ts
+# expect-red: the expanded notch asks for more height when the pairing line appears and for less when it goes
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 4c835751d9..b190b9c059 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -91,7 +91,7 @@ function askForHeight(content: HTMLDivElement | null) {
+   const card = content?.parentElement;
+   if (!content || !card) return undefined;
+   const observer = new ResizeObserver(() => {
+-    const end = content.getBoundingClientRect().bottom + parseFloat(getComputedStyle(card).paddingBottom);
++    const end = card.getBoundingClientRect().bottom;
+     void notchResize(Math.ceil(end - card.getBoundingClientRect().top)).catch(() => undefined);
+   });
+   observer.observe(content);
