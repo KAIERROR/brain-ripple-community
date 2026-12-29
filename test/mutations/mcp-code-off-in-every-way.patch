@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -314,7 +314,8 @@
+@@ -347,7 +347,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      return change;
    }
  
@@ -12,4 +12,4 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 +    const state = withBlockedOff(before, [entry], (await sourcesNow()).blocked);
      seen.delete(entry.id);
      prepared.delete(entry.id);
-     return write(root, toTell({ ...state, keys_left: [...state.keys_left, ...keysOf(entry)],
+     refused.delete(entry.id);

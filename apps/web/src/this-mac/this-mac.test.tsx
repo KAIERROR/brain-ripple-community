@@ -1,13 +1,14 @@
 // 設定 ›「這台 Mac」: the FAKE desktop answers every command in the contract's shapes and reaches the refusals the
 // screens show; an ordinary browser gets only 「請在桌面 App 設定」.
 import { computerUseUnsupportedText, desktopCommands, desktopOnlyText, folderRefusalText, folderTrashReason, localExtensions, mcpCodeText } from '@brain-ripple/contracts/desktop';
+import type { McpNotStarted } from '@brain-ripple/contracts/desktop';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
 import { DesktopFailure } from './desktop-api.ts';
 import { ExtensionLists, extensionProblem } from './extensions.tsx';
 import type { McpActions } from './extensions.tsx';
-import { AddFolder, FolderLog } from './folders.tsx';
+import { AddFolder, FolderLog, revokedText } from './folders.tsx';
 import { createMockGrants } from './grants-api.ts';
 import { mockMe } from './mcp-switch.ts';
 import { createMockDesktop } from './mock-desktop.ts';
@@ -23,6 +24,17 @@ const failure = async (work: Promise<unknown>) => {
 
 const idle: McpActions = { busy: false, turnOn: () => undefined, turnOff: () => undefined, sendAgain: () => undefined };
 const click = { detail: 1, x: 20, y: 10, rect: { left: 0, top: 0, width: 80, height: 24 } };
+
+test('a folder the Mac could not write down: nothing is changed when giving it, and taking it back says what may happen', () => {
+  expect(new DesktopFailure('not_noted').message)
+    .toBe('沒有更改：這台 Mac 沒辦法留下紀錄。請確認磁碟還有空間再試；還是不行，請找公司的技術人員。');
+  const later = '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。';
+  expect(revokedText({ revoked: 1, stopped_task_ids: [], not_noted: true })).toBe('已撤銷。' + later);
+  expect(revokedText({ revoked: 1, stopped_task_ids: ['tsk_a', 'tsk_b'], not_noted: true }))
+    .toBe('已撤銷，並停止了 2 件正在使用的工作。已寫出的檔案不會收回。' + later);
+  expect(revokedText({ revoked: 1, stopped_task_ids: [] })).toBe('已撤銷，立即生效。');
+  expect(revokedText({ revoked: 1, stopped_task_ids: ['tsk_a'] })).toBe('已撤銷，並停止了 1 件正在使用的工作。已寫出的檔案不會收回。');
+});
 
 describe('FAKE desktop (mock-desktop.ts)', () => {
   test('folder picks cycle through ordinary, synced, home and credentials; refused ones cannot be added', async () => {
@@ -209,6 +221,40 @@ describe('screens', () => {
       for (const name of ['crm-fake', 'notes']) for (const line of mcpCodeText.settings(name)) expect(page).toContain(line);
       expect(page).not.toContain(none);
     }
+  });
+
+  test('an MCP server that this Mac does not start says which part is in which folder, and what to do', async () => {
+    const desktop = createMockDesktop();
+    const listed = await desktop.call('extensions_list', {});
+    const [first] = listed.mcp_servers;
+    if (!first) throw new Error('no server');
+    /** The lines between its command and its tools. */
+    const lines = (not_started: McpNotStarted) => {
+      const html = renderToStaticMarkup(<ExtensionLists mcp={idle} desktop={desktop} apply={() => Promise.resolve()}
+        found={{ ...listed, mcp_servers: [{ ...first, has_headers: false, enabled: true, status: 'error', not_started }] }} />);
+      return [...(html.split('aria-label="MCP"')[1] ?? '').matchAll(/<small[^>]*>([^<]*)<\/small>/g)].map(([, text]) => text).slice(1, -1);
+    };
+    const folder = '/Users/me/work';
+    const where = (part: 'program' | 'interpreter' | 'argument' | 'variable' | 'working_folder' | 'package_cache' | 'package_settings', name = '', earlier = false) =>
+      lines({ reason: 'agent_can_change', part, name, folder, earlier });
+    const general = '如果是別人做的程式，請照它官方網站的說明，重新安裝到 Agent 改不到的位置，再把這台 MCP 的設定改指過去。不要把這份搬過去。如果是你自己寫的，請先確認內容沒有被改過，再放到 Agent 改不到的位置。如果只是資料，這個版本還不能用。';
+    const inFolder = '在 Agent 可以改的資料夾：/Users/me/work';
+    expect(where('program')).toEqual(['沒有啟動', '它的程式' + inFolder, general]);
+    expect(where('interpreter')).toEqual(['沒有啟動', '執行它的程式' + inFolder, general]);
+    expect(where('argument', '2')).toEqual(['沒有啟動', '設定裡第 2 個參數指到的位置' + inFolder, general]);
+    expect(where('variable', 'NOTES_DIR')).toEqual(['沒有啟動', '環境變數 NOTES_DIR 指到的位置' + inFolder, general]);
+    expect(where('working_folder')).toEqual(['沒有啟動', '啟動時的工作資料夾' + inFolder, general]);
+    expect(where('package_cache', '~/.npm')).toEqual(['沒有啟動', '下載程式的暫存（~/.npm）' + inFolder, general]);
+    expect(where('package_settings', '~/.npmrc')).toEqual(['沒有啟動', 'Agent 可以改的資料夾：/Users/me/work',
+      '這台 Mac 的下載設定（~/.npmrc）放在 Agent 改得到的資料夾，可能已經被改成從別的地方下載程式。請先把它移到 Agent 改不到的位置，打開來刪掉你不認得的網址，再重新安裝。']);
+    // No list has this folder, so moving the program is not the first thing to try.
+    for (const part of ['program', 'package_settings'] as const) {
+      expect(where(part, '', true).at(-1)).toBe('這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。請先重開 App 再試。還是被擋，就按「中斷配對」再重新配對。這樣 MCP、CLAUDE.md 和 Skills 都會關掉，要自己再打開（MCP 金鑰會從原本的設定再讀一次），資料夾也要重新選。重新配對後還是被擋，請找公司的技術人員。');
+    }
+    expect(lines({ reason: 'lists_unreadable' })).toEqual(['沒有啟動',
+      '這台 Mac 的授權資料夾清單讀不到，所以在這台 Mac 上跑的 MCP 先不啟動。請重開 App；還是不行，請找公司的技術人員。']);
+    expect(lines({ reason: 'cannot_check' })).toEqual(['沒有啟動',
+      '這台 Mac 現在檢查不了它的程式和檔案，所以先不啟動。請重開 App 再試；還是不行，請找公司的技術人員。']);
   });
 
   test('MCP: turning on and off says what it does, an off the server has not got is named, one question at a time', async () => {

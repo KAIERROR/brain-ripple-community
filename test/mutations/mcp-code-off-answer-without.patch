@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -422,7 +422,7 @@
+@@ -461,7 +461,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      if (!entry) throw new Refused('not_found');
      if (!asked.enabled) {
        const together = unsee(state, withBlockedOff(state, [entry], blocked));
--      return view({ state: await turnOff(root, together, entry), sources, blocked, texts });
-+      return view({ state: await turnOff(root, together, entry), sources, blocked: [], texts });
+-      return view(root, { state: await turnOff(root, together, entry), sources, blocked, texts });
++      return view(root, { state: await turnOff(root, together, entry), sources, blocked: [], texts });
      }
      if (!sources) throw new Refused('no_permission');
      return prepare(root, { state, sources }, entry);

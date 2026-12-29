@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: is not known by half of its number
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..e7878163d 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -128,7 +128,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+ export interface WritableFolder { path: string; dev?: bigint | undefined; ino?: bigint | undefined }
+ 
+ const isAt = (place: Place) => (folder: WritableFolder) =>
+-  folder.dev === place.dev && folder.ino === place.ino || sameName(folder.path) === sameName(place.path);
++  folder.dev === place.dev || sameName(folder.path) === sameName(place.path);
+ /** For walk(): stops in the first of these folders. By number, for a folder with more than one name, and by name, for one
+  *  that was made anew. A walk goes through every folder above a place, so the folder itself is enough. */
+ export const inAny = (folders: readonly WritableFolder[]) => (place: Place) => folders.some(isAt(place));

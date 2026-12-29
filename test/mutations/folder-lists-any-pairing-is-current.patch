@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: tell a list of an earlier pairing from one of an earlier version
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..48baaaf88 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -33,7 +33,7 @@ export function readFolderLists(scopes: string, pairing: string): FolderLists {
+       if (text === null) continue;
+       const saved = anyFolderList.parse(JSON.parse(text));
+       const rows = writableRows(saved.folders);
+-      if (saved.version === 2 && saved.pairing === pairing) lists.current.push(...rows);
++      if (saved.version === 2 && saved.pairing !== '') lists.current.push(...rows);
+       else lists.old.push(...rows.map(row => ({ ...row, eachRun: saved.version === 1 })));
+     } catch {
+       lists.unreadable = true;

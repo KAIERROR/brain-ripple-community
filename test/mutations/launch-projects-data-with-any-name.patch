@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts for a program
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..d8837961a 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -89,7 +89,6 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+ 
+   /** A document or a database, and not a program with such a name. */
+   const isData = async ({ path, real }: Used) => {
+-    if (!dataName.test(path) || !dataName.test(real)) return false;
+     const file = await walk(real, nowhere, disk);
+     if (file.end !== 'found' || !file.stats.isFile() || (file.stats.mode & 0o111n) !== 0n) return false;
+     try {

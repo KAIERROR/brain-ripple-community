@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,10 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadExtensions, nothing, saveExtensions } from '../src/extensions-file.ts';
 import { keychainPlace, userExtensions, type UserExtensions } from '../src/extensions.ts';
+import { notesFolder } from '../src/folder-notes.ts';
 import { pairingMark } from '../src/folders.ts';
 import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
 import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
+import { giveFolder } from './start-checks.ts';
 
 type List = DesktopOutput<'extensions_list'>;
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
@@ -572,6 +574,99 @@ describe('what the person reads is what is turned on', () => {
   });
 });
 
+describe('a server that the agent could change', () => {
+  /** A copy of the fake server in a folder that a person can give to the agent. */
+  const inWork = async () => {
+    await mkdir(join(dir, 'work'));
+    await copyFile(fake, join(dir, 'work', 'server.ts'));
+    await write({ notes: { command: process.execPath, args: [join(dir, 'work', 'server.ts'), join(dir, 'a'), 'alone'], env: { FAKE_KEY: secret } } });
+  };
+  const give = (company = key) => giveFolder(root(company), join(dir, 'work'), first);
+  /** What the settings page is told: the first argument is the program file. */
+  const why = { reason: 'agent_can_change', part: 'argument', name: '1', earlier: false };
+  const saves = () => {
+    const saved = { times: 0 };
+    on.save = () => { saved.times += 1; return Promise.resolve(); };
+    return saved;
+  };
+
+  it('is not opened, its keys do not go into the keychain, and it can be turned on when the folder is taken back', async () => {
+    await inWork();
+    const saved = saves();
+    // Of another workspace: this Mac starts the servers of all of them as the same user.
+    const given = await give('tnt_b:usr_me');
+    expect(one(await fails('notes'))).toMatchObject({ enabled: false, status: 'error', tools: [], not_started: why });
+    expect([saved.times, items.size, started('a'), await ons()]).toEqual([0, 0, false, []]);
+    await rm(given);
+    const free = one(await list());
+    expect([free?.status, free?.not_started]).toEqual(['off', undefined]);
+    expect(one(await turnOn('notes'))).toMatchObject({ enabled: true, status: 'ok' });
+  });
+
+  it('stays off when the folder was given while the person was reading, and the server is told', async () => {
+    await inWork();
+    const id = await idOf('notes');
+    const change = await prepare(id);
+    const saved = saves();
+    await give();
+    await expect(agreed(id, change)).rejects.toThrow('refused');
+    expect(one(await list())).toMatchObject({ enabled: false, status: 'error', not_started: why });
+    expect([saved.times, items.size, await ons(), await offs()]).toEqual([0, 0, [], ['notes']]);
+    // Off is what the person said last. It is not a server that they tried to turn on any more.
+    expect(one(await turnOff('notes'))?.status).toBe('off');
+  });
+
+  it('that is on is left out of a run for as long as the folder is given', async () => {
+    await inWork();
+    await turnOn('notes');
+    await rm(join(dir, 'a'));
+    const given = await give();
+    const without = await openRunMcps(extensions.setup(key), signal);
+    expect([without.servers, without.notices, started('a')])
+      .toEqual([[], ['MCP「notes」這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。'], false]);
+    await rm(given);
+    const run = await openRunMcps(extensions.setup(key), signal);
+    await run.close();
+    expect([run.servers.length, started('a')]).toEqual([1, true]);
+  });
+
+  it('that is on says so in every list for as long as the folder is given, and stays on', async () => {
+    await inWork();
+    await turnOn('notes');
+    const given = await give();
+    expect(one(await list())).toMatchObject({ enabled: true, status: 'error', tools: ['look'], not_started: { ...why, folder: join(dir, 'work') } });
+    // Used in between: it was only not started, so the page must not call it lost once the folder is taken back.
+    await (await openRunMcps(extensions.setup(key), signal)).close();
+    await rm(given);
+    const free = one(await list());
+    expect([free?.enabled, free?.status, free?.not_started]).toEqual([true, 'ok', undefined]);
+  });
+
+  it('or none at all: a command about the servers has the given folders written down', async () => {
+    await inWork();
+    await write({});
+    await give();
+    expect((await list()).mcp_servers).toEqual([]);
+    await vi.waitFor(async () => { expect(await readdir(notesFolder(roots.dataRoot))).toHaveLength(1); }, { timeout: 5000 });
+  });
+
+  it('is not looked at while it is off and nobody tried to turn it on', async () => {
+    await inWork();
+    await give();
+    const off = one(await list());
+    expect([off?.status, off?.not_started]).toEqual(['off', undefined]);
+  });
+
+  it('that cannot be checked says that the lists cannot be read, and nothing of its settings goes along', async () => {
+    await inWork();
+    await turnOn('notes');
+    await writeFile(await give(), '{ damaged');
+    const answer = await list();
+    expect(one(answer)).toMatchObject({ enabled: true, status: 'error', not_started: { reason: 'lists_unreadable' } });
+    expect(JSON.stringify(answer)).not.toContain(secret);
+  });
+});
+
 describe('accepting a new tool list', () => {
   it('a run keeps the old list until the server agreed to the one the person read, which is a new decision', async () => {
     await write({ notes: server('a') });
@@ -1089,7 +1184,7 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toContain("await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null }))");
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
   expect(cli).toMatch(/localKeyNow !== before\) void extensions\?\.tidy\(localKeyNow\)/);
-  expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetScope\(key\)\)/);
+  expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetCompany\(key\)\)/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
 });

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: has nothing for a text that cannot be a path
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..e3c44b538 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -86,7 +86,7 @@ export function pathPieces(text: string, home: Home): Set<string> {
+   const add = (piece: string) => {
+     // `hook.js?v=1` in an address opens hook.js. The name with the question mark can be a file too.
+     for (const path of [piece, piece.replace(/[?#].*$/s, '')]) {
+-      if (path !== '' && !path.includes('\0')) pieces.add(path);
++      if (path !== '') pieces.add(path);
+     }
+   };
+   for (const word of wordsOf(text)) {

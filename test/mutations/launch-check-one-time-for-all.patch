@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: does not stop a server elsewhere when a folder of the agent is on it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..71466114a 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -117,7 +117,6 @@ export async function checkLaunch(launch: Launch, reach: Reach, user: User, disk
+   const inTime = readOnce(diskInTime(() => until, disk));
+   try {
+     const [given, always] = await Promise.all([locate(reach.given, inTime), locate(reach.always, inTime)]);
+-    until = AbortSignal.timeout(serverMs);
+     return await check(launch, given, always, user, inTime);
+   } catch (problem) {
+     if (problem instanceof CannotWalk) return { ok: false, reason: 'unreadable' };

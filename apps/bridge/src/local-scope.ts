@@ -29,7 +29,8 @@ export interface ScopeRoots {
   projectsRoot?: string | undefined;
 }
 
-const workBase = (roots: ScopeRoots) => roots.workRoot ?? join(tmpdir(), 'brain-ripple-conversations');
+/** The folder with every working folder in it. */
+export const workBase = (roots: ScopeRoots) => roots.workRoot ?? join(tmpdir(), 'brain-ripple-conversations');
 
 export function scopePaths(scope: Pick<LocalScope, 'key'>, roots: ScopeRoots = {}) {
   const id = digest(scope.key);

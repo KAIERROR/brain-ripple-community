@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by its working folder
+# expect-red: by the node_modules above its working folder
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..e9d0ad6f7 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -72,7 +72,6 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+     return loadsAmong({ path: at, real: walked.end === 'found' ? walked.path : at, folder: true });
+   };
+   const aroundCwd = await usedFolder(launch.cwd, folders, loads);
+-  if (aroundCwd) return writable({ kind: 'working_folder', name: '' }, aroundCwd);
+ 
+   const settings: Setting[] = [
+     ...args.map((text, index) => ({ kind: 'argument' as const, name: String(index + 1), text })),

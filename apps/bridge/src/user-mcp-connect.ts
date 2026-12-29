@@ -8,7 +8,8 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { JsonSchemaValidator, jsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/types.js';
 import { maskArgv } from '@brain-ripple/contracts/mcp-identity';
 import { engineEnv } from './engine.ts';
-import { locateExecutable, spawnPiped, type PipedChild } from './exec.ts';
+import { spawnPiped, type PipedChild } from './exec.ts';
+import { whyNotStarted, type LaunchGuard } from './launch-guard.ts';
 import { UserMcpFailure, UserMcpSession, userMcpServerName, type AcceptedMcpServer, type UserMcpReason } from './user-mcp.ts';
 
 /** How to reach a server, keys included. Only the Bridge has this. */
@@ -183,16 +184,17 @@ const streamFetch: typeof fetch = async (input, init) => {
   return response;
 };
 
-async function transportFor(launch: UserMcpLaunch, needsStream: () => boolean, limit: AbortSignal): Promise<HttpTransport | ChildTransport> {
+async function transportFor(launch: UserMcpLaunch, guard: LaunchGuard, needsStream: () => boolean, limit: AbortSignal): Promise<HttpTransport | ChildTransport> {
   if (launch.transport === 'http') {
     return new HttpTransport(launch.url, launch.headers, needsStream);
   }
   const env = { ...engineEnv(), ...launch.env } as Record<string, string>;
-  const program = await locateExecutable(launch.argv[0] ?? '', env['PATH']);
-  if (program === null) throw new UserMcpFailure('not_found');
+  const checked = await guard(launch);
+  // From here to the start nothing waits: the agent must not get the time to change what was just checked.
+  if (!checked.ok) throw new UserMcpFailure(whyNotStarted(checked) ?? 'not_found');
   limit.throwIfAborted(); // closeUserMcps() waits only for what has started
   try {
-    return new ChildTransport(program, launch.argv, env, launch.cwd);
+    return new ChildTransport(checked.program.real, launch.argv, { ...env, PATH: checked.path }, launch.cwd);
   } catch {
     throw new UserMcpFailure('not_allowed'); // exec.ts: a shell or env as the program
   }
@@ -348,7 +350,7 @@ export async function closeUserMcps() {
   await Promise.all([...live].map(close => close()));
 }
 
-async function openOne(name: string, { accepted, launch }: UserMcpEntry, signal: AbortSignal, timeoutMs: number): Promise<Open> {
+async function openOne(name: string, { accepted, launch }: UserMcpEntry, guard: LaunchGuard, signal: AbortSignal, timeoutMs: number): Promise<Open> {
   const closed = new AbortController();
   let inner: HttpTransport | ChildTransport | undefined;
   let transport: Transport | undefined;
@@ -371,7 +373,7 @@ async function openOne(name: string, { accepted, launch }: UserMcpEntry, signal:
       const keys = await keysOf(launch); // first: nothing may fail between the child's start and `transport`
       const client = new Client({ name: 'brain-ripple-bridge', version: '1' }, { jsonSchemaValidator: noOutputCheck });
       const tellsChanges = () => client.getServerCapabilities()?.tools?.listChanged === true;
-      inner = await transportFor(launch, tellsChanges, limit);
+      inner = await transportFor(launch, guard, tellsChanges, limit);
       transport = new KeylessTransport(inner, keys);
       limit.throwIfAborted();
       await client.connect(transport, { signal: limit });
@@ -396,8 +398,9 @@ export interface UserMcpRun {
 }
 
 /** Opens the servers the user turned on, for one run. One that cannot be reached does not stop the others. */
-export async function openUserMcps(entries: readonly UserMcpEntry[], signal: AbortSignal, timeoutMs = userMcpOpenTimeoutMs): Promise<UserMcpRun> {
-  const opened = await Promise.allSettled(entries.map((entry, index) => openOne(userMcpServerName(index), entry, signal, timeoutMs)));
+export async function openUserMcps(entries: readonly UserMcpEntry[], guard: LaunchGuard, signal: AbortSignal,
+  timeoutMs = userMcpOpenTimeoutMs): Promise<UserMcpRun> {
+  const opened = await Promise.allSettled(entries.map((entry, index) => openOne(userMcpServerName(index), entry, guard, signal, timeoutMs)));
   const closes: Open['close'][] = [];
   const run: UserMcpRun = { servers: [], failed: [], close: async () => { await Promise.all(closes.map(close => close())); } };
   for (const [index, result] of opened.entries()) {
