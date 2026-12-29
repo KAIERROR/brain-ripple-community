@@ -225,12 +225,12 @@ async function refusedOnCard(t: TestContext, who: Who, id: string, attempt: Send
 }
 const transferTo = (reason: string) => ({ to: { kind: 'user', id: people.alice.id }, reason });
 
-/** A parent work item, Carol's unless given, with its rollup; `note`: what she wrote in it. */
+/** A parent work item, Bob's unless given, with its rollup; `note`: what he wrote in it. Inner and core members write it. */
 async function rollup(note: string | null = null, item?: string) {
-  const parent = item ?? await workItem('carol');
+  const parent = item ?? await workItem('bob');
   await sql`insert into dispatch_rollups (id, tenant_id, parent_work_item_id, note, note_by_kind, note_by_id)
     values (${'drl_' + randomUUID()}, ${tenantId}, ${parent}, ${note}, ${note === null ? null : 'user'},
-      ${note === null ? null : people.carol.id})`.execute(admin);
+      ${note === null ? null : people.bob.id})`.execute(admin);
   return parent;
 }
 const writeNote = (who: Who, parent: string, note: string | null) =>
@@ -315,16 +315,16 @@ void test('stopping a card with a key in the reason is refused and says the card
 
 void test('a note on a parent work item with a key in it is refused and changes nothing; an ordinary one is saved', async (t) => {
   const parent = await rollup();
-  await refused(t, 'carol', (note) => writeNote('carol', parent, note), keyRefusalMessages.edited);
+  await refused(t, 'bob', (note) => writeNote('bob', parent, note), keyRefusalMessages.edited);
   assert.deepEqual(await noteNow(parent), { note: null, version: 1 });
-  const saved = await writeNote('carol', parent, ordinary);
+  const saved = await writeNote('bob', parent, ordinary);
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.equal(dispatchRollup.parse(saved.json).note, ordinary);
 });
 
 void test('a stored note with a key in it can be cleared', async () => {
   const parent = await rollup('部署用 ' + keys[0][1]);
-  const cleared = await writeNote('carol', parent, null);
+  const cleared = await writeNote('bob', parent, null);
   assert.equal(cleared.status, 200);
   assert.equal((await noteNow(parent)).note, null);
 });
@@ -358,7 +358,7 @@ void test('an old version, or a person who may read but not write, gets the same
     ['reason on an old card', 409, (reason) => onCard('frank', returned, 'return', { return_code: 'other', reason, ...old })],
     ['summary on an old card', 409, (summary) => onCard('frank', handedIn, 'submit', { summary, ...old })],
     ['reason to stop an old card', 409, (reason) => onCard('bob', stopped, 'cancel', { reason, ...old })],
-    ['old note', 409, (note) => call('carol', '/work-items/' + parent + '/rollup/note', { expected_version: 99, note }, 'PUT')],
+    ['old note', 409, (note) => call('bob', '/work-items/' + parent + '/rollup/note', { expected_version: 99, note }, 'PUT')],
     ["note on another's work item", 403, (note) => writeNote('frank', given, note)],
     ["another's message", 403, (text) => edit('alice', message.id, mention(fixtures.team) + ' ' + text)],
   ];
