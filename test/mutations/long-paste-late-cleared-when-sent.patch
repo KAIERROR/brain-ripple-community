@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste that comes while the skills are read does not go with that message, and stays listed
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..68f014a27b 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -561,7 +561,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   function clearBox() {
+     draftStore.set(draftKey, '');
+     // A paste that does not go with this message is nowhere else: it stays listed until sent, put back or removed.
+-    changeFiles(items => items.filter(item => isPaste(item) && !files.some(file => file.key === item.key && file.status === 'ready')));
++    changeFiles(items => items.filter(item => isPaste(item) && item.status === 'rejected'));
+     draftStore.set(boxKey, writeBox({ ...emptyBox, attached: mounted.current && filesNow.current.length > 0 }));
+   }
+ 
