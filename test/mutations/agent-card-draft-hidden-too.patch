@@ -1,0 +1,13 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a decision card keeps the draft its owner is to approve, and the Agents it asks, as they are stored
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -84,6 +84,7 @@ const optionDetailMax = 1000; // the contract's (decision card option detail)
+ const toCards = (tx: DbTransaction, session: DbSession, access: AgentAccess, rows: CardRow[]) =>
+   maskAgentCards(tx, session, access, rows.map(toCard), (card, hide) => ({
+     ...card, question: hide(card.question), risk: hide(card.risk),
++    ...(card.speech_draft !== undefined && { speech_draft: hide(card.speech_draft) }),
+     options: card.options.map((option) =>
+       ({ ...option, label: hide(option.label, optionLabelMax), detail: hide(option.detail, optionDetailMax) })),
+     recommended: card.recommended && { ...card.recommended, reason: hide(card.recommended.reason) },
