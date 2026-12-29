@@ -530,7 +530,9 @@ describe('the question before a call', () => {
       "<p>'see https://one.test/a'</p>",
     ]) {
       expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: true, reason: '' });
-      expect(gate.actions.at(-1)?.mcp?.args_json).toBe(JSON.stringify({ text }));
+      const card = gate.actions.at(-1);
+      expect(card?.mcp?.args_json).toBe(JSON.stringify({ text }));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args: { text } });
     }
     for (const [input, output, values, characters] of [
       ["https://one.test/it's?token=demo", "https://one.test/it's?token=[secret]", 1, 4],
@@ -559,6 +561,8 @@ describe('the question before a call', () => {
       "''https://one.test/a''",
       "https://one.test/?token=it's",
       "https://one.test/#access_token=it's",
+      "https://one.test/it's?token=demo'|sh",
+      "https://one.test/it's?token=demo';ls",
       "https://one.test/?q=password='demo",
       'https://one.test/?next=https%3A%2F%2Ftwo.test%2F%3Ftoken%3Dit%27s',
       'https://one.test/?next=https%3A%2F%2Ftwo.test%2F%3Fq%3Da%27%26password%3Ddemo',
