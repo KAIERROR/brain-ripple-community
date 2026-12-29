@@ -1,4 +1,5 @@
 -- Whether the caller is in the channel and it has an owner other than them; for anyone else, false. A policy on
+
 -- channel_members cannot read channel_members itself (Postgres stops it as recursion), so this reads it as a definer,
 -- like br_channel_role.
 CREATE FUNCTION br_channel_has_other_owner(p_tenant text, p_channel text) RETURNS boolean
