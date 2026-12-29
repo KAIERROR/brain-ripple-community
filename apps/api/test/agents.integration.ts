@@ -199,6 +199,19 @@ void test('GET /api/me reports the session tenant role; templates come from the 
   assert.equal(templates.length, 3);
 });
 
+void test('GET /api/me tells a member the company name as it is stored', async () => {
+  const told = async () => meView.parse((await call('bob', '/me')).json).tenant_name;
+  const kept = (await sql<{ name: string }>`select name from tenants where id = ${tenantId}`.execute(admin)).rows[0]?.name;
+  assert.ok(kept);
+  assert.equal(await told(), kept);
+  try {
+    await sql`update tenants set name = 'FAKE company' where id = ${tenantId}`.execute(admin);
+    assert.equal(await told(), 'FAKE company');
+  } finally {
+    await sql`update tenants set name = ${kept} where id = ${tenantId}`.execute(admin);
+  }
+});
+
 void test('幕僚 Agent: one per person, owner only, cannot be shared; personal agents stay with their owner', async () => {
   const bobStaff = await listIds('bob', 'staff');
   assert.equal(bobStaff.length, 1);
