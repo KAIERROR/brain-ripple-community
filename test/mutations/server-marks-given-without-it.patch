@@ -1,0 +1,15 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: the folder is not given
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 54b92ee10..2f42f25b0 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -265,7 +265,7 @@ export function folderStore(options: FolderStoreOptions) {
+   function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>, markServers?: Awaited<ReturnType<ServerMarks['beforeGiving']>>) {
+     try {
+       const note = notes.given(folder, numbers);
+-      markServers?.({ id: folder.id, note });
++      try { markServers?.({ id: folder.id, note }); } catch { /* given all the same */ }
+     } catch {
+       throw new FolderFailure('not_noted');
+     }

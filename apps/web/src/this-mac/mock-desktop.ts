@@ -69,6 +69,7 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
   const offsBut = (server_key: string) => (extensions.offs_waiting ?? []).filter(off => off.server_key !== server_key);
   const handlers: { [C in DesktopCommand]: (input: z.infer<(typeof desktopCommands)[C]['input']>) => Promise<DesktopOutput<C>> } = {
     folders_list: () => Promise.resolve({ items: copy(folders) }),
+    folders_saved: () => Promise.resolve({ items: copy(folders).map(folder => ({ ...folder, status: 'not_read' as const })) }),
     folder_pick: input => {
       const refused = clickRefusal(input.click);
       if (refused) return fail(refused);
