@@ -476,7 +476,7 @@ describe('the question before a call', () => {
       "'https://one.test/a'%20x",
       "'https://one.test/a'\\n",
       "https://one.test/?q=%27https%3A%2F%2Ftwo.test%2Fa%27%3Epassword",
-    ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText });
+    ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
     expect(gate.actions).toHaveLength(shown);
   });
 
@@ -592,7 +592,7 @@ describe('the question before a call', () => {
       "see https://one.test/a'。",
       'https://one.test/?q=see%20https%3A%2F%2Ftwo.test%2Fit%27s%20now',
       'https://one.test/?q=see%20https%3A%2F%2Ftwo.test%2Fa%27%22password',
-    ]) expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: false, reason: userMcpNotShownText });
+    ]) expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
     expect(gate.actions).toHaveLength(shown);
   });
 
@@ -671,7 +671,7 @@ describe('the question before a call', () => {
     const host = ['gh', 'p_', 'a'.repeat(35), '1'].join('');
     for (const url of [uncertain, encodeURIComponent(uncertain), 'https://' + host + '.test/p']) {
       expect(await gate.ask('mcp__u1__look', { url: 'https://example.test/?next=' + url }))
-        .toEqual({ allow: false, reason: userMcpNotShownText });
+        .toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
     }
     expect(gate.actions).toEqual([]);
   });
@@ -679,10 +679,10 @@ describe('the question before a call', () => {
   it('refuses cards when an encoded URL sign-in leaves the host uncertain', async () => {
     const gate = asked(await open(await setting('a')));
     const url = 'https://example.test/?next=https://inner.test%5C@shown.test/p';
-    expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: false, reason: userMcpNotShownText });
+    expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
     expect(gate.actions).toEqual([]);
     const reference = 'https://example.test/?next=//inner.test%5C@shown.test/p';
-    expect(await gate.ask('mcp__u1__look', { url: reference })).toEqual({ allow: false, reason: userMcpNotShownText });
+    expect(await gate.ask('mcp__u1__look', { url: reference })).toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
     expect(gate.actions).toEqual([]);
   });
 
@@ -691,7 +691,7 @@ describe('the question before a call', () => {
     const prefix = 'https://example.test/?next=https://inner.test';
     for (const delimiter of ['/', '?', '#', '\\ ', '\t', '\n']) {
       const url = prefix + encodeURIComponent(delimiter) + '@shown.test/p';
-      expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: false, reason: userMcpNotShownText });
+      expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
     }
     expect(gate.actions).toEqual([]);
     const args = { url: prefix + '/@name' };
