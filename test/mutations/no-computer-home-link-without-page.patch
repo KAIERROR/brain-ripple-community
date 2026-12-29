@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: the line on the home page > on a Mac, while there is no page to download the App from, there is no link
+diff --git a/apps/web/src/home-board.tsx b/apps/web/src/home-board.tsx
+index 912cb880a..97f263164 100644
+--- a/apps/web/src/home-board.tsx
++++ b/apps/web/src/home-board.tsx
+@@ -46,7 +46,7 @@ export function BridgeHint({ bridges, appPage = macAppPage }: { bridges: readonl
+   const online = live.filter(bridge => bridge.online);
+   const settings = routeHash({ view: 'settings' });
+   if (noComputer(bridges) && here !== 'app') {
+-    return <p className="board-hint">{homeWords[here]}{here === 'mac' && appPage
++    return <p className="board-hint">{homeWords[here]}{here === 'mac'
+       && <a href={appPage} target="_blank" rel="noopener noreferrer">怎麼接上</a>}</p>;
+   }
+   if (live.length === 0) return <p className="board-hint">還沒有連線的電腦，Agent 工作會先等著。<a href={settings}>到設定連接這台電腦</a></p>;
