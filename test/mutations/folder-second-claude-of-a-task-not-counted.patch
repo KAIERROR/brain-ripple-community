@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: a Claude Code that was started again after a stored session was gone ends too
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -109,7 +109,7 @@
+     this.list.add(held);
+     return {
+       started: claude => {
+-        held.claudes.push(new Programs(claude, this.options.send ?? sendSignal));
++        if (held.claudes.length === 0) held.claudes.push(new Programs(claude, this.options.send ?? sendSignal));
+         claude.onGone(() => { void this.settle(held); });
+       },
+       allowed: () => { held.claudes.at(-1)?.allowed(); },

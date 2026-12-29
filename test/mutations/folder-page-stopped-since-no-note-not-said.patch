@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: it stopped before the list was read and there is no note of the folder: it says what is revoked, and that
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -102,7 +102,7 @@
+         const stopping = await new Promise<Stopping[] | undefined>(resolve => { reader.read(resolve); });
+         if (!stopping) throw problem;
+         if (!stopping.some(item => target.all === true || item.id === target.id)) {
+-          setNotice(revokedText({ revoked: 1, stopped_task_ids: [], ...notNoted }, near));
++          setNotice(revokedText({ revoked: 1, stopped_task_ids: [] }, near));
+         } else if (notNoted) setNotice(notNotedText);
+       } else throw problem;
+     } finally {

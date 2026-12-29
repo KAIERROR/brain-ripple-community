@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: that time does not count for the time limit
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1113,7 +1113,7 @@
+                 // meanwhile. The SDK reads the queue at once, so only the number of them shows that.
+                 const before = instructions.length;
+                 try {
+-                  if (local?.use) await waiting(local.use.look)();
++                  if (local?.use) await local.use.look();
+                 } finally {
+                   if (!queue?.waiting && instructions.length === before) queue?.close();
+                 }

@@ -1,0 +1,19 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: revoked again, one folder or all of them: the answer is still not that all has ended
+# expect-red: by another key that added the same folder: its own list tells of it until the task has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -165,10 +165,10 @@
+     const found = new Set<Held>();
+     for (const held of this.list) {
+       if (change.targets.some(target => this.meets(held, key, target, change))
+-        || (change.all && held.key === key && held.folders.some(folder => this.gives(folder, held, key, change.saved).less))) found.add(held);
++        || (false && change.all && held.key === key && held.folders.some(folder => this.gives(folder, held, key, change.saved).less))) found.add(held);
+     }
+     for (const record of this.records) {
+-      if (record.key !== key || !(change.all || change.ids.includes(record.id))) continue;
++      if (record.key === key) continue;
+       const now = change.saved.find(folder => folder.id === record.id);
+       if (now && !(record.read_only && now.access === 'read') && !(record.staff_only && now.agents === 'staff')) continue;
+       for (const held of record.held) found.add(held);

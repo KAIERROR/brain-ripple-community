@@ -104,15 +104,15 @@ describe('the question before a call', () => {
     expect([...gate.toolsUsed]).toEqual(['mcp__u1__look']);
   });
 
-  it('shows no key and no query of an address, and is still for exactly what is sent', async () => {
+  it('shows ordinary URL values, masks credentials and binds the exact call', async () => {
     const gate = asked(await open(await setting('a')));
-    const args = { url: 'https://me:pw-1@example.test/p?q=secret-2&page=3#at=secret-3', see: 'read http://example.test/x?secret-4 now',
+    const args = { url: 'https://me:pw-1@example.test/p?token=secret-2&page=3#access_token=secret-3', see: 'read http://example.test/x?token now',
       headers: { Authorization: 'secret-5', 'X-Api-Key': 'secret-6', accept: 'text' }, list: [{ password: 'secret-7' }], apiKey: 8 };
     await gate.ask('mcp__u1__look', args);
     const [card] = gate.actions;
     expect(card?.detail).not.toMatch(/secret-[0-9]|pw-1|"apiKey":8/);
-    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 9 個值沒顯示，共 57 字', args: {
-      url: 'https://[secret]@example.test/p?q=[secret]&page=[secret]#at=[secret]', see: 'read http://example.test/x?[secret] now',
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 8 個值沒顯示，共 53 字', args: {
+      url: 'https://[secret]@example.test/p?token=[secret]&page=3#access_token=[secret]', see: 'read http://example.test/x?[secret] now',
       headers: { Authorization: '[secret]', 'X-Api-Key': '[secret]', accept: 'text' }, list: [{ password: '[secret]' }], apiKey: '[secret]' } });
     expect(card?.mcp?.args_sha256).toBe(await mcpArgsHash(args));
     // The server reads what the call acts on from the masked arguments only: what the card shows, nothing else.

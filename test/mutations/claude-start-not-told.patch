@@ -1,0 +1,16 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: its number is told before it answers, and it counts as gone only when the system has ended it
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -61,8 +61,8 @@
+   const child = spawnPath(command, args, { ...(cwd !== undefined && { cwd }), env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+   const gone = () => child.exitCode !== null || child.signalCode !== null;
+   // Without a number it never started: the error below says so.
+-  if (child.pid !== undefined) started?.({
+-    pid: child.pid, gone, kill: signal => { child.kill(signal); },
++  if (child.pid === undefined) started?.({
++    pid: child.pid ?? 0, gone, kill: signal => { child.kill(signal); },
+     onGone: told => { if (gone()) told(); else child.once('exit', () => { told(); }); },
+   });
+   const events = new EventEmitter();

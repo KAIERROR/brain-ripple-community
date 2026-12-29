@@ -5,8 +5,8 @@
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -187,7 +187,6 @@
-       return await folderCommand(command, input, { store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, running });
+@@ -198,7 +198,6 @@
+       });
      } finally {
        // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
 -      void noteCurrentFolders(pairing, roots);

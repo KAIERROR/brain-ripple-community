@@ -130,3 +130,8 @@ export async function questionAtBothWidths(page: Page, question: Locator, testIn
   }
   await page.setViewportSize(desktop);
 }
+
+/** The page takes the device it is open on for a Mac, whatever the tests run on. Ask before the page is opened. */
+export const onAMac = (page: Page) => page.addInitScript(() => {
+  Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' });
+});

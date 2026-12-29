@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { agentApiPaths, approvalList, hiddenAgentId, hiddenUserId, staffMessagePage, taskList, taskRecord, taskTimeline } from '@brain-ripple/contracts/a2a';
+import {
+  agentApiPaths, approvalList, decisionCardList, hiddenAgentId, hiddenUserId, staffMessagePage, taskList, taskRecord, taskTimeline,
+} from '@brain-ripple/contracts/a2a';
 import { scheduleApiPaths } from '@brain-ripple/contracts/schedules';
 import { skillInstall } from '@brain-ripple/contracts/skills';
 import { agentCreate } from '@brain-ripple/contracts/agents';
@@ -409,6 +411,21 @@ void test('approval cards and 幕僚 messages are read again with the asker\'s p
   assert.deepEqual(messages.map((message) => message.body), ['已交給 @Agent，@Agent 會回覆']);
   const text = JSON.stringify([approvals, messages]);
   for (const leak of [bens, 'Ben 的助理', '機密細節']) assert.equal(text.includes(leak), false, leak);
+});
+
+void test('a decision card does not name the Agent it is from when the asker cannot use that Agent now', async () => {
+  const { tenantId, ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben, 'personal', 'Ben 的助理');
+  const task = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }, { kind: 'agent', id: bens }], null,
+    'awaiting_decision', null);
+  // Its words have the name and not the id: only the card itself says which Agent that is.
+  const options = (name: string) => [{ id: 'send', label: '請 ' + name + ' 寄出', detail: '' }, { id: 'wait', label: '先等等', detail: '' }];
+  await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, risk, status, due_at)
+    values (${'dcc_' + randomUUID()}, ${tenantId}, ${task}, ${bens}, ${ann}, 'Ben 的助理 寫好草稿了，要寄出嗎？',
+      ${JSON.stringify(options('Ben 的助理'))}::jsonb, '', 'pending', now() + interval '1 hour')`.execute(admin);
+  const cards = decisionCardList.parse((await get(ann, agentApiPaths.decisionCards)).json).items;
+  assert.deepEqual(cards.map((card) => [card.question, card.options]), [['@Agent 寫好草稿了，要寄出嗎？', options('@Agent')]]);
 });
 
 void test('hiddenAgentId is never an Agent on the way in (path 404, query and body 400)', async () => {

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ps answered with a line that cannot be read: that look does not count
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -68,7 +68,7 @@
+     this.lastLook = Math.max(this.lastLook, began);
+     const bridge = read?.rows.get(process.pid);
+     // Without the Bridge's own row nobody can tell which group is the Bridge's: as if ps had failed.
+-    if (!read?.whole || !bridge || began <= this.readAt) return false;
++    if (!read || !bridge || began <= this.readAt) return false;
+     this.readAt = began;
+     const { rows } = read;
+     const children = new Map<number, ProcessRow[]>();

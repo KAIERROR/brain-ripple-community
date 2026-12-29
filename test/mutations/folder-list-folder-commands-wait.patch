@@ -1,0 +1,17 @@
+# test: apps/bridge/test/desktop-channel.test.ts
+# expect-red: passes the three extension commands on, and no command waits for another one
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 77e48d8ab..834c608bb 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -212,6 +212,9 @@ export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer
+  *  finds each answer by its id. */
+ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
+   for (let next = await lines.next(); !next.done; next = await lines.next()) {
+-    void answer(askedIn(next.value), channel).catch(() => undefined);
++    const asked = askedIn(next.value);
++    const answered = answer(asked, channel);
++    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
++    else await answered;
+   }
+ }

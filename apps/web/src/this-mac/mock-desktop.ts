@@ -4,6 +4,7 @@ import type { z } from 'zod';
 
 import type { DesktopApi } from './desktop-api.ts';
 import { DesktopFailure } from './desktop-api.ts';
+import type { Stopping } from './folder-words.ts';
 import { mockMe } from './mcp-switch.ts';
 
 type Folder = z.infer<typeof desktopCommands.folder_add.output>;
@@ -22,6 +23,13 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
     last_used: { agent_name: '我的幕僚', action: 'write', at: stamp() }, created_at: stamp(),
   }];
   const running = new Map([['fld_mock_clients', ['tsk_mock_running']]]);
+  /** Folders whose (FAKE) task does not end when it is asked to: added with write access, they are in use at once. */
+  const neverEnds = new Map<string, Pick<Stopping, 'restart_needed'>>([
+    [home + '/Projects/報價', {}],
+    [home + '/Library/Mobile Documents/com~apple~CloudDocs/會議紀錄', { restart_needed: true }],
+  ]);
+  /** By path, as the App has one for each path on the disk. */
+  const stopping = new Map<string, Stopping>();
   const log: LogEntry[] = [
     { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '我的幕僚', task_id: 'tsk_mock_1', action: 'read', file: '需求.md', warning: null, reason: null },
     { at: stamp(), folder_id: 'fld_mock_clients', agent_name: '研究助理', task_id: 'tsk_mock_2', action: 'blocked', file: '../.ssh/id_ed25519', warning: null, reason: '登入資料的位置，一律不能讀寫' },
@@ -68,7 +76,11 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
   const mcpKey = (id: string) => String(extensions.mcp_servers.findIndex(item => item.id === id)).repeat(32).slice(0, 32);
   const offsBut = (server_key: string) => (extensions.offs_waiting ?? []).filter(off => off.server_key !== server_key);
   const handlers: { [C in DesktopCommand]: (input: z.infer<(typeof desktopCommands)[C]['input']>) => Promise<DesktopOutput<C>> } = {
-    folders_list: () => Promise.resolve({ items: copy(folders) }),
+    folders_list: () => Promise.resolve({
+      items: copy(folders),
+      stopping: [...stopping].map(([path, item]) => ({ ...item, ...(folders.some(folder => folder.path === path) && { authorized_again: true }) })),
+    }),
+    folders_saved: () => Promise.resolve({ items: copy(folders).map(folder => ({ ...folder, status: 'not_read' as const })) }),
     folder_pick: input => {
       const refused = clickRefusal(input.click);
       if (refused) return fail(refused);
@@ -86,6 +98,7 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
         max_data_level: input.max_data_level, agents: input.agents, synced_cloud: picked.synced_cloud, status: 'ok', last_used: null, created_at: stamp(),
       };
       folders.push(folder);
+      if (folder.access === 'read_write' && neverEnds.has(folder.path)) running.set(folder.id, [next('tsk')]);
       return Promise.resolve(copy(folder));
     },
     folder_update: input => {
@@ -102,10 +115,17 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
       if (!input.all && chosen.length === 0) return fail('not_found');
       const busy = chosen.flatMap(folder => running.get(folder.id) ?? []);
       if (busy.length > 0 && !input.confirm) return fail('in_use');
+      let left = false;
       for (const folder of chosen) {
+        const never = running.has(folder.id) ? neverEnds.get(folder.path) : undefined;
+        if (never) {
+          stopping.set(folder.path, { id: folder.id, name: folder.name, change: 'revoked', since: stamp(), ...never });
+          left = true;
+        }
         folders.splice(folders.indexOf(folder), 1);
         running.delete(folder.id);
       }
+      if (left) return fail('still_stopping');
       return Promise.resolve({ revoked: chosen.length, stopped_task_ids: busy });
     },
     folder_log: input => Promise.resolve({ items: copy(log.filter(entry => !input.folder_id || entry.folder_id === input.folder_id).slice(0, input.limit)) }),

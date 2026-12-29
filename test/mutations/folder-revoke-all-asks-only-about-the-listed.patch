@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a list that changed without a command: revoking all folders asks about the one that is gone too
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -164,8 +164,7 @@
+   private using(key: string, change: FolderChange): Using {
+     const found = new Set<Held>();
+     for (const held of this.list) {
+-      if (change.targets.some(target => this.meets(held, key, target, change))
+-        || (change.all && held.key === key && held.folders.some(folder => this.gives(folder, held, key, change.saved).less))) found.add(held);
++      if (change.targets.some(target => this.meets(held, key, target, change))) found.add(held);
+     }
+     for (const record of this.records) {
+       if (record.key !== key || !(change.all || change.ids.includes(record.id))) continue;

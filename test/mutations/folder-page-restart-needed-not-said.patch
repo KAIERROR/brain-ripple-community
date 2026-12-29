@@ -1,0 +1,18 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: nobody can tell whether a task stopped, revoked: it says that and asks for a restart, before and after a minute
+# expect-red: nobody can tell whether a task stopped, staff only: it says that and asks for a restart, before and after a minute
+# expect-red: nobody can tell whether a task stopped, read only: it says that and asks for a restart, before and after a minute
+# expect-red: nobody can tell whether a task stopped, a folder around it: it says that and asks for a restart, before and after a minute
+# expect-red: nobody can tell whether a task stopped, authorized again: it says that and asks for a restart, before and after a minute
+# expect-red: nobody can tell whether a task stopped, read only, authorized again: it says that and asks for a restart, before and after a minute
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -49,7 +49,6 @@
+   const using = `可能還在${use}${item.authorized_again ? `「${item.name}」` : '這個資料夾'}。`;
+   const inner = item.inner_granted ? innerFolderText : '';
+   // Other tasks that use the folder may still be asked to stop. The page cannot tell, so this text does not say whether they are.
+-  if (item.restart_needed) return `${first}無法確認之前的工作是否停下來了，${using}${restartNowText}${inner}`;
+   return `${first}${item.authorized_again ? '之前的工作還沒停下來' : '還有工作沒有停下來'}，現在${using}這一頁開著時會自己重新檢查。`
+     + (now - since >= restartAfterMs ? restartNowText : restartText) + inner;
+ }

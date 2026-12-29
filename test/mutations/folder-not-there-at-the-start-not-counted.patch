@@ -1,0 +1,21 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a folder that was not there when the task started counts too
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -1,5 +1,6 @@
+ // Which local tasks hold which authorized folders, from before their Claude Code starts until they count as ended, with
+ // the programs they left. A folder that is revoked or narrowed asks this list whom to stop, and whether they have ended.
++import { existsSync } from 'node:fs';
+ import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+ 
+ import type { StartedClaude } from './claude-process.ts';
+@@ -98,7 +99,7 @@
+ 
+   private hold(task: FolderTask, folders: readonly StoredFolder[]): FolderRun | undefined {
+     // Also a folder that is not there now: its disk may come back while the task runs.
+-    const usable = folders.filter(folder => usableBy(folder, task.agent));
++    const usable = folders.filter(folder => usableBy(folder, task.agent) && existsSync(folder.path));
+     if (usable.length === 0) return undefined;
+     let end = () => { /* set below, before anyone can call it */ };
+     const ended = new Promise<void>(resolve => { end = resolve; });

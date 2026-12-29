@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks sign-in text without slashes in a parameter
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 58a53ea..65141fc 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -276,7 +276,6 @@ function openSignInEnd(value: string, after: string) {
+   let end: number | undefined;
+   urlLayersMatch(value, layer => {
+     const text = layer.replaceAll('\\', '/');
+-    if (/(?<=^|[\s"'=,;|?])(?:(?:mailto|acct|sips?|xmpp):)?[^\s?#&=:]+:(?!\/\/)[^\s@]*$/i.test(text)) end = /^(?:[&#][^=\s]*?|'[^\s'"/?#]*?)(?:@|%40)/i.exec(after)?.[0].length;
+     if (end !== undefined) return true;
+     for (const { 0: found, 1: host = '', index } of text.matchAll(/\/{2,}([^/?#]*)/g)) {
+       const left = text.slice(index + found.length);

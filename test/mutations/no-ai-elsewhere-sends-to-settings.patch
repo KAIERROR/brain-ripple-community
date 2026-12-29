@@ -1,0 +1,14 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: the line on the home page > a computer without an AI: only a device that cannot sign one in is sent to the Mac
+diff --git a/apps/web/src/home-board.tsx b/apps/web/src/home-board.tsx
+index 912cb880a..6008b520e 100644
+--- a/apps/web/src/home-board.tsx
++++ b/apps/web/src/home-board.tsx
+@@ -51,7 +51,6 @@ export function BridgeHint({ bridges, appPage = macAppPage }: { bridges: readonl
+   }
+   if (live.length === 0) return <p className="board-hint">還沒有連線的電腦，Agent 工作會先等著。<a href={settings}>到設定連接這台電腦</a></p>;
+   if (online.length > 0 && online.every(bridge => bridge.accounts.length === 0)) {
+-    if (here === 'other') return <p className="board-hint">{macNoAiText}</p>;
+     return <p className="board-hint">你的電腦已連線，但沒有可用的 AI。<a href={settings}>連接我的 AI</a></p>;
+   }
+   return null;
