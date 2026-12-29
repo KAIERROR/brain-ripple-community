@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: does not count for an argument
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..28c945af8 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -8,7 +8,7 @@ import { CannotWalk, folderAt, inAny, walk, type Disk, type Place, type Writable
+ export interface Used { path: string; real: string; folder: boolean }
+ 
+ const projectMarks = ['package.json', 'pyproject.toml', 'setup.py', '.venv', '.git'];
+-const dataName = /\.(?:db|sqlite3?|csv|tsv|txt|md|pdf|png|jpe?g|gif|webp|xlsx|docx|pptx|jsonl|parquet)$/i;
++const dataName = /\.(?:db|sqlite3?|csv|tsv|txt|md|pdf|png|jpe?g|gif|webp)$/i;
+ /** Folders that many programs share. They are nobody's project, and to name one is not to use all that is in it. The
+  *  home folder and the temporary folder are the others. */
+ export const sharedFolders = ['/', '/Users', '/opt/homebrew', '/usr/local', '/Applications', '/tmp'];

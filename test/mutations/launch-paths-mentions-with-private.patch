@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: knows /tmp, /var and /etc with /private
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..615513170 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -119,7 +119,7 @@ const expanded = (text: string, home: Home) => {
+ 
+ /** /tmp, /var and /etc are links into /private. A folder there is written both ways. */
+ function spellings(folder: string) {
+-  if (/^\/(?:tmp|var|etc)(?:\/|$)/.test(folder)) return [folder, '/private' + folder];
++  if (/^\/(?:tmp|var|etc)(?:\/|$)/.test(folder)) return [folder];
+   return /^\/private\/(?:tmp|var|etc)(?:\/|$)/.test(folder) ? [folder, folder.slice('/private'.length)] : [folder];
+ }
+ 

@@ -6,8 +6,10 @@ import {
   folderCommand, folderCommandNames, type DesktopErrorCode, type FolderCommandDeps, type FolderCommandResult,
 } from './desktop-folders.ts';
 import { isExtensionCommand } from './extensions.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
+import { folderNotes, notesFolder } from './folder-notes.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
-import { scopePaths, type ScopeRoots } from './local-scope.ts';
+import { bridgeDataRoot, scopePaths, type ScopeRoots } from './local-scope.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
 export const maxLineBytes = 64 * 1024;
@@ -180,7 +182,13 @@ export function folderRunner(key: () => string | null | undefined, pairing: stri
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
-    return folderCommand(command, input, { store: folderStore({ root, pairing, ...places }), log: folderLog(root), places, running });
+    const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
+    try {
+      return await folderCommand(command, input, { store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, running });
+    } finally {
+      // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
+      void noteCurrentFolders(pairing, roots);
+    }
   };
 }
 

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: takes both ways to write an accent as one
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..ae8cb7d18 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -124,7 +124,7 @@ function spellings(folder: string) {
+ }
+ 
+ // The Mac's file system takes these as one name: upper and lower case, and an accent written as one character or two.
+-export const sameName = (text: string) => text.normalize('NFC').toLowerCase();
++export const sameName = (text: string) => text.toLowerCase();
+ const nameBefore = /[\p{L}\p{M}\p{N}._~-]$/u;
+ const nameAfter = /^[\p{L}\p{M}\p{N}._~+@%-]/u;
+ 

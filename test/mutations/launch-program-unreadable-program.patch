@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are not guessed when a program cannot be read
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..857594f41 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -40,7 +40,7 @@ async function interpreterLine(file: string, disk: Disk) {
+   try {
+     start = await disk.head(file);
+   } catch (problem) {
+-    throw new CannotWalk('a program cannot be read', { cause: problem });
++    return problem === null ? { program: '', rest: '' } : null;
+   }
+   if (!start.startsWith('#!')) return null;
+   const end = start.indexOf('\n');

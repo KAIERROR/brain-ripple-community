@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: stays as it is and does not hide the others
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..9f94384c6 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -64,7 +64,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+       if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return [];
+       throw problem;
+     }
+-    return names.filter(name => noteName.test(name)).flatMap(read);
++    return names.flatMap(read);
+   }
+ 
+   function write(row: FolderRow, numbers: FolderNumbers) {

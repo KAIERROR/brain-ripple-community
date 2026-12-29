@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -150,7 +150,7 @@
+@@ -152,7 +152,7 @@
    }
  }
  const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
 -const pairing = pairingMark(token);
 +const pairing = pairingMark('');
- 
- const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
- const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
+ noteOldFolders(pairing);
+ // Not waited for: a disk that does not answer must not hold the start.
+ void noteCurrentFolders(pairing);

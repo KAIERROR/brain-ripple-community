@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: reads the home folder in the middle of a text
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..f12734ed2 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -24,7 +24,7 @@ function homeEnd(text: string, at: number, user: string) {
+ 
+ /** Every home expression in the text, as [start, end]. */
+ function homesIn(text: string, user: string) {
+-  return [...text.matchAll(/[~$]/g)].map(({ index }) => [index, homeEnd(text, index, user)] as const).filter(([, end]) => end !== -1);
++  return [...text.matchAll(/^[~$]/g)].map(({ index }) => [index, homeEnd(text, index, user)] as const).filter(([, end]) => end !== -1);
+ }
+ 
+ /** The words of a command line: a quoted part stays whole, `\` keeps the next character, an open quote runs to the end. */

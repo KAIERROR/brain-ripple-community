@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { claudeEngine, instructionPrompt, permissionHook, runClock, sessionMissing } from '../src/claude.ts';
 import { compileTask, EngineFailure, executeWithEngines } from '../src/engine.ts';
 import type { LocalEngine } from '../src/engine.ts';
+import { foldersInUse } from '../src/folders-in-use.ts';
 import { foldersNotice } from '../src/folder-texts.ts';
 import { pairingMark } from '../src/folders.ts';
 import {
@@ -18,6 +19,7 @@ import type { LocalScope } from '../src/local-scope.ts';
 import { credentialLocations, isCredentialPath, sandboxSettings } from '../src/sandbox.ts';
 import { commandMayRead } from './sandbox-reads.ts';
 import { slowCli } from './slow-cli.ts';
+import { giveFolder } from './start-checks.ts';
 
 type Task = Parameters<LocalEngine['run']>[0]['task'];
 type Tools = Parameters<LocalEngine['run']>[0]['tools'];
@@ -566,6 +568,27 @@ describe('the user\'s limits file', () => {
     expect(await runLimitsReader(file)([link])).toEqual(companyLimits);
     expect(await runLimitsReader(join(link, 'limits.json'))([own])).toEqual(companyLimits);
     expect(await runLimitsReader(join(link, 'limits.json'))([work])).toEqual({ ...unlimited, max_turns: 400 });
+  });
+
+  it('a local run holds the folders it may write until it ends, also when it fails', async () => {
+    const place = { ...roots, dataRoot: join(dir, 'held') };
+    const given = join(await realpath(dir), 'given');
+    await mkdir(given);
+    await giveFolder(scopePaths({ key: 'tnt_a:usr_held' }, place).root, given, pairing);
+    const engine = engineWith([]);
+    const during: (readonly string[])[] = [];
+    const runs = { fail: false };
+    const run = executeWithEngines([{ ...engine, run: input => {
+      during.push(foldersInUse());
+      return runs.fail ? Promise.reject(new EngineFailure('quota', 'usage limit')) : engine.run(input);
+    } }], new Map(), { scopeOf: scopeFor('tnt_a:usr_held'), pairing, roots: place });
+    for (const fail of [false, true]) {
+      runs.fail = fail;
+      await run(task(), tools());
+      expect(foldersInUse()).toEqual([]);
+    }
+    expect(during).toHaveLength(2);
+    for (const folders of during) expect(folders).toEqual(expect.arrayContaining([scopePaths({ key: 'tnt_a:usr_held' }, place).cwd, given]));
   });
 
   it('a local run reads the limits with the folders it may write', async () => {

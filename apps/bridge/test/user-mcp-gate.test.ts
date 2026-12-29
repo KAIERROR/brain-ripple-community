@@ -20,6 +20,7 @@ import { userMcpTakenOverText } from '../src/user-mcp.ts';
 import type { UserMcpKeys } from '../src/user-mcp-keys.ts';
 import { sessionStore, unlimited } from '../src/local-scope.ts';
 import { slowCli } from './slow-cli.ts';
+import { anyLaunch } from './start-checks.ts';
 
 type Run = Parameters<typeof decideTool>[0];
 type Action = Extract<BridgeEvent, { type: 'action_request' }>;
@@ -54,7 +55,7 @@ async function setting(name: string, file = name, tools: object[] = [look], has_
     accepted: { server_key: await mcpServerKey('stdio', target ?? ''), tools: (await mcpTools(tools as Parameters<typeof mcpTools>[0])).tools } };
 }
 const setup = (...on: NamedMcpSetting[]): UserMcpSetup =>
-  ({ settings: () => Promise.resolve({ on, changed: [] }), isOn: () => Promise.resolve(true), store, cwd: home() });
+  ({ settings: () => Promise.resolve({ on, changed: [] }), isOn: () => Promise.resolve(true), store, guard: anyLaunch, cwd: home() });
 const open = async (...settings: NamedMcpSetting[]) => {
   const run = await openRunMcps(setup(...settings), signal);
   opened.push(run);
@@ -289,6 +290,20 @@ describe('the servers of one run', () => {
     expect(run.servers.map(server => run.names.get(server.accepted.server_key))).toEqual(['好的', '新工具']);
     expect(run.notices).toEqual(['MCP 「壞掉的」這次沒有用到：它的設定改過，要重新打開一次', 'MCP 「沒有金鑰」這次沒有用到：沒有它的金鑰',
       'MCP 「新工具」的工具變了：新的和改過的要你確認後才會用']);
+  });
+
+  it('go on without one that must not start, and the asker is told where to see why', async () => {
+    const seen: string[] = [];
+    const run = await openRunMcps({ ...setup(await setting('筆記', 'changed'), await setting('行事曆', 'unknown'), await setting('好的')), seen: (_id, status) => { seen.push(status); }, guard: launch => {
+      if (launch.argv.includes(join(dir, 'changed'))) return Promise.resolve({ ok: false, reason: 'writable', part: { kind: 'argument', name: '1' }, folder: { path: dir } });
+      return launch.argv.includes(join(dir, 'unknown')) ? Promise.resolve({ ok: false, reason: 'unreadable' }) : anyLaunch(launch);
+    } }, signal);
+    opened.push(run);
+    expect(run.servers.map(server => run.names.get(server.accepted.server_key))).toEqual(['好的']);
+    expect(run.notices).toEqual(['MCP「筆記」這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。',
+      'MCP「行事曆」這次沒有啟動。到這台 Mac 的設定看原因。']);
+    // The page looks for itself. Told here that they are lost, it would still say so when the folder is taken back.
+    expect(seen).toEqual(['ok']);
   });
 
   it('leaves out two with one name, and goes on when the settings cannot be read', async () => {

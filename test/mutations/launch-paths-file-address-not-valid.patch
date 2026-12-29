@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: keeps what is not valid in a file address as it is
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..4377967d4 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -73,7 +73,7 @@ const decoded = (text: string) => text.replace(/(?:%[\da-f]{2})+/gi, codes => {
+   try {
+     return decodeURIComponent(codes);
+   } catch {
+-    return codes;
++    return '';
+   }
+ });
+ 

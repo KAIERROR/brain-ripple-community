@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, mkdirSync } from 'node:fs';
 import { appendFile, chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -7,10 +7,14 @@ import { authorizedFolder, folderAdd, folderLogEntry, folderLogQuery, folderUpda
 import type { DesktopInput } from '@brain-ripple/contracts/desktop';
 import { z } from 'zod';
 
+import { diskInTime } from './disk-slots.ts';
+import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
 import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
+import { CannotWalk, walk } from './path-walk.ts';
 import { plainName } from './protected-names.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
+import { readSmall, saveSmall } from './small-files.ts';
 
 export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'not_folder' | 'already_added';
 /** Which of the person's own agents runs the task (K-2: company agents and other people's tasks never get here). */
@@ -18,7 +22,7 @@ export type AgentKind = 'staff' | 'personal';
 
 /** A refused call, with the contract's error code (desktopError). */
 export class FolderFailure extends Error {
-  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid';
+  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'not_noted';
   readonly refusal: FolderRefusal | undefined;
   constructor(code: FolderFailure['code'], refusal?: FolderRefusal) {
     super(refusal ? `${code}: ${refusal}` : code);
@@ -158,6 +162,13 @@ const fileSchema = z.discriminatedUnion('version', [
 ]);
 export type AuthorizedFolder = z.infer<typeof authorizedFolder>;
 
+/** What a list let the agent write, as the notes have it. */
+export const writableRows = (folders: readonly Stored[]): FolderRow[] =>
+  folders.filter(({ access }) => access === 'read_write').map(({ id, path }) => ({ id, path }));
+/** Before a list that gives nothing any more is gone. False: not all that it let the agent write is written down. */
+const noteOldList = ({ version, folders }: z.infer<typeof fileSchema>, notes: Pick<FolderNotes, 'old'>) =>
+  notes.old(writableRows(folders), version === 1).length === 0;
+
 /** Names one pairing of this Mac in its folder lists. The pairing token itself is in no list. */
 export const pairingMark = (token: string) => createHash('sha256').update('brain-ripple folders pairing v1\n' + token).digest('hex');
 
@@ -172,37 +183,81 @@ async function statusOf(path: string): Promise<AuthorizedFolder['status']> {
   }
 }
 
+/** Also reads the lists that give nothing here: of another pairing, or of an earlier version. */
+export { fileSchema as anyFolderList };
+
 export interface FolderStoreOptions extends FolderPlaces {
   /** The key's folder (scopePaths(scope).root); the list is folders.json in it. */
   root: string;
   /** pairingMark of the token this Bridge runs with. A list of another pairing authorizes nothing. */
   pairing: string;
   now?: () => Date;
+  /** Where it is written down which folders the agent may write. Default: in the Bridge's own folder. */
+  notes?: Pick<FolderNotes, 'given' | 'takenBack' | 'old'>;
 }
 
-/** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). */
+/** How often a change of a folder was asked for. The last one to ask wins, also over one whose folder is still being
+ *  looked at. One for the whole Bridge, because each command makes its own folderStore. */
+const asked = new Map<string, number>();
+
+const lookMs = 3000;
+/** Which folder this is on the disk, also after it gets another name. Refused when it cannot be seen there in time. */
+export async function numbersOf(path: string) {
+  const until = AbortSignal.timeout(lookMs);
+  try {
+    const walked = await walk(path, () => false, diskInTime(() => until));
+    if (walked.end === 'found' && walked.path === path && walked.stats.isDirectory()) return { dev: walked.stats.dev, ino: walked.stats.ino };
+  } catch (problem) {
+    if (!(problem instanceof CannotWalk)) throw problem;
+  }
+  throw new FolderFailure('refused', 'not_folder');
+}
+
+/** Does the work now, before anything else can happen, and gives its answer or its problem as a promise. */
+const atOnce = <T>(work: () => T) => new Promise<T>(resolve => { resolve(work()); });
+
+/** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). It is read,
+ *  changed and saved without a pause, so no change is lost, and without Node's threads for files: a disk that went away
+ *  can hold all of them, and a folder must still be taken back then. */
 export function folderStore(options: FolderStoreOptions) {
   const file = join(options.root, 'folders.json');
   const now = () => (options.now ?? (() => new Date()))().toISOString();
 
-  async function load(): Promise<Stored[]> {
-    let text: string;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (problem) {
-      if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw problem;
-    }
+  const notes = options.notes ?? folderNotes(notesFolder(bridgeDataRoot(options.home)));
+
+  function load(): Stored[] {
+    const text = readSmall(file);
+    if (text === null) return [];
     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
     const saved = fileSchema.parse(JSON.parse(text));
     // Only then the pairing: the list of another one is empty here, and the next save replaces it.
     return saved.version === 2 && saved.pairing === options.pairing ? saved.folders : [];
   }
-  async function save(folders: Stored[]) {
-    await mkdir(options.root, { recursive: true, mode: 0o700 });
-    const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(temporary, JSON.stringify({ version: 2, pairing: options.pairing, folders }, null, 2) + '\n', { mode: 0o600 });
-    await rename(temporary, file);
+  function save(folders: Stored[]) {
+    mkdirSync(options.root, { recursive: true, mode: 0o700 });
+    saveSmall(file, JSON.stringify({ version: 2, pairing: options.pairing, folders }, null, 2) + '\n');
+  }
+  /** The next save replaces a list of another pairing. False: what the agent could write with it is not written down. */
+  function oldListNoted() {
+    const saved = fileSchema.nullable().parse(JSON.parse(readSmall(file) ?? 'null'));
+    return !saved || (saved.version === 2 && saved.pairing === options.pairing) || noteOldList(saved, notes);
+  }
+  /** Without an id: for all folders of the list. */
+  const keyOf = (id?: string) => JSON.stringify([file, id]);
+  const timesAsked = (id?: string) => asked.get(keyOf(id)) ?? 0;
+  const ask = (id?: string) => { asked.set(keyOf(id), timesAsked(id) + 1); };
+  /** Says later whether nothing else was asked since now, for this folder or for all. */
+  const nothingSince = (id?: string) => {
+    const before = [timesAsked(), timesAsked(id)];
+    return () => before[0] === timesAsked() && before[1] === timesAsked(id);
+  };
+  /** No note, no folder to write. */
+  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+    try {
+      notes.given(folder, numbers);
+    } catch {
+      throw new FolderFailure('not_noted');
+    }
   }
   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
     ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
@@ -211,67 +266,98 @@ export function folderStore(options: FolderStoreOptions) {
   return {
     file,
     async list() {
-      return Promise.all((await load()).map(view));
+      return Promise.all(load().map(view));
     },
     /** Raw entries for the gate (no stat calls). */
-    load,
+    load: () => atOnce(load),
     async add(input: DesktopInput<'folder_add'>) {
       const parsed = folderAdd.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
+      const stillAsked = nothingSince();
       const checked = await checkFolder(parsed.data.path, options);
       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
-      const folders = await load();
+      const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
+      if (!stillAsked()) throw new FolderFailure('refused');
+      const folders = load();
       if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
       const folder: Stored = {
         id: newId(), path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
         max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
       };
-      await save([...folders, folder]);
+      if (!oldListNoted()) throw new FolderFailure('not_noted');
+      if (numbers) giveToWrite(folder, numbers);
+      save([...folders, folder]);
       return view(folder);
     },
     async update(input: DesktopInput<'folder_update'>) {
       const parsed = folderUpdate.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
-      const folders = await load();
-      const index = folders.findIndex(folder => folder.id === parsed.data.id);
+      const { id, access, max_data_level, agents } = parsed.data;
+      ask(id);
+      const stillAsked = nothingSince(id);
+      // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
+      const before = load().find(folder => folder.id === id);
+      const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
+      if (!stillAsked()) throw new FolderFailure('refused');
+      const folders = load();
+      const index = folders.findIndex(folder => folder.id === id);
       const current = folders[index];
       if (!current) throw new FolderFailure('not_found');
-      const { access, max_data_level, agents } = parsed.data;
       const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
+      if (numbers) giveToWrite(next, numbers);
+      // Goes on without a note too: a full disk must not keep a folder open.
+      else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
       folders[index] = next;
-      await save(folders);
+      save(folders);
       return view(next);
     },
     /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
      *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
-    async revoke(input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) {
-      const folders = await load();
+    revoke: (input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) => atOnce(() => {
+      ask(input.all ? undefined : input.id);
+      const folders = load();
       const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
       if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
       const tasks = [...new Set(running(gone.map(folder => folder.id)))];
       if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
-      await save(folders.filter(folder => !gone.includes(folder)));
-      return { revoked: gone.length, stopped_task_ids: tasks };
-    },
-    async touch(id: string, used: NonNullable<Stored['last_used']>) {
-      const folders = await load();
+      let noted = !input.all || oldListNoted();
+      for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
+      save(folders.filter(folder => !gone.includes(folder)));
+      return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
+    }),
+    touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {
+      const folders = load();
       const folder = folders.find(each => each.id === id);
       if (!folder) return;
       folder.last_used = used;
-      await save(folders);
-    },
+      save(folders);
+    }),
   };
 }
 export type FolderStore = ReturnType<typeof folderStore>;
 
+/** Nothing can be written down of a list that cannot be read, and it would keep every MCP server from starting: it can go. */
+function mayGo(file: string, notes: Pick<FolderNotes, 'old'>) {
+  let saved;
+  try {
+    saved = fileSchema.parse(JSON.parse(readSmall(file) ?? ''));
+  } catch {
+    return true;
+  }
+  return noteOldList(saved, notes);
+}
+
 const listFile = /^folders\.json(?:\.[0-9a-f]{12}\.tmp)?$/;
 /**
  * Deletes every key's folder list on this Mac, also one that cannot be read, and nothing else in the keys' folders.
- * Which pairing is the current one is not known here. False: a list may still be there. A key's folder that is a link
- * or belongs to another user is left alone, and one that fails does not stop the next.
+ * What a list let the agent write is written down first, and the list stays when that fails: it is tried again at the
+ * next start. Which pairing is the current one is not known here. False: a list may still be there. A key's folder that
+ * is a link or belongs to another user is left alone, and one that fails does not stop the next.
  */
-export async function forgetFolderLists(roots: ScopeRoots = {}, owners: FolderOwners = realOwners) {
-  const scopes = join(roots.dataRoot ?? bridgeDataRoot(), 'scopes');
+export async function forgetFolderLists(roots: ScopeRoots = {}, owners: FolderOwners = realOwners, notes?: Pick<FolderNotes, 'old'>) {
+  const dataRoot = roots.dataRoot ?? bridgeDataRoot();
+  const scopes = join(dataRoot, 'scopes');
+  const written = notes ?? folderNotes(notesFolder(dataRoot));
   let entries;
   try {
     entries = await readdir(scopes, { withFileTypes: true });
@@ -287,7 +373,8 @@ export async function forgetFolderLists(roots: ScopeRoots = {}, owners: FolderOw
         continue;
       }
       for (const file of (await readdir(root)).filter(each => listFile.test(each))) {
-        await rm(join(root, file), { force: true }).catch(() => { clean = false; });
+        if (file === 'folders.json' && !mayGo(join(root, file), written)) clean = false;
+        else await rm(join(root, file), { force: true }).catch(() => { clean = false; });
       }
     } catch {
       clean = false;

@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/user-mcp-keys.ts b/apps/bridge/src/user-mcp-keys.ts
 --- a/apps/bridge/src/user-mcp-keys.ts
 +++ b/apps/bridge/src/user-mcp-keys.ts
-@@ -143,7 +143,7 @@
+@@ -144,7 +144,7 @@ async function isAccepted({ accepted, address }: UserMcpSetting) {
  }
  
- async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore): Promise<UserMcpLaunch | UserMcpKeysReason> {
+ async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore, guard: LaunchGuard): Promise<UserMcpLaunch | UserMcpKeysReason> {
 -  if (await mcpCommandHasCode(specOf(setting.address))) return 'code_in_command';
 +  if (await mcpCommandHasCode(specOf(setting.address))) return 'changed';
    if (!await isAccepted(setting)) return 'changed';
-   let keys: UserMcpKeys | null = { env: {}, headers: {} };
-   if (setting.has_keys) {
+   if (setting.address.transport === 'stdio') {
+     // Before its keys are read. openUserMcps() checks again with them, right before the start.

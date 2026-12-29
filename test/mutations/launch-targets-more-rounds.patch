@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: starts from the folders of one round only
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 4d133bf1e..4d7e9d333 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -54,7 +54,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+     if (folder) return { writable: folder, setting };
+   }
+   const relative = pieces.filter(({ piece }) => !isAbsolute(piece));
+-  for (const base of new Set(targets.filter(target => target.folder).map(target => target.path))) {
++  for (const { path: base } of targets) {
+     for (const { setting, piece } of relative) {
+       const folder = await leadsIn(setting, base, piece);
+       if (folder) return { writable: folder, setting };

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: when a whole Bridge starts, which does not wait for the disk
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -155,7 +155,6 @@
+ const pairing = pairingMark(token);
+ noteOldFolders(pairing);
+ // Not waited for: a disk that does not answer must not hold the start.
+-void noteCurrentFolders(pairing);
+ 
+ const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
+ const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};

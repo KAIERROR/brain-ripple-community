@@ -1,0 +1,15 @@
+# test: apps/bridge/test/small-files.test.ts
+# expect-red: is null when there is none, or no folder for one
+diff --git a/apps/bridge/src/small-files.ts b/apps/bridge/src/small-files.ts
+index dd82c91f7..c77fe6e3d 100644
+--- a/apps/bridge/src/small-files.ts
++++ b/apps/bridge/src/small-files.ts
+@@ -10,7 +10,7 @@ export function readSmall(path: string): string | null {
+   try {
+     file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+   } catch (problem) {
+-    if (['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '')) return null;
++    if (['ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '')) return null;
+     throw problem;
+   }
+   try {

@@ -1,10 +1,11 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: opens it, then keeps its keys in the keychain and only names and hashes in a file of this user
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index de4821ebf..e49a5a0a4 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -261,7 +261,7 @@
-       prepared.delete(id);
+@@ -342,7 +342,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+       }
        const named = { ...now.state, keys_left: [...now.state.keys_left.filter(item => item.id !== id), { id, name: entry.name }] };
        const on: McpEntry = { ...entry, changed: false, reopen: undefined,
 -        accepted: { id: newAcceptedId(), has_keys: copy.has_keys, tools: [...copy.tools], confirmed: true } };

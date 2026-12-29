@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by a variable, and says its name and not its value
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..3bba3d574 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -53,7 +53,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   const folders = located.map(({ folder }) => folder);
+   const shared = [...sharedFolders, user.dir, user.tmp];
+   const loads = await projectCheck(located, shared, disk);
+-  const writable = ({ kind, name }: Part, folder: WritableFolder): Checked => ({ ok: false, reason: 'writable', part: { kind, name }, folder });
++  const writable = (part: Part, folder: WritableFolder): Checked => ({ ok: false, reason: 'writable', part, folder });
+ 
+   const [name = '', ...args] = launch.argv;
+   const path = await safePath(launch.path, folders, disk);

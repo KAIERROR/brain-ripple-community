@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: finds the folder and what is in it
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..867c359ce 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -131,7 +131,7 @@ const nameAfter = /^[\p{L}\p{M}\p{N}._~+@%-]/u;
+ /** Is the absolute path `folder`, or something in it, written anywhere in the text? `/a/proj` is not in `/a/proj-old`,
+  *  and not in `/backup/a/proj`. For what pathPieces() does not cut out, such as a path in the middle of a script. */
+ export function mentions(text: string, folder: string, home: Home): boolean {
+-  const wanted = folder.replace(/\/+$/, '');
++  const wanted = folder.replace(/^\/$/, '');
+   if (wanted === '') return true; // The whole disk.
+   const texts = [text, expanded(text, home)].map(sameName);
+   return spellings(wanted).map(sameName).some(path => texts.some(whole => {

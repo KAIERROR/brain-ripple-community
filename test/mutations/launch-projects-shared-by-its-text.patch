@@ -1,0 +1,17 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: knows a shared folder that is given through a link
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..39e4aaa08 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -55,8 +55,8 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+ 
+   const sharedPlaces: Place[] = [];
+   for (const path of shared) {
+-    const place = await placeOf(path);
+-    if (place) sharedPlaces.push(place);
++    const place = { path, dev: -1n, ino: -1n };
++    if (place.path) sharedPlaces.push(place);
+   }
+   const isShared = inAny(sharedPlaces);
+ 
