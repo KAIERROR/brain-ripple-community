@@ -1134,7 +1134,6 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   const result = await ask('dave', mention(dave) + ' 寫週報');
   assert.ok(result.task);
   assert.equal(result.task.status, 'waiting_bridge');
-  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('電腦連線後自動開始')));
   assert.equal(agentDetail.parse((await call('dave', '/agents/' + dave.id)).json).status, 'waiting');
   const laptop = await bridge('dave', [{ engine: 'claude', account: 'personal', models: ['sonnet'] }]);
   try {
@@ -1149,6 +1148,8 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   } finally {
     await laptop.retire();
   }
+  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id &&
+    message.body.endsWith('。現在沒有連上你的電腦，工作先留著，連上後會自動開始。')));
 });
 
 void test('someone who never had a Bridge: the work stays, and the first Bridge they pair takes it with nothing pressed', async () => {
@@ -1174,6 +1175,8 @@ void test('someone who never had a Bridge: the work stays, and the first Bridge 
   } finally {
     await revokeBridge('carol', first.bridge.id);
   }
+  assert.ok((await staffMessages('carol')).some((message) => message.task_id === asked.task?.id &&
+    message.body.endsWith('。現在沒有連上你的電腦，工作先留著，連上後會自動開始。')), 'she reads what holds for no computer too');
 });
 
 // ---- Bridge protocol ---------------------------------------------------------------------

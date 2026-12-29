@@ -65,7 +65,7 @@ describe('the first step, once a subscription is picked', () => {
   test('on a Mac the App is to be downloaded, in a tab of its own; nothing says to connect here', async () => {
     onMac();
     const box = await opened({ state: 'unpaired' }, appPage);
-    expect(box.textContent).toContain('還沒有連接電腦。Apple 晶片的 Mac（macOS 13.3 以上）請下載 Mac App，在 App 裡連接。Intel Mac 不能用，先跳過就好。');
+    expect(box.textContent).toContain('還沒有連接電腦。連接要用 Mac App（限 Apple 晶片的 Mac，macOS 13.3 以上），目前還沒開放下載，先跳過就好。');
     expect(buttons(box)).not.toContain('到設定連接這台電腦');
     const open = vi.fn();
     Object.assign(window, { open });
@@ -106,7 +106,7 @@ describe('the settings page', () => {
     return { readBridges, open: () => show(<BridgeSettings agents={agents} />) };
   }
   const form = (box: FakeElement) => box.all(node => node.getAttribute('aria-label') === '連接這台電腦').length;
-  const elsewhere = '這台裝置不能接；要連接，請到那台 Mac 打開 App 的「設定」。';
+  const elsewhere = '這台裝置不能接；連接要用 Mac App，目前還沒開放下載。';
 
   test('a list that could not be read changes nothing; one that is empty takes the form and the AI sign-in away', async () => {
     const failed = await settings(() => Promise.reject(new Error('the read failed'))).open();

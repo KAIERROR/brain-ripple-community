@@ -94,9 +94,9 @@ describe('the first step of the start page', () => {
   test('no computer: each device reads its own words', () => {
     expect(aiReason({ state: 'unpaired' }, 'app')).toBe('還沒有連接電腦。登入 Claude 或 Codex 後，到設定連接這台電腦。');
     expect(aiReason({ state: 'unpaired' }, 'mac'))
-      .toBe('還沒有連接電腦。Apple 晶片的 Mac（macOS 13.3 以上）請下載 Mac App，在 App 裡連接。Intel Mac 不能用，先跳過就好。');
+      .toBe('還沒有連接電腦。連接要用 Mac App（限 Apple 晶片的 Mac，macOS 13.3 以上），目前還沒開放下載，先跳過就好。');
     expect(aiReason({ state: 'unpaired' }, 'other'))
-      .toBe('這台裝置接不了 AI。要 AI 替你做事，需要一台 Apple 晶片的 Mac（macOS 13.3 以上），在那台 Mac 裝 App 並連接。沒有的話先跳過，聊天、檔案、知識庫照常能用。');
+      .toBe('這台裝置接不了 AI。要 AI 替你做事，需要一台 Apple 晶片的 Mac（macOS 13.3 以上）和 Mac App；Mac App 目前還沒開放下載。可以先跳過，聊天、檔案、知識庫照常能用。');
   });
 
   test('a device that cannot run an AI: the words, 「重新檢查連線」 and 「跳過」, and no way into signing in or connecting', () => {
@@ -199,7 +199,7 @@ describe('the settings page', () => {
   const settings = (bridges: Bridge[] | undefined) => renderToStaticMarkup(<BridgeSettings agents={state(bridges)} />);
   const words = '連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。';
   const macOnly = '只有 Apple 晶片的 Mac 能接。';
-  const elsewhere = 'Agent 在你自己的 Apple 晶片 Mac 上執行，用你的 AI 帳號。這台裝置不能接；要連接，請到那台 Mac 打開 App 的「設定」。';
+  const elsewhere = 'Agent 在你自己的 Apple 晶片 Mac 上執行，用你的 AI 帳號。這台裝置不能接；連接要用 Mac App，目前還沒開放下載。';
   const connects = ['aria-label="連接這台電腦"', '裝置名稱', '<h2 id="ai-connections">'];
 
   test('no computer, on a device that cannot be one: where to connect, and neither the form nor the AI sign-in', () => {
@@ -238,8 +238,8 @@ describe('work that waits for a first computer', () => {
   const cannot = '現在做不了：你還沒有接上能跑 AI 的電腦。';
   const how: Record<AiDevice, string> = {
     app: '到「設定」連接這台電腦。',
-    other: '需要一台 Apple 晶片的 Mac，在那台 Mac 裝 App、登入並連接。',
-    mac: 'Apple 晶片的 Mac 請下載 Mac App 來連接；Intel Mac 目前不能用。',
+    other: '需要一台 Apple 晶片的 Mac 和 Mac App；Mac App 目前還沒開放下載。',
+    mac: '連接要用 Apple 晶片 Mac 上的 Mac App，目前還沒開放下載。',
   };
   const kept = '這件工作先留著，接上以後會自動開始';
   const withStop = '；不想做了可以按「停止」。';
@@ -344,7 +344,7 @@ describe('work that waits for a first computer', () => {
   const sent = { id: 'stm_2', owner_id: 'usr_alice', role: 'user', body: '整理驗收', task_id: 'tsk_1', approval_id: null, created_at: time } as StaffMessage;
   const turn = (bridges: Bridge[] | undefined, canStop: boolean, work = task()) => renderToStaticMarkup(<Turn item={sent} agent={mine}
     agents={state(bridges, { tasks: new Map([['tsk_1', work]]) })} me="usr_alice" dm={{} as DmApi} live={new Map()} shown={[sent]} canStop={canStop}
-    extra={undefined} decided={new Map()} stoppedHere={false} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} />);
+    extra={undefined} decided={new Map()} stoppedHere={false} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} onGrow={vi.fn()} />);
 
   test('in a conversation with an Agent the same sentence stands under what I sent', () => {
     for (const device of devices) {

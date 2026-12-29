@@ -23,16 +23,16 @@ const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 
 
 const words = {
   other: {
-    start: '這台裝置接不了 AI。要 AI 替你做事，需要一台 Apple 晶片的 Mac（macOS 13.3 以上），在那台 Mac 裝 App 並連接。沒有的話先跳過，聊天、檔案、知識庫照常能用。',
+    start: '這台裝置接不了 AI。要 AI 替你做事，需要一台 Apple 晶片的 Mac（macOS 13.3 以上）和 Mac App；Mac App 目前還沒開放下載。可以先跳過，聊天、檔案、知識庫照常能用。',
     home: '還沒有能跑 AI 的電腦，Agent 現在不能替你做事。需要一台裝好 App 並連接的 Apple 晶片 Mac。',
-    settings: 'Agent 在你自己的 Apple 晶片 Mac 上執行，用你的 AI 帳號。這台裝置不能接；要連接，請到那台 Mac 打開 App 的「設定」。',
-    work: '現在做不了：你還沒有接上能跑 AI 的電腦。需要一台 Apple 晶片的 Mac，在那台 Mac 裝 App、登入並連接。這件工作先留著，接上以後會自動開始；不想做了可以按「停止」。',
+    settings: 'Agent 在你自己的 Apple 晶片 Mac 上執行，用你的 AI 帳號。這台裝置不能接；連接要用 Mac App，目前還沒開放下載。',
+    work: '現在做不了：你還沒有接上能跑 AI 的電腦。需要一台 Apple 晶片的 Mac 和 Mac App；Mac App 目前還沒開放下載。這件工作先留著，接上以後會自動開始；不想做了可以按「停止」。',
   },
   mac: {
-    start: '還沒有連接電腦。Apple 晶片的 Mac（macOS 13.3 以上）請下載 Mac App，在 App 裡連接。Intel Mac 不能用，先跳過就好。',
+    start: '還沒有連接電腦。連接要用 Mac App（限 Apple 晶片的 Mac，macOS 13.3 以上），目前還沒開放下載，先跳過就好。',
     home: '還沒有連接電腦，Agent 現在不能替你做事。',
     settings: '連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。只有 Apple 晶片的 Mac 能接。',
-    work: '現在做不了：你還沒有接上能跑 AI 的電腦。Apple 晶片的 Mac 請下載 Mac App 來連接；Intel Mac 目前不能用。這件工作先留著，接上以後會自動開始；不想做了可以按「停止」。',
+    work: '現在做不了：你還沒有接上能跑 AI 的電腦。連接要用 Apple 晶片 Mac 上的 Mac App，目前還沒開放下載。這件工作先留著，接上以後會自動開始；不想做了可以按「停止」。',
   },
   app: {
     start: '還沒有連接電腦。登入 Claude 或 Codex 後，到設定連接這台電腦。',

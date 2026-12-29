@@ -2,12 +2,12 @@
 # expect-red: which device this is > the App is the App, whatever its web view calls itself
 # expect-red: the line on the home page > no computer: the App keeps the way to pairing, a Mac gets the way to the App, anything else only the words
 diff --git a/apps/web/src/ai-device.ts b/apps/web/src/ai-device.ts
-index 707f47827..489f947d0 100644
+index 326aaaab7e..5841e03fb3 100644
 --- a/apps/web/src/ai-device.ts
 +++ b/apps/web/src/ai-device.ts
 @@ -9,7 +9,6 @@ export type AiDevice = 'app' | 'mac' | 'other';
  /** Where this page is open. An iPhone says 「like Mac」, and an iPad says it is a Mac but has a touch screen, which no Mac has.
-  * A browser does not tell an Intel Mac from an Apple one, so the words for a Mac speak of both. */
+  * A browser does not tell an Intel Mac from an Apple one, so the words for a Mac say which one it takes. */
  export function aiDevice(): AiDevice {
 -  if (isTauri()) return 'app';
    return onMac() && !navigator.userAgent.includes('like Mac') && !(navigator.maxTouchPoints > 1) ? 'mac' : 'other';
