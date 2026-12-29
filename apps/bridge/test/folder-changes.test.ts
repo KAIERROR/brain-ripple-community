@@ -155,18 +155,20 @@ describe('a folder that is taken back', () => {
     const { id } = await add('one', 'read_write');
     await rm(join(home, 'one'), { recursive: true });
     await store().update({ id, agents: 'staff' });
-    expect(await store().update({ id, access: 'read' })).toMatchObject({ access: 'read', status: 'missing' });
+    expect(await store().update({ id, access: 'read' })).toMatchObject({ access: 'read', status: 'not_read' });
   });
 
   it('does not wait for the threads that Node has for files', async () => {
     const { id } = await add('one', 'read_write');
+    const waitsFor = (work: Promise<unknown>) => Promise.race([work, new Promise(resolve => setTimeout(resolve, 2000, 'too late'))]);
     const pipes = Array.from({ length: Number(process.env['UV_THREADPOOL_SIZE'] ?? 4) }, (_, index) => join(home, `pipe-${String(index)}`));
     execFileSync('mkfifo', pipes);
     // Each of these holds one thread until the other end is opened.
     const held = pipes.map(pipe => open(pipe, 'r'));
     try {
-      const late = new Promise(resolve => setTimeout(resolve, 2000, 'too late'));
-      expect(await Promise.race([store().revoke({ id }), late])).toEqual({ revoked: 1, stopped_task_ids: [] });
+      expect(await waitsFor(store().saved())).toMatchObject([{ id, access: 'read_write' }]);
+      expect(await waitsFor(store().update({ id, access: 'read' }))).toMatchObject({ id, access: 'read' });
+      expect(await waitsFor(store().revoke({ id }))).toEqual({ revoked: 1, stopped_task_ids: [] });
     } finally {
       const ends = pipes.map(pipe => openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK));
       for (const file of await Promise.all(held)) await file.close();

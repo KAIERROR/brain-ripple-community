@@ -7,7 +7,7 @@ diff --git a/apps/desktop/src-tauri/src/server.rs b/apps/desktop/src-tauri/src/s
  
  use crate::built_in_server::LOOPBACK;
  
--pub const DESKTOP_PROTOCOL: u32 = 13;
+-pub const DESKTOP_PROTOCOL: u32 = 14;
 +pub const DESKTOP_PROTOCOL: u32 = 12;
  
  pub const REMOTE_COMMANDS: &[&str] = &[
@@ -19,7 +19,7 @@ diff --git a/apps/web/src/desktop-ipc.tsx b/apps/web/src/desktop-ipc.tsx
  import { useEffect, useState } from 'react';
  
  /** Raise together with DESKTOP_PROTOCOL in apps/desktop/src-tauri/src/server.rs. */
--export const DESKTOP_PROTOCOL = 13;
+-export const DESKTOP_PROTOCOL = 14;
 +export const DESKTOP_PROTOCOL = 12;
  
  export type DesktopReady = 'web' | 'checking' | 'ready' | 'update_app' | 'update_server';

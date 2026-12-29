@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: has a time limit of its own, and meanwhile the rows are there and one can be taken back
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..c163b59f3 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -174,7 +174,7 @@ export const pairingMark = (token: string) => createHash('sha256').update('brain
+ 
+ const newId = () => 'fld_' + randomBytes(12).toString('base64url');
+ 
+-const statusMs = 2000;
++const statusMs = 200_000;
+ /** Each folder has a time limit of its own, so one on a disk that went away does not hold back the others. */
+ async function statusOf(path: string, disk?: Disk): Promise<AuthorizedFolder['status']> {
+   const until = AbortSignal.timeout(statusMs);
