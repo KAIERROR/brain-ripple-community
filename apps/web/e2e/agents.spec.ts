@@ -298,13 +298,20 @@ test('停全公司要三次點擊：選單不預選它，問句帶件數，取�
 
 test('Carol 自己的 Bridge 離線時，首頁顯示等待中', async ({ browser }) => {
   const carol = await signIn(browser, 'carol');
-  const response = await carol.request.get(bridgePaths.pair);
-  expect(bridgeList.parse(await response.json()).items.some(bridge => bridge.online)).toBe(false);
-  const agent = await createAgent(carol, '離線-' + crypto.randomUUID().slice(0, 8));
-  await carol.reload();
-  const task = await ask(carol, agent, '整理待辦');
-  await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
-  await expect(taskCard(carol, task.id)).toContainText('等待中：你的電腦沒有連線', live);
+  // Connected, and it never reports: a computer that is off.
+  const paired = await carol.request.post(bridgePaths.pair, { data: { device_name: '離線的電腦（假資料）' } });
+  const { bridge } = bridgePairResult.parse(await paired.json());
+  try {
+    const response = await carol.request.get(bridgePaths.pair);
+    expect(bridgeList.parse(await response.json()).items.some(item => item.online)).toBe(false);
+    const agent = await createAgent(carol, '離線-' + crypto.randomUUID().slice(0, 8));
+    await carol.reload();
+    const task = await ask(carol, agent, '整理待辦');
+    await sidebar(carol).getByRole('button', { name: named('首頁') }).click();
+    await expect(taskCard(carol, task.id)).toContainText('等待中：你的電腦沒有連線', live);
+  } finally {
+    await carol.request.delete(bridgePaths.pair + '/' + bridge.id);
+  }
 });
 
 const mentionToken = (agent: { name: string; id: string }) => `@[${agent.name}](${agent.id})`;

@@ -5,8 +5,8 @@ index 6b35e4f..b9fdacb 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
 @@ -728,7 +728,7 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
-       {mine.length === 0 ? <p className="muted">目前沒有。</p>
-         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
+         : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent}
+           unpaired={waitsForFirst(agents, task, me)} />)}</div>}
        {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
 -      {agent.kind !== 'staff' && (agent.owner_id === me
 +      {agent.kind !== 'staff' && (me !== ''

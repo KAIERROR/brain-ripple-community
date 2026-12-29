@@ -8,6 +8,8 @@ import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import type { AvatarAgent } from './agent-avatar/agent-avatar.tsx';
 import { staffName } from './agent-name.ts';
 import type { AgentsApi, Bridge } from './agents-api.ts';
+import { aiDevice, macAppPage, startWords } from './ai-device.ts';
+import type { AiDevice } from './ai-device.ts';
 import { AiSettings } from './ai-settings.tsx';
 import type { Route } from './route.ts';
 
@@ -37,11 +39,11 @@ export function aiLink(bridges: readonly Pick<Bridge, 'device_name' | 'online' |
 }
 
 /** Why the AI does not answer yet, and what to do about it. */
-export function aiReason({ state, device = '' }: AiLink): string {
+export function aiReason({ state, device = '' }: AiLink, here: AiDevice = aiDevice()): string {
   switch (state) {
     case 'loading': return '正在檢查連線…';
     case 'failed': return '讀不到連線狀態。請再檢查一次，或先跳過。';
-    case 'unpaired': return '還沒有連接電腦。登入 Claude 或 Codex 後，到設定連接這台電腦。';
+    case 'unpaired': return here === 'app' ? '還沒有連接電腦。登入 Claude 或 Codex 後，到設定連接這台電腦。' : startWords[here];
     case 'offline': return `已連接「${device}」，但它現在離線。讓那台電腦連上線，再檢查一次。`;
     case 'no_account': return `「${device}」已連上，但還沒有可用的 AI 帳號。在那台電腦登入 Claude 或 Codex，再檢查一次。`;
     case 'connected': return '已接好。';
@@ -183,10 +185,14 @@ const titles: Record<Step, string> = { ai: '接上你的 AI', invite: '邀同事
 const stateWords = { done: '已完成', skipped: '已跳過' } as const;
 const stopLine = '要停，按工作卡上的「停止」。';
 
-export function StaffStart({ start, agent, onOpen }: { start: StartState; agent: AvatarAgent; onOpen: (route: Route) => void }) {
+export function StaffStart({ start, agent, onOpen, appPage = macAppPage }: {
+  start: StartState; agent: AvatarAgent; onOpen: (route: Route) => void; appPage?: string | undefined;
+}) {
   const { steps, link, finished, check, skip } = start;
   const [connecting, setConnecting] = useState(false);
   const current = steps.find(item => item.state === 'open')?.step;
+  const here = aiDevice();
+  const unpaired = link.state === 'unpaired';
   const position = (index: number) => `第 ${String(index + 1)} 步，共 ${String(steps.length)} 步`;
   return (
     <li className="start-cards">
@@ -201,7 +207,13 @@ export function StaffStart({ start, agent, onOpen }: { start: StartState; agent:
               <div className="start-head"><small>{position(index)}</small>
                 <button type="button" onClick={() => { skip(steps.filter(item => item.state === 'open').map(item => item.step)); }}>全部跳過</button></div>
               <strong>{titles[step]}</strong>
-              {step === 'ai' ? <>
+              {step === 'ai' && unpaired && here === 'other' ? <>
+                <p role="status">{aiReason(link, here)}</p>
+                <div className="start-actions">
+                  <button type="button" onClick={check}>重新檢查連線</button>
+                  <button type="button" onClick={() => { skip(['ai']); }}>跳過</button>
+                </div>
+              </> : step === 'ai' ? <>
                 <p>接好我才能回答你。接上後，你交給 Agent 的內容會送到你選的 AI 供應商，費用算在你的帳上。</p>
                 {link.state === 'failed' && !connecting && <p role="status">{aiReason(link)}</p>}
                 <div className="start-actions">
@@ -210,9 +222,11 @@ export function StaffStart({ start, agent, onOpen }: { start: StartState; agent:
                 </div>
                 {connecting && <div className="start-connect">
                   <AiSettings />
-                  <p role="status">{aiReason(link)}</p>
+                  <p role="status">{aiReason(link, here)}</p>
                   <div className="start-actions">
-                    <button type="button" onClick={() => { onOpen({ view: 'settings' }); }}>到設定連接這台電腦</button>
+                    {unpaired && here === 'mac'
+                      ? appPage && <button type="button" onClick={() => { window.open(appPage, '_blank', 'noopener,noreferrer'); }}>下載 Mac App</button>
+                      : <button type="button" onClick={() => { onOpen({ view: 'settings' }); }}>到設定連接這台電腦</button>}
                     <button type="button" onClick={check}>重新檢查連線</button>
                   </div>
                 </div>}
