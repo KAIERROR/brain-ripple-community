@@ -46,7 +46,7 @@ interface Setup {
   limits?: RunLimits;
   /** In place of the SDK. */
   ask?: ClaudeQuery;
-  /** While the engine asks for the sandbox: just before Claude Code would start. */
+  /** While the engine asks for the sandbox, before it looks at the links. */
   before?: () => void;
   onInstruction?: Input['tools']['onInstruction'];
 }
@@ -139,6 +139,16 @@ it('a task that its time limit stopped is followed until its Claude Code is gone
 
 describe('a task that was stopped', () => {
   it('starts no Claude Code when that came just before', async () => {
+    const ask = vi.fn<ClaudeQuery>();
+    const box: { over?: AbortController } = {};
+    // Later than the check after the look at the links: only the last one, right before Claude Code, is left.
+    const { over, result } = await start({}, { ask, onInstruction: () => { box.over?.abort(); return () => undefined; } });
+    box.over = over;
+    await expect(result).rejects.toThrow();
+    expect(ask).not.toHaveBeenCalled();
+  }, limitMs);
+
+  it('starts none when that came while the engine asked for the sandbox', async () => {
     const ask = vi.fn<ClaudeQuery>();
     const box: { over?: AbortController } = {};
     const { over, result } = await start({}, { ask, before: () => { box.over?.abort(); } });
