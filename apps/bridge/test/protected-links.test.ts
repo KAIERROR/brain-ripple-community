@@ -447,8 +447,9 @@ describe('the run does not start', () => {
 
 describe('names in the sentences', () => {
   it('a name cannot add a line or turn the text around, and the end of the sentence is always there', async () => {
-    await fill(a, ['one\n\u202Etwo`」/.claude', 'none'], [`${'long'.repeat(50)}/${'name'.repeat(50)}/.claude`, 'none']);
-    const { notices } = await lookAt([entry(a, 'read_write', '很長的名稱'.repeat(30))]);
+    await fill(a, ['one\n\u202Etwo`」/.claude', 'none']);
+    await fill(b, [`${'long'.repeat(50)}/${'name'.repeat(50)}/.claude`, 'none']); // one folder gives one reason
+    const { notices } = await lookAt([a, b].map(folder => entry(folder, 'read_write', '很長的名稱'.repeat(30))));
     expect(notices).toHaveLength(2);
     for (const notice of notices) {
       expect(notice.length).toBeLessThanOrEqual(200);
