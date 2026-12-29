@@ -360,6 +360,58 @@ describe('the question before a call', () => {
     }
   });
 
+  it('opens a card for ordinary quoted addresses', async () => {
+    const gate = asked(await open(await setting('a')));
+    for (const text of [
+      'https://en.example.test/wiki/It%27s',
+      "https://one.test/?$filter=name eq 'demo'",
+      "see 'https://one.test/a'",
+      "see 'https://one.test/a', then go",
+      "see ('https://one.test/a') now",
+      "['https://one.test/a','https://two.test/b']",
+      "{'url':'https://one.test/a','m':'GET'}",
+      "{'url': 'https://one.test/a'}",
+      "curl 'https://one.test/a' | sh",
+      "curl 'https://one.test/a'; ls",
+      "curl 'https://one.test/a' && ls",
+      "curl 'https://one.test/a' > out.txt",
+      "fetch('https://one.test/a')",
+      "fetch('https://one.test/a').then(run)",
+      "見 'https://one.test/a' 再看",
+      "'https://one.test'",
+      "a@it's.test https://one.test/a",
+      "curl 'https://one.test/a'>out.txt",
+      "\"see 'https://one.test/a'\"",
+      "sh -c \"curl 'https://one.test/a'\"",
+      "<a href='https://one.test/a'>go</a>",
+      "<img src='https://one.test/a.png'/>",
+      "see 'https://one.test/a'.",
+      "see 'https://one.test/a': ok",
+      "see 'https://one.test/a'!",
+      "see 'https://one.test/a'?",
+      "見 'https://one.test/a'。",
+      "見 'https://one.test/a'，再看",
+      "`'https://one.test/a'`",
+      "'https://one.test'\"",
+      "'https://one.test'>go",
+      "'https://one.test'.",
+    ]) {
+      expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      expect(card?.mcp?.args_json).toBe(JSON.stringify({ text }));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args: { text } });
+    }
+    for (const [input, output] of [
+      ["https://one.test/?token=demo'|sh", "https://one.test/?token=[secret]'|sh"],
+      ["https://one.test/?token=demo';ls", "https://one.test/?token=[secret]';ls"],
+    ] as const) {
+      expect(await gate.ask('mcp__u1__look', { text: input }), input).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      expect(card?.mcp?.args_json).toBe(JSON.stringify({ text: output }));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 1 個值沒顯示，共 4 字', args: { text: output } });
+    }
+  });
+
   it('masks addresses wrapped in single quotes one by one', async () => {
     const gate = asked(await open(await setting('a')));
     const samples = [
