@@ -1,0 +1,13 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a local run holds the folders it may write until it ends, also when it fails
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -352,7 +352,6 @@
+         await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
+         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
+         const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
+-        mayWrite = writable;
+         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
+         try {
+           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });

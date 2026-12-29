@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: gives up on a link that cannot be read
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..c355ed579 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -113,7 +113,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+     try {
+       target = await disk.readlink(next);
+     } catch (problem) {
+-      throw new CannotWalk('a link on the way cannot be read', { cause: problem });
++      target = String(problem);
+     }
+     names.push(...target.split('/').reverse());
+     if (isAbsolute(target)) {

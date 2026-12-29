@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: gives up on a relative path
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..d4c53d3ca 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -77,7 +77,6 @@ const codeOf = (problem: unknown) => (problem as NodeJS.ErrnoException).code ??
+  *  place is read. `..` goes up from where a link leads, as in the system. A program that tidies the text of a path first
+  *  goes up from the link itself: the caller has to walk that path too. */
+ export async function walk(path: string, stop: (place: Place) => boolean, disk: Disk = realDisk): Promise<Walked> {
+-  if (!isAbsolute(path)) throw new CannotWalk('not an absolute path');
+   const look = async (at: string) => {
+     try {
+       return await disk.lstat(at);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: follows a link with a relative target from the folder of the link
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..19ff62e29 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -116,7 +116,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+       throw new CannotWalk('a link on the way cannot be read', { cause: problem });
+     }
+     names.push(...target.split('/').reverse());
+-    if (isAbsolute(target)) {
++    if (target !== '') {
+       here = '/';
+       stats = root;
+     }

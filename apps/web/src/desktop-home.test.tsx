@@ -42,6 +42,7 @@ test('unpairing is on the app\'s own page, only when paired', () => {
   const html = renderToStaticMarkup(<BridgePairing bridge={{ phase: 'running', running: 1 }} error="" onDisconnect={vi.fn()} />);
   expect(html).toContain('中斷配對');
   expect(html).toContain('先在這裡中斷');
+  expect(html).toContain('之後重新連接，資料夾要再選一次。');
 });
 
 test('a damaged token offers 「清除權杖」; a locked keychain only says to unlock it', () => {

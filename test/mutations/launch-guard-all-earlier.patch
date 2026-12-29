@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: is told that the folder is of an earlier pairing only when nobody gave it again and no run has it
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..d68d47570 100644
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -72,7 +72,7 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       const given = [...notes.reach(current), ...inUse().map(path => ({ path })), ...earlier];
+       const always = await alwaysWritable(user, workBase(roots));
+       const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always }, user);
+-      return !checked.ok && checked.reason === 'writable' ? { ...checked, earlier: earlier.includes(checked.folder) } : checked;
++      return !checked.ok && checked.reason === 'writable' ? { ...checked, earlier: earlier.length > 0 } : checked;
+     } catch {
+       // Nobody could look, so nobody knows. The problem can quote a path or a key: dropped.
+       return { ok: false, reason: 'unreadable' };

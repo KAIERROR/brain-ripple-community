@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is not given when that cannot be written down
+# expect-red: tells the App in both directions when the notes cannot be saved
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..c78cbc3f4 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -254,7 +254,7 @@ export function folderStore(options: FolderStoreOptions) {
+     try {
+       notes.given(folder, numbers);
+     } catch {
+-      throw new FolderFailure('not_noted');
++      throw new FolderFailure('refused');
+     }
+   }
+   const view = async (folder: Stored): Promise<AuthorizedFolder> => ({

@@ -5,8 +5,9 @@ import { mcpCommandHasCode, mcpServerKey, mcpTargetNorm, type McpServerSpec } fr
 import { z } from 'zod';
 
 import { spawnPath } from './exec.ts';
+import { whyNotStarted, type LaunchGuard } from './launch-guard.ts';
 import type { UserMcpEntry, UserMcpLaunch } from './user-mcp-connect.ts';
-import type { AcceptedMcpServer } from './user-mcp.ts';
+import type { AcceptedMcpServer, NotStarted } from './user-mcp.ts';
 
 const security = '/usr/bin/security';
 export const userMcpKeyService = 'brain-ripple.user-mcp';
@@ -132,7 +133,7 @@ export interface UserMcpSetting {
  * with their keys saved or in the address) are on at once. Each has its own keys, but approvals and the audit name a server by its server_key, so they cannot tell which
  * account a call is for.
  */
-export type UserMcpKeysReason = 'keys_unreadable' | 'keys_missing' | 'changed' | 'code_in_command' | 'same_server';
+export type UserMcpKeysReason = NotStarted | 'keys_unreadable' | 'keys_missing' | 'changed' | 'code_in_command' | 'same_server';
 
 const specOf = (address: UserMcpSetting['address']): McpServerSpec => address.transport === 'http'
   ? { transport: 'http', url: address.url } : { transport: 'stdio', argv: [...address.argv] };
@@ -142,9 +143,14 @@ async function isAccepted({ accepted, address }: UserMcpSetting) {
   return target !== null && await mcpServerKey(address.transport, target) === accepted.server_key;
 }
 
-async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore): Promise<UserMcpLaunch | UserMcpKeysReason> {
+async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore, guard: LaunchGuard): Promise<UserMcpLaunch | UserMcpKeysReason> {
   if (await mcpCommandHasCode(specOf(setting.address))) return 'code_in_command';
   if (!await isAccepted(setting)) return 'changed';
+  if (setting.address.transport === 'stdio') {
+    // Before its keys are read. openUserMcps() checks again with them, right before the start.
+    const why = whyNotStarted(await guard({ ...setting.address, env: {} }));
+    if (why) return why;
+  }
   let keys: UserMcpKeys | null = { env: {}, headers: {} };
   if (setting.has_keys) {
     try {
@@ -162,12 +168,12 @@ async function launchOf(setting: UserMcpSetting, store: UserMcpKeyStore): Promis
  * What openUserMcps() needs, with each server's keys read from the keychain. Call it when a run starts and keep the
  * result nowhere else. A server without its keys is in `failed`, and the others go on.
  */
-export async function userMcpEntries(settings: readonly UserMcpSetting[], store: UserMcpKeyStore) {
+export async function userMcpEntries(settings: readonly UserMcpSetting[], store: UserMcpKeyStore, guard: LaunchGuard) {
   const entries: UserMcpEntry[] = [];
   const failed: { server_key: string; reason: UserMcpKeysReason }[] = [];
   const twice = (key: string) => settings.filter(({ accepted }) => accepted.server_key === key).length > 1;
   const launches = await Promise.all(settings.map(async setting =>
-    twice(setting.accepted.server_key) ? 'same_server' as const : await launchOf(setting, store)));
+    twice(setting.accepted.server_key) ? 'same_server' as const : await launchOf(setting, store, guard)));
   for (const [index, launch] of launches.entries()) {
     const accepted = settings[index]?.accepted;
     if (!accepted) continue;

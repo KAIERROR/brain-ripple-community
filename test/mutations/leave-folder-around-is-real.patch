@@ -8,8 +8,8 @@ index ccc53cb..37d4732 100644
  
  /** The first of the same two folders that exists and is not a real folder, or gives an error other than ENOENT. */
  // `folders` is for a caller that looks at another one.
--async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd]): Promise<string | undefined> {
-+async function firstNotFolder(cwd: string, folders = [cwd]): Promise<string | undefined> {
+-export async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd]): Promise<string | undefined> {
++export async function firstNotFolder(cwd: string, folders = [cwd]): Promise<string | undefined> {
    for (const folder of folders) {
      try {
        if (!(await lstat(folder)).isDirectory()) return folder;

@@ -95,6 +95,8 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
     try { setSettings(await work()); } catch (problem) { setError(said(problem)); }
   }
   const set = (input: DesktopInput<'computer_use_set'>) => apply(() => desktop.call('computer_use_set', input));
+  // Forgotten, not only hidden: once this Mac is paired again the person presses the switch again.
+  if (repairNeeded && widen?.where === 'switch') setWiden(undefined);
   const ask = (next: Widen) => { setError(''); setWiden(next); };
   // Shown under the control that asked; the click on 「確定…」 goes with the change.
   const confirm = (where: Widen['where']) => widen?.where === where && (

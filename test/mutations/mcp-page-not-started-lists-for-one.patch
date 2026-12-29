@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+index 9cf24e327..5b1f52952 100644
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -23,7 +23,7 @@ function whatToDo({ part, name, earlier }: CanChange) {
+ 
+ /** Why this Mac does not start an MCP server, and what the person can do. */
+ export function WhyNotStarted({ why }: { why: McpNotStarted }) {
+-  if (why.reason === 'lists_unreadable') {
++  if (why.reason !== 'agent_can_change') {
+     return <small className="warning">這台 Mac 的授權資料夾清單讀不到，所以在這台 Mac 上跑的 MCP 先不啟動。請重開 App；還是不行，請找公司的技術人員。</small>;
+   }
+   if (why.reason !== 'agent_can_change') {

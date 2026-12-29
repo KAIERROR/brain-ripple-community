@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are none when the program is where the agent can write, and it is not opened
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..606f3e93e 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -70,7 +70,7 @@ export async function programsOf(path: string, search: readonly string[], folder
+   /** Adds a program. Gives its real path, or the folder when it is where the agent can write. */
+   const use = async (program: string) => {
+     const walked = await walk(program, inAny(folders), disk);
+-    if (walked.end === 'stopped') return folderAt(folders, walked.place);
++    if (walked.end === 'stopped') return folders[0] ?? '';
+     if (walked.end === 'missing' || !walked.stats.isFile()) throw new CannotWalk('there is no such program');
+     programs.push({ path: program, real: walked.path, folder: false });
+     return walked.path;

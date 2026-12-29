@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by the settings files and the caches of both home folders, the one of the settings and the own one
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..791891cb6 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -100,7 +100,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   // Only what people gave: every sandbox may write to ~/.npm/_logs, and that must not stop every server.
+   const loadsGiven = await projectCheck(given, shared, disk);
+   const givenFolders = given.map(({ folder }) => folder);
+-  for (const dir of homes) for (const cache of packageCaches) {
++  for (const dir of [launch.env['HOME'] ?? user.dir]) for (const cache of packageCaches) {
+     const folder = await usedFolder(dir + '/' + cache, givenFolders, loadsGiven);
+     if (folder) return writable({ kind: 'package_cache', name: '~/' + cache }, folder);
+   }
