@@ -24,7 +24,8 @@ const fixture = JSON.parse(readFileSync(new URL('../../../fixtures/approval-card
 const marked = '・marks：藏字U+202E在這裡，U+E003也是';
 const typingDetail = '在 Chrome 的欄位打字（假資料）';
 
-interface Card { name: 'call' | 'typing'; action: string; detail: string; onPage: string; typed: string | null }
+/** `length`: how many characters the step types, when some of them are hidden on the card. */
+interface Card { name: string; action: string; detail: string; onPage: string; typed: string | null; length?: number }
 const call: Card = {
   name: 'call', action: 'mcp.' + fixture.server + '.' + fixture.tool, detail: fixture.detail.join('\n'),
   onPage: fixture.detail.map(line => line.startsWith('・marks：') ? marked : line).join('\n'), typed: null,
@@ -38,8 +39,8 @@ type Chat = 'staff' | 'agent';
 const messageId = (chat: Chat, card: Card) => 'msg_fake_' + chat + '_' + card.name;
 const opening = ' 要執行需要你核准的動作（A3）：';
 
-/** An Agent of my own, and two pieces of its work that each wait on a card. */
-async function waitingCards(page: Page) {
+/** An Agent of my own, and pieces of its work that each wait on a card. */
+async function waitingCards(page: Page, held: readonly Card[] = cards) {
   const me = meView.parse(await readSynced(page, '/api/me')).user_id;
   const created = await page.request.post('/api/agents', { data: agentCreate.parse({
     name: '核准卡 ' + crypto.randomUUID().slice(0, 6), kind: 'personal', runtime: 'bridge', model: { engine: 'claude', model: '' },
@@ -49,7 +50,7 @@ async function waitingCards(page: Page) {
   const agent = agentDetail.parse(await created.json());
   const at = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
 
-  const tasks = cards.map(card => {
+  const tasks = held.map(card => {
     const title = '假資料：等核准的工作 ' + card.name;
     return taskRecord.parse({
       id: 'tsk_fake_' + card.name, tenant_id: 'tnt_fake', request_id: 'req_fake_' + card.name, agent_id: agent.id,
@@ -65,21 +66,21 @@ async function waitingCards(page: Page) {
       },
     });
   });
-  const approvals = cards.map(card => approvalRecord.parse({
+  const approvals = held.map(card => approvalRecord.parse({
     id: 'apr_fake_' + card.name, tenant_id: 'tnt_fake', task_id: 'tsk_fake_' + card.name, agent_id: agent.id, origin_user_id: me,
     action: card.action, detail: card.detail, status: 'pending', decided_by: null, decided_at: null,
     created_at: at(-30), expires_at: at(3600), kind: card.typed === null ? 'action' : 'computer_use',
     ...(card.typed !== null && { computer_use: {
       app: { bundle_id: 'com.google.Chrome', name: 'Chrome' }, act: 'type', target: '欄位（假資料）',
-      text_preview: card.typed, text_length: card.typed.length,
+      text_preview: card.typed, text_length: card.length ?? card.typed.length,
     } }),
   }));
-  const said = (chat: Chat) => cards.map(card => staffMessageRecord.parse({
+  const said = (chat: Chat) => held.map(card => staffMessageRecord.parse({
     id: messageId(chat, card), owner_id: me, role: 'staff', agent_id: chat === 'agent' ? agent.id : null,
     body: '@[' + agent.name + '](' + agent.id + ')' + opening + card.action + '\n' + card.detail,
     task_id: 'tsk_fake_' + card.name, approval_id: 'apr_fake_' + card.name, created_at: at(-30),
   }));
-  const asked = cards.map(card => staffMessageRecord.parse({
+  const asked = held.map(card => staffMessageRecord.parse({
     id: 'msg_fake_asked_' + card.name, owner_id: me, agent_id: agent.id, role: 'user', body: '假資料：請開始',
     task_id: 'tsk_fake_' + card.name, approval_id: null, created_at: at(-60),
   }));
@@ -105,6 +106,10 @@ async function cardReads(place: Locator, card: Card) {
   await reads(place.locator('.detail.typed .plain-words'), card.typed);
 }
 
+/** The card ends inside the window: a chat scrolls sideways by itself, so the width of the page does not say it. */
+const fitsWindow = (place: Locator) => expect.poll(() => place.evaluate(node => node.getBoundingClientRect().right - window.innerWidth),
+  { message: 'the card goes past the right edge of the window' }).toBeLessThanOrEqual(0);
+
 const messageWords = (page: Page, chat: Chat, card: Card) => page.locator('li[data-id="' + messageId(chat, card) + '"] p.body');
 
 async function messageReads(page: Page, chat: Chat, name: string, card: Card) {
@@ -128,6 +133,7 @@ async function readsAndPictures(page: Page, name: string, place: (card: Card) =>
     if (width === 'narrow') await narrow();
     for (const card of cards) {
       await cardReads(place(card), card);
+      await fitsWindow(place(card));
       if (chat) await messageReads(page, chat.kind, chat.agent, card);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'the page is wider than the window')
@@ -161,3 +167,39 @@ test('a card and its message say every word as it was sent, unseen characters ma
   await page.goto('/#/agent-dm/' + agent.id);
   await readsAndPictures(page, 'approval-cards-agent', card => page.getByRole('region', named(card)), asPhone, { kind: 'agent', agent: agent.name });
 });
+
+// What the label over the words to type says about their end.
+const ends = [
+  { end: 'a line break at the end may send or run them', picture: 'line-break', typed: 'echo 假資料\n', length: 9,
+    label: '要打的字（共 9 字，結尾有換行，可能會直接送出或執行）：' },
+  { end: 'a hidden end is not taken for a missing one', picture: 'hidden-end', typed: fixture.typed + '[已遮蔽]', length: 120,
+    label: '要打的字（共 120 字，有 1 處沒有顯示）：' },
+];
+for (const { end, picture: name, typed, length, label } of ends) {
+  test('the label over the words to type: ' + end, async ({ browser }) => {
+    const page = await signIn(browser, 'alice');
+    const agent = await waitingCards(page, [{ ...typing, typed, length }]);
+    const named = { name: '核准卡：' + typing.action, exact: true };
+    const saysLabel = async (place: Locator, width: string) => {
+      await reads(place.locator('.detail-label'), label);
+      await reads(place.locator('.detail.typed .plain-words'), typed);
+      await fitsWindow(place);
+      await scrolledPicture(page, `approval-cards-${width}`, [
+        place.locator('.detail-label'), place.locator('.detail.typed'), place.getByRole('button', { name: /^核准/ }),
+      ]);
+    };
+
+    await page.goto('/');
+    const home = column(page, '要你處理').getByRole('article', named);
+    await saysLabel(home, `home-${name}-wide`);
+    await phone(page, '要你處理');
+    await saysLabel(home, `home-${name}-narrow`);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/#/agent-dm/' + agent.id);
+    const chat = page.getByRole('region', named);
+    await saysLabel(chat, `agent-${name}-wide`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await saysLabel(chat, `agent-${name}-narrow`);
+  });
+}
