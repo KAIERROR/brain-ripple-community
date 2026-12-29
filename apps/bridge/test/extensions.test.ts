@@ -107,7 +107,9 @@ const onlyTexts = { claude_md: 'b'.repeat(64), skills: [{ folder: 'weekly', name
 
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'extensions-')));
-  roots = { dataRoot: join(dir, 'data'), workRoot: join(dir, 'work'), projectsRoot: join(dir, 'projects') };
+  // Not in `dir`: a run can write here, so no server may start from a folder that has this one in it.
+  const workRoot = await realpath(await mkdtemp(join(tmpdir(), 'extensions-work-')));
+  roots = { dataRoot: join(dir, 'data'), workRoot, projectsRoot: join(dir, 'projects') };
   extensions = start();
 });
 afterEach(async () => {
@@ -116,6 +118,7 @@ afterEach(async () => {
   delete on.remove;
   await extensions.stop();
   items.clear();
+  await rm(roots.workRoot, { recursive: true, force: true });
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -1099,10 +1102,10 @@ describe('the file', () => {
 });
 
 describe('leaving', () => {
-  /** The working folder of `key` and its transcripts, both in the folder of this test. Gives whether each is there. */
+  /** The working folder of `key` and its transcripts, both in folders of this test. Gives whether each is there. */
   const workAndTranscripts = async () => {
-    const work = join(dir, 'work', basename(scopePaths({ key }).work));
-    const folders = [work, join(dir, 'projects', projectFolderName(work))];
+    const work = join(roots.workRoot, basename(scopePaths({ key }).work));
+    const folders = [work, join(roots.projectsRoot, projectFolderName(work))];
     for (const folder of folders) {
       await mkdir(folder, { recursive: true });
       await writeFile(join(folder, 'a.jsonl'), '{}');
