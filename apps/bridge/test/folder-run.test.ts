@@ -235,7 +235,7 @@ describe('what is about to start is noted on the disk first', () => {
     } as unknown as Input, 'Bash', { command: 'make' });
     expect(await bash(() => Promise.resolve(true))).toEqual({ allow: true, reason: '' });
     expect(await bash(() => Promise.resolve(false)))
-      .toEqual({ allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.' });
-    expect(await bash(() => { over.abort(); return Promise.resolve(true); })).toEqual({ allow: false, reason: 'This task was stopped.' });
+      .toEqual({ allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' });
+    expect(await bash(() => { over.abort(); return Promise.resolve(true); })).toEqual({ allow: false, reason: 'This task was stopped.', code: 'not_allowed' });
   }, limitMs);
 });

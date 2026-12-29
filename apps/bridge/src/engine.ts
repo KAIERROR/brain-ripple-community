@@ -312,8 +312,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     const asks = askRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
-      requestAction: async (request, ...told) => {
-        const ok = await tools.requestAction(request, ...told);
+      requestAction: async (request, takenOver, tooLong, card) => {
+        const ok = await tools.requestAction(request, takenOver, tooLong, card);
         if (ok && request.level === 'A3') done.approvedA3 = true;
         return ok;
       },

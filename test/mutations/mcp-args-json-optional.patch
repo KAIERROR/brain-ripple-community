@@ -1,10 +1,10 @@
 # test: packages/contracts/src/mcp-identity.test.ts
 # expect-red: goes to the service with the whole identity and nothing else
 diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
-index 34ce3b7c5f..322e275348 100644
+index a08b37a..9f929d6 100644
 --- a/packages/contracts/src/bridge.ts
 +++ b/packages/contracts/src/bridge.ts
-@@ -209,7 +209,7 @@ export const mcpCall = z.strictObject({
+@@ -218,7 +218,7 @@ export const mcpCall = z.strictObject({
    accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
    // The arguments as the Bridge masked them. The server writes the card from these alone (what the call acts on, and every
    // argument), and masks each name and value again: only what neither of them knows for a secret reaches the card.
@@ -12,4 +12,4 @@ index 34ce3b7c5f..322e275348 100644
 +  args_json: z.string().max(4000).optional(),
  });
  export type McpCall = z.infer<typeof mcpCall>;
- export const bridgeEvent = z.discriminatedUnion('type', [
+ /** Made by the Bridge at random, one per tool call. A fixed shape, so no text fits in it. */

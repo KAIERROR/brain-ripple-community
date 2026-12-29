@@ -85,7 +85,7 @@ describe('shared tables: what a run may call', () => {
   it('writing needs A2 at the level the task has now, and asks for no card', async () => {
     for (const name of writes) {
       for (const level of ['A0', 'A1'] as const) {
-        expect(await decideTool(runInput(level), 'mcp__tables__' + name, {})).toEqual({ allow: false, reason: tableRefusalMessages.needs_level });
+        expect(await decideTool(runInput(level), 'mcp__tables__' + name, {})).toEqual({ allow: false, reason: tableRefusalMessages.needs_level, code: 'not_allowed' });
       }
       for (const level of ['A2', 'A3'] as const) expect((await decideTool(runInput(level), 'mcp__tables__' + name, {})).allow).toBe(true);
     }
