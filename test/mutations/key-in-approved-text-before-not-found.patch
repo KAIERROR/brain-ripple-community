@@ -1,0 +1,13 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a key in the text changes no answer about the card: 404 for anyone else, 409 once it ended
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -243,6 +243,7 @@
+    * used files on their computer (refused: permission). The card stays.
+    */
+   async release(tx: DbTransaction, session: DbSession, id: string, body: string) {
++    if (this.o.holdsSecret(body)) throw new ApiError('KEY_IN_TEXT');
+     const found = (await sql<{ task_id: string; ask_agent_ids: string[] | null }>`select task_id, ask_agent_ids
+       from decision_cards where tenant_id = ${session.tenantId} and id = ${id} and origin_user_id = ${session.userId}`
+       .execute(tx)).rows.at(0);

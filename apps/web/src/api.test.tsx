@@ -1,5 +1,6 @@
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { httpAgentsApi } from './agents-api.ts';
@@ -71,6 +72,15 @@ test('pairing a Mac, or saving a skill, while Computer Use may run says why, not
   await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow(computerUseRunningText);
   vi.stubGlobal('fetch', refuse('anything else'));
   await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow('請檢查');
+});
+
+test('text refused for a key in it says so, not the general 400 text', async () => {
+  for (const message of Object.values(keyRefusalMessages)) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ error: { code: 'KEY_IN_TEXT', message, retryable: false } }, { status: 400 }))));
+    await expect(request('/api/staff/requests', { body: '整理' })).rejects.toThrow(message);
+    // A screen with its own 400 text too.
+    await expect(request('/api/messages/x', { body: '整理' }, 'PATCH', { 400: '請檢查' })).rejects.toThrow(message);
+  }
 });
 
 test('an upload over a limit says which limit, for each kind of file', async () => {

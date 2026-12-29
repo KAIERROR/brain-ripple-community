@@ -82,6 +82,24 @@ test('a key typed for an Agent is not sent and stays in the box; ordinary text i
   expect(draftStore.get(draft)).toBe('');
 });
 
+test('a key right after a line break or a character written as an escape is not sent to the Agent', async () => {
+  const token = 'hf_' + 'a1B2'.repeat(9);
+  for (const escape of ['\\n', '\\t', '\\r', '\\x0a', '\\u000a']) {
+    const typed = '設定是 "first' + escape + token + '"';
+    const refused = open(typed);
+    refused.enter();
+    await settled();
+    expect(refused.send, escape).not.toHaveBeenCalled();
+    expect(draftStore.get(draft)).toBe(typed);
+  }
+  // A short word after the same letters is no key.
+  const sentence = '第一行\\nhf_hub 怎麼裝';
+  const sent = open(sentence);
+  sent.enter();
+  await settled();
+  expect(sent.send.mock.calls[0]).toMatchObject([agent.id, { body: sentence }]);
+});
+
 test('a key typed while the Agent works is not queued either; ordinary text is queued', async () => {
   const typed = '改用 ' + key;
   const refused = open(typed, true);

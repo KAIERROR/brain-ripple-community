@@ -9,6 +9,7 @@
 import { useId, useRef, useState } from 'react';
 import type { DecisionCard } from '@brain-ripple/contracts/a2a';
 
+import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import type { ButtonClick } from '../notch.tsx';
 import {
@@ -21,7 +22,7 @@ import { useNow } from './use-now.ts';
 /** The fixed reminder on an Agent's own words held from work that read what only some people may read (limited_notice). */
 export const limitedNoticeWords = '這項工作讀過只有部分人能讀的內容，頻道成員不一定有權看。';
 
-export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, onRelease, onCancelTask, now: fixedNow }: {
+export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, onRelease: release, onCancelTask, now: fixedNow }: {
   card: DecisionCard;
   agentName: string;
   /** The name of an Agent that a held question asks; undefined: not known here. */
@@ -50,6 +51,8 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
   useProofNeededCheck(canAnswerDecisionCard(card, me, now));
   const label = '決定卡：' + card.question;
   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
+  // The words go to the channel and to other Agents: with a key in them nothing is sent, and they stay in the box.
+  const onRelease = release && ((body: string) => looksLikeKey(body) ? Promise.reject(new Error(keyNotSentText)) : release(body));
 
   const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {
     setBusy(true);

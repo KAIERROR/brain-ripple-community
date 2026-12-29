@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a reason on a card with a key in it is refused and leaves the card as it was; an ordinary one goes through
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 2908b17..bc74000 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -445,7 +445,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+       const card = await readCard(tx, session, sync, id, true);
+       before?.(session, card);
+       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
+-      for (const text of [body.reason, body.note, body.summary]) {
++      for (const text of [body.note, body.summary]) {
+         if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
+       }
+       await change(tx, session, card, body);

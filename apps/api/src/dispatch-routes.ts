@@ -11,6 +11,7 @@ import type {
   AcceptedByKind, DispatchCardDetail, DispatchCardRecord, DispatchEventType, DispatchParty, DispatchStatus, ReturnCode,
 } from '@brain-ripple/contracts/dispatch';
 import { DispatchCardId, DispatchTransferId, WorkItemId } from '@brain-ripple/contracts';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { AgentAccess } from './agents.ts';
@@ -400,6 +401,8 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     if (row.version !== input.expected_version) throw new ApiError('CARD_CHANGED');
     const writes = await may();
     if (!writes) throw new ApiError('FORBIDDEN');
+    // An Agent's note comes with its keys already masked (the task events route).
+    if (writer.kind === 'user' && input.note !== null) orchestrator.refuseSecret(input.note, keyRefusalMessages.edited);
     // Who wrote it last, also when they cleared it. br_dispatch_rollup_guard (migration 215) checks it: a person only as themselves,
     // an Agent only when it dispatched a card under the parent and the caller is that card's asker or the Agent's owner.
     await sql`update dispatch_rollups set note = ${input.note}, note_by_kind = ${writer.kind}, note_by_id = ${writer.id}
@@ -428,13 +431,13 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
   /**
    * One write on one card: lock it, compare the version, run the change, answer the card as it is now. `counted`: the
    * route already took this request from the rate limit. `before`: a check of the locked card that answers ahead of the
-   * version. Once committed, the card's Agent gets its task or loses it, for the card's asker; a failure there leaves the
-   * change standing and the sweep tries again.
+   * version. `keyRefused`: what the person is told when their words hold a key. Once committed, the card's Agent gets its
+   * task or loses it, for the card's asker; a failure there leaves the change standing and the sweep tries again.
    */
-  const write = async <B extends { expected_version?: number }>(
+  const write = async <B extends { expected_version?: number; reason?: string; note?: string | undefined; summary?: string }>(
     c: Context<{ Variables: { session: DbSession } }>, body: B,
     change: (tx: DbTransaction, session: DbSession, card: CardRow, body: B) => Promise<void>, counted = false,
-    before?: (session: DbSession, card: CardRow) => void,
+    before?: (session: DbSession, card: CardRow) => void, keyRefused: string = keyRefusalMessages.sent,
   ) => {
     const session = c.get('session');
     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
@@ -443,6 +446,9 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       const card = await readCard(tx, session, sync, id, true);
       before?.(session, card);
       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
+      for (const text of [body.reason, body.note, body.summary]) {
+        if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
+      }
       await change(tx, session, card, body);
       return { record: await respond(tx, session, id), asker: card.origin_user_id };
     }));
@@ -668,7 +674,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
         await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.transfer_withdrawn',
           objectId: card.id, metadata: { status: 'transfer_pending', stopped: true } });
       }
-    }))));
+    }, false, undefined, keyRefusalMessages.cardStop))));
 
   routes.post('/dispatch-cards/:id/review', async (c) => {
     const session = c.get('session');

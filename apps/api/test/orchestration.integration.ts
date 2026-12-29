@@ -3025,10 +3025,16 @@ void test('D1: the chain minimum counts company agents; personal agents must be 
   assert.deepEqual(await check([user, link(inner.id), link(outer.id)], 'confidential', 'A1'), { agentId: outer.id, reason: 'chain_reach' });
 });
 
-void test('a key in what the cloud engine writes is masked before it is stored, with an audit record', async () => {
+void test('a key in what the cloud engine writes is masked before it is stored, with an audit record', async (t) => {
   const key = 'sk-' + 'FAKEa1B2c3D4e5F6'.repeat(2);
-  const asked = await ask('alice', mention(fixtures.cloudA) + ' 檢查 ' + key + ' 和 ' + serverSecret);
+  // The engine echoes the title. A person's request with a key in it is refused, so the key goes into the stored title.
+  const held = t.mock.method(orchestrator.cloud, 'start', () => undefined);
+  const asked = await ask('alice', mention(fixtures.cloudA) + ' 檢查');
+  held.mock.restore();
   assert.ok(asked.task, await whyNoTask('alice', asked));
+  await sql`update handoffs set body = jsonb_set(body, '{task,title}', to_jsonb(${'檢查 ' + key + ' 和 ' + serverSecret}::text))
+    where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${asked.task.id})`.execute(admin);
+  orchestrator.cloud.start({ tenantId, userId: people.alice.id }, asked.task.id);
   const done = await settle('alice', asked.task.id, ['succeeded', 'failed']);
   assert.equal(done.status, 'succeeded');
   assert.ok(done.result?.includes('檢查 [已遮蔽] 和 [已遮蔽]'), done.result ?? '');

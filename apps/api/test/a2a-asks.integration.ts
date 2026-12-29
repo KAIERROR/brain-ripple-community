@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
 import { sql } from 'kysely';
 import { agentApiPaths, decisionCardList, decisionCardReleaseResult } from '@brain-ripple/contracts/a2a';
-import { channelArchivedMessage, channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, channelRecord, keyRefusalMessages, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { promotionMade } from '@brain-ripple/contracts/promotions';
 import { serverSentencePasses } from '../src/a2a-locked.ts';
@@ -848,6 +848,61 @@ void test('free text waits on the card, its owner alone approves it, to the Agen
   assert.ok(!JSON.stringify(audited).includes(text));
   // Ended: no second release.
   assert.equal((await approve('carol', card.id, text)).status, 409);
+  await complete(asker.token, asker.id, '好');
+});
+
+// Made up here, in pieces, so that no scanner takes it for a real key.
+const madeUpKey = 'sk-' + 'ant-api03-' + 'a1B2'.repeat(6);
+const withKey = '請用 ' + madeUpKey + ' 查一下';
+const keyRefusal = { status: 400, json: { error: { code: 'KEY_IN_TEXT', message: keyRefusalMessages.sent, retryable: false } } };
+
+void test('a question approved with a key in its text is not sent and the card stays; without the key it goes out', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  assert.deepEqual(await approve('carol', card.id, withKey), keyRefusal);
+  assert.deepEqual(await said(room), before);
+  assert.deepEqual(await counts(), {});
+  assert.deepEqual([(await cardOf('carol', asker.id))?.id, await statusOf(asker.id)], [card.id, 'awaiting_decision']);
+  assert.deepEqual(releases(card.id), []);
+  assert.ok(!JSON.stringify(audited).includes(madeUpKey));
+  assert.deepEqual(await approved('carol', card.id, 'sk-learn 怎麼安裝？'), [undefined, 'answered']);
+  assert.equal((await rowOf((await said(room)).at(-1)))?.body, 'sk-learn 怎麼安裝？');
+  await complete(asker.token, asker.id, '好');
+});
+
+void test('a key that is whole only once a name is taken out of the approved question is not sent either', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  const nobody = '@[carol](usr_' + randomUUID() + ')';
+  assert.deepEqual(await approve('carol', card.id, '請用 AKIA' + 'ABCD'.repeat(2) + nobody + 'ABCD'.repeat(2) + ' 查一下'), keyRefusal);
+  assert.deepEqual(await said(room), before);
+  assert.equal(await discard('carol', card.id), 200);
+  await complete(asker.token, asker.id, '好');
+});
+
+void test('a held question that holds a key already is not sent as it is either; its owner may still drop it', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const before = await said(room);
+  await sql`update decision_cards set speech_draft = ${withKey} where id = ${card.id}`.execute(admin);
+  assert.deepEqual(await approve('carol', card.id, withKey), keyRefusal);
+  assert.deepEqual(await said(room), before);
+  assert.equal(await discard('carol', card.id), 200);
+  await complete(asker.token, asker.id, '好');
+});
+
+void test('a key in the text changes no answer about the card: 404 for anyone else, 409 once it ended', async () => {
+  const room = await channel(['carol', 'bob'], { visibility: 'public' });
+  const { asker, card } = await heldQuestion(room, [bobsOwn.id]);
+  const other = await approve('bob', card.id, '好了嗎？');
+  assert.equal(other.status, 404);
+  assert.deepEqual(await approve('bob', card.id, withKey), other);
+  assert.equal(await discard('carol', card.id), 200);
+  const ended = await approve('carol', card.id, '好了嗎？');
+  assert.equal(ended.status, 409);
+  assert.deepEqual(await approve('carol', card.id, withKey), ended);
   await complete(asker.token, asker.id, '好');
 });
 

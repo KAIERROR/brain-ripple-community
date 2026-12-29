@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
 import {
-  asksLocalConfirm, changedUnderYou, confirmRefusal, isSelfDispatch, limitedRefusal, localContentSentence, maxCancelReason, maxDispatchFiles,
-  maxRedoNote, sharesLocalContent,
+  asksLocalConfirm, changedUnderYou, confirmRefusal, isSelfDispatch, keyRefusal, limitedRefusal, localContentSentence, maxCancelReason,
+  maxDispatchFiles, maxRedoNote, sharesLocalContent,
 } from './dispatch-api.ts';
 import type { DispatchApi, DispatchChoice, DispatchCommand, DispatchOutcome } from './dispatch-api.ts';
 import { RollupPanel } from './dispatch-rollup.tsx';
@@ -165,8 +165,9 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
         await onReload();
       } else {
         const missing = failure instanceof ApiFailure && failure.status === 404;
-        setError(missing ? '找不到這項工作。' : '操作沒有成功。');
-        if (!missing) setFailed(command);
+        const keyRefused = keyRefusal(failure);
+        setError(keyRefused ?? (missing ? '找不到這項工作。' : '操作沒有成功。'));
+        if (!missing && keyRefused === undefined) setFailed(command);
       }
     } finally {
       locked.current = false;

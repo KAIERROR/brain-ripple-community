@@ -1,0 +1,14 @@
+# test: apps/web/src/held-question-card.test.tsx
+# expect-red: text with a key in it is not sent, on a question or a reply: the card says why and keeps the text
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -52,7 +52,7 @@
+   const label = '決定卡：' + card.question;
+   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
+   // The words go to the channel and to other Agents: with a key in them nothing is sent, and they stay in the box.
+-  const onRelease = release && ((body: string) => looksLikeKey(body) ? Promise.reject(new Error(keyNotSentText)) : release(body));
++  const onRelease = release;
+ 
+   const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {
+     setBusy(true);

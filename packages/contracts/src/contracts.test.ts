@@ -181,6 +181,20 @@ test('taking a dispatch card back: the yes to local content is true or left out,
   expect(chatApiError.safeParse({ error: { code, message: '請先確認', retryable: false } }).success).toBe(true);
 });
 
+test('text refused for a key in it is a known error', async () => {
+  const { chatApiError, keyRefusalMessages } = await import('./chat.ts');
+  for (const message of Object.values(keyRefusalMessages)) {
+    expect(chatApiError.safeParse({ error: { code: 'KEY_IN_TEXT', message, retryable: false } }).success).toBe(true);
+  }
+});
+
+test('a dispatch route may refuse text for a key in it, each refusal with its own sentence', async () => {
+  const { dispatchErrorCode } = await import('./dispatch.ts');
+  const { keyRefusalMessages } = await import('./chat.ts');
+  expect(dispatchErrorCode.safeParse('KEY_IN_TEXT').success).toBe(true);
+  expect(new Set(Object.values(keyRefusalMessages)).size).toBe(Object.keys(keyRefusalMessages).length);
+});
+
 // The Bridge sends a code and an item id, never a word of the question.
 test('agent_ask event: strict shape, loose strings, and answers only for the four server questions', async () => {
   const { agentAskAnswer, agentAskCode, bridgeEvent, eventsResponse } = await import('./bridge.ts');
