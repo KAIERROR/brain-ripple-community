@@ -72,3 +72,4 @@ export async function forgetCompany(key: string, roots: ScopeRoots = {}) {
   noteOldFolders('', roots);
   await forgetScope(key, roots);
 }
+
