@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { agentApiPaths, staffRequestResult } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, staffMessagePage, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentCreate, agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, bridgePaths } from '@brain-ripple/contracts/bridge';
 import { dmApiPaths, dmSend, dmSendResult } from '@brain-ripple/contracts/dm';
@@ -112,6 +112,20 @@ async function openWaiting(page: Page) {
   return waiting;
 }
 
+/**
+ * Waits until the 幕僚 conversation is on the page as the server has it: each message, and the card of each of the latest
+ * twenty pieces of work, which is as many as the page reads. The first steps are read apart from them. A scroll to those
+ * steps before that may have nothing to scroll, so the list still counts as at its end, and goes on to its last words.
+ */
+async function conversationRead(page: Page) {
+  const answer = await page.request.get(agentApiPaths.staffMessages);
+  expect(answer.status(), await answer.text()).toBe(200);
+  const { items } = staffMessagePage.parse(await answer.json());
+  for (const { id } of items) await expect(page.locator(`.staff-messages .message[data-id="${id}"]`)).toHaveCount(1, slow);
+  const work = [...new Set(items.flatMap(message => message.request_id && message.task_id ? [message.task_id] : []))];
+  for (const id of work.slice(-20)) await expect(page.locator(`.staff-messages article[data-task="${id}"]`)).toHaveCount(1, slow);
+}
+
 /** Scrolls the first of `shown` to the middle, as a person would to read it, and saves the picture. */
 async function shoot(page: Page, name: string, shown: readonly [Locator, ...Locator[]]) {
   await shown[0].evaluate(element => { element.scrollIntoView({ block: 'center', behavior: 'instant' }); });
@@ -145,6 +159,7 @@ for (const { name, device, userAgent, viewport } of [
       await expect(connect.locator(':scope > [role="status"]')).toHaveText(said.start);
       await expect(connect.getByRole('button', { name: '到設定連接這台電腦' })).toHaveCount(device === 'app' ? 1 : 0);
     }
+    await conversationRead(page);
     await shoot(page, 'start-' + name, [
       device === 'other' ? step.getByRole('status') : connect.locator(':scope > [role="status"]'),
       step.getByRole('button', { name: '重新檢查連線' }),
