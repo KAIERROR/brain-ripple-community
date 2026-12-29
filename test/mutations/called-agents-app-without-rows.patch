@@ -1,0 +1,14 @@
+# test: apps/web/src/auth-shell-called-agents.test.tsx
+# expect-red: the channel page shows the signed-in person's rows, and signing out takes them off the screen
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index 910520a..c56ccac 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -359,7 +359,6 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+       tierName={tier => tierLabel(tierSettings, tier)} tier={agents.tier}
+       agentOptions={agents.agents.filter(agent => agent.kind !== 'staff')}
+       staffAgent={agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id)}
+-      agents={agents}
+       onTopic={(topic, renamed) => { navigate(topic ? { view: 'channel', id: route.id, topic } : { view: 'channel', id: route.id }, renamed); }} />;
+   } else if (route.view === 'dm') {
+     const dm = chat.dms.find(item => item.id === route.id);
