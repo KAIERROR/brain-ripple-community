@@ -341,6 +341,14 @@ function hostReader(text: string) {
   };
 }
 
+/** What makes a key the receiver, the host or the user of something: an @ in front of it, a colon or an @ behind it. */
+const afterAt = /(?<=@\p{Default_Ignorable_Code_Point}*)/uy;
+const beforeColonOrAt = /\p{Default_Ignorable_Code_Point}*[:@]/uy;
+const standsAt = (pattern: RegExp, text: string, place: number) => {
+  pattern.lastIndex = place;
+  return pattern.test(text);
+};
+
 export interface CardText {
   text: string;
   /** How many places were masked. */
@@ -375,8 +383,8 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
     if (key.startsWith('-')) fits = false; // an option of the command, not a key
     hostAt ??= hostReader(text);
     if (hostAt(from)) fits = false;
-    if (text[from - 1] === '@') fits = false;
-    if (text[to] === ':' || text[to] === '@') fits = false;
+    if (standsAt(afterAt, text, from)) fits = false;
+    if (standsAt(beforeColonOrAt, text, to)) fits = false;
   });
   // eslint-disable-next-line no-control-regex -- exactly what a browser drops from an address, and the space.
   if (options.url && count > 0 && /[\x00-\x20\x7f-\x9f]/.test(text)) fits = false;

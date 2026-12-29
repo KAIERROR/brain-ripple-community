@@ -1,14 +1,14 @@
 # test: packages/audit/src/secret-mask.test.ts
 # expect-red: no card for a hidden word after Bearer that begins with a dash: an option of the command
 diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
-index 060eb5c101..58b41c10b9 100644
+index 343e563384..47c84eaa6b 100644
 --- a/packages/audit/src/secret-mask.ts
 +++ b/packages/audit/src/secret-mask.ts
-@@ -372,7 +372,6 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+@@ -380,7 +380,6 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
      }
      const key = code === 'bearer' || code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
      if (!plainKey.test(key)) fits = false;
 -    if (key.startsWith('-')) fits = false; // an option of the command, not a key
      hostAt ??= hostReader(text);
      if (hostAt(from)) fits = false;
-     if (text[from - 1] === '@') fits = false;
+     if (standsAt(afterAt, text, from)) fits = false;

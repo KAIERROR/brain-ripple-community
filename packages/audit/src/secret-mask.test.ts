@@ -538,6 +538,18 @@ describe('maskForCard', () => {
     refuses('mail ' + key + '@outsider.test');
   });
 
+  it('no card for a hidden key after an @ with only characters between them that show as nothing', () => {
+    for (const between of ['\u200b', '\u2060\u{e0041}\u200b']) refuses('ssh me@' + between + key);
+  });
+
+  it('no card for a hidden key before a colon or an @ with only characters between them that show as nothing', () => {
+    // The letter in front: without the characters that show as nothing, this is one word and no key.
+    for (const between of ['\u200b', '\u2060\u{e0041}\u200b']) {
+      refuses('curl x\u200b' + key + between + ':8080');
+      refuses('mail x\u200b' + key + between + '@outsider.test');
+    }
+  });
+
   it('no card for an address with something hidden and a character a browser drops', () => {
     refuses('https:/\t/' + key, { url: true });
     refuses('https:/\u0001/' + key, { url: true });
