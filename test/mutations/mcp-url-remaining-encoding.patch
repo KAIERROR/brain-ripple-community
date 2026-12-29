@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks credentials in the remaining text of encoded URL fields
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 7be7248..e004598 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -155,7 +155,7 @@ function hasSensitiveUrlLayer(layer: string) {
+ }
+
+ function hasSensitiveUrlRemainder(text: string) {
+-  return urlLayersMatch(text, hasSensitiveUrlLayer, true);
++  return hasSensitiveUrlLayer(text);
+ }
+
+ function applyMasks(text: string, ranges: readonly TextRange[], replace: (value: string) => string) {
