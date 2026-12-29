@@ -42,3 +42,4 @@ export function withoutActions(task: BridgeTask): BridgeTask {
   const { task_id, agent, prompt, context, data_level, allowed_accounts, attachments, a2a } = task;
   return { task_id, agent, prompt, context, action_level: 'A0', data_level, allowed_accounts, ...(attachments && { attachments }), a2a };
 }
+

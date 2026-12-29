@@ -186,3 +186,4 @@ export function fixtureRepoTools(root: string): BridgeRepoTools {
 export function kbAnswerText(lead: string, hits: readonly { data: string; citation: string }[]) {
   return [lead, ...hits.map(hit => hit.data), hits.length ? '來源：' + hits.map(hit => hit.citation).join('、') : '（知識庫沒有可引用的文件）'].join('\n');
 }
+
