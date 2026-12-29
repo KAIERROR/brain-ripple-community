@@ -50,3 +50,5 @@ export function useShortcut(name: keyof typeof shortcuts, run: () => void) {
     return () => { document.removeEventListener('keydown', press); };
   }, [name]);
 }
+
+export { onMac };

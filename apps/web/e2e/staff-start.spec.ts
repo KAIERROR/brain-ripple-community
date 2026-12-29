@@ -9,7 +9,7 @@ import { memberList } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmSend } from '@brain-ripple/contracts/dm';
 import { memberApiPaths } from '@brain-ripple/contracts/members';
 
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, onAMac, sidebar, signInHere } from './nav.ts';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png') });
 const cards = (page: Page) => page.getByRole('list', { name: '上手步驟' });
@@ -102,6 +102,7 @@ test.describe('a browser that was never here', () => {
 for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
   test(`the first steps: connect an AI, skip the rest, and they stay skipped (${size})`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    await onAMac(page);
     const facts = await newcomer(page);
     await openStaff(page);
     await page.locator('.staff-messages').evaluate(list => { list.scrollTop = 0; });

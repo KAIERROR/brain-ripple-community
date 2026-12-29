@@ -1,0 +1,14 @@
+# test: apps/web/e2e/no-computer.spec.ts
+# expect-red: the 幕僚's last answer stays in view when the cards of earlier work are read late
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -564,7 +564,7 @@
+   // The card of finished work is read after its message and takes its place above the last words: they stay in view.
+   const taskCards = requestIds.reduce((count, id) => count + (byRequest.get(id)?.length ?? 0), 0)
+     + shown.filter(message => !message.request_id && message.task_id && tasks.has(message.task_id)).length;
+-  useEffect(() => { follow(); }, [follow, taskCards]);
++  useEffect(() => { follow(); }, [follow]);
+   const [keyInText, setKeyInText] = useState('');
+   function submit() {
+     if (historyError) return;
