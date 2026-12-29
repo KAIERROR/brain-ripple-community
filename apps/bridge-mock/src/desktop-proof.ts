@@ -32,3 +32,4 @@ export function computerUseApproved(identity: BridgeStdinIdentity, card: Awaited
     bridge_id: identity.bridge_id, tenant_id: identity.tenant_id, user_id: identity.user_id, issued_at: card.issued_at,
   }, entry.desktop_proof);
 }
+
