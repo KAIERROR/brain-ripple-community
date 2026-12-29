@@ -134,9 +134,12 @@ async function checkChannelReply(page: Page, kind: 'agent_message' | 'agent_summ
   const beyond = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
   await expect.poll(() => page.evaluate(beyond)).toBe(0);
   expect(await code.evaluate(box => box.scrollWidth - box.clientWidth)).toBeGreaterThan(0);
+  expect(asked).toEqual([]);
+  // The whole reply is taller than the messages of a real phone, so only the picture is taken on a taller one.
+  await page.setViewportSize({ width: 390, height: 1300 });
   await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
   await picture(page, `${name}-narrow`, [reply]);
-  expect(asked).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
 }
 
 test('a laid-out Agent reply works under the policy and fetches nothing from outside', async ({ page }) => {

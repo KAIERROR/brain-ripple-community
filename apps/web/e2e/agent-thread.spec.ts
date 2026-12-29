@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { expectFormattedReply } from './formatted-reply.ts';
 import { category, openAgent, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
@@ -97,14 +97,24 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await expect(full.locator('summary')).toBeFocused();
   await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
   await expect(notice).toBeInViewport();
-  for (const [size, width] of replyWidths) {
-    await page.setViewportSize({ width, height: 844 });
+  const end = result.getByText('第 8,001 字以後的結尾（假資料）。');
+  const edges = (target: Locator) => target.evaluate(element => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom };
+  });
+  // The line that opens the result and its whole box do not fit together on a real phone, so this one is taller.
+  for (const [size, width, height] of [['wide', 1280, 844], ['narrow', 390, 1300]] as const) {
+    await page.setViewportSize({ width, height });
     await expectFormattedReply(result);
     await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await result.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    // Half a pixel: the box scrolls to whole pixels only, while the height of what is in it has a fraction.
+    await expect.poll(async () => (await edges(end)).bottom - (await edges(result)).bottom).toBeLessThanOrEqual(0.5);
+    await expect.poll(async () => (await edges(end)).top - (await edges(result)).top).toBeGreaterThanOrEqual(0);
     await picture(page, `agent-dm-full-result-${size}`, [full.locator('summary'),
-      result.getByRole('heading', { name: '整理結果（假資料）' }), result.getByText('第 8,001 字以後的結尾（假資料）。')]);
+      result.getByRole('heading', { name: '整理結果（假資料）' }), result]);
   }
+  await page.setViewportSize({ width: 390, height: 844 });
   // 看完整結果 closes and opens it again by itself.
   await full.locator('summary').click();
   await expect(full).not.toHaveAttribute('open');
@@ -735,6 +745,8 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   const reply = old.locator('.staff-staff .agent-reply');
   await expectFormattedReply(reply);
   await expect(page_.getByRole('button')).toHaveCount(2);
+  await expect(page_.getByRole('button', { name: '複製', exact: true })).toHaveCount(1);
+  await expect(page_.getByRole('button', { name: '複製表格', exact: true })).toHaveCount(1);
   await expect(entry).toHaveAttribute('aria-current', 'page');
   for (const [size, width] of replyWidths) {
     await page.setViewportSize({ width, height: 844 });
