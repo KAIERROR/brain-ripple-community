@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a state said twice and a state after the end are not sent
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..b43776014 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -45,7 +45,7 @@ export class StepStates {
+   /** Never throws and is never waited for: a state that cannot be sent stops neither the tool nor the task. */
+   change(key: string | undefined, change: Change) {
+     const step = key ? this.#steps.get(key) : undefined;
+-    if (!step || ended.has(step.last.state) || JSON.stringify(step.last) === JSON.stringify(change)) return;
++    if (!step || JSON.stringify(step.last) === JSON.stringify(change)) return;
+     step.last = change;
+     this.#next(async () => {
+       await step.sent;
