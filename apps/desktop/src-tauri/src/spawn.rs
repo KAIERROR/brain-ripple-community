@@ -514,7 +514,7 @@ mod tests {
                                   sleep 20 >/dev/null & echo ready; wait";
 
     /// How long that may take before it is killed: `GROUP_ENDS_ITSELF`, which a test in descendants.rs compares with
-    /// the same number. Written out here, so that a shorter limit fails these tests too.
+    /// the same number. Written out here, so that it does not change with the limit.
     const TIME_TO_END: Duration = Duration::from_secs(2);
 
     /// What `ENDS_WHEN_TOLD` said after "ready", and how long it took to reap the shell. On a slow computer it may be
