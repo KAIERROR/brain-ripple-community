@@ -1,0 +1,6 @@
+test/mutations/knowledge-move-readers-always-asked.patch
+test/mutations/knowledge-move-readers-asked-after-writing.patch
+test/mutations/knowledge-move-readers-for-everyone.patch
+test/mutations/knowledge-move-readers-lists-hidden.patch
+test/mutations/knowledge-move-readers-not-asked.patch
+test/mutations/knowledge-move-readers-not-recorded.patch
