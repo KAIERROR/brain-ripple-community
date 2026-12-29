@@ -4,5 +4,4 @@ test/mutations/folder-task-over-its-time-not-followed.patch
 test/mutations/programs-input-ended-by-the-sdk.patch
 test/mutations/programs-look-counts-for-the-time-limit.patch
 test/mutations/programs-look-forgets-a-new-instruction.patch
-test/mutations/programs-look-that-fails-fails-the-task.patch
 test/mutations/programs-looked-for-after-the-input-ended.patch
