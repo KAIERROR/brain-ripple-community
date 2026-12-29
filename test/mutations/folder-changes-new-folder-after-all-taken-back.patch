@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -317,7 +317,6 @@
-       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
+@@ -348,7 +348,6 @@
        const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
+       const markServers = numbers ? await options.marks?.beforeGiving({ path: checked.real, numbers }) : undefined;
        const { folder } = await change(() => {
 -        if (!stillAsked()) throw new FolderFailure('refused');
          const folders = load();

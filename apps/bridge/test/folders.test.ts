@@ -103,7 +103,7 @@ describe('folderStore (K-1: one list per key)', () => {
     const added = await store.add({ path: join(home, 'notes-link') });
     expect(added).toMatchObject({
       path: join(home, 'Projects', 'notes'), name: 'notes', access: 'read', max_data_level: 'public', agents: 'staff',
-      synced_cloud: false, status: 'ok', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
+      synced_cloud: false, status: 'not_read', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
     });
     expect(added.id).toMatch(/^fld_[A-Za-z0-9_-]{16}$/);
     expect((await stat(store.file)).mode & 0o777).toBe(0o600);

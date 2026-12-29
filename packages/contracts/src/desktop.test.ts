@@ -141,6 +141,18 @@ describe('desktop settings contract', () => {
     expect(desktopCommands.folder_add.input).toBe(folderAddInput);
   });
 
+  test('a folder can come without a status: nobody looked yet, or it could not be read', () => {
+    const folder = { id: 'fld_abcd', name: 'notes', path: '/Volumes/work/notes', access: 'read', max_data_level: 'public', agents: 'staff',
+      synced_cloud: false, last_used: null, created_at: '2026-01-02T03:04:05.000Z' };
+    for (const status of ['ok', 'missing', 'no_permission', 'not_read', 'unreadable']) {
+      for (const command of ['folders_saved', 'folders_list'] as const) {
+        expect(desktopCommands[command].output.parse({ items: [{ ...folder, status }] }).items).toEqual([{ ...folder, status }]);
+      }
+    }
+    expect(desktopCommands.folders_saved.output.safeParse({ items: [folder] }).success).toBe(false);
+    expect(desktopCommands.folders_saved.input.safeParse({ path: '/Volumes/work' }).success).toBe(false);
+  });
+
   test('the Bridge\'s settings copy: signed text, its own prefix, this Bridge only', () => {
     const payload = JSON.stringify({ settings: { status: { screen_recording: 'granted', accessibility: 'granted', enabled: true,
       browser: 'agent_profile', supported: true }, apps: [] }, bridge_id: 'brg_1', issued_at_ms: 1_765_000_000_000 });

@@ -4,7 +4,7 @@
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -197,7 +197,7 @@
+@@ -198,7 +198,7 @@
        });
      } finally {
        // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.

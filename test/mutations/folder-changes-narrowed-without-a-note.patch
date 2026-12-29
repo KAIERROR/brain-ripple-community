@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -356,7 +356,6 @@
+@@ -388,7 +388,6 @@
        }, ({ current, next: changed, read_only }) => {
-         if (numbers) giveToWrite(changed, numbers);
+         if (numbers) giveToWrite(changed, numbers, markServers);
          // Goes on without a note too: a full disk must not keep a folder open.
 -        else if (read_only) notes.takenBack(current);
        }, hooks);
-       return view(next);
-     },
+       if (onlyRead) void options.marks?.refresh([narrowed]);
+       return shown()(next);

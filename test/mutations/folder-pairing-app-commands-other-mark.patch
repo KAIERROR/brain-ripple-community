@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -166,7 +166,7 @@
+@@ -171,7 +171,7 @@
  let localKeyNow: string | null | undefined;
  // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
  const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
--const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse);
-+const runFolder = folderRunner(() => localKeyNow, pairingMark('other'), {}, {}, folderUse);
+-const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse, marks);
++const runFolder = folderRunner(() => localKeyNow, pairingMark('other'), {}, {}, folderUse, marks);
  const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
    : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
  const order = new Map(Object.entries(config).map(([id, entries]) =>

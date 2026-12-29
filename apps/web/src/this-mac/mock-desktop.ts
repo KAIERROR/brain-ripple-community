@@ -80,6 +80,7 @@ export function createMockDesktop(now: () => Date = () => new Date()): DesktopAp
       items: copy(folders),
       stopping: [...stopping].map(([path, item]) => ({ ...item, ...(folders.some(folder => folder.path === path) && { authorized_again: true }) })),
     }),
+    folders_saved: () => Promise.resolve({ items: copy(folders).map(folder => ({ ...folder, status: 'not_read' as const })) }),
     folder_pick: input => {
       const refused = clickRefusal(input.click);
       if (refused) return fail(refused);

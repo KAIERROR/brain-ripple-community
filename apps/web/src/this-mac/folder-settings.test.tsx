@@ -42,6 +42,7 @@ async function open(folders: Folder[], { stopping, revoke = [] }: { stopping?: S
       mac.listed += 1;
       return mac.list?.() ?? Promise.resolve({ items: mac.folders, ...(mac.stopping && { stopping: mac.stopping }) });
     },
+    folders_saved: () => Promise.resolve({ items: mac.folders.map(each => ({ ...each, status: 'not_read' })) }),
     folder_revoke: input => {
       mac.revoked.push(input);
       const answer = revoke.shift() ?? [];

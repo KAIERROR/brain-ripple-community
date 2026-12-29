@@ -6,10 +6,10 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -376,7 +376,7 @@
-         noted = !input.all || oldListNoted();
-         for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
+@@ -411,7 +411,7 @@
        }, hooks);
+       // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+       if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));
 -      return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
 +      return { revoked: targets.length };
      },

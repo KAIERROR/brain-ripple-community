@@ -20,6 +20,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// ever sent.
 pub const BRIDGE_COMMANDS: &[&str] = &[
     "folders_list",
+    "folders_saved",
     "folder_check",
     "folder_add",
     "folder_update",
@@ -52,7 +53,7 @@ const ERRORS: &[&str] = &[
 /// desktop.ts folderDataLevel, lowest first.
 const DATA_LEVELS: &[&str] = &["public", "internal", "confidential"];
 
-/// What a folder_update `input` would widen on `current` (that folder in folders_list), as the native dialog says
+/// What a folder_update `input` would widen on `current` (that folder in folders_saved), as the native dialog says
 /// it. Empty when it only narrows or keeps. A value this app does not know counts as widening.
 pub fn widening(current: &Value, input: &Value) -> Vec<&'static str> {
     let changed = |key: &str| {
@@ -181,7 +182,7 @@ impl Channel {
         }
     }
 
-    /// folder_update. One that widens the folder (see `widening`, against the Bridge's current list) is passed on
+    /// folder_update. One that widens the folder (see `widening`, against the Bridge's saved list) is passed on
     /// only when `confirm` (the person, in a native dialog) allows it; refused otherwise. Narrowing never asks.
     pub fn update(
         &self,
@@ -190,7 +191,8 @@ impl Channel {
         confirm: impl FnOnce(&Value, &[&'static str]) -> Result<(), &'static str>,
     ) -> Result<Value, &'static str> {
         let id = input.get("id").and_then(Value::as_str).ok_or("invalid")?;
-        let list = self.request("folders_list", json!({}), timeout)?;
+        // Not folders_list: that one waits for each folder, and narrowing one must not.
+        let list = self.request("folders_saved", json!({}), timeout)?;
         let current = list
             .get("items")
             .and_then(Value::as_array)
@@ -284,6 +286,11 @@ async fn pass_on(
 #[tauri::command]
 pub async fn folders_list(app: AppHandle, input: Value) -> Result<Value, &'static str> {
     pass_on(app, "folders_list", input).await
+}
+
+#[tauri::command]
+pub async fn folders_saved(app: AppHandle, input: Value) -> Result<Value, &'static str> {
+    pass_on(app, "folders_saved", input).await
 }
 
 /// Touch ID's sentences for a keyboard press (fixed here, nothing from the page or an Agent).
@@ -761,7 +768,7 @@ mod tests {
                 for line in lines.iter().skip(answered) {
                     let id = line["id"].as_str().unwrap().to_string();
                     let output = match line["command"].as_str() {
-                        Some("folders_list") => json!({ "items": [folder.clone()] }),
+                        Some("folders_saved") => json!({ "items": [folder.clone()] }),
                         _ => line["input"].clone(),
                     };
                     channel.deliver(&format!(
@@ -862,6 +869,11 @@ mod tests {
             Ok(narrower)
         );
         assert_eq!(sent(), 2);
+        // No command that waits for the folders is sent on the way.
+        assert!(recorder
+            .lines()
+            .iter()
+            .all(|line| line["command"] != "folders_list"));
         // A folder the Bridge does not list, or no id: never passed on.
         assert_eq!(
             channel.update(json!({ "id": "fld_other" }), wait, |_, _| Ok(())),

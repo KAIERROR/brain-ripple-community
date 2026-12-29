@@ -1,14 +1,14 @@
 # test: apps/web/src/this-mac/folder-settings.test.tsx
 # expect-red: of two reads at the same time, the one asked for last is shown
-diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
---- a/apps/web/src/this-mac/folders.tsx
-+++ b/apps/web/src/this-mac/folders.tsx
-@@ -62,7 +62,7 @@
-     const mine = reads.current;
-     const result = await desktop.call('folders_list', {});
-     const readAt = Date.now();
--    if (mine === reads.current) setList(old => nextList(old, result, readAt));
-+    if (mine <= reads.current) setList(old => nextList(old, result, readAt));
-     return result;
-   }, [desktop]);
-   useLoad('folders_list', reload, () => undefined, problem => { setError(said(problem)); });
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -60,7 +60,7 @@
+     look() {
+       if (reading !== 0) return;
+       const mine = ++round;
+-      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine === round) show({ folders: items }, stopping); }, () => undefined);
++      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine <= round) show({ folders: items }, stopping); }, () => undefined);
+     },
+     stop() { round += 1; },
+   };

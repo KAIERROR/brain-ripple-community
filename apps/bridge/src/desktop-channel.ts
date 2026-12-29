@@ -11,6 +11,7 @@ import { folderNotes, notesFolder } from './folder-notes.ts';
 import type { FolderUse } from './folder-use.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
 import { bridgeDataRoot, scopePaths, type ScopeRoots } from './local-scope.ts';
+import type { ServerMarks } from './server-marks.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
 export const maxLineBytes = 64 * 1024;
@@ -124,7 +125,7 @@ const isFolderCommand = (name: string) => (folderCommandNames as readonly string
 export interface CommandMoment {
   /** When the line was read, in performance.now() time: the wait for tasks to end is counted from here. */
   readAt: number;
-  /** What the command changes is on the disk. The next line may be read; the answer may come later. */
+  /** What the command changes is on the disk. The answer may come later. */
   saved: () => void;
 }
 
@@ -158,11 +159,11 @@ function askedIn(line: ChannelLine): Asked {
   return { id };
 }
 
-async function answer({ id, request: asked }: Asked, channel: DesktopChannel, moment?: CommandMoment) {
+async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
   let result: FolderCommandResult = { ok: false, error: 'invalid' };
   if (asked) {
     try {
-      result = await channel.run(asked.command, asked.input, moment);
+      result = await channel.run(asked.command, asked.input);
     } catch (problem) {
       // Only the error's kind goes to the log: a message could quote a path or a value from the request.
       channel.log?.('[bridge] desktop ' + asked.command + ' failed: ' + (problem as Error).name);
@@ -184,7 +185,7 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel, mo
  * this Bridge's token: folders that were allowed under another pairing are not in the list.
  */
 export function folderRunner(key: () => string | null | undefined, pairing: string, roots: ScopeRoots = {}, places: FolderPlaces = {},
-  use?: FolderUse): DesktopChannel['run'] {
+  use?: FolderUse, marks?: ServerMarks): DesktopChannel['run'] {
   return async (command, input, moment) => {
     const current = key();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
@@ -193,7 +194,7 @@ export function folderRunner(key: () => string | null | undefined, pairing: stri
     const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
     try {
       return await folderCommand(command, input, {
-        store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, key: current, use, moment,
+        store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
       });
     } finally {
       // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
@@ -211,13 +212,10 @@ function signal() {
 export function memberGate(run: DesktopChannel['run']) {
   let left = false;
   const started = new Set<Promise<unknown>>();
-  const gated: DesktopChannel['run'] = (command, input, moment) => {
+  const gated: DesktopChannel['run'] = (command, input) => {
     if (left) return Promise.resolve({ ok: false, error: 'bridge_offline' });
     const saving = signal();
-    const work = run(command, input, {
-      readAt: moment?.readAt ?? performance.now(),
-      saved: () => { saving.give(); moment?.saved(); },
-    });
+    const work = run(command, input, { readAt: performance.now(), saved: saving.give });
     // Once it is saved, nothing of the command writes in the folder; ending the tasks is the Bridge's own business.
     const settled = Promise.race([saving.given, work.then(() => undefined, () => undefined)]);
     started.add(settled);
@@ -235,14 +233,10 @@ export function memberGate(run: DesktopChannel['run']) {
 
 export const answerLine = (line: ChannelLine, channel: DesktopChannel) => answer(askedIn(line), channel);
 
+/** No command waits for another one: a folder that does not answer must not keep the person from taking one back. The App
+ *  finds each answer by its id. */
 export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const readAt = performance.now();
-    const asked = askedIn(next.value);
-    const saving = signal();
-    const answered = answer(asked, channel, { readAt, saved: saving.give });
-    if (asked.request && isExtensionCommand(asked.request.command)) void answered.catch(() => undefined);
-    // The App matches an answer by its id, so one that still waits for tasks to end does not hold the next line.
-    else await Promise.race([saving.given, answered]);
+    void answer(askedIn(next.value), channel).catch(() => undefined);
   }
 }

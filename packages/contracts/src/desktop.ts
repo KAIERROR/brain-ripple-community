@@ -44,7 +44,8 @@ export const authorizedFolder = z.object({
   agents: folderAgents,
   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
   synced_cloud: z.boolean(),
-  status: z.enum(['ok', 'missing', 'no_permission']),
+  /** not_read: nobody looked yet. unreadable: there was no answer in time, or the look failed. */
+  status: z.enum(['ok', 'missing', 'no_permission', 'not_read', 'unreadable']),
   last_used: z.object({ agent_name: z.string().max(100), action: z.enum(['read', 'write']), at: timestamp }).nullable(),
   created_at: timestamp,
 });
@@ -396,6 +397,8 @@ export const workLimits = z.strictObject({
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
   folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
+  /** The same folders at once, all with the status not_read: no folder is looked at. */
+  folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
   folder_pick: { input: folderPickInput, output: folderPick },
   /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
   folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },

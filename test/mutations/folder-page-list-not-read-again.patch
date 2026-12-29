@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
 --- a/apps/web/src/this-mac/folders.tsx
 +++ b/apps/web/src/this-mac/folders.tsx
-@@ -69,7 +69,7 @@
+@@ -74,7 +74,7 @@
  
-   const waiting = (list?.stopping.length ?? 0) > 0;
+   const waiting = list.stopping.length > 0;
    // A read that fails here keeps what is on the page: the tasks may still be using the folder.
--  useEffect(() => waiting ? startPolling(() => { reload().catch(() => undefined); }, stoppingEveryMs) : undefined, [waiting, reload]);
-+  useEffect(() => waiting && reads.current === 0 ? startPolling(() => { reload().catch(() => undefined); }, stoppingEveryMs) : undefined, [waiting, reload]);
+-  useEffect(() => waiting ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);
++  useEffect(() => waiting && list.readAt === 0 ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);
  
    async function run(work: () => Promise<void>) {
      setError('');

@@ -22,6 +22,7 @@ import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, s
 import { ForgetIncomplete, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
 import { noteProcessesReadable } from './ps-check.ts';
+import { serverMarks } from './server-marks.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
@@ -77,10 +78,12 @@ if (positionals[0] === 'api-key') {
   process.exit(0);
 }
 if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
-  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null }));
+  const marks = serverMarks({ pairing: null });
+  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null, marks }));
   console.log(gone.keys ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
   console.log(gone.lists ? '選過的資料夾清單也清掉了（資料夾和裡面的檔案都還在），之後要再選一次。'
     : '選過的資料夾清單沒有刪掉，桌面 App 可能還會用。要停掉，請在桌面 App 按「中斷配對」。');
+  await marks.settled();
   // The desktop app reads this as "the keys are gone"; a list that stays authorizes nothing after the next pairing.
   process.exit(gone.keys ? 0 : 1);
 }
@@ -113,8 +116,10 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
+const startedWith = stdin ? pairingMark(stdin.token) : null;
+const marks = stdin?.desktop ? serverMarks({ pairing: startedWith }) : undefined;
 const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']),
-  pairing: pairingMark(stdin.token), person: stdin.desktop }) : undefined;
+  pairing: startedWith, person: stdin.desktop, marks }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -166,7 +171,7 @@ const config = values.config ? configSchema.parse(JSON.parse(await readFile(valu
 let localKeyNow: string | null | undefined;
 // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
 const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
-const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse);
+const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse, marks);
 const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
   : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
 const order = new Map(Object.entries(config).map(([id, entries]) =>
@@ -269,6 +274,7 @@ try {
   await extensions?.stop();
   knowledge.abort();
   await kbSync;
+  await marks?.settled();
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
   if (stdinLines) process.stdin.destroy();
 }

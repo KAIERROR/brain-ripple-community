@@ -1,0 +1,14 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: when the person leaves the company
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index d10134e88..f9fc06b1b 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -483,7 +483,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+           if (!(problem instanceof ForgetIncomplete)) throw problem;
+           kept.unshift(...problem.kept);
+         } finally {
+-          void marks?.refresh();
+           // Only the ids, for the next start.
+           if (keys_left.length > 0) await saveExtensions(root, { ...nothing(), keys_left: keys_left.map(({ id }) => ({ id, name: '' })) }, pairing);
+         }

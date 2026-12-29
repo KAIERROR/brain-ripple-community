@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -328,7 +328,6 @@
+@@ -359,7 +359,6 @@
          return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
        }, ({ folder: added }) => {
          if (!oldListNoted()) throw new FolderFailure('not_noted');
--        if (numbers) giveToWrite(added, numbers);
+-        if (numbers) giveToWrite(added, numbers, markServers);
        }, hooks);
-       return view(folder);
+       return shown()(folder);
      },

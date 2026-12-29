@@ -1,0 +1,16 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: a later change of the folder wins
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -372,9 +372,9 @@
+       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
+       const before = load().find(folder => folder.id === id);
+       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
++      if (!stillAsked()) throw new FolderFailure('refused');
+       const markServers = before && numbers ? await options.marks?.beforeGiving({ path: before.path, numbers }) : undefined;
+       const { current: narrowed, next, read_only: onlyRead } = await change(() => {
+-        if (!stillAsked()) throw new FolderFailure('refused');
+         const folders = load();
+         const current = folders.find(folder => folder.id === id);
+         if (!current) throw new FolderFailure('not_found');

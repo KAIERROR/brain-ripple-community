@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -281,9 +281,7 @@
-   function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+@@ -294,9 +294,7 @@
      try {
-       notes.given(folder, numbers);
+       const note = notes.given(folder, numbers);
+       markServers?.({ id: folder.id, note });
 -    } catch {
 -      throw new FolderFailure('not_noted');
 -    }

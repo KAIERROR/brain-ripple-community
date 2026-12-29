@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -373,7 +373,7 @@
+@@ -406,7 +406,7 @@
            saved: folders.filter(folder => !gone.includes(folder)),
          };
        }, ({ targets: gone }) => {
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 +        if (input.all && !oldListNoted()) throw new FolderFailure('not_noted');
          for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
        }, hooks);
-       return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
+       // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.

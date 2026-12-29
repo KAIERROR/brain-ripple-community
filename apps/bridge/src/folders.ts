@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, mkdirSync } from 'node:fs';
+import { constants, mkdirSync, realpathSync } from 'node:fs';
 import { appendFile, chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -11,9 +11,10 @@ import { diskInTime } from './disk-slots.ts';
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
 import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
-import { CannotWalk, walk } from './path-walk.ts';
+import { CannotWalk, walk, type Disk } from './path-walk.ts';
 import { plainName } from './protected-names.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
+import type { ServerMarks } from './server-marks.ts';
 import { readSmall, saveSmall } from './small-files.ts';
 
 export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'not_folder' | 'already_added';
@@ -100,7 +101,9 @@ export interface FolderPlaces {
 /** True when the real path lies in iCloud Drive, ~/Library/CloudStorage (Google Drive, OneDrive, Dropbox…) or one
  *  of the usual synced folders in the home folder (also `OneDrive - Company`). */
 export async function isSyncedCloud(real: string, home = homedir()) {
-  const homes = await withRealPaths([home]);
+  return inSyncedFolder(real, await withRealPaths([home]));
+}
+function inSyncedFolder(real: string, homes: readonly string[]) {
   return homes.some(each => {
     const { inLibrary, other } = cloudRoots(each);
     if (inLibrary.some(root => inside(root, real) && real !== root)) return true;
@@ -174,12 +177,17 @@ export const pairingMark = (token: string) => createHash('sha256').update('brain
 
 const newId = () => 'fld_' + randomBytes(12).toString('base64url');
 
-async function statusOf(path: string): Promise<AuthorizedFolder['status']> {
+const statusMs = 2000;
+/** Each folder has a time limit of its own, so one on a disk that went away does not hold back the others. */
+async function statusOf(path: string, disk?: Disk): Promise<AuthorizedFolder['status']> {
+  const until = AbortSignal.timeout(statusMs);
   try {
-    return (await stat(path)).isDirectory() ? 'ok' : 'missing';
+    const walked = await walk(path, () => false, diskInTime(() => until, disk));
+    return walked.end === 'found' && walked.stats.isDirectory() ? 'ok' : 'missing';
   } catch (problem) {
-    const code = (problem as NodeJS.ErrnoException).code;
-    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'missing';
+    if (!(problem instanceof CannotWalk)) throw problem;
+    const code = (problem.cause as NodeJS.ErrnoException | undefined)?.code;
+    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'unreadable';
   }
 }
 
@@ -194,6 +202,10 @@ export interface FolderStoreOptions extends FolderPlaces {
   now?: () => Date;
   /** Where it is written down which folders the agent may write. Default: in the Bridge's own folder. */
   notes?: Pick<FolderNotes, 'given' | 'takenBack' | 'old'>;
+  /** Which MCP servers of the user are in the folders. Default: that is not written down. */
+  marks?: Pick<ServerMarks, 'beforeGiving' | 'refresh'> | undefined;
+  /** Where the status of a folder is looked up. Default: the disks of this Mac. */
+  disk?: Disk;
 }
 
 /** How often a change of a folder was asked for. The last one to ask wins, also over one whose folder is still being
@@ -277,10 +289,11 @@ export function folderStore(options: FolderStoreOptions) {
     const before = [timesAsked(), timesAsked(id)];
     return () => before[0] === timesAsked() && before[1] === timesAsked(id);
   };
-  /** No note, no folder to write. */
-  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+  /** No note, no folder to write. The same for the marks of the servers that are in it. */
+  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>, markServers?: Awaited<ReturnType<ServerMarks['beforeGiving']>>) {
     try {
-      notes.given(folder, numbers);
+      const note = notes.given(folder, numbers);
+      markServers?.({ id: folder.id, note });
     } catch {
       throw new FolderFailure('not_noted');
     }
@@ -297,15 +310,32 @@ export function folderStore(options: FolderStoreOptions) {
     hooks.saved?.(whole(now));
     return now;
   }
-  const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
-    ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
-  });
+  /** Makes the rows that the page gets. Looks at no folder of the list and waits for nothing. */
+  function shown() {
+    const home = options.home ?? homedir();
+    const homes = [home];
+    try {
+      homes.push(realpathSync(home));
+    } catch {
+      // Not there: the written path is still compared.
+    }
+    return (folder: Stored, status: AuthorizedFolder['status'] = 'not_read'): AuthorizedFolder =>
+      ({ ...folder, synced_cloud: inSyncedFolder(folder.path, homes), status });
+  }
 
   return {
     file,
     async list() {
-      return Promise.all(load().map(view));
+      const statuses = new Map(await Promise.all(load().map(async ({ id, path }) => [id, await statusOf(path, options.disk)] as const)));
+      // Read again: what was taken back or changed in the meantime is not shown as it was before.
+      const row = shown();
+      return load().map(folder => row(folder, statuses.get(folder.id)));
     },
+    /** The same rows without a status: it answers also while a folder does not. */
+    saved: () => atOnce(() => {
+      const row = shown();
+      return load().map(folder => row(folder));
+    }),
     /** Raw entries for the gate (no stat calls). */
     load: () => atOnce(load),
     async add(input: DesktopInput<'folder_add'>, hooks: FolderHooks = {}) {
@@ -316,6 +346,7 @@ export function folderStore(options: FolderStoreOptions) {
       const checked = await checkFolder(parsed.data.path, options);
       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
       const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
+      const markServers = numbers ? await options.marks?.beforeGiving({ path: checked.real, numbers }) : undefined;
       const { folder } = await change(() => {
         if (!stillAsked()) throw new FolderFailure('refused');
         const folders = load();
@@ -328,9 +359,9 @@ export function folderStore(options: FolderStoreOptions) {
         return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
       }, ({ folder: added }) => {
         if (!oldListNoted()) throw new FolderFailure('not_noted');
-        if (numbers) giveToWrite(added, numbers);
+        if (numbers) giveToWrite(added, numbers, markServers);
       }, hooks);
-      return view(folder);
+      return shown()(folder);
     },
     async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
       const parsed = folderUpdate.safeParse(input);
@@ -341,7 +372,8 @@ export function folderStore(options: FolderStoreOptions) {
       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
       const before = load().find(folder => folder.id === id);
       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
-      const { next } = await change(() => {
+      const markServers = before && numbers ? await options.marks?.beforeGiving({ path: before.path, numbers }) : undefined;
+      const { current: narrowed, next, read_only: onlyRead } = await change(() => {
         if (!stillAsked()) throw new FolderFailure('refused');
         const folders = load();
         const current = folders.find(folder => folder.id === id);
@@ -354,11 +386,12 @@ export function folderStore(options: FolderStoreOptions) {
           narrower: read_only || staff_only, read_only, staff_only, current, next: changed,
         };
       }, ({ current, next: changed, read_only }) => {
-        if (numbers) giveToWrite(changed, numbers);
+        if (numbers) giveToWrite(changed, numbers, markServers);
         // Goes on without a note too: a full disk must not keep a folder open.
         else if (read_only) notes.takenBack(current);
       }, hooks);
-      return view(next);
+      if (onlyRead) void options.marks?.refresh([narrowed]);
+      return shown()(next);
     },
     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
     async revoke(input: { id?: string | undefined; all?: boolean }, hooks: FolderHooks = {}) {
@@ -376,6 +409,8 @@ export function folderStore(options: FolderStoreOptions) {
         noted = !input.all || oldListNoted();
         for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
       }, hooks);
+      // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+      if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));
       return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
     },
     touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {
