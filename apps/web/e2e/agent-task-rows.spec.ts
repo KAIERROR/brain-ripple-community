@@ -137,7 +137,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     const reply = conversation.locator('.staff-staff .agent-reply').last();
     await expect(reply.getByRole('heading', { name: '整理結果（假資料）' })).toBeVisible(slow);
     await expectFormattedReply(reply);
-    await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await picture(page, `staff-reply-${size === 'desktop' ? 'wide' : 'narrow'}`, [user, reply]);
   });
 
@@ -162,7 +162,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await summary.click();
       const result = full.locator('.task-result');
       await expectFormattedReply(result);
-      await full.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
       await picture(page, `work-card-${where}-full-result-${size === 'desktop' ? 'wide' : 'narrow'}`, [summary, result]);
     }
   });

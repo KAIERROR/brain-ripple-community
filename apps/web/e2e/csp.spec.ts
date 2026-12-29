@@ -126,7 +126,7 @@ async function checkChannelReply(page: Page, kind: 'agent_message' | 'agent_summ
   await expect(reply).toContainText(`<img src="https://${outside}/b.png">`);
   await expect(reply.locator('img')).toHaveCount(0);
   const name = kind === 'agent_summary' ? 'channel-summary' : 'agent-reply';
-  await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
   await picture(page, `${name}-wide`, [reply]);
   // On a phone the code scrolls in its own box, and the page does not.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -134,7 +134,7 @@ async function checkChannelReply(page: Page, kind: 'agent_message' | 'agent_summ
   const beyond = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
   await expect.poll(() => page.evaluate(beyond)).toBe(0);
   expect(await code.evaluate(box => box.scrollWidth - box.clientWidth)).toBeGreaterThan(0);
-  await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
   await picture(page, `${name}-narrow`, [reply]);
   expect(asked).toEqual([]);
 }

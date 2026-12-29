@@ -95,12 +95,12 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await expect(full).toHaveAttribute('open');
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
   await expect(full.locator('summary')).toBeFocused();
-  await full.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
   await expect(notice).toBeInViewport();
   for (const [size, width] of replyWidths) {
     await page.setViewportSize({ width, height: 844 });
     await expectFormattedReply(result);
-    await full.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await result.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await picture(page, `agent-dm-full-result-${size}`, [full.locator('summary'),
       result.getByRole('heading', { name: '整理結果（假資料）' }), result.getByText('第 8,001 字以後的結尾（假資料）。')]);
@@ -137,7 +137,7 @@ test('a reply that is still being written keeps wide code and tables in their ow
       await expect(code).toContainText('const fake');
       await expect(table).toContainText('數量');
       await expect(reply.getByRole('listitem')).toHaveText(['第一步', '第二步']);
-      await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
       await picture(page, `half-written-reply-${state}-${name}`, [code, table, imageNote]);
     }
   };
@@ -168,7 +168,7 @@ for (const [size, width] of replyWidths) {
     await expect(done.getByRole('heading', { name: '整理結果（假資料）' })).toBeVisible(slow);
     await expect(live).toHaveCount(0);
     await expectFormattedReply(done);
-    await done.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await done.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await picture(page, `agent-dm-completed-${size}`, [done]);
   });
 
@@ -705,7 +705,7 @@ test('已無法使用的 Agent：側欄收合的「已無法使用」打開唯�
   await expect(entry).toHaveAttribute('aria-current', 'page');
   for (const [size, width] of replyWidths) {
     await page.setViewportSize({ width, height: 844 });
-    await reply.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await picture(page, `past-agent-dm-${size}`, [reply]);
   }
 });
