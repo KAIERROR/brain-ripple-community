@@ -1,0 +1,7 @@
+test/mutations/claude-started-for-a-stopped-task.patch
+test/mutations/claude-tools-after-a-stop.patch
+test/mutations/folder-task-over-its-time-not-followed.patch
+test/mutations/programs-input-ended-by-the-sdk.patch
+test/mutations/programs-look-counts-for-the-time-limit.patch
+test/mutations/programs-look-forgets-a-new-instruction.patch
+test/mutations/programs-looked-for-after-the-input-ended.patch
