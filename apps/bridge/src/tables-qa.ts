@@ -187,3 +187,4 @@ export function updatedAnswer(result: TableCall<TableRow>) {
   if (result.outcome !== 'ok') return noAnswer(result);
   return '已改好這一列：' + JSON.stringify({ id: result.value.id, version: result.value.version });
 }
+
