@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks addresses wrapped in single quotes one by one
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index bda5e45..677b0f9 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -314,7 +314,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
+     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
+     const afterAddress = match.input.slice(match.index + address.length);
+     // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
+-    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
++    if (rest.slice(path).includes("'") || afterAddress.startsWith("'")) {
+       hidden.host = true;
+     }
+     const authority = rest.slice(0, path);

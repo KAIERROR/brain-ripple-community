@@ -272,15 +272,18 @@ describe('the question before a call', () => {
     }
   });
 
+  /** Encodes a value for a URL, its single quotes too. */
+  const encodeUrlValue = (value: string) => encodeURIComponent(value).replaceAll("'", '%27');
+
   it('masks populated fields in the URL value format matrix', async () => {
     const gate = asked(await open(await setting('a')));
     const prefix = 'https://example.test/?';
-    const asUrlText = (value: string) => value.replace(/[\s"'&#]/g, encodeURIComponent);
+    const asUrlText = (value: string) => value.replace(/[\s"'&#]/g, encodeUrlValue);
     const encodings = [
       asUrlText,
       (value: string) => asUrlText(value.replaceAll(' ', '+')).replaceAll('=', '%3D'),
-      encodeURIComponent,
-      (value: string) => encodeURIComponent(encodeURIComponent(value)),
+      encodeUrlValue,
+      (value: string) => encodeURIComponent(encodeUrlValue(value)),
     ];
     const fieldValues = [
       ...['', ',', '&', ';', ')', ']', '}'].map(opening => '"' + opening + 'demo"'),
@@ -325,7 +328,7 @@ describe('the question before a call', () => {
       'password=;demo', 'password=&demo', 'password/=demo', 'password&=demo',
     ];
     for (const field of fields) {
-      const value = encodeURIComponent(field);
+      const value = encodeUrlValue(field);
       expect(await gate.ask('mcp__u1__look', { url: prefix + value })).toEqual({ allow: true, reason: '' });
       const card = gate.actions.at(-1);
       const args = { url: prefix + '[secret]' };
@@ -367,6 +370,9 @@ describe('the question before a call', () => {
       "https://user:de'mo@two.test/",
       "https://user:de'mo@two.test/?u=https://three.test/",
       "https://user:de'mo@two.test/https://three.test",
+      "'https://one.test/?u=https://user:de'mo@two.test/'",
+      "https://one.test/?q=password=''demo",
+      "https://user:de'|mo@two.test/",
     ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText });
     expect(gate.actions).toHaveLength(shown);
   });
@@ -376,7 +382,6 @@ describe('the question before a call', () => {
     const samples = [
       ["https://one.test/?u=https://user:de',mo@two.test/", "https://one.test/?u=[secret]',mo@two.test/", 1, 15],
       ["https://one.test/?next=https://user:de')mo@two.test/p", "https://one.test/?next=[secret]')mo@two.test/p", 1, 15],
-      ["'https://one.test/?u=https://user:de'mo@two.test/'", "'https://one.test/?u=[secret]'mo@two.test/'", 1, 15],
       ["https://one.test/?u=https%3A%2F%2Fuser%3Ade',mo%40two.test", "https://one.test/?u=[secret]',mo%40two.test", 1, 23],
       ["https://one.test/?u=https://user:de&mo@two.test/", "https://one.test/?u=[secret]&[secret]", 2, 27],
       ["fetch('https://one.test/?u=https://two.test:8080',{method:'DELETE'})", "fetch('https://one.test/?u=https://two.test:8080',{method:'DELETE'})", 0, 0],
