@@ -298,3 +298,4 @@ function secretSpans(text: string, exact: readonly string[]): [number, number][]
   }
   return spans;
 }
+
