@@ -39,7 +39,7 @@ export type TenantRole = Me['tenant_role'];
 export type { Agent, AgentTask, AgentTemplate, Approval, StaffMessage };
 
 export interface AgentsApi {
-  me(): Promise<Pick<Me, 'tenant_role'> & Partial<Pick<Me, 'tier' | 'permissions'>>>;
+  me(): Promise<Pick<Me, 'tenant_role'> & Partial<Pick<Me, 'tier' | 'permissions' | 'tenant_name'>>>;
   agents(): Promise<Agent[]>;
   agent(id: string): Promise<AgentDetail>;
   createAgent(input: AgentCreateInput): Promise<Agent>;
