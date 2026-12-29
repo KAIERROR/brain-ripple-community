@@ -331,7 +331,7 @@ const asksAnyway: readonly (readonly [string, Partial<Doing>])[] = [
   ['an App to open', { act: 'launch', target: notes.bundle_id }],
   ['typing with a line break somewhere in it', { ...typing, text_plain: false }],
   ['typing that is not into a text field', { ...typing, text_field: false }],
-  ['typing that an older Bridge says nothing about', { act: 'type', text_preview: secretText }],
+  ['typing that an older Bridge says nothing about', { act: 'type', text_preview: secretText, text_length: secretText.length }],
 ];
 for (const [what, computerUse] of asksAnyway) {
   for (const [way, extra] of allowedWays) {
@@ -374,7 +374,9 @@ void test('every step let through is audited with what let it through; the typed
 void test('an App allowed already lets a step through that was sent with only the start of its text, and opens no card', async (t) => {
   const here = await mac(t, 'alice');
   const cards = async (taskId: string) => (await sql`select 1 from approvals where task_id = ${taskId}`.execute(admin)).rows.length;
-  const start = { app: notes, act: 'type', target: '標題', text_preview: '一段…', text_length: 4_001 } as const;
+  const start = {
+    app: notes, act: 'type', target: '標題', text_preview: '一段…', text_length: 4_001, text_plain: true, text_field: true,
+  } as const;
   const { id } = await work(t, here);
   assert.equal((await one(here, id, step({ computer_use: start, allowed_by: 'app_setting' }))).outcome, 'allowed', 'by the setting of the Mac');
   assert.equal(await cards(id), 0);
