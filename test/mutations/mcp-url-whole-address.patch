@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: shows addresses with single quotes as written or makes no card
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 3960351..9202a6b 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -345,5 +345,5 @@ function addressMasks(found: readonly RegExpExecArray[], hidden: Hidden, depth:
+   const text = found[0]?.input ?? '';
+   const unclear = found.some(match => hasUnclearQuote(match, depth));
+-  const whole = unclear && wholeAddress.test(text);
++  const whole = false;
+   if (unclear && !whole) hidden.host = true;
+   const addresses = whole ? [{ 0: text, index: 0, input: text }] : found;

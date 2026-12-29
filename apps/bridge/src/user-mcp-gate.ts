@@ -313,28 +313,45 @@ function openSignInEnd(value: string, after: string) {
 
 /**
  * What may follow a quote that ends an address. `&` may not: it can start another parameter or another command.
- * The second list is only for an address in the text itself that has a quote right before it too.
+ * The second list is only for an address in the text itself, the third only when a quote stands right before that address too.
  */
 const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
-const wrappingQuoteEnd = /^'(?:["<>，。、；：！？）」』】》〉]|\/>|[.:!?`](?:\s|$))/;
-/** Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address. */
+const markupQuoteEnd = /^'(?:["<>]|\/>)/;
+const wrappingQuoteEnd = /^'(?:[，。、；：！？）」』】》〉]|[.:!?`](?:\s|$))/;
+/** A quote that is no apostrophe: a letter or digit is missing on one side. */
+const noApostrophe = /(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/u;
+/** A text that is one address from start to end. With another address or `'&` in it, a quote could still end the first one. */
+const wholeAddress = /^https?:\/\/(?!\S*https?:\/\/|\S*'&)[^\s"'<>/?#]+[/?#][^\s"<>]*$/i;
+/**
+ * Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address.
+ * An apostrophe in the text itself is clear when the address has no parameter, `#` or `@` that could be masked.
+ */
 function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: number) {
   const afterHost = address.slice(address.indexOf('://') + 3).replace(/^[^/?#]*/, '');
-  if (afterHost.includes("'")) return true;
+  if (afterHost.includes("'") && (depth > 0 || /[?&#@]/.test(address) || noApostrophe.test(afterHost))) return true;
   const behind = input.slice(index + address.length);
-  const wrapped = depth === 0 && input.charAt(index - 1) === "'";
+  const wrapped = input.charAt(index - 1) === "'";
   if (!behind.startsWith("'") || quoteEnd.test(behind)) return false;
-  return !wrapped || !wrappingQuoteEnd.test(behind);
+  if (depth > 0) return true;
+  return !markupQuoteEnd.test(behind) && !(wrapped && wrappingQuoteEnd.test(behind));
 }
 
-function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, depth: number): TextRange[] {
+/**
+ * The parts to mask in the addresses of a text. An unclear quote belongs to the address when the text is one address as a whole.
+ * A quote in a masked part would not be seen, so no card may be made then.
+ */
+function addressMasks(found: readonly RegExpExecArray[], hidden: Hidden, depth: number): TextRange[] {
   const ranges: TextRange[] = [];
+  const text = found[0]?.input ?? '';
+  const unclear = found.some(match => hasUnclearQuote(match, depth));
+  const whole = unclear && wholeAddress.test(text);
+  if (unclear && !whole) hidden.host = true;
+  const addresses = whole ? [{ 0: text, index: 0, input: text }] : found;
   for (const match of addresses) {
     const address = match[0];
     const start = address.indexOf('://') + 3;
     const rest = address.slice(start);
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
-    if (hasUnclearQuote(match, depth)) hidden.host = true;
     const authority = rest.slice(0, path);
     const signInEnd = authority.lastIndexOf('@');
     const pathFrom = match.index + start + path;
@@ -373,6 +390,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
       else for (const range of masks) ranges.push({ from: from + valueStart + range.from, to: from + valueStart + range.to });
     }
   }
+  if (whole && ranges.some(({ from, to }) => text.slice(from, to).includes("'"))) hidden.host = true;
   return ranges;
 }
 

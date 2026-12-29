@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: shows addresses with single quotes as written or makes no card
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 3960351..106d8e2 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -391,5 +391,5 @@ function addressMasks(found: readonly RegExpExecArray[], hidden: Hidden, depth:
+     }
+   }
+-  if (whole && ranges.some(({ from, to }) => text.slice(from, to).includes("'"))) hidden.host = true;
++  if (!whole && ranges.some(({ from, to }) => text.slice(from, to).includes("'"))) hidden.host = true;
+   return ranges;
+ }

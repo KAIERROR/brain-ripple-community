@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: shows addresses with single quotes as written or makes no card
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 3960351..6ae1c18 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -322,5 +322,5 @@ const wrappingQuoteEnd = /^'(?:[，。、；：！？）」』】》〉]|[.:!?`]
+ const noApostrophe = /(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/u;
+ /** A text that is one address from start to end. With another address or `'&` in it, a quote could still end the first one. */
+-const wholeAddress = /^https?:\/\/(?!\S*https?:\/\/|\S*'&)[^\s"'<>/?#]+[/?#][^\s"<>]*$/i;
++const wholeAddress = /^https?:\/\/(?!\S*'&)[^\s"'<>/?#]+[/?#][^\s"<>]*$/i;
+ /**
+  * Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address.

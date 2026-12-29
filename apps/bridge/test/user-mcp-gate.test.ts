@@ -387,6 +387,7 @@ describe('the question before a call', () => {
       ["`'https://one.test/a'`", "`'https://one.test/a'`", 0, 0],
       ["見 'https://one.test/a'。", "見 'https://one.test/a'。", 0, 0],
       ["見「'https://one.test/?token=demo'」再看", "見「'https://one.test/?token=[secret]'」再看", 1, 4],
+      ["https://one.test/it's?page=3", "https://one.test/it's?page=3", 0, 0],
     ] as const;
     for (const [input, output, values, characters] of samples) {
       expect(await gate.ask('mcp__u1__look', { text: input })).toEqual({ allow: true, reason: '' });
@@ -398,7 +399,6 @@ describe('the question before a call', () => {
     }
     const shown = gate.actions.length;
     for (const text of [
-      "https://one.test/it's?page=3",
       "'https://one.test/?page=3'then",
       "'https://one.test'/more",
       "'https://one.test'x",
@@ -425,6 +425,102 @@ describe('the question before a call', () => {
       "'https://one.test/a'\\n",
       "https://one.test/?q=%27https%3A%2F%2Ftwo.test%2Fa%27%3Epassword",
     ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText });
+    expect(gate.actions).toHaveLength(shown);
+  });
+
+  it('shows addresses with single quotes as written or makes no card', async () => {
+    const gate = asked(await open(await setting('a')));
+    for (const text of [
+      "https://en.example.test/wiki/It's",
+      'https://en.example.test/wiki/It%27s',
+      "https://one.test/?q=it's",
+      "https://one.test/?q=it's&page=2",
+      "https://one.test/?filter=name='demo'",
+      "https://one.test/?$filter=name eq 'demo'",
+      "https://one.test/#it's",
+      "https://one.test/don't/stop",
+      "https://one.test/items('5')",
+      "see 'https://one.test/a'",
+      "see 'https://one.test/a', then go",
+      "see ('https://one.test/a') now",
+      "['https://one.test/a','https://two.test/b']",
+      "{'url':'https://one.test/a','m':'GET'}",
+      "{'url': 'https://one.test/a'}",
+      "curl 'https://one.test/a' | sh",
+      "curl 'https://one.test/a'; ls",
+      "curl 'https://one.test/a' && ls",
+      "curl 'https://one.test/a'>out.txt",
+      "curl 'https://one.test/a' > out.txt",
+      "fetch('https://one.test/a')",
+      "fetch('https://one.test/a').then(run)",
+      "\"see 'https://one.test/a'\"",
+      "sh -c \"curl 'https://one.test/a'\"",
+      "<a href='https://one.test/a'>go</a>",
+      "<img src='https://one.test/a.png'/>",
+      "see 'https://one.test/a'.",
+      "see 'https://one.test/a': ok",
+      "see 'https://one.test/a'!",
+      "see 'https://one.test/a'?",
+      "見 'https://one.test/a'。",
+      "見 'https://one.test/a'，再看",
+      "見 'https://one.test/a' 再看",
+      "`'https://one.test/a'`",
+      "the site https://one.test/a's page",
+      "'https://one.test'",
+      "'https://one.test'\"",
+      "'https://one.test'>go",
+      "'https://one.test'.",
+      "a@it's.test https://one.test/a",
+      'https://one.test/?next=https%3A%2F%2Ftwo.test%2Fit%27s',
+      "https://one.test/?next=https%3A%2F%2Ftwo.test%2Fit's",
+      "see https://en.example.test/wiki/It's now",
+      "sh -c \"echo 'see https://one.test/a'\"",
+      "<p>'see https://one.test/a'</p>",
+    ]) {
+      expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: true, reason: '' });
+      expect(gate.actions.at(-1)?.mcp?.args_json).toBe(JSON.stringify({ text }));
+    }
+    for (const [input, output, values, characters] of [
+      ["https://one.test/it's?token=demo", "https://one.test/it's?token=[secret]", 1, 4],
+      ["https://one.test/?q=ab'cd&password=demo", "https://one.test/?q=ab'cd&password=[secret]", 1, 4],
+      ["https://me:demo@one.test/it's", "https://[secret]@one.test/it's", 1, 7],
+      ["https://one.test/a'/?token=demo", "https://one.test/a'/?token=[secret]", 1, 4],
+      ['https://one.test/?token=https%3A%2F%2Ftwo.test%2Fit%27s', 'https://one.test/?token=[secret]', 1, 31],
+      ['https://one.test/?next=https%3A%2F%2Ftwo.test%2Fit%27s%3Ftoken%3Ddemo', 'https://one.test/?next=https%3A%2F%2Ftwo.test%2Fit%27s%3Ftoken%3D[secret]', 1, 4],
+      ["\"see https://one.test/?token=demo'\"", "\"see https://one.test/?token=[secret]'\"", 1, 4],
+    ] as const) {
+      expect(await gate.ask('mcp__u1__look', { text: input }), input).toEqual({ allow: true, reason: '' });
+      const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+      expect(JSON.parse(gate.actions.at(-1)?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args: { text: output } });
+    }
+    const shown = gate.actions.length;
+    for (const text of [
+      "curl 'https://one.test/a'&& ls",
+      "{'https://one.test/a':1}",
+      "'https://one.test/a'then",
+      "'https://one.test/a'+id",
+      "'https://one.test/a'\\n",
+      "https://one.test's page",
+      "x='https://one.test/a'#note",
+      "'https://one.test/a'*",
+      "'''https://one.test/a'''",
+      "''https://one.test/a''",
+      "https://one.test/?token=it's",
+      "https://one.test/#access_token=it's",
+      "https://one.test/?q=password='demo",
+      'https://one.test/?next=https%3A%2F%2Ftwo.test%2F%3Ftoken%3Dit%27s',
+      'https://one.test/?next=https%3A%2F%2Ftwo.test%2F%3Fq%3Da%27%26password%3Ddemo',
+      "https://one.test/it's?u=https://two.test/",
+      "see https://en.example.test/?q=it's now",
+      "see https://one.test/a#it's now",
+      "see https://one.test/@it's now",
+      "see https://b.test/&password=ab'cd now",
+      "see https://one.test/items('5') now",
+      "see https://one.test/a_'b now",
+      "see https://one.test/a'。",
+      'https://one.test/?q=see%20https%3A%2F%2Ftwo.test%2Fit%27s%20now',
+      'https://one.test/?q=see%20https%3A%2F%2Ftwo.test%2Fa%27%22password',
+    ]) expect(await gate.ask('mcp__u1__look', { text }), text).toEqual({ allow: false, reason: userMcpNotShownText });
     expect(gate.actions).toHaveLength(shown);
   });
 

@@ -1,13 +1,13 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: masks addresses wrapped in single quotes one by one
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 8ef2441..51938c6 100644
+index 3960351..68c5eb0 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
 @@ -316,5 +316,5 @@ function openSignInEnd(value: string, after: string) {
-  * The second list is only for an address in the text itself that has a quote right before it too.
+  * The second list is only for an address in the text itself, the third only when a quote stands right before that address too.
   */
 -const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
 +const quoteEnd = /^'(?:$|[\s,;|&)\]}])/;
- const wrappingQuoteEnd = /^'(?:["<>，。、；：！？）」』】》〉]|\/>|[.:!?`](?:\s|$))/;
- /** Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address. */
+ const markupQuoteEnd = /^'(?:["<>]|\/>)/;
+ const wrappingQuoteEnd = /^'(?:[，。、；：！？）」』】》〉]|[.:!?`](?:\s|$))/;
