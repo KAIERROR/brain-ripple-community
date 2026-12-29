@@ -138,6 +138,28 @@ describe('the question before a call', () => {
     expect(JSON.parse(gate.actions[0]?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 20 個值沒顯示，共 79 字', args: { url: shown } });
   });
 
+  it('masks URL fields whose names end in a sign-in word', async () => {
+    const gate = asked(await open(await setting('a')));
+    const names = ['pass', 'user_pass', 'smtp-pass', 'pw', 'pin', 'totp', 'mfa', 'verification_code', 'app_key', 'consumer_key', 'sessid',
+      'userPass', 'loginPass', 'userOtp', 'smtp.pass', 'user_otp', 'mfa-code', 'authCode', 'authorization_code', 'session_key', 'sessionID', 'api_sig',
+      'password1', 'pass_2', 'passwordConfirmation', 'secret_id', 'token_value'];
+    const ordinary = ['country_code=TW', 'bypass=1', 'compass=1', 'pinned=1', 'design=1', 'sort_key=name', 'error_code=404', 'page2=3', 'max_tokens=9'];
+    const samples = [
+      ...names.map(name => [name + '=demo', name + '=[secret]', 1, 4] as const),
+      ...names.map(name => ['q=' + name + '%3Ddemo', 'q=[secret]', 1, name.length + 7] as const),
+      ...ordinary.map(input => [input, input, 0, 0] as const),
+      ...ordinary.map(input => 'q=' + encodeURIComponent(input)).map(input => [input, input, 0, 0] as const),
+    ];
+    for (const [input, output, values, characters] of samples) {
+      for (const prefix of ['https://example.test/?', 'https://example.test/#']) {
+        expect(await gate.ask('mcp__u1__look', { url: prefix + input })).toEqual({ allow: true, reason: '' });
+        const args = { url: prefix + output };
+        const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+        expect(JSON.parse(gate.actions.at(-1)?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+      }
+    }
+  });
+
   it('masks recognized credential values and unreadable URL fields', async () => {
     const gate = asked(await open(await setting('a')));
     const credential = ['gh', 'p_', 'A'.repeat(35), '1'].join('');

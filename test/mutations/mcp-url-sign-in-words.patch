@@ -1,0 +1,12 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks URL fields whose names end in a sign-in word
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -152,5 +152,5 @@
+     const field = part.trim();
+     const words = field.replace(/([a-z\d])([A-Z])/g, '$1_$2');
+-    return secretName.test(field) || urlOnlySecretName.test(field) || urlSecretWord.test(words);
++    return secretName.test(field) || urlOnlySecretName.test(field);
+   });
+ }

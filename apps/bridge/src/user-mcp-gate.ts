@@ -133,6 +133,11 @@ const webAddress = /(?<=')https?:\/\/(?=[^\s"'<>])(?:[^\s"'<>/?#]|'(?=[^\s"<>/?#
 const webAddressStart = /\bhttps?:\/\//i;
 const urlOnlySecretName = /^(?:sig|signature|x-amz-signature|x-goog-signature|key|code|auth|session|sid|jwt|otp|ticket|assertion|session_id|sessionid|phpsessid|jsessionid|auth_key|subscription-key|oauth_signature|code_verifier|passcode|client_assertion|device_code|oauth_verifier|samlresponse)$/i;
 const encodedByte = /%[\da-f]{2}/i;
+/**
+ * Words that name a sign-in value when a URL field name ends in them, numbered or not. They start the name, follow a separator, or start
+ * with a capital letter after a small one. A numbered password, secret, token or key may follow any letter. Tool fields do not use this.
+ */
+const urlSecretWord = /(?:^|[^a-z\d])(?:(?:user|smtp|db)?pass|pw|pin|t?otp|[mt2]fa|jwt|sig|signature|hmac|bearer|[cx]srf|sid|sess(?:ion)?[^a-z\d]?id|saml[^a-z\d]?response|(?:verification|verify|authorization|auth|otp|[mt2]fa|sms|login|security|recovery|backup|access|invite|pairing|pin|pass)[^a-z\d]?code|(?:app|application|consumer|auth|session|signing|encryption|master|account|client|service|shared|license|pass)[^a-z\d]?key|(?:password|passwd|pwd|pass)[^a-z\d]?confirm(?:ation)?|secret[^a-z\d]?id|(?:password|token)[^a-z\d]?(?:hash|value))[^a-z\d]?\d*$|(?:password|passwd|pwd|secret|token|key)[^a-z\d]?\d+$/i;
 const maxNestedAddresses = 3;
 const maxUrlDecodes = 3;
 
@@ -145,7 +150,8 @@ function decodeUrlPart(raw: string) {
 function isUrlSecretName(name: string) {
   return name.split(/\[|\]|\?/).some(part => {
     const field = part.trim();
-    return secretName.test(field) || urlOnlySecretName.test(field);
+    const words = field.replace(/([a-z\d])([A-Z])/g, '$1_$2');
+    return secretName.test(field) || urlOnlySecretName.test(field) || urlSecretWord.test(words);
   });
 }
 
