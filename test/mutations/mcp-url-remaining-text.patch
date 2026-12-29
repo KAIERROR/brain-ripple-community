@@ -1,0 +1,12 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks credentials in URL references and compound fields
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 7be7248..de6061b 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -201,5 +201,4 @@ function urlValueMasks(raw: string, label: string, hidden: Hidden, depth: number
+   if (recognized) return whole;
+   const masks = view === raw || nested.length === 0 ? nested : rawRanges(raw, view, nested);
+-  if (hasSensitiveUrlRemainder(label + applyMasks(raw, masks, () => ''))) return whole;
+   return masks;
+ }

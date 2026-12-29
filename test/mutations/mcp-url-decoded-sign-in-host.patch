@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: refuses cards when an encoded URL sign-in leaves the host uncertain
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 7be7248..e83f699 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -183,7 +183,6 @@ function rawRanges(raw: string, decoded: string, ranges: readonly TextRange[]) {
+
+ function urlValueMasks(raw: string, label: string, hidden: Hidden, depth: number, conceal: boolean): TextRange[] {
+   const whole = [{ from: 0, to: raw.length }];
+-  if (urlLayersMatch(raw, layer => urlSignIns(layer).some(signIn => !plainSignIn.test(signIn)), false)) hidden.host = true;
+   const decoded = decodeUrlPart(raw);
+   // Literal nested URLs keep their own delimiters and encoding. Encoded URLs are read after decoding the value.
+   const view = webAddressStart.test(raw) ? raw : decoded ?? raw;

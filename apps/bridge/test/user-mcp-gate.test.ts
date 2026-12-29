@@ -104,20 +104,384 @@ describe('the question before a call', () => {
     expect([...gate.toolsUsed]).toEqual(['mcp__u1__look']);
   });
 
-  it('shows no key and no query of an address, and is still for exactly what is sent', async () => {
+  it('shows ordinary URL values, masks credentials and binds the exact call', async () => {
     const gate = asked(await open(await setting('a')));
-    const args = { url: 'https://me:pw-1@example.test/p?q=secret-2&page=3#at=secret-3', see: 'read http://example.test/x?secret-4 now',
+    const args = { url: 'https://me:pw-1@example.test/p?token=secret-2&page=3#access_token=secret-3', see: 'read http://example.test/x?token now',
       headers: { Authorization: 'secret-5', 'X-Api-Key': 'secret-6', accept: 'text' }, list: [{ password: 'secret-7' }], apiKey: 8 };
     await gate.ask('mcp__u1__look', args);
     const [card] = gate.actions;
     expect(card?.detail).not.toMatch(/secret-[0-9]|pw-1|"apiKey":8/);
-    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 9 個值沒顯示，共 57 字', args: {
-      url: 'https://[secret]@example.test/p?q=[secret]&page=[secret]#at=[secret]', see: 'read http://example.test/x?[secret] now',
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 8 個值沒顯示，共 53 字', args: {
+      url: 'https://[secret]@example.test/p?token=[secret]&page=3#access_token=[secret]', see: 'read http://example.test/x?[secret] now',
       headers: { Authorization: '[secret]', 'X-Api-Key': '[secret]', accept: 'text' }, list: [{ password: '[secret]' }], apiKey: '[secret]' } });
     expect(card?.mcp?.args_sha256).toBe(await mcpArgsHash(args));
     // The server reads what the call acts on from the masked arguments only: what the card shows, nothing else.
     expect(card?.mcp?.args_json).not.toMatch(/secret-[0-9]|pw-1/);
     expect(JSON.parse(card?.mcp?.args_json ?? '')).toEqual((JSON.parse(card?.detail ?? '') as { args: unknown }).args);
+  });
+
+  it('preserves ordinary URL spelling and counts only masked values', async () => {
+    const gate = asked(await open(await setting('a')));
+    const args = { url: 'https://example.test/p?action=delete&id=42&page=3&q=%e4%b8%ad&empty=&flag#section',
+      see: 'read https://example.test/p?preview&tab=details now' };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    expect(JSON.parse(gate.actions[0]?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args });
+  });
+
+  it('masks URL credentials by name in query and fragment', async () => {
+    const gate = asked(await open(await setting('a')));
+    const names = ['sig', 'signature', 'X-Amz-Signature', 'X-Goog-Signature', 'key', 'code', 'auth', 'session',
+      'sid', 'jwt', 'otp', 'ticket', 'assertion', 'token[]', 'filter[token]', 'filter[key]', '%63ode', 'filter%5Btoken%5d'];
+    const url = 'https://example.test/p?' + names.map(name => name + '=demo').join('&') + '&otp#access_token=demo';
+    const shown = 'https://example.test/p?' + names.map(name => name + '=[secret]').join('&') + '&[secret]#access_token=[secret]';
+    expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: true, reason: '' });
+    expect(JSON.parse(gate.actions[0]?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 20 個值沒顯示，共 79 字', args: { url: shown } });
+  });
+
+  it('masks recognized credential values and unreadable URL fields', async () => {
+    const gate = asked(await open(await setting('a')));
+    const credential = ['gh', 'p_', 'A'.repeat(35), '1'].join('');
+    const bearer = ['Bearer', 'A'.repeat(16) + '1'].join('+');
+    const url = 'https://example.test/p?plain=' + credential + '&encoded=%67' + credential.slice(1)
+      + '&form=' + bearer + '&bad=%zz&layer=%2563&%zz=abc&%2563ode=demo';
+    expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: true, reason: '' });
+    expect(gate.actions[0]?.mcp?.args_json).toBe(JSON.stringify({
+      url: 'https://example.test/p?plain=[secret]&encoded=[secret]&form=[secret]&bad=[secret]&layer=[secret]&[secret]&[secret]',
+    }));
+  });
+
+  it('shows nested URLs with their ordinary spelling and masked credentials', async () => {
+    const gate = asked(await open(await setting('a')));
+    const next = 'https://me:pw@inner.test/p-中?page=3&note=%e4%b8%ad&code=demo';
+    const encoded = 'https://example.test/?next=' + encodeURIComponent(next);
+    const literal = 'https://example.test/?next=https://me:pw@inner.test/p?token=demo';
+    expect(await gate.ask('mcp__u1__look', { encoded, literal })).toEqual({ allow: true, reason: '' });
+    expect(JSON.parse(gate.actions[0]?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 4 個值沒顯示，共 20 字', args: {
+      encoded: encoded.replace('me%3Apw', '[secret]').replace('demo', '[secret]'),
+      literal: 'https://example.test/?next=https://[secret]@inner.test/p?token=[secret]',
+    } });
+  });
+
+  it('masks credentials in the remaining text of encoded URL fields', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?next=';
+    const encoded = 'https://inner.test/cb' + encodeURIComponent('?token=demo');
+    const signIn = 'https://' + encodeURIComponent('me:pw-1@') + 'inner.test/p';
+    const mixed = encodeURIComponent('https://inner.test/cb?token=demo&from=') + 'https://other.test';
+    const mixedWithSeparator = encodeURIComponent('https://inner.test/cb?token=demo&from') + '=https://other.test';
+    const twice = encodeURIComponent('https://inner.test/cb' + encodeURIComponent('?token=demo'));
+    const threeTimes = encodeURIComponent(twice);
+    const unresolved = encodeURIComponent(threeTimes);
+    const samples = [encoded, signIn, mixedWithSeparator, twice, threeTimes, unresolved,
+      ...[' ', '"', '<', '>'].map(delimiter => encodeURIComponent('https://inner.test/p?q=a' + delimiter + 'b&token=demo'))];
+    for (const [input, output, count] of [
+      ...samples.map(sample => [sample, '[secret]', sample.length] as const),
+      [mixed, mixed.replace('demo', '[secret]'), 'demo'.length] as const,
+    ]) {
+      expect(await gate.ask('mcp__u1__look', { url: prefix + input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { url: prefix + output };
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 1 個值沒顯示，共 ' + String(count) + ' 字', args });
+    }
+  });
+
+  it('masks credentials in URL references and compound fields', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?';
+    const credential = ['gh', 'p_', 'A'.repeat(35), '1'].join('');
+    const samples = [encodeURIComponent('/callback?access_token=demo'), '/cb?token=demo', '//me:pw@inner.test/p',
+      'myapp://cb?code=demo', 'wss://inner.test/?token=demo'];
+    for (const [input, output, count] of [
+      ...samples.map(sample => ['next=' + sample, 'next=[secret]', sample.length] as const),
+      ['a=view;token=demo', 'a=[secret]', 'view;token=demo'.length] as const,
+      [credential, '[secret]', credential.length] as const,
+    ]) {
+      expect(await gate.ask('mcp__u1__look', { url: prefix + input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { url: prefix + output };
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 1 個值沒顯示，共 ' + String(count) + ' 字', args });
+    }
+  });
+
+  it('preserves ordinary URL references and encoded percent signs', async () => {
+    const gate = asked(await open(await setting('a')));
+    const args = { encoded: 'https://example.test/?next=%2Forders%3Fpage%3D3', literal: 'https://example.test/?next=/orders?page=3',
+      percent: 'https://example.test/?discount=100%25' };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    const card = gate.actions.at(-1);
+    expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args });
+  });
+
+  it('masks named credentials in URL fields and structured values', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?';
+    const json = JSON.stringify({ password: 'demo' });
+    const samples = [
+      ['state', 'access_token%3Ddemo%26page%3D1'], ['q', 'password=demo'], ['payload', encodeURIComponent(json)],
+      ['q', 'a[token]=demo'], ['payload', encodeURIComponent(encodeURIComponent(json))],
+      ['next', 'https:' + '\\'.repeat(2) + 'me:pw@inner.test/p'],
+      ['next', 'token%3Ddemo'], ['data', 'access_token%3Ddemo%26a%3D1'], ['next', 'token=demo'],
+      ['token', 'abc=='], ['q', 'account.passcode:demo'], ['q', '(token=demo'],
+      ['session_id', 'demo'], ['PHPSESSID', 'demo'],
+    ] as const;
+    const nestedPrefix = 'https://inner.test/p?q=';
+    for (const [input, output, hidden] of [
+      ...samples.map(([name, value]) => [name + '=' + value, name + '=[secret]', value.length] as const),
+      ['next=' + nestedPrefix + 'token%3Ddemo', 'next=' + nestedPrefix + '[secret]', 'token%3Ddemo'.length] as const,
+    ]) {
+      expect(await gate.ask('mcp__u1__look', { url: prefix + input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { url: prefix + output };
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 1 個值沒顯示，共 ' + String(hidden) + ' 字', args });
+    }
+  });
+
+  it('preserves ordinary structured URL values and tool session identifiers', async () => {
+    const gate = asked(await open(await setting('a')));
+    const args = { url: 'https://example.test/?state=page%3D3%26tab%3Ddetails&payload=%7B%22page%22%3A3%7D&t=12:30', session_id: 'demo' };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    const card = gate.actions.at(-1);
+    expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args });
+  });
+
+  it('masks credential fields in URL values and keeps ordinary fields as written', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?';
+    const masked = [
+      ['q', 'token[]=demo'], ['q', 'token[0]=demo'], ['state', 'password%5Bvalue%5D%3Ddemo'],
+      ['q', 'token=,demo'], ['next', '/x?token[0]=demo'], ['client_assertion', 'demo'],
+      ['device_code', 'demo'], ['oauth_verifier', 'demo'], ['samlresponse', 'demo'],
+    ] as const;
+    const ordinary = ['q=item[0]=demo', 'next=/x?item[0]=demo', 'state=page%3D3%26tab%3Ddetails', 't=12:30'];
+    const samples = [
+      ...masked.map(([name, value]) => [name + '=' + value, name + '=[secret]', 1, value.length] as const),
+      ...ordinary.map(input => [input, input, 0, 0] as const),
+    ];
+    for (const [input, output, values, characters] of samples) {
+      expect(await gate.ask('mcp__u1__look', { url: prefix + input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { url: prefix + output };
+      const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+    }
+  });
+
+  it('masks populated fields in the URL value format matrix', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?';
+    const asUrlText = (value: string) => value.replace(/[\s"'&#]/g, encodeURIComponent);
+    const encodings = [
+      asUrlText,
+      (value: string) => asUrlText(value.replaceAll(' ', '+')).replaceAll('=', '%3D'),
+      encodeURIComponent,
+      (value: string) => encodeURIComponent(encodeURIComponent(value)),
+    ];
+    const fieldValues = [
+      ...['', ',', '&', ';', ')', ']', '}'].map(opening => '"' + opening + 'demo"'),
+      '#demo', '?demo', '""demo', "''demo",
+    ];
+    for (const encode of encodings) {
+      for (const decoration of ['', ' ', '[0]', '[]', '[value]', '**']) {
+        const name = decoration === '**' ? '**password**' : 'password' + decoration;
+        const values = ['=', ':'].flatMap(delimiter => fieldValues.map(value => encode(name + delimiter + value)));
+        values.push(encode('password = demo'), ...[',demo', '"']
+          .map(password => encodeURIComponent(JSON.stringify({ password }))));
+        const url = prefix + values.map(value => 'q=' + value).join('&');
+        expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: true, reason: '' });
+        const card = gate.actions.at(-1);
+        const args = { url: prefix + values.map(() => 'q=[secret]').join('&') };
+        const characters = values.reduce((total, value) => total + value.length, 0);
+        const hidden = '有 ' + String(values.length) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+        expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+        expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+      }
+    }
+
+    const ordinary = ['q=' + encodeURIComponent(JSON.stringify({ password: '' })),
+      'q=' + encodeURIComponent(JSON.stringify({ password: '', a: 1 })),
+      'q=' + encodeURIComponent('password=&page=1'), 'q=a+b+%3D+c', 't=12:30', 'q=item[0]=demo'];
+    const args = { url: prefix + ordinary.join('&') };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    const card = gate.actions.at(-1);
+    expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args });
+  });
+
+  it('masks populated fields in compound URL values', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?q=';
+    const fields = [
+      'password=#demo', 'password=?demo', 'password: #demo',
+      'password=""demo', "password=''demo", 'password="""demo"""',
+      '我的key=demo', '輸入code: demo', 'ékey=demo',
+      'password[a:b]=demo', 'password[a=b]=demo', 'password[a[0]]=demo', 'x[password]id=demo',
+      '**password**: #demo', 'token[0]:?demo', "**password**: ''demo", '我的key[0]:demo',
+      'password=;demo', 'password=&demo', 'password/=demo', 'password&=demo',
+    ];
+    for (const field of fields) {
+      const value = encodeURIComponent(field);
+      expect(await gate.ask('mcp__u1__look', { url: prefix + value })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { url: prefix + '[secret]' };
+      const hidden = '有 1 個值沒顯示，共 ' + String(value.length) + ' 字';
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+    }
+  });
+
+  it('masks addresses wrapped in single quotes one by one', async () => {
+    const gate = asked(await open(await setting('a')));
+    const samples = [
+      ["'https://one.test/?page=3'", "'https://one.test/?page=3'", 0, 0],
+      ["['https://one.test','https://two.test/p']", "['https://one.test','https://two.test/p']", 0, 0],
+      ["['https://one.test','https://user:demo@two.test/p']", "['https://one.test','https://[secret]@two.test/p']", 1, 9],
+      ["['https://one.test/p','https://user:demo@two.test/p']", "['https://one.test/p','https://[secret]@two.test/p']", 1, 9],
+      ["{'a':'https://one.test/','b':'https://user:demo@two.test/'}", "{'a':'https://one.test/','b':'https://[secret]@two.test/'}", 1, 9],
+      ["'https://one.test/?password=demo'", "'https://one.test/?password=[secret]'", 1, 4],
+      ["fetch('https://one.test/?token=demo',{method:'DELETE'})", "fetch('https://one.test/?token=[secret]',{method:'DELETE'})", 1, 4],
+      ["get 'https://one.test/?token=demo'|sort", "get 'https://one.test/?token=[secret]'|sort", 1, 4],
+      ["'GET https://one.test/?token=demo',{method:'DELETE'}", "'GET https://one.test/?token=[secret]',{method:'DELETE'}", 1, 4],
+      ["{'a':'https://one.test','b':'user@two.test'}", "{'a':'https://one.test','b':'user@two.test'}", 0, 0],
+      ["\u017Fhttps://user:demo@one.test/", "\u017Fhttps://[secret]@one.test/", 1, 9],
+    ] as const;
+    for (const [input, output, values, characters] of samples) {
+      expect(await gate.ask('mcp__u1__look', { text: input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { text: output };
+      const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+    }
+    const shown = gate.actions.length;
+    for (const text of [
+      "https://one.test/it's?page=3",
+      "'https://one.test/?page=3'then",
+      "'https://one.test'/more",
+      "'https://one.test'x",
+      "https://user:de'mo@two.test/",
+      "https://user:de'mo@two.test/?u=https://three.test/",
+      "https://user:de'mo@two.test/https://three.test",
+    ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText });
+    expect(gate.actions).toHaveLength(shown);
+  });
+
+  it('masks sign-in text that continues after a separator in an address', async () => {
+    const gate = asked(await open(await setting('a')));
+    const samples = [
+      ["https://one.test/?u=https://user:de',mo@two.test/", "https://one.test/?u=[secret]',mo@two.test/", 1, 15],
+      ["https://one.test/?next=https://user:de')mo@two.test/p", "https://one.test/?next=[secret]')mo@two.test/p", 1, 15],
+      ["'https://one.test/?u=https://user:de'mo@two.test/'", "'https://one.test/?u=[secret]'mo@two.test/'", 1, 15],
+      ["https://one.test/?u=https%3A%2F%2Fuser%3Ade',mo%40two.test", "https://one.test/?u=[secret]',mo%40two.test", 1, 23],
+      ["https://one.test/?u=https://user:de&mo@two.test/", "https://one.test/?u=[secret]&[secret]", 2, 27],
+      ["fetch('https://one.test/?u=https://two.test:8080',{method:'DELETE'})", "fetch('https://one.test/?u=https://two.test:8080',{method:'DELETE'})", 0, 0],
+      ["https://one.test/?u=https://two.test&email=user@three.test", "https://one.test/?u=https://two.test&email=user@three.test", 0, 0],
+      ["https://user:de?mo@two.test/", "https://user:de?[secret]", 1, 12],
+      ["https://user:de?mo=x@two.test/", "https://user:de?[secret]", 1, 14],
+      ["https://one.test/?u=https://user:de?mo@two.test/", "https://one.test/?u=[secret]", 1, 28],
+      ["https://one.test/?u=https://user:de/mo@two.test/", "https://one.test/?u=[secret]", 1, 28],
+      ["https://one.test/?u=https://user?mo@two.test/", "https://one.test/?u=[secret]", 1, 25],
+      ["https://one.test/?u=https://user@one.test:de?mo@two.test/", "https://one.test/?u=[secret]", 1, 37],
+      ["https://one.test/?user:demo@two.test", "https://one.test/?[secret]", 1, 18],
+      ["https://one.test/?u=https://two.test/@user", "https://one.test/?u=https://two.test/@user", 0, 0],
+      ["https://one.test/?u=https://two.test/ and user@three.test", "https://one.test/?u=https://two.test/ and user@three.test", 0, 0],
+    ] as const;
+    for (const [input, output, values, characters] of samples) {
+      expect(await gate.ask('mcp__u1__look', { text: input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { text: output };
+      const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+    }
+  });
+
+  it('masks sign-in text without slashes in a parameter', async () => {
+    const gate = asked(await open(await setting('a')));
+    const samples = [
+      ["https://one.test/?proxy=user:demo@two.test:8080", "https://one.test/?proxy=[secret]", 1, 23],
+      ["https://one.test/?proxy=user%3Ademo%40two.test", "https://one.test/?proxy=[secret]", 1, 22],
+      ["https://one.test/?proxy=user:de/mo@two.test", "https://one.test/?proxy=[secret]", 1, 19],
+      ["https://one.test/?proxy=user:de&mo@two.test", "https://one.test/?proxy=[secret]&[secret]", 2, 18],
+      ["https://one.test/?list=one,user:demo@two.test", "https://one.test/?list=[secret]", 1, 22],
+      ["https://one.test/?to=mailto:user:demo@two.test", "https://one.test/?to=[secret]", 1, 25],
+      ["https://one.test/?email=user@two.test", "https://one.test/?email=user@two.test", 0, 0],
+      ["https://one.test/?to=mailto:user@two.test", "https://one.test/?to=mailto:user@two.test", 0, 0],
+      ["https://one.test/?resource=acct:user@two.test", "https://one.test/?resource=acct:user@two.test", 0, 0],
+      ["https://one.test/?t=12:30&to=user@two.test", "https://one.test/?t=12:30&to=user@two.test", 0, 0],
+      ["https://one.test/?user@two.test", "https://one.test/?[secret]", 1, 13],
+      ["https://one.test/?proxy=joe@corp.test:demo@smtp.test", "https://one.test/?proxy=[secret]", 1, 28],
+      ["https://one.test/?proxy=joe@corp.test:de&mo@smtp.test", "https://one.test/?proxy=[secret]&[secret]", 2, 28],
+      ["https://one.test/?proxy=CORP/joe:demo@proxy.test", "https://one.test/?proxy=[secret]", 1, 24],
+      ["https://one.test/?proxy=CORP\\joe:de&mo@proxy.test", "https://one.test/?proxy=[secret]&[secret]", 2, 24],
+      ["https://one.test/?to=mailto:joe@corp.test:demo@smtp.test", "https://one.test/?to=[secret]", 1, 35],
+      ["https://one.test/?to=mailto:joe@corp.test:de&mo@smtp.test", "https://one.test/?to=[secret]&[secret]", 2, 35],
+      ["https://one.test/?to=sip:joe@corp.test:5060", "https://one.test/?to=sip:joe@corp.test:5060", 0, 0],
+    ] as const;
+    for (const [input, output, values, characters] of samples) {
+      expect(await gate.ask('mcp__u1__look', { text: input })).toEqual({ allow: true, reason: '' });
+      const card = gate.actions.at(-1);
+      const args = { text: output };
+      const hidden = '有 ' + String(values) + ' 個值沒顯示，共 ' + String(characters) + ' 字';
+      expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+      expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden, args });
+    }
+  });
+
+  it('limits how many URLs are shown inside one value', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?next=';
+    const url = prefix.repeat(4) + 'https://inner.test/?page=3';
+    expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: true, reason: '' });
+    expect(gate.actions[0]?.mcp?.args_json).toBe(JSON.stringify({ url: prefix.repeat(4) + '[secret]' }));
+  });
+
+  it('refuses cards for a nested URL with an uncertain host', async () => {
+    const gate = asked(await open(await setting('a')));
+    const uncertain = 'https://inner.test\\@shown.test/p';
+    const host = ['gh', 'p_', 'a'.repeat(35), '1'].join('');
+    for (const url of [uncertain, encodeURIComponent(uncertain), 'https://' + host + '.test/p']) {
+      expect(await gate.ask('mcp__u1__look', { url: 'https://example.test/?next=' + url }))
+        .toEqual({ allow: false, reason: userMcpNotShownText });
+    }
+    expect(gate.actions).toEqual([]);
+  });
+
+  it('refuses cards when an encoded URL sign-in leaves the host uncertain', async () => {
+    const gate = asked(await open(await setting('a')));
+    const url = 'https://example.test/?next=https://inner.test%5C@shown.test/p';
+    expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: false, reason: userMcpNotShownText });
+    expect(gate.actions).toEqual([]);
+    const reference = 'https://example.test/?next=//inner.test%5C@shown.test/p';
+    expect(await gate.ask('mcp__u1__look', { url: reference })).toEqual({ allow: false, reason: userMcpNotShownText });
+    expect(gate.actions).toEqual([]);
+  });
+
+  it('checks decoded nested sign-ins and preserves an ordinary URL path', async () => {
+    const gate = asked(await open(await setting('a')));
+    const prefix = 'https://example.test/?next=https://inner.test';
+    for (const delimiter of ['/', '?', '#', '\\ ', '\t', '\n']) {
+      const url = prefix + encodeURIComponent(delimiter) + '@shown.test/p';
+      expect(await gate.ask('mcp__u1__look', { url })).toEqual({ allow: false, reason: userMcpNotShownText });
+    }
+    expect(gate.actions).toEqual([]);
+    const args = { url: prefix + '/@name' };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    const card = gate.actions.at(-1);
+    expect(card?.mcp?.args_json).toBe(JSON.stringify(args));
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 0 個值沒顯示，共 0 字', args });
+  });
+
+  it('shows ordinary tool parameters named code and key', async () => {
+    const gate = asked(await open(await setting('a')));
+    const args = { code: 'return 42', key: 'sort-order' };
+    expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: true, reason: '' });
+    expect(gate.actions[0]?.mcp?.args_json).toBe(JSON.stringify(args));
   });
 
   it('is not asked when what it leaves out of an address may hold the real host', async () => {

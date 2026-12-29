@@ -1,0 +1,20 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks sign-in text without slashes in a parameter
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 5d1ed1d..f5c3546 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -323,12 +323,10 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
+       const opaqueName = equals >= 0 && (name === undefined || encodedByte.test(name)
+         || maskSecrets(name).value !== name || hasSensitiveUrlRemainder(label));
+       const signInRest = from < signInTo;
+-      const namelessSignIn = equals < 0 && !section[0].startsWith('#')
+-        && urlLayersMatch(raw, layer => layer.includes('@') && !webAddressStart.test(layer), false);
+       const openEnd = openSignInEnd(value, match.input.slice(to));
+       if (openEnd !== undefined) signInTo = Math.max(signInTo, to + openEnd);
+       const masks = urlValueMasks(value, equals < 0 ? '' : label + '=', hidden, depth,
+-        opaqueName || signInRest || namelessSignIn || openEnd !== undefined || isUrlSecretName(name?.split('=', 1)[0] ?? ''));
++        opaqueName || signInRest || openEnd !== undefined || isUrlSecretName(name?.split('=', 1)[0] ?? ''));
+       if (opaqueName || signInRest) ranges.push({ from, to });
+       else for (const range of masks) ranges.push({ from: from + valueStart + range.from, to: from + valueStart + range.to });
+     }

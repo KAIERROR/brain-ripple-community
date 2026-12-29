@@ -1,0 +1,10 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks populated fields in the URL value format matrix
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -199,3 +199,3 @@
+     const delimiter = layer.charAt(offset);
+-    if ((delimiter === '=' || delimiter === ':') && hasUrlFieldValue(layer.slice(offset + 1))) return true;
++    if (delimiter === '=' && hasUrlFieldValue(layer.slice(offset + 1))) return true;
+   }

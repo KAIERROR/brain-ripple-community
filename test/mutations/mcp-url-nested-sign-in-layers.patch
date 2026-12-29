@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: checks decoded nested sign-ins and preserves an ordinary URL path
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index f3745b9..ef4e1e0 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -221,8 +221,6 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
+     if (signInEnd >= 0) {
+       const signIn = authority.slice(0, signInEnd);
+       if (!plainSignIn.test(signIn)) hidden.host = true;
+-      if (depth > 0 && urlLayersMatch(signIn, layer => !plainSignIn.test(layer)
+-        || (layer.includes('%') && decodeUrlPart(layer) === undefined), true)) hidden.host = true;
+       ranges.push({ from: match.index + start, to: match.index + start + signInEnd });
+     }
+     if (depth > 0) {

@@ -1,0 +1,28 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks populated fields in compound URL values
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index d07f1c6..821205b 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -186,21 +186,6 @@ function hasUrlFieldValue(text: string) {
+ 
+ function hasSensitiveUrlLayer(layer: string) {
+   if (urlSignIns(layer.replaceAll('\\', '/')).some(Boolean) || hasCredentialShape(layer) || plainAddressSignIn.test(layer)) return true;
+-  for (const { index } of layer.matchAll(/[=:]/g)) {
+-    let end = index;
+-    while (end > 0 && /[\s"'\])}\\]/.test(layer.charAt(end - 1))) end -= 1;
+-    let start = end;
+-    while (start > 0 && /[a-z0-9_.-]/i.test(layer.charAt(start - 1))) start -= 1;
+-    const name = layer.slice(start, end);
+-    if (!isUrlSecretName(name) && !name.split('.').some(isUrlSecretName)) continue;
+-    const value = layer.slice(index + 1).replace(/^[\s"'\\([{]*/, '');
+-    if (value && !/^[&;,\])}]/.test(value)) return true;
+-  }
+-  for (const field of layer.matchAll(/(?<=^|[=?&#;/\s"'<>])([^=?&#;/\s"'<>]+)=/g)) {
+-    if (!isUrlSecretName(field[1] ?? '')) continue;
+-    const value = layer.slice(field.index + field[0].length).split(/[?&#;]/, 1)[0];
+-    if (value?.trim()) return true;
+-  }
+   for (const field of layer.matchAll(/[\p{L}\p{N}_.-]+/gu)) {
+     const name = field[0].replace(/[_.-]+$/, '');
+     const suffix = /[a-z0-9_.-]+$/i.exec(name)?.[0] ?? '';

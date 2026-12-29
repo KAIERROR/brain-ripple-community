@@ -1,0 +1,10 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks populated fields in the URL value format matrix
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -168,3 +168,3 @@
+   if (quote === '"' || quote === "'") {
+-    if (value.charAt(1) !== quote) return true;
++    if (value.charAt(1) !== quote) return !/^[&,;\])}]/.test(value.charAt(1));
+     value = value.slice(2).replace(/^[\s+]*/, '');

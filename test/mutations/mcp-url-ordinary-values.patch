@@ -1,0 +1,12 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: preserves ordinary URL spelling and counts only masked values
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 7be7248..986c683 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -202,4 +202,5 @@ function urlValueMasks(raw: string, label: string, hidden: Hidden, depth: number
+   const masks = view === raw || nested.length === 0 ? nested : rawRanges(raw, view, nested);
+   if (hasSensitiveUrlRemainder(label + applyMasks(raw, masks, () => ''))) return whole;
++  if (addresses.length === 0) return whole;
+   return masks;
+ }

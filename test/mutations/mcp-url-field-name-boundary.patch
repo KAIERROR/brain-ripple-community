@@ -1,0 +1,9 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks populated fields in the URL value format matrix
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -194,2 +194,3 @@
+   for (const field of layer.matchAll(/[\p{L}\p{N}_.-]+/gu)) {
++    if (field.index > 0 && layer.charAt(field.index - 1) !== '&') continue;
+     const name = field[0].replace(/[_.-]+$/, '');

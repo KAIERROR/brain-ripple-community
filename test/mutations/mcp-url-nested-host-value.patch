@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: refuses cards for a nested URL with an uncertain host
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 7be7248..84ee3dc 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -220,7 +220,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
+     }
+     if (depth > 0) {
+       const host = decodeUrlPart(authority.slice(signInEnd + 1));
+-      if (host === undefined || maskSecrets(host).value !== host) hidden.host = true;
++      if (host === undefined) hidden.host = true;
+     }
+     for (const section of rest.slice(path).matchAll(/[?&#]([^&#]*)/g)) {
+       const raw = section[1] ?? '';

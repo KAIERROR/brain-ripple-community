@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks sign-in text without slashes in a parameter
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index d07f1c6..79a6dad 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -185,7 +185,7 @@ function hasUrlFieldValue(text: string) {
+ }
+ 
+ function hasSensitiveUrlLayer(layer: string) {
+-  if (urlSignIns(layer.replaceAll('\\', '/')).some(Boolean) || hasCredentialShape(layer) || plainAddressSignIn.test(layer)) return true;
++  if (urlSignIns(layer.replaceAll('\\', '/')).some(Boolean) || hasCredentialShape(layer)) return true;
+   for (const { index } of layer.matchAll(/[=:]/g)) {
+     let end = index;
+     while (end > 0 && /[\s"'\])}\\]/.test(layer.charAt(end - 1))) end -= 1;
