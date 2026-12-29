@@ -1,0 +1,10 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/composer-hint-caret-after.patch
+test/mutations/composer-hint-long-one-cut.patch
+test/mutations/messages-header-gray-too-faint.patch
+test/mutations/messages-header-topic-squeezes-name.patch
+test/mutations/messages-more-menu-off-screen.patch
+test/mutations/messages-topic-list-long-channel-name.patch
+test/mutations/messages-topic-list-off-screen.patch
+test/mutations/messages-topic-list-too-tall.patch
+test/mutations/task-row-approval-folded.patch
