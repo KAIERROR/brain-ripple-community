@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: the rebuild waits longer than other statements for a row it marks
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -569,7 +569,6 @@
+       for (const row of (await sql<{ id: string }>`select id from groups where tenant_id = ${tenantId} order by id collate "C"`.execute(tx)).rows) {
+         objects.push({ type: 'group', id: row.id });
+       }
+-      await limitStatements(tx, this.limits.markStatementMs);
+       // Channels and team agents are not readable without a user; list them through the sync rows plus the
+       // definer helper that reports use-list subjects. In a fixed order, departments first (a department change
+       // marks the department before its channels), so two rebuilds, or a rebuild and a large write, lock alike.

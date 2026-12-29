@@ -4,7 +4,7 @@ import { dmRecord } from '@brain-ripple/contracts/chat';
 import { invitationCreated, memberApiPaths } from '@brain-ripple/contracts/members';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { readSynced } from './synced-read.ts';
-import { rail } from './nav.ts';
+import { rail, signInHere } from './nav.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(async () => {
@@ -22,8 +22,7 @@ async function page(browser: Browser, path: string) {
 test('對方離開工作區後，私訊標「已離開」並鎖住輸入框，舊訊息還讀得到', async ({ browser }) => {
   const id = Math.random().toString(36).slice(2, 10);
   const alice = await page(browser, '/?as=alice');
-  await alice.getByRole('button', { name: '用 Google 帳號登入' }).click();
-  await expect(alice.getByRole('textbox', { name: '訊息' }).or(rail(alice)).first()).toBeVisible();
+  await signInHere(alice);
 
   // A fresh outer member joins through an invitation and writes to Alice.
   const created = await alice.request.post(memberApiPaths.invitations, { data: { email: `invitee-${id}@example.test`, tier: 'outer' } });

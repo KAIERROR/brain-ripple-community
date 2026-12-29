@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: queueing a message empties the box: levels, background, new conversation and attachments are not left for the next one
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..5932cc8 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -499,8 +499,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   function clearBox() {
+     draftStore.set(draftKey, '');
+-    changeFiles(() => []);
+-    draftStore.set(boxKey, '');
++    pick({ action: '' });
+   }
+ 
+   /** `human`: K-5 for the 停止 button (human-press.ts). `/stop` typed in the box has no click to confirm; it only

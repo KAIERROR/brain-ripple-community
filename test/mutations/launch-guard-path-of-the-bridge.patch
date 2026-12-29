@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: is the one of its settings, or else the one of the Bridge
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+index 5b05fb08a..1c86b9a41 100644
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -34,7 +34,7 @@ export function shownReason(checked: Checked): McpNotStarted | null {
+ }
+ 
+ /** The PATH of a server: its own, or else the Bridge's. */
+-export const pathOf = (env: Readonly<Record<string, string>>) => env['PATH'] ?? engineEnv()['PATH'] ?? '';
++export const pathOf = (env: Readonly<Record<string, string>>) => env['PATH'] ?? '';
+ export const thisUser = (): User => ({ dir: homedir(), user: userInfo().username, tmp: tmpdir() });
+ 
+ /**

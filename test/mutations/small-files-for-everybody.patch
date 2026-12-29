@@ -1,0 +1,15 @@
+# test: apps/bridge/test/small-files.test.ts
+# expect-red: is only for this user
+diff --git a/apps/bridge/src/small-files.ts b/apps/bridge/src/small-files.ts
+index dd82c91f7..52ae736cc 100644
+--- a/apps/bridge/src/small-files.ts
++++ b/apps/bridge/src/small-files.ts
+@@ -25,7 +25,7 @@ export function readSmall(path: string): string | null {
+ export function saveSmall(path: string, text: string) {
+   const temporary = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+   try {
+-    writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' });
++    writeFileSync(temporary, text, { mode: 0o644, flag: 'wx' });
+     renameSync(temporary, path);
+   } catch (problem) {
+     rmSync(temporary, { force: true });

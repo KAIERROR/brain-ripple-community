@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: the data level of a folder is a label: the form says that nothing is stopped and nobody is reminded
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index 9161114e95..b7c7a82dc1 100644
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -150,7 +150,7 @@ export function AddFolder({ picked, onAdd, onCancel }: {
+         <select value={level} onChange={event => { setLevel(event.currentTarget.value as Level); }}>
+           {(['public', 'internal', 'confidential'] as const).map(value => <option key={value} value={value}>{levelWords[value]}</option>)}
+         </select>
+-        <small className="muted">給這個資料夾標一個資料等級。目前只是標示：更高等級的內容寫進來，不會擋，也不會提醒；Agent 讀裡面的檔案時，也不會看這個等級。極機密的東西不要放進授權資料夾。</small>
++        <small className="muted">用來提醒：把更高等級的內容寫進來時會提醒並記錄。極機密不能放進授權資料夾。</small>
+       </label>
+       <fieldset>
+         <legend>給誰用</legend>

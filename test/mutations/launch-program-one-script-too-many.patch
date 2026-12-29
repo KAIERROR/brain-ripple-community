@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are followed through four scripts, and no more
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..e004a91d8 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -80,7 +80,7 @@ export async function programsOf(path: string, search: readonly string[], folder
+   for (let level = 0; typeof used === 'string'; level++) {
+     const line = await interpreterLine(used, disk);
+     if (line === null) return { writable: null, programs, args };
+-    if (level === mostInterpreters) throw new CannotWalk('too many scripts that start each other');
++    if (level === mostInterpreters) return { writable: null, programs, args };
+     args.push(line.rest);
+     used = await use(line.program);
+     if (typeof used === 'string' && [line.program, used].some(name => /^g?env$/.test(basename(name)))) {

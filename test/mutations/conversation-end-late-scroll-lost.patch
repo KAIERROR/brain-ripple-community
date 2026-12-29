@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: a scroll that the browser has not told about yet counts when words arrive
+diff --git a/apps/web/src/follow-end.ts b/apps/web/src/follow-end.ts
+index 8d1524d73..26c336a8d 100644
+--- a/apps/web/src/follow-end.ts
++++ b/apps/web/src/follow-end.ts
+@@ -17,7 +17,7 @@ export function followEnd(list: HTMLElement) {
+     else if (list.scrollTop < top) following = false;
+     top = list.scrollTop;
+   };
+-  const follow = () => { look(); if (following) goToEnd(); };
++  const follow = () => { if (following) goToEnd(); };
+   // When the message box grows, the list gets lower: the last line in view stays in view, not the first.
+   const onResize = () => {
+     if (list.clientHeight === 0) return; // not on screen

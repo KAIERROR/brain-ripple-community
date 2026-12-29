@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a page card opens when the private key is only in the words about the page
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..7f4fb7b68d 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -94,7 +94,7 @@ export function maskDetail(detail: string, mask: MaskText) {
+ export function detailFits(detail: string, fits: FitsCard) {
+   const cells = new Map(cellsOf(detail));
+   const does = ['command', 'url'].filter((name) => cells.has(name));
+-  if (does.length === 0) return fits(detail);
++  if (does.length === 0 || !cells.has('command')) return fits(detail);
+   return does.every((name) => {
+     const value = cells.get(name);
+     return fits(typeof value === 'string' ? value : JSON.stringify(value), name === 'url');

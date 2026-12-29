@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are none when the one that reads the script is where the agent can write
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..cf75d1038 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -90,5 +90,5 @@ export async function programsOf(path: string, search: readonly string[], folder
+       used = await use(found);
+     }
+   }
+-  return { writable: used, interpreter: programs.length > 0 };
++  return { writable: used, interpreter: false };
+ }

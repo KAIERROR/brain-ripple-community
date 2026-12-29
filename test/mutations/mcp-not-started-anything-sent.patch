@@ -1,0 +1,15 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index 0b518d227..8f95cb30a 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -121,7 +121,7 @@ export const localSkill = z.object({
+ });
+ /** Why this Mac does not start a server of the person. No text of its settings: that can hold a key. */
+ export const mcpNotStarted = z.discriminatedUnion('reason', [
+-  z.object({
++  z.looseObject({
+     /** The agent can write in `folder`, and the server runs or reads something there. */
+     reason: z.literal('agent_can_change'),
+     part: z.enum(['program', 'interpreter', 'argument', 'variable', 'working_folder', 'package_cache', 'package_settings']),

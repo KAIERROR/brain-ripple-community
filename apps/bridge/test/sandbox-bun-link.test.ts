@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -43,18 +43,29 @@ beforeAll(async () => {
 });
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
-const settings = () => sandboxSettings({ writable: [work], readable: [], probe: { available: true, reason: '' }, home });
+const settings = (sandboxHome = home) =>
+  sandboxSettings({ writable: [work], readable: [], probe: { available: true, reason: '' }, home: sandboxHome });
 
 describe('a project linked into the Bun global folder', () => {
   it('the project a global link leads to stays closed, and the global packages stay readable', async () => {
-    const { filesystem } = await settings();
+    const linkedHome = join(dir, 'linked-bun-home');
+    const global = join(home, '.bun', 'install', 'global');
+    await mkdir(linkedHome);
+    await symlink(join(home, '.bun'), join(linkedHome, '.bun'));
+    await writeFile(join(global, '.npmrc'), '# Example npm settings\n');
+    await writeFile(join(global, 'bunfig.toml'), '# Example Bun settings\n');
+    const { filesystem } = await settings(linkedHome);
     const real = await realpath(project);
     // The links do lead to the project.
     expect(await realpath(join(home, '.bun', 'install', 'global', 'node_modules', 'linked-tool', 'notes.txt'))).toBe(join(real, 'notes.txt'));
     expect(await realpath(join(home, '.bun', 'bin', 'linked-tool'))).toBe(join(real, 'cli.js'));
     for (const path of [real, join(real, 'notes.txt'), join(real, 'cli.js')]) expect(commandMayRead(filesystem, path), path).toBe(false);
-    const modules = await realpath(join(home, '.bun', 'install', 'global', 'node_modules'));
+    const modules = await realpath(join(global, 'node_modules'));
     expect(commandMayRead(filesystem, join(modules, 'plain-tool', 'index.js'))).toBe(true);
+    for (const name of ['.npmrc', 'bunfig.toml']) {
+      const path = await realpath(join(linkedHome, '.bun', 'install', 'global', name));
+      expect(commandMayRead(filesystem, path), path).toBe(false);
+    }
   });
 
   it('a linked project inside the task folder stays readable', async () => {
@@ -67,7 +78,14 @@ const run = promisify(execFile);
 const sandboxCanary = process.platform === 'darwin' && SandboxManager.isSupportedPlatform() && process.env['BR_SANDBOX_CANARY'] === '1';
 describe.runIf(sandboxCanary)('on this Mac: the real sandbox and a project linked into the Bun global folder', () => {
   it('a sandboxed command reads the global packages but not a linked project outside the task folders', async () => {
+    // The real path of the temporary folder. A path a command may not reach is tried by its real path and as written.
+    const real = await realpath(dir);
+    const both = (path: string) => [join(real, relative(dir, path)), path];
     const global = join(home, '.bun', 'install', 'global', 'node_modules');
+    // The same links as above, leading to the real paths.
+    await symlink(join(real, relative(dir, project)), join(global, 'linked-real'));
+    await symlink(join(real, relative(dir, taskProject)), join(global, 'task-real'));
+    await symlink(join('..', 'install', 'global', 'node_modules', 'linked-real', 'cli.js'), join(home, '.bun', 'bin', 'linked-real'));
     try {
       const { filesystem } = await settings();
       await SandboxManager.initialize({
@@ -75,9 +93,13 @@ describe.runIf(sandboxCanary)('on this Mac: the real sandbox and a project linke
         filesystem: { denyRead: filesystem?.denyRead ?? [], allowRead: filesystem?.allowRead ?? [],
           allowWrite: filesystem?.allowWrite ?? [], denyWrite: filesystem?.denyWrite ?? [] },
       });
-      const command = [`cat '${join(global, 'plain-tool', 'index.js')}'`, `cat '${join(global, 'task-tool', 'notes.txt')}'`,
-        `cat '${join(global, 'linked-tool', 'notes.txt')}'`, `cat '${join(home, '.bun', 'bin', 'linked-tool')}'`,
-        `cat '${join(project, 'notes.txt')}'`, `ls '${join(global, 'linked-tool')}/' && echo LISTED_LINKED_PROJECT`, 'echo done'].join('; ');
+      const packages = join(real, relative(dir, global));
+      const closed = [join(project, 'notes.txt'), ...['linked-tool', 'linked-real'].flatMap((name) =>
+        [join(global, name, 'notes.txt'), join(home, '.bun', 'bin', name)])];
+      const command = [`cat '${join(packages, 'plain-tool', 'index.js')}'`, `cat '${join(packages, 'task-real', 'notes.txt')}'`,
+        ...closed.flatMap(both).map((path) => `cat '${path}'`),
+        ...[join(global, 'linked-tool'), join(global, 'linked-real')].flatMap(both).map((path) => `ls '${path}/' && echo LISTED_LINKED_PROJECT`),
+        'echo done'].join('; ');
       const wrapped = await SandboxManager.wrapWithSandbox(command);
       const result = await run('/bin/bash', ['-c', wrapped], { env: engineEnv() }).catch((error: unknown) => error as { stdout: string });
       for (const seen of ['FAKE_GLOBAL_PACKAGE', 'FAKE_TASK_PROJECT', 'done']) expect(result.stdout, seen).toContain(seen);

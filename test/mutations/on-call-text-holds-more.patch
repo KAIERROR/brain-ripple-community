@@ -1,0 +1,19 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: the text for on-call has only the numbers, also when it is handed more
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -66,11 +66,11 @@
+ /** The whole text of a notice. It also has to be true of changes that could not be read, and of numbers that are too high or
+  *  too low. The API log says more, but an object that is counted may have no alert line of its own: that takes
+  *  `alertAfterRounds` failed rounds in a row. */
+-export function onCallText({ workspaces, objects, longestWaitMs }: OnCallNotice) {
++export function onCallText({ workspaces, objects, longestWaitMs, ...more }: OnCallNotice) {
+   const minutes = Math.floor(longestWaitMs / minuteMs);
+   return 'Permission changes are not going through, or it is not known whether they are: about ' + counted(workspaces, 'workspace')
+     + ', about ' + counted(objects, 'object') + ' counted one by one, longest wait about ' + counted(minutes, 'minute')
+-    + '. For more than these rough numbers, see "[authz] alert:" in the API log.';
++    + '. For more than these rough numbers, see "[authz] alert:" in the API log.' + Object.values(more).join(' ');
+ }
+ 
+ /** How long a refusal asks to wait, whatever its status is. 0 when it does not say, and for a value that is no number of

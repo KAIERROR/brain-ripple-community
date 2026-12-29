@@ -140,6 +140,18 @@ describe('reading MCP settings', () => {
       unread: [{ source: 'one', reason: 'bad_json' }],
     });
   });
+  it('refuses a command with code in it with a reason of its own, and does not repeat the code', async () => {
+    const read = await readOne({
+      coded: { command: 'python', args: ['-c', 'mark_x7()'] },
+      file: { command: 'python', args: ['server.py'] },
+      url: { type: 'http', url: 'http://mcp.example.com/mcp' },
+    });
+    expect(read.servers.map(({ name, target }) => [name, target])).toEqual([['file', '["python","server.py"]']]);
+    expect(read.refused).toEqual([
+      { source: 'user', name: 'coded', reason: 'code_in_command' }, { source: 'user', name: 'url', reason: 'bad_url' },
+    ]);
+    expect(JSON.stringify(read)).not.toContain('mark_x7');
+  });
   it('takes neither of two servers with the same name, even when one of them is broken', async () => {
     const user = await config('user.json', { docs: { type: 'http', url: 'https://a.example.com/mcp' }, 'caf\u00e9': { command: 'a' }, only: { command: 'b' }, half: { command: 'c' } });
     const project = await config('project.json', { docs: { type: 'http', url: 'https://b.example.com/mcp' }, ' cafe\u0301 ': { command: 'a' }, half: {} });

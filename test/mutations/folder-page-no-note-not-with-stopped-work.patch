@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: a folder the Mac could not write down: nothing is changed when giving it, and taking it back says what may happen
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index bef58e4d2..75a689873 100644
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -24,7 +24,7 @@ const said = (problem: unknown) => problem instanceof Error ? problem.message :
+ /** Without `not_noted` it says nothing about it: an older Bridge does not send it. */
+ export function revokedText({ stopped_task_ids: { length: stopped }, not_noted }: DesktopOutput<'folder_revoke'>) {
+   const done = stopped > 0 ? `已撤銷，並停止了 ${String(stopped)} 件正在使用的工作。已寫出的檔案不會收回。` : not_noted ? '已撤銷。' : '已撤銷，立即生效。';
+-  return done + (not_noted ? '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。' : '');
++  return done + (not_noted && stopped === 0 ? '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。' : '');
+ }
+ 
+ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {

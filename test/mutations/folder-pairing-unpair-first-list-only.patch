@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: deletes every folder list, also a damaged one, and nothing else
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -277,7 +277,7 @@
+     return (problem as NodeJS.ErrnoException).code === 'ENOENT';
+   }
+   let clean = true;
+-  for (const name of entries.filter(entry => !entry.isFile()).map(entry => entry.name).sort()) {
++  for (const name of entries.filter(entry => !entry.isFile()).map(entry => entry.name).sort().slice(0, 1)) {
+     const root = join(scopes, name);
+     try {
+       if (((await firstNotFolder(root)) ?? (await firstNotOwn(root, owners))) !== undefined) {

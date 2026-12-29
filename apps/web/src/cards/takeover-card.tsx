@@ -3,8 +3,8 @@ import { takeoverReasonText } from '@brain-ripple/contracts/takeover-payment';
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
 import { TakeOverHere } from '../agent-browser-bar.tsx';
-import { AgentText } from '../agent-text.tsx';
 import { takeoverActions, takeoverStateText, timeLeft, when } from './card-rules.ts';
+import { PlainDetail } from './plain-detail.tsx';
 import { signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import { useNow } from './use-now.ts';
 
@@ -41,7 +41,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
         <div><dt>Agent</dt><dd>{card.agent_name}</dd></div>
         <div><dt>原因</dt><dd>{takeoverReasonText[card.reason]}</dd></div>
         <div><dt>網站</dt><dd><code>{card.site_origin}</code></dd></div>
-        {card.note && <div><dt>Agent 的說法</dt><dd><AgentText text={card.note} className="detail" /></dd></div>}
+        {card.note && <div><dt>Agent 的說法</dt><dd><PlainDetail text={card.note} /></dd></div>}
         {actions.state === 'waiting' && (
           <div><dt>到期</dt><dd><time dateTime={card.expires_at}>{when(card.expires_at)}</time>（{timeLeft(card.expires_at, now)}）</dd></div>
         )}

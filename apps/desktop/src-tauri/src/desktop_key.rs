@@ -478,19 +478,24 @@ mod tests {
             id: id.into(),
             answer: answer.into(),
             scope: serde_json::from_str("\"conversation_tool\"").unwrap(),
+            tenant_id: "tnt_1".into(),
+            user_id: "usr_1".into(),
+            issued_at: "2026-12-05T08:00:00.000Z".into(),
             ..fields()
         };
         let card = with("approval", "apr_1", "approve");
         assert!(card.valid());
+        // The same text as in packages/contracts/src/desktop.test.ts.
         assert_eq!(
-            card.message("brg_test1"),
-            "brain-ripple/desktop-confirm/v1\napproval\napr_1\napprove\nconversation_tool\nbrg_test1\ntnt_belltech\nusr_kai1\n2026-12-06T08:00:00.000Z"
+            card.message("brg_1"),
+            "brain-ripple/desktop-confirm/v1\napproval\napr_1\napprove\nconversation_tool\nbrg_1\ntnt_1\nusr_1\n2026-12-05T08:00:00.000Z"
         );
         for (kind, id, answer) in [
             ("approval", "apr_1", "reject"),
             ("approval", "lvr_1", "approve"),
             ("computer_use_step", "apr_1", "approve"),
             ("decision", "dcc_1", "approve"),
+            ("decision", "apr_1", "approve"),
             ("tier_change", "tch_1", "confirm"),
             ("takeover", "tko_1", "done"),
             ("mcp_change", "mcc_1", "accept"),

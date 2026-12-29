@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry of a message with attachments comes into the box with its settings and its skill
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..d5648a6 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -295,7 +295,7 @@ export function recall(item: Pick<StaffMessage, 'id' | 'body'>, task: AgentTask,
+     },
+     skill: skill ? { id: skill, name: null } : null,
+     notes: [
+-      ...(told && seen ? [] : ['unknown' as const]), ...(seen?.attachments?.length ? ['files' as const] : []), ...(since ? [since] : []),
++      ...(told && seen ? [] : ['unknown' as const]), ...(since ? [since] : []),
+     ],
+   };
+ }

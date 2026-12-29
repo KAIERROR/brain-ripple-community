@@ -136,7 +136,7 @@ describe('attachments', () => {
       'Content-Type': 'application/pdf',
       'Content-Disposition': "attachment; filename=\"att_1.pdf\"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%20%281%29%27.pdf",
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': 'sandbox',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
       'Cache-Control': 'private, no-store',
     });
   });

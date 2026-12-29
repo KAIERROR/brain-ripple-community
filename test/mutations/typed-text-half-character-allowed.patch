@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: a text to type with half of a character in it is refused
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index 1990f4529c..44dc6b0a55 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -384,7 +384,7 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
+   if ([fields['text'], fields['value']].some(value => value !== undefined && typeof value !== 'string')) return refused(notTextReason);
+   const typed = text(fields['text']) ?? text(fields['value']);
+   // Before it is cut: the cut can take a half character away.
+-  if (typed !== undefined && (typed.includes('\0') || halfCharacter.test(typed))) return refused(notTextReason);
++  if (typed !== undefined && typed.includes('\0')) return refused(notTextReason);
+   if (typed !== undefined && namesBlockedHost(typed, context.blockedHosts)) {
+     return refused('This text names an address Computer Use may not open.');
+   }

@@ -1,0 +1,17 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an App allowed already lets a step through that was sent with only the start of its text, and opens no card
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 853d95ad1a..4e3885062a 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2342,9 +2342,9 @@ export class Orchestrator {
+       if (request.approval_id !== undefined) return { outcome: 'denied' as const };
+       if (!await stepsAccepted(tx, session, task)) return { outcome: 'denied' as const };
+       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
++      if (request.noCard) return { outcome: 'denied' as const, too_long: true as const };
+       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
+         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
+-      if (request.noCard) return { outcome: 'denied' as const, too_long: true as const };
+     } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
+       return { outcome: 'allowed' as const };
+     } else if (request.fresh) {

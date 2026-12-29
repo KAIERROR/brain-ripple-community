@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is not asked for again after an update of the App
+# expect-red: is not asked for again after its settings changed
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -542,7 +542,7 @@
+           const { mcp_servers } = await loadExtensions(root, pairing);
+           const open = mcp_servers.filter(entry => entry.accepted);
+           // Read also when none is on: a blocked one has no switch, so the person is not asked to turn it on again.
+-          const reads = !ending.signal.aborted && mcp_servers.some(entry => entry.accepted ?? entry.reopen ?? entry.changed);
++          const reads = !ending.signal.aborted && open.length > 0;
+           const { sources, blocked } = reads ? await sourcesNow() : { sources: null, blocked: [] };
+           const isBlocked = (entry: McpEntry) => blocked.some(isFrom(entry));
+           const reopen = mcp_servers.filter(entry => entry.reopen && !isBlocked(entry)).map(({ name }) => name);

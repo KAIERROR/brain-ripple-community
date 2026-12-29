@@ -1,0 +1,18 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: when the on-call channel throws or rejects, the log says it and the next workspace is still pushed
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -663,11 +663,7 @@
+   private async notifyOnCall() {
+     if (!this.hasAlerted) return;
+     this.hasAlerted = false;
+-    try {
+-      await this.notify?.(this.onCallTotals());
+-    } catch {
+-      this.log('[authz] the on-call notice could not be handed over');
+-    }
++    await this.notify?.(this.onCallTotals());
+   }
+ 
+   /** Rough. An object counts once it failed in a round since the start while the next one went through, until a round

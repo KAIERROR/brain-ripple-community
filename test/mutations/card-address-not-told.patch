@@ -1,0 +1,14 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a page whose address has a tab before its hidden host has no card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..9dbd888c06 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -97,6 +97,6 @@ export function detailFits(detail: string, fits: FitsCard) {
+   if (does.length === 0) return fits(detail);
+   return does.every((name) => {
+     const value = cells.get(name);
+-    return fits(typeof value === 'string' ? value : JSON.stringify(value), name === 'url');
++    return fits(typeof value === 'string' ? value : JSON.stringify(value));
+   });
+ }

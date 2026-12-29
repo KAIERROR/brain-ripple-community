@@ -9,13 +9,13 @@
 import { useId, useRef, useState } from 'react';
 import type { DecisionCard } from '@brain-ripple/contracts/a2a';
 
-import { AgentText } from '../agent-text.tsx';
 import { pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
 import type { ButtonClick } from '../notch.tsx';
 import {
   answeredLabel, canAnswerDecisionCard, decisionCardState, decisionEmphasis, decisionSendLabel, decisionTimeoutWords, isHeldQuestion, timeLeft, when,
 } from './card-rules.ts';
 import { WarnIcon } from './approval-card.tsx';
+import { PlainWords, UnseenNote } from './plain-detail.tsx';
 import { useNow } from './use-now.ts';
 
 /** The fixed reminder on an Agent's own words held from work that read what only some people may read (limited_notice). */
@@ -78,7 +78,8 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
     return (
       <article className="decision-card expired" aria-label={label} data-card={card.id}>
         <header><strong>決定卡已過期</strong><small>{agentName}{work && <>・工作：<bdi>{work}</bdi></>}</small></header>
-        <AgentText text={card.question} className="question" />
+        <p className="question"><PlainWords text={card.question} /></p>
+        <UnseenNote texts={[card.question]} />
         <p>{decisionTimeoutWords[card.on_timeout]}</p>
         {onCancelTask && card.on_timeout === 'stay' && card.origin_user_id === me && (
           <div className="form-actions">
@@ -109,7 +110,8 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
           <strong className="wait-tag">等你決定</strong>
           <small>{agentName} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
         </header>
-        <AgentText text={card.question} className="question" />
+        <p className="question"><PlainWords text={card.question} /></p>
+        <UnseenNote texts={[card.question]} />
         {limitedNotice}
         {owner && question && card.ask_agent_ids && card.ask_agent_ids.length > 0 && (
           <p className="muted">要問：{card.ask_agent_ids.map(agentId => nameOf?.(agentId) ?? 'Agent').join('、')}</p>
@@ -121,6 +123,7 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
               onChange={event => { setText(event.target.value); }} />
           </label>
         )}
+        {owner && <UnseenNote texts={[text]} inBox />}
         {!canAnswer && <p className="muted">{question ? '只有這個 Agent 的主人可以處理這則提問。' : '只有這個 Agent 的主人可以核准或放棄。'}</p>}
         <p className="muted hint">{question
           ? `核准後，這段文字會用「${agentName}」的名義發到頻道。沒有核准，就不會發出。`
@@ -140,18 +143,23 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
     );
   }
   const emphasis = decisionEmphasis(card);
+  // The Agent's words that this card shows to me, for the one note under the question.
+  const marked = [card.question, ...card.options.flatMap(option => [option.label, option.detail]), card.risk];
+  if (card.speech_draft && card.origin_user_id === me) marked.push(card.speech_draft);
+  if (recommended && card.recommended) marked.push(card.recommended.reason);
   return (
     <article className={'decision-card' + emphasis.card} aria-label={label} data-card={card.id}>
       <header>
         <strong className="wait-tag">等你決定</strong>
         <small>{agentName}{work && <>・工作：<bdi>{work}</bdi></>} · 截止 <time dateTime={card.due_at}>{when(card.due_at)}</time>（{timeLeft(card.due_at, now)}）</small>
       </header>
-      <AgentText text={card.question} className="question" />
+      <p className="question"><PlainWords text={card.question} /></p>
+      <UnseenNote texts={marked} />
       {limitedNotice}
       {card.speech_draft && card.origin_user_id === me && (
         <div className="speech-draft">
           <strong>發言草稿</strong>
-          <p>{card.speech_draft}</p>
+          <p><PlainWords text={card.speech_draft} /></p>
         </div>
       )}
       <fieldset disabled={!canAnswer || busy}>
@@ -162,9 +170,9 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
               aria-describedby={option.detail ? `${id}-${option.id}` : undefined}
               onChange={() => { setPicked(option.id); }} />
             <span>
-              <strong>{option.label}</strong>
+              <strong><PlainWords text={option.label} /></strong>
               {option.id === recommended?.id && <span className="recommended-tag">建議</span>}
-              {option.detail && <small id={`${id}-${option.id}`}><AgentText text={option.detail} className="option-detail" /></small>}
+              {option.detail && <small id={`${id}-${option.id}`}><PlainWords text={option.detail} /></small>}
             </span>
           </label>
         ))}
@@ -172,11 +180,11 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer, 
       {recommended && card.recommended && (
         <div className="recommendation">
           <strong>Agent 建議「{recommended.label}」</strong>
-          {card.recommended.reason && <AgentText text={card.recommended.reason} className="reason" />}
+          {card.recommended.reason && <p className="reason"><PlainWords text={card.recommended.reason} /></p>}
         </div>
       )}
       <dl className="facts">
-        <div className={emphasis.risk}><dt>風險</dt><dd>{card.risk ? <><WarnIcon label="有風險" /><AgentText text={card.risk} className="risk" /></> : 'Agent 沒有提到風險。'}</dd></div>
+        <div className={emphasis.risk}><dt>風險</dt><dd>{card.risk ? <><WarnIcon label="有風險" /><p className="risk"><PlainWords text={card.risk} /></p></> : 'Agent 沒有提到風險。'}</dd></div>
         <div className={emphasis.timeout}><dt>逾時</dt><dd>
           {emphasis.timeout && <WarnIcon label={emphasis.timeout === 'danger-row' ? '逾時會取消工作' : '逾時會自動採用建議'} danger={emphasis.timeout === 'danger-row'} />}
           {decisionTimeoutWords[card.on_timeout]}</dd></div>

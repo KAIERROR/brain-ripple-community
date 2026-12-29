@@ -1,11 +1,11 @@
 # test: apps/bridge/test/step-states.test.ts
 # expect-red: a command: a plain no is rejected, a card that ended without an answer is not
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 9433388d9..c2ef7f002 100644
+index 88a96aa..e6a3b5d 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -427,7 +427,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
-     undefined, { rejected: () => { answer.rejected = true; } });
+@@ -440,7 +440,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+   if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
    if (!ok) onReject();
    return ok ? { allow: true, reason: '' }
 -    : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };

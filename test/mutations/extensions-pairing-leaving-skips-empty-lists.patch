@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: leaves no list when the person leaves the workspace, also when it has only texts and the folder stays
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -433,7 +433,7 @@
+         const { state: saved, own, lost } = await takeExtensions(root, pairing);
+         const state = allOff(saved);
+         // Off is written first, also when it has no keys: the folder may stay. A write that fails does not keep the folder.
+-        if (state.keys_left.length === 0 && !(isNothing(saved) && own)) await saveExtensions(root, state, pairing).catch(() => undefined);
++        if (state.keys_left.length === 0 && !isNothing(saved)) await saveExtensions(root, state, pairing).catch(() => undefined);
+         const { keys_left } = state.keys_left.length > 0 ? await write(root, state) : state;
+         const kept: string[] = lost || keys_left.length > 0 ? [keychainPlace] : [];
+         try {

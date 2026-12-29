@@ -39,8 +39,8 @@ import {
   endGrants, grantMade, grantsEnded, makeGrant, makeMcpGrant, requireCardProof, requireDesktopProof,
 } from './computer-use.ts';
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
-import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
-import { mcpCallTarget } from './mcp-risk-table.ts';
+import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpNoCard, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
+import { detailFits, maskDetail, stepFits } from './card-text.ts';
 import { mayPrepareDrafts } from './change-drafts.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
@@ -53,6 +53,7 @@ import {
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import type { ActionChecks, HandoffChecks, Orchestrator, SourceDoc, TaskRow } from './orchestration.ts';
 import { agentIdFormat, approvalMatch, ceilingOf, lockAgentAsks, memoryAllowed, mentionLimit, workItemIdFormat } from './orchestration.ts';
 import type { A2aAskResult, A2aClaimReason, A2aReason, A2aReplyReason, A2aReplyResult } from './orchestration.ts';
@@ -1399,7 +1400,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
     const parsed = await parse(c.req.raw, eventsRequest);
     const token = requestToken(c);
     const mask = (text: string) => o.maskEngineOutput(text, { bridgeToken: token });
-    const { value: { events }, counts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
+    const { value: { events }, counts: maskedCounts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
       event.type === 'text_delta' ? { ...event, text: '' } : event.type === 'action_request' && event.computer_use
         ? { type: event.type, level: 'A3', action: 'computer_use.' + event.computer_use.act, detail: event.detail,
           computer_use: event.computer_use, ...(event.allowed_by && { allowed_by: event.allowed_by }),
@@ -1407,7 +1408,11 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       { bridgeToken: token });
     const localTouched = parsed.local_touched;
     const cloudStarts: string[] = [];
-    const results = await o.streams.serial(taskId, async () => {
+    // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+    // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+    const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
+      const counts = { ...maskedCounts };
+      cloudStarts.length = 0;
       let tail = o.streams.tail(taskId);
       const written = await o.run(session, async (tx) => {
         const before = await readTaskRow(tx, session, taskId);
@@ -1553,24 +1558,31 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
               continue;
             }
             const mcpLevel = found ? mcpLevelFor(found, row) : null;
-            // The card says what the server read from the call (masked), never what the Bridge wrote about it.
-            const mcpDetail = found && event.mcp
-              ? mcpCardDetail(found.name, event.mcp, mcpCallTarget(found.rule, event.mcp.args_json)) : null;
+            // Masked cell by cell, from the event as it was sent: `event` had its texts masked whole, each as one string.
+            const show = (text: string) => mask(text).value;
+            const fits = (text: string, url = false) => o.fitsCard(text, { bridgeToken: token, url });
+            // An MCP card says what the server read from the call, never what the Bridge wrote about it.
+            const mcpDetail = found && raw.mcp && event.mcp
+              ? mcpCardDetail(found.name, { ...event.mcp, args_json: raw.mcp.args_json }, found.target, show) : null;
             if (raw.mcp && (mcpLevel === null || mcpDetail === null)) {
               out.push({ index, outcome: 'denied' });
               continue;
             }
+            const detail = mcpDetail ?? maskDetail(raw.detail, show);
+            const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
+            const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';
             const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {
               out.push({ index, outcome: 'denied' });
               continue;
             }
-            const asked = await o.actionRequest(tx, session, row, { ...event, match,
-              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, level: mcpLevel.level, detail: mcpDetail,
+            const asked = await o.actionRequest(tx, session, row, { ...event, match, detail, ...(noCard && { noCard }),
+              ...(raw.mcp && mcpLevel && { mcp: raw.mcp, level: mcpLevel.level,
                 mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
+              ...('too_long' in asked && { too_long: asked.too_long }),
               ...('approvalId' in asked && { approval_id: asked.approvalId }),
               ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
@@ -1639,7 +1651,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       });
       o.streams.commit(taskId, written === false ? '' : tail);
       return written;
-    });
+    }));
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.

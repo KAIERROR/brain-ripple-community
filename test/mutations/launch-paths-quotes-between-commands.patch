@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: has a quoted path between two commands
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..a210dd4ad 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -65,7 +65,7 @@ function nestedWords(text: string, breaks: RegExp) {
+ /** The text as one word, and split in every way a program or a shell may split it. Node splits NODE_OPTIONS at spaces
+  *  only, where `'` and `&` are part of a name; a shell ends a word at them. */
+ const wordsOf = (text: string) => new Set([
+-  text, ...text.split(/\s+/), ...text.split(separators), ...nestedWords(text, /\s/), ...nestedWords(text, /[\s`;&|()<>]/),
++  text, ...text.split(/\s+/), ...text.split(separators), ...nestedWords(text, /\s/),
+ ]);
+ 
+ /** `%20` and the like as the characters they stand for. What is not valid stays as it is. */

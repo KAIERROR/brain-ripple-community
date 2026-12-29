@@ -11,7 +11,9 @@ type Db = ReturnType<typeof openDb>;
 
 /**
  * Who uses the workspace's room, as files or as document versions, so the core tier can see what fills it. Checked
- * twice: the core tier here (manage_tiers), and br_storage_usage refuses everyone else (migration 208).
+ * twice: the core tier here (manage_tiers), and br_storage_usage refuses everyone else (migrations 208 and 231). Files in
+ * direct messages, with a person or with an agent, are in none of the numbers; used_bytes is the sum of the rows and
+ * nothing more.
  */
 export function storageUsageRoutes(db: Db, sync: AuthzSync) {
   const routes = new Hono<{ Variables: { session: DbSession } }>();

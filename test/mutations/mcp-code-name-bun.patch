@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the program bun -e
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -408,7 +408,7 @@
+ const runners: readonly Runner[] = [
+   runner(['python', 'pythonw', 'py', 'pypy'], { code: 'c', value: 'WXm', modules: true }),
+   runner(['ipython'], { code: 'c', value: 'WXm', long: ['--c'], modules: true }),
+-  runner(['bun'], { code: 'ep', value: 'rFdlc', long: ['--eval', '--print'] }),
++  runner([], { code: 'ep', value: 'rFdlc', long: ['--eval', '--print'] }),
+   runner(['tsx', 'ts-node'], { code: 'ep', long: ['--eval', '--print'] }),
+   runner(['ruby'], { code: 'e', value: 'CEFIrxXi', one: 'K' }),
+   runner(['perl'], { code: 'eE', value: 'CDFIMmVxi' }),

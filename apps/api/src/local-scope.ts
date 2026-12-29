@@ -61,13 +61,21 @@ async function isLocal(tx: DbTransaction, session: DbSession, task: LocalTask, a
   return localTierNow(tx);
 }
 
+async function tierNow(tx: DbTransaction) {
+  return (await sql<{ tier: string | null }>`select br_tier() as tier`.execute(tx)).rows.at(0)?.tier ?? null;
+}
+
 async function localTierNow(tx: DbTransaction) {
-  const tier = (await sql<{ tier: string | null }>`select br_tier() as tier`.execute(tx)).rows.at(0)?.tier ?? null;
+  const tier = await tierNow(tx);
   return tier !== null && localTiers.has(tier);
 }
 
+/** One of the two keys, from one read of the tier; neither for somebody who is no longer a member. */
 export async function heartbeatLocalKey(tx: DbTransaction, session: DbSession, pepper: string) {
-  return await localTierNow(tx) ? { local_key: localKey(pepper, session.tenantId, session.userId) } : {};
+  const tier = await tierNow(tx);
+  if (tier === null) return {};
+  const key = localKey(pepper, session.tenantId, session.userId);
+  return localTiers.has(tier) ? { local_key: key } : { local_key_off: key };
 }
 
 const levelsUp: readonly DataLevel[] = ['public', 'internal', 'confidential', 'secret'];

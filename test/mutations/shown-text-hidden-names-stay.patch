@@ -1,0 +1,13 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a hidden Agent is not told by its id, its name or a mention, in whichever fields they stand
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -144,7 +144,6 @@
+     '@\\[Agent\\]\\((' + bareAgentId.source + ')\\)',
+     '(' + bareAgentId.source + ')',
+     // Within a line only: \s would also take U+2028 and the like.
+-    ...findableNames(hidden.values()).map((name) => wordPattern(name, '[ \\t\\u3000]*')),
+   ].join('|'), 'giu');
+   return changeParts(text, (part) => part.replace(pattern, (found, mentioned?: string, bare?: string) => {
+     const id = mentioned ?? bare;

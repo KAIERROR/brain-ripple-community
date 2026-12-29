@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: sending to an Agent from further up goes to the end of its conversation
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 3e16c3ed04..7b41e37996 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -481,7 +481,6 @@
+     if (uploading || lostAction || lostData) return;
+     if (limit.limited && isAhead(limit.limited.retryAt)) return;
+     limit.clear();
+-    toEnd();
+     setSending(true);
+     // What is chosen from here on is for the next message.
+     const kept = { text, settings: box, files, notes: box.notes };

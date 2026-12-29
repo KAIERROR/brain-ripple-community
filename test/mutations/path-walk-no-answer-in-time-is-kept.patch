@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: asks again when there was no answer in time
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..4a2043eb5 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -44,7 +44,6 @@ export function readOnce(disk: Disk): Disk {
+   const kept = <T>(known: Map<string, Promise<T>>, path: string, read: () => Promise<T>) => {
+     const answer = known.get(path) ?? read().catch((problem: unknown) => {
+       // There was no answer in time. The next one may wait again, with a limit of its own.
+-      if (problem instanceof CannotWalk) known.delete(path);
+       throw problem;
+     });
+     known.set(path, answer);

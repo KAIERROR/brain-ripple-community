@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: on a Mac a folder stays while lsof lists it, and when lsof does not answer
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..161747e 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -59,7 +59,7 @@ async function workingFolders() {
+  *  it, as an engine does. It may outlive the Bridge that started it. Rejects when ps, lsof or /proc gives no list. */
+ async function hasProgram(name: string) {
+   const { stdout } = await execPath('/bin/ps', ['-A', '-ww', '-o', 'args='], listing);
+-  return stdout.includes(name) || (await workingFolders()).includes(name);
++  return stdout.includes(name) || (await workingFolders().catch(() => '')).includes(name);
+ }
+ 
+ /** Deletes the leftover folders in `root` that pass every check. Never rejects: what it could not check or delete, a

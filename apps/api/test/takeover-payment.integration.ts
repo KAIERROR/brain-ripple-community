@@ -5,7 +5,7 @@ import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { staffRequestResult } from '@brain-ripple/contracts/a2a';
+import { approvalList, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { bridgeTakeoverState, paymentVerifyResponse, takeoverCard, takeoverList } from '@brain-ripple/contracts/takeover-payment';
@@ -188,6 +188,21 @@ void test('a payment approval stays pending when asked to keep it as a draft', a
   const { card } = await paymentCard();
   assert.equal((await send('/approvals/' + card, { decision: 'keep_draft' })).status, 409);
   assert.equal((await row(card)).status, 'pending');
+});
+
+void test('a payment card says it is one when a hidden Agent named as its action is in the name of an item', async () => {
+  const hidden = agentDetail.parse(await call('/agents', {
+    kind: 'personal', name: 'checkout', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '卡蘿自己的', skills: [], examples: [] },
+  }, 201, 'carol')).id;
+  const task = await runningTask();
+  const [result] = await events(task, [{ ...checkout(), items: [{ name: '咖啡豆，轉交 ' + hidden, quantity: 1 }] }]);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  const { items } = approvalList.parse(await (await app.request('/api/approvals', { headers: { cookie: 'alice' } })).json());
+  const card = items.find((item) => item.id === result.approval_id);
+  assert.ok(card);
+  assert.equal(card.action, 'payment.checkout');
+  assert.ok(card.detail.includes('品項：咖啡豆，轉交 @Agent × 1\n'), card.detail);
 });
 
 void test('only the asker, a person on screen, approves a payment card; an Agent\'s Bridge token cannot', async () => {

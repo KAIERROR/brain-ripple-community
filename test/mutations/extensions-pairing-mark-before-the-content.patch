@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: in a list that is damaged as well: it is kept aside, and nobody says that its keys are gone
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -106,7 +106,9 @@
+     file = await open(fileOf(root), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+     const { mode, uid } = await file.stat();
+     // All of it is read before the mark counts: a list that nothing can read may name keys, whoever's it is.
+-    const { version, pairing: mark, written } = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
++    const said = JSON.parse(await file.readFile('utf8')) as { version?: unknown; pairing?: unknown };
++    if (said.version === 2 && said.pairing !== pairing) return { state: nothing(), own: false, damaged: false };
++    const { version, pairing: mark, written } = extensionsFile.parse(said);
+     // What it says may be someone else's choice, so nothing is on. Its ids are only used to delete keys.
+     const mine = (mode & 0o077) === 0 && uid === process.getuid?.();
+     if (!mine || (version === 2 && mark !== pairing)) return { state: allOff(written), own: false, damaged: false };

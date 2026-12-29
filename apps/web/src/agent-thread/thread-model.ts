@@ -51,7 +51,7 @@ export function actionPromise(level: ActionLevel | 'ask'): string {
     case 'A0': return '只會讀和回答，不寫入、不對外';
     case 'A1': return '只會讀和寫草稿，不會改動或對外';
     case 'A2': return '可能改動公司內部資料，不會對外';
-    case 'A3': return '對外或不可逆的動作會先問你';
+    case 'A3': return '可能改動公司內部資料，也可能對外';
   }
 }
 
@@ -162,10 +162,13 @@ export function isApprovalWord(text: string) {
   return /^(好|好的|可以|同意|ok|yes|y|核准|✅)$/i.test(text.trim());
 }
 
-// What the asker reads after a stop. Only a stop pressed on this screen says 「你」; work that had started is
-// 「停止」, work still waiting is 「取消」. An emergency stop by anyone else never reads 「你停止」.
-export function stoppedLine(status: TaskStatus, stoppedHere: boolean, started: boolean) {
+// What the asker reads after a stop. Only a stop pressed on this screen says the asker did it; work that had started is
+// 「停止」, work still waiting is 「取消」. An emergency stop by anyone else never reads 「你停止」. It carries an error kind;
+// `stopped` without one comes from the person's own computer, for example because the app was closed or the person gave
+// up the step they had taken over. The screen cannot tell which, so the sentence says where the work stopped, not why.
+export function stoppedLine(status: TaskStatus, stoppedHere: boolean, started: boolean, errorKind: AgentTask['error_kind']) {
   if (stoppedHere) return started ? '你停止了這項工作。' : '你取消了這項工作。';
+  if (status === 'stopped' && errorKind === null) return '這項工作在你電腦上停了，沒有做完。';
   return status === 'cancelled' ? '這項工作已取消。' : '這項工作已被停止。';
 }
 

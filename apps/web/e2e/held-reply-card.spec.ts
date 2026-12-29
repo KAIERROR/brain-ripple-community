@@ -49,8 +49,8 @@ test('the held reply card and the limited-reading reminder show whole, on a wide
   for (const [name, width] of [['wide', 1280], ['phone', 390]] as const) {
     await page.setViewportSize({ width, height: 844 });
     for (const [card, picture, parts] of [
-      [reply, 'held-reply', [reply.getByText(replyQuestion, { exact: true }), box, approve, discard]],
-      [limited, 'limited-notice', [note, limited.getByText(draftText, { exact: true })]],
+      [reply, 'held-reply', [reply.locator('.question').filter({ hasText: replyQuestion }), box, approve, discard]],
+      [limited, 'limited-notice', [note, limited.locator('.speech-draft p').filter({ hasText: draftText })]],
     ] as const) {
       // The rest of the page may still be loading and push the card away, so scroll again until it stays on screen.
       await expect(async () => {

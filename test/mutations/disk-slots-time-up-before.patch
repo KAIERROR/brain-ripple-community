@@ -1,0 +1,17 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: does not start when the time was up before
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..ca0e11950 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -60,10 +60,6 @@ export function diskSlots(): InTurn {
+       giveUp();
+       goOn();
+     }
+-    if (until.aborted) {
+-      giveUp();
+-      return;
+-    }
+     until.addEventListener('abort', timeIsUp, { once: true });
+     waiting.push(one);
+     goOn();

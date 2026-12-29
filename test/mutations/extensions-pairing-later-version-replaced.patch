@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: a list of a later version, or whose mark is missing or is none, turns nothing on and is kept aside
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -56,8 +56,8 @@
+ const extensionsFile = z.union([
+   extensionsState.extend({ version: z.literal(1) })
+     .transform(({ version, ...written }) => ({ version, pairing: undefined, written })),
+-  extensionsState.extend({ version: z.literal(2), pairing: z.string().regex(/^[0-9a-f]{64}$/).nullable() })
+-    .transform(({ version, pairing, ...written }) => ({ version, pairing, written })),
++  extensionsState.extend({ version: z.literal([2, 3]), pairing: z.string().regex(/^[0-9a-f]{64}$/).nullable() })
++    .transform(({ version, pairing, ...written }) => ({ version: 2 as const, pairing: version === 2 ? pairing : null, written })),
+ ]);
+ export type McpEntry = ExtensionsState['mcp_servers'][number];
+ 

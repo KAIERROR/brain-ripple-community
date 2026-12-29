@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is not given when it is gone, or a link by now
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..0786946b2 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -208,7 +208,7 @@ async function numbersOf(path: string) {
+   } catch (problem) {
+     if (!(problem instanceof CannotWalk)) throw problem;
+   }
+-  throw new FolderFailure('refused', 'not_folder');
++  return null;
+ }
+ 
+ /** Does the work now, before anything else can happen, and gives its answer or its problem as a promise. */

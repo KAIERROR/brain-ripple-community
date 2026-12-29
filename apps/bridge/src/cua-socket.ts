@@ -85,7 +85,8 @@ export function cuaConnection(line: BridgeStdinCua, connect = (cua: BridgeStdinC
  *  with the Agent browser, a takeover cuts off the call that runs (cua-driver is told), and whatever it still
  *  answers is dropped: it may show what the person is doing. */
 export function cuaProxyServer(tools: CuaTools, takeover?: Takeover): McpSdkServerConfigWithInstance {
-  const server = new McpServer({ name: cuaServerName, version: '1' }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: cuaServerName, version: '1' }, { capabilities: { tools: {} },
+    instructions: '不要自己打密碼或金鑰，也不要請人把密碼貼給你；要輸入密碼時，請本人自己輸入。' });
   server.server.setRequestHandler(ListToolsRequestSchema, request => tools.listTools(request.params));
   const call = (params: Parameters<CuaTools['callTool']>[0], signal?: AbortSignal) =>
     tools.callTool(params, undefined, { timeout: cuaCallTimeoutMs, ...(signal && { signal }) });

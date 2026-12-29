@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: only the mention a message of a card opens with gets a name: one further in stays as it was written
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -202,7 +202,7 @@
+   return messages.map((message) => {
+     if (message.approval_id) {
+       const body = hideAgentsOnly(message.body, visible, only(hidden, cardIds(message)));
+-      return { ...message, body: openingAgentName(body, names) };
++      return { ...message, body: currentAgentNames(body, names) };
+     }
+     return { ...message, body: redactAgents(currentAgentNames(message.body, names), visible, hiddenNames) };
+   });
