@@ -71,8 +71,10 @@ describe('the question before a call', () => {
     const gate = asked(mcps);
     const names = ['pass', 'user_pass', 'smtp-pass', 'pw', 'pin', 'totp', 'mfa', 'verification_code', 'app_key', 'consumer_key', 'sessid',
       'userPass', 'loginPass', 'userOtp', 'smtp.pass', 'user_otp', 'mfa-code', 'authCode', 'authorization_code', 'session_key', 'sessionID', 'api_sig',
-      'password1', 'pass_2', 'passwordConfirmation', 'secret_id', 'token_value'];
-    const ordinary = ['country_code=TW', 'bypass=1', 'compass=1', 'pinned=1', 'design=1', 'sort_key=name', 'error_code=404', 'page2=3', 'max_tokens=9'];
+      'password1', 'pass_2', 'passwordConfirmation', 'secret_id', 'token_value', 'hash_key', 'hash_iv', 'check_value', 'check_mac_value',
+      'trade_sha', 'trade_info', 'user_key', 'pat', 'HashKey', 'CheckMacValue', 'storage_key', 'nonce_key', 'otc'];
+    const ordinary = ['country_code=TW', 'bypass=1', 'compass=1', 'pinned=1', 'design=1', 'sort_key=name', 'error_code=404', 'page2=3',
+      'max_tokens=9', 'path=1', 'format=1', 'trade_no=1'];
     const samples = [
       ...names.map(name => [name + '=demo', name + '=[secret]', 1, 4] as const),
       ...names.map(name => ['q=' + name + '%3Ddemo', 'q=[secret]', 1, name.length + 7] as const),

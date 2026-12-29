@@ -139,7 +139,7 @@ const encodedByte = /%[\da-f]{2}/i;
  * Words that name a sign-in value when a URL field name ends in them, numbered or not. They start the name, follow a separator, or start
  * with a capital letter after a small one. A numbered password, secret, token or key may follow any letter. Tool fields do not use this.
  */
-const urlSecretWord = /(?:^|[^a-z\d])(?:(?:user|smtp|db)?pass|pw|pin|t?otp|[mt2]fa|jwt|sig|signature|hmac|bearer|[cx]srf|sid|sess(?:ion)?[^a-z\d]?id|saml[^a-z\d]?response|(?:verification|verify|authorization|auth|otp|[mt2]fa|sms|login|security|recovery|backup|access|invite|pairing|pin|pass)[^a-z\d]?code|(?:app|application|consumer|auth|session|signing|encryption|master|account|client|service|shared|license|pass)[^a-z\d]?key|(?:password|passwd|pwd|pass)[^a-z\d]?confirm(?:ation)?|secret[^a-z\d]?id|(?:password|token)[^a-z\d]?(?:hash|value))[^a-z\d]?\d*$|(?:password|passwd|pwd|secret|token|key)[^a-z\d]?\d+$/i;
+const urlSecretWord = /(?:^|[^a-z\d])(?:(?:user|smtp|db)?pass|pw|pin|t?otp|[mt2]fa|jwt|sig|signature|hmac|bearer|[cx]srf|sid|sess(?:ion)?[^a-z\d]?id|saml[^a-z\d]?response|(?:verification|verify|authorization|auth|otp|[mt2]fa|sms|login|security|recovery|backup|access|invite|pairing|pin|pass)[^a-z\d]?code|(?:app|application|consumer|auth|session|signing|encryption|master|account|client|service|shared|license|pass|user|storage|hash|nonce)[^a-z\d]?key|(?:password|passwd|pwd|pass)[^a-z\d]?confirm(?:ation)?|secret[^a-z\d]?id|(?:password|token)[^a-z\d]?(?:hash|value)|hash[^a-z\d]?iv|check[^a-z\d]?(?:mac[^a-z\d]?)?value|trade[^a-z\d]?(?:sha|info)|pat|otc)[^a-z\d]?\d*$|(?:password|passwd|pwd|secret|token|key)[^a-z\d]?\d+$/i;
 const maxNestedAddresses = 3;
 const maxUrlDecodes = 3;
 
