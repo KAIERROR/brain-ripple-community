@@ -232,7 +232,7 @@ export type StepWaitingFor = z.infer<typeof stepWaitingFor>;
 export const stepReason = z.enum([
   'rejected', // the asker said no on the card
   'not_allowed', // the task's level, folder or tool list, or a setting of this Mac or the workspace
-  'too_long', // it does not fit on an approval card
+  'too_long', // it cannot be shown in full on an approval card
   'taken_over', // a person took the browser over
   'tool_error', // the tool ran and failed; what it said stays on the Mac
 ]);
