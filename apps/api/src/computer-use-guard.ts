@@ -40,3 +40,4 @@ export async function refusePromptWhileComputerUse(tx: DbTransaction, session: D
     .execute(tx)).rows[0].found;
   if (acting) await refuseWhileComputerUse(tx, session);
 }
+
