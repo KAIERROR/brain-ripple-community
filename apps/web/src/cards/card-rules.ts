@@ -28,6 +28,11 @@ export const decisionTimeoutWords: Record<DecisionCard['on_timeout'], string> = 
   cancel: '時間到了還沒選：取消這項工作。',
 };
 
+/** What a screen reader calls the card: its question, in the words the card itself shows. */
+export function decisionCardName(card: Pick<DecisionCard, 'question'>) {
+  return '決定卡：' + card.question;
+}
+
 /** The send button is named for the option it sends; nothing picked → nothing to send. */
 export function decisionSendLabel(card: Pick<DecisionCard, 'options'>, picked: string | undefined) {
   const option = card.options.find(item => item.id === picked);

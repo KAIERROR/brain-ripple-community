@@ -6,6 +6,7 @@ import type {
   PaymentRequest, TakeoverCard, paymentRefusal, paymentVerifyRequest, takeoverRequestEvent, takeoverResolve,
 } from '@brain-ripple/contracts/takeover-payment';
 import type { z } from 'zod';
+import type { AgentAccess } from './agents.ts';
 import { attended } from './attended.ts';
 import type { Audit } from './audit-port.ts';
 import { requireDesktopProof } from './computer-use.ts';
@@ -14,6 +15,7 @@ import { ApiError } from './http.ts';
 import { readTaskRow } from './orchestration.ts';
 import type { ActionChecks, Orchestrator, TaskRow } from './orchestration.ts';
 import { takeoverWaiting } from './takeover-waiting.ts';
+import { maskAgentCards } from './task-timeline.ts';
 
 const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).includes(status);
 
@@ -23,11 +25,22 @@ export interface TakeoverRow {
   created_at: Date; expires_at: Date; resolved_at: Date | null; reopened_at: Date | null; agent_name?: string;
 }
 
-export const toTakeover = (row: TakeoverRow): TakeoverCard => takeoverCard.parse({
+const toTakeover = (row: TakeoverRow): TakeoverCard => takeoverCard.parse({
   id: row.id, task_id: row.task_id, agent_name: row.agent_name ?? '', reason: row.reason, site_origin: row.site_origin,
   note: row.note, state: row.state, created_at: row.created_at.toISOString(), expires_at: row.expires_at.toISOString(),
   resolved_at: row.resolved_at?.toISOString() ?? null, reopened_at: row.reopened_at?.toISOString() ?? null,
 });
+
+const noteMax = 500; // the contract's (takeover card note)
+/** Every card a person gets is made here, in the words that person may read; the Agent's name stays. */
+export const toTakeovers = async (tx: DbTransaction, session: DbSession, access: AgentAccess, rows: TakeoverRow[]) =>
+  (await maskAgentCards(tx, session, access, rows, (row, hide) => ({ ...row, note: hide(row.note, noteMax) }))).map(toTakeover);
+
+async function readableTakeover(tx: DbTransaction, session: DbSession, access: AgentAccess, row: TakeoverRow) {
+  const card = (await toTakeovers(tx, session, access, [row])).at(0);
+  if (!card) throw new Error('Takeover card is not readable');
+  return card;
+}
 
 /** The caller's own cards (RLS: origin_user_id = br_user()), with the Agent's name. */
 export async function readTakeovers(tx: DbTransaction, session: DbSession, id?: string) {
@@ -120,7 +133,7 @@ export async function resolveTakeover(o: Orchestrator, audit: Audit, tx: DbTrans
     tenantId: session.tenantId, actorId: session.userId, action: 'takeover.decided', objectId: id,
     metadata: { task_id: card.task_id, outcome: to },
   });
-  return toTakeover({ ...card, ...(await readTakeovers(tx, session, id))[0] });
+  return readableTakeover(tx, session, o.access, { ...card, ...(await readTakeovers(tx, session, id))[0] });
 }
 
 /** An expired card's task, waiting for its owner (on_hold), is queued again, once per card. */
@@ -144,7 +157,7 @@ export async function reopenTakeover(o: Orchestrator, audit: Audit, tx: DbTransa
     tenantId: session.tenantId, actorId: session.userId, action: 'takeover.reopened', objectId: id,
     metadata: { task_id: task.id, to },
   });
-  return toTakeover((await readTakeovers(tx, session, id))[0] ?? card);
+  return readableTakeover(tx, session, o.access, (await readTakeovers(tx, session, id))[0] ?? card);
 }
 
 /** The claiming Bridge's view of its card: only the state. */
