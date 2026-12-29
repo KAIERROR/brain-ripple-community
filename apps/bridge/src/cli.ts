@@ -264,3 +264,4 @@ try {
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
   if (stdinLines) process.stdin.destroy();
 }
+

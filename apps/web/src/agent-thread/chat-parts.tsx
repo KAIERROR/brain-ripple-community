@@ -123,3 +123,4 @@ export function ComposerChip({ children, removeLabel, onRemove }: { children: Re
 export function SendButton({ disabled }: { disabled: boolean }) {
   return <button className="primary send-button" type="submit" aria-label="送出" title="送出" disabled={disabled}><Icon name="send" /></button>;
 }
+

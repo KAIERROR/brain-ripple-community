@@ -33,3 +33,4 @@ export function AgentText({ text, me, className = 'body' }: { text: string; me?:
   if (last < text.length) parts.push(text.slice(last));
   return <p className={className}>{parts}</p>;
 }
+
