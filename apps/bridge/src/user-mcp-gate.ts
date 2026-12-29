@@ -311,6 +311,22 @@ function openSignInEnd(value: string, after: string) {
   return end;
 }
 
+/**
+ * What may follow a quote that ends an address. `&` may not: it can start another parameter or another command.
+ * The second list is only for an address in the text itself that has a quote right before it too.
+ */
+const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
+const wrappingQuoteEnd = /^'(?:["<>，。、；：！？）」』】》〉]|\/>|[.:!?`](?:\s|$))/;
+/** Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address. */
+function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: number) {
+  const afterHost = address.slice(address.indexOf('://') + 3).replace(/^[^/?#]*/, '');
+  if (afterHost.includes("'")) return true;
+  const behind = input.slice(index + address.length);
+  const wrapped = depth === 0 && input.charAt(index - 1) === "'";
+  if (!behind.startsWith("'") || quoteEnd.test(behind)) return false;
+  return !wrapped || !wrappingQuoteEnd.test(behind);
+}
+
 function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, depth: number): TextRange[] {
   const ranges: TextRange[] = [];
   for (const match of addresses) {
@@ -318,12 +334,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
     const start = address.indexOf('://') + 3;
     const rest = address.slice(start);
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
-    const afterAddress = match.input.slice(match.index + address.length);
-    // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
-    // `&` is not a clear boundary: it can start another parameter or another command.
-    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|)\]}])/.test(afterAddress))) {
-      hidden.host = true;
-    }
+    if (hasUnclearQuote(match, depth)) hidden.host = true;
     const authority = rest.slice(0, path);
     const signInEnd = authority.lastIndexOf('@');
     const pathFrom = match.index + start + path;
@@ -392,7 +403,8 @@ export const userMcpTurnedOffText = 'The user turned this MCP server off or chan
 export const userMcpTooLongText = 'This call is too long to show on an approval card, so it was not made. Send less at once.';
 /** The server made no card of it: too long as the card writes it, or a part of it may not be hidden from the person. */
 export const userMcpNotShownText = 'This call cannot be shown in full on an approval card, so it was not made. Send less at once, and put no key,'
-  + ' private key or account password in it, also not split up.';
+  + ' private key or account password in it, also not split up. Write a single quote inside a web address as %27, and put a space after'
+  + ' a quote that closes one.';
 
 /** The one question before a call: which tool it is comes from the run's own table, never from the name's parts. */
 export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,

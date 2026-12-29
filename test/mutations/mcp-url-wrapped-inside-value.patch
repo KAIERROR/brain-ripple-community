@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks addresses wrapped in single quotes one by one
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 8ef2441..00816d2 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -323,5 +323,5 @@ function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: n
+   if (afterHost.includes("'")) return true;
+   const behind = input.slice(index + address.length);
+-  const wrapped = depth === 0 && input.charAt(index - 1) === "'";
++  const wrapped = input.charAt(index - 1) === "'";
+   if (!behind.startsWith("'") || quoteEnd.test(behind)) return false;
+   return !wrapped || !wrappingQuoteEnd.test(behind);

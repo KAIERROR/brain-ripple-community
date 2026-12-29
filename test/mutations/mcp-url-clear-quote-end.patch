@@ -1,15 +1,13 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: masks addresses wrapped in single quotes one by one
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index d6388d8..355c3d3 100644
+index 8ef2441..c8ba1ad 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -315,7 +315,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
-     const afterAddress = match.input.slice(match.index + address.length);
-     // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
-     // `&` is not a clear boundary: it can start another parameter or another command.
--    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|)\]}])/.test(afterAddress))) {
-+    if (rest.slice(path).includes("'") || afterAddress.startsWith("'")) {
-       hidden.host = true;
-     }
-     const authority = rest.slice(0, path);
+@@ -324,5 +324,5 @@ function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: n
+   const behind = input.slice(index + address.length);
+   const wrapped = depth === 0 && input.charAt(index - 1) === "'";
+-  if (!behind.startsWith("'") || quoteEnd.test(behind)) return false;
++  if (!behind.startsWith("'")) return false;
+   return !wrapped || !wrappingQuoteEnd.test(behind);
+ }

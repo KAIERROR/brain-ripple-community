@@ -1,15 +1,13 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: masks addresses wrapped in single quotes one by one
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index d6388d8..993ab09 100644
+index 8ef2441..51938c6 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -315,7 +315,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
-     const afterAddress = match.input.slice(match.index + address.length);
-     // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
-     // `&` is not a clear boundary: it can start another parameter or another command.
--    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|)\]}])/.test(afterAddress))) {
-+    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
-       hidden.host = true;
-     }
-     const authority = rest.slice(0, path);
+@@ -316,5 +316,5 @@ function openSignInEnd(value: string, after: string) {
+  * The second list is only for an address in the text itself that has a quote right before it too.
+  */
+-const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
++const quoteEnd = /^'(?:$|[\s,;|&)\]}])/;
+ const wrappingQuoteEnd = /^'(?:["<>，。、；：！？）」』】》〉]|\/>|[.:!?`](?:\s|$))/;
+ /** Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address. */

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: masks addresses wrapped in single quotes one by one
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 8ef2441..d493a02 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -317,5 +317,5 @@ function openSignInEnd(value: string, after: string) {
+  */
+ const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
+-const wrappingQuoteEnd = /^'(?:["<>，。、；：！？）」』】》〉]|\/>|[.:!?`](?:\s|$))/;
++const wrappingQuoteEnd = /^'(?:["<>，。、；：！？）」』】》〉]|\/>|[.:!?`])/;
+ /** Does a quote stand in this address after its host, or right behind it without a clear end? Later actions must stay outside the address. */
+ function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: number) {

@@ -374,6 +374,19 @@ describe('the question before a call', () => {
       ["'GET https://one.test/?token=demo',{method:'DELETE'}", "'GET https://one.test/?token=[secret]',{method:'DELETE'}", 1, 4],
       ["{'a':'https://one.test','b':'user@two.test'}", "{'a':'https://one.test','b':'user@two.test'}", 0, 0],
       ["\u017Fhttps://user:demo@one.test/", "\u017Fhttps://[secret]@one.test/", 1, 9],
+      ["sh -c \"curl 'https://one.test/a'\"", "sh -c \"curl 'https://one.test/a'\"", 0, 0],
+      ["<a href='https://one.test/a'>go</a>", "<a href='https://one.test/a'>go</a>", 0, 0],
+      ["<img src='https://one.test/a'/>", "<img src='https://one.test/a'/>", 0, 0],
+      ["<b>'https://one.test/a'</b>", "<b>'https://one.test/a'</b>", 0, 0],
+      ["curl 'https://one.test/a'>out.txt", "curl 'https://one.test/a'>out.txt", 0, 0],
+      ["curl 'https://one.test/?token=demo'>out.txt", "curl 'https://one.test/?token=[secret]'>out.txt", 1, 4],
+      ["see 'https://one.test/a'.", "see 'https://one.test/a'.", 0, 0],
+      ["see 'https://one.test/a': ok", "see 'https://one.test/a': ok", 0, 0],
+      ["see 'https://one.test/a'! Then go", "see 'https://one.test/a'! Then go", 0, 0],
+      ["see 'https://one.test/a'?", "see 'https://one.test/a'?", 0, 0],
+      ["`'https://one.test/a'`", "`'https://one.test/a'`", 0, 0],
+      ["見 'https://one.test/a'。", "見 'https://one.test/a'。", 0, 0],
+      ["見「'https://one.test/?token=demo'」再看", "見「'https://one.test/?token=[secret]'」再看", 1, 4],
     ] as const;
     for (const [input, output, values, characters] of samples) {
       expect(await gate.ask('mcp__u1__look', { text: input })).toEqual({ allow: true, reason: '' });
@@ -401,6 +414,16 @@ describe('the question before a call', () => {
       "https://one.test/?q=ab'&password=demo",
       "'https://one.test/?q=ab'&password=demo'",
       "get 'https://one.test/?page=3'&sort",
+      "'https://one.test/a'.then(run)",
+      "'https://one.test/a':1",
+      "'https://one.test/a'`id`",
+      "'https://one.test/a'+id",
+      "'https://one.test/a'#note",
+      "'https://one.test/a'*",
+      "'https://one.test/a'_x",
+      "'https://one.test/a'%20x",
+      "'https://one.test/a'\\n",
+      "https://one.test/?q=%27https%3A%2F%2Ftwo.test%2Fa%27%3Epassword",
     ]) expect(await gate.ask('mcp__u1__look', { text })).toEqual({ allow: false, reason: userMcpNotShownText });
     expect(gate.actions).toHaveLength(shown);
   });
