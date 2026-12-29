@@ -1,4 +1,5 @@
 
+
 ALTER TABLE agent_message_targets DROP CONSTRAINT agent_message_targets_state_check,
   ADD CONSTRAINT agent_message_targets_state_check
     CHECK (state IN ('waiting', 'replied', 'refused', 'late', 'timeout', 'held'));
