@@ -1,4 +1,4 @@
-# test: apps/web/src/called-agents.test.tsx
+# test: apps/web/src/message-removal-called-agents.test.tsx
 # expect-red: a channel has the rows under one's own message, and none under what an Agent wrote
 diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
 index c174a82..766b447 100644

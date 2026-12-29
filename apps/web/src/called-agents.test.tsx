@@ -1,22 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
-import type { Member, Message } from '@brain-ripple/contracts/chat';
 
 import type { Agent, AgentsApi, AgentTask } from './agents-api.ts';
 import { hiddenAgentLabel } from './agents-views.tsx';
 import { calledTasks, CalledAgents } from './called-agents.tsx';
 import type { CalledAgentsState } from './called-agents.tsx';
 import { createMockAgents } from './mock-agents.ts';
-import { createMockChat } from './mock-chat.ts';
 import { openPage } from './test-page.ts';
-import type { ChatState } from './use-chat.ts';
 
 // React looks for a page when it loads, so a test that presses loads it after openPage.
 beforeEach(() => { vi.resetModules(); });
 
-const me: Member = { id: 'usr_me', name: '我', image: null };
-const bob: Member = { id: 'usr_bob', name: 'Bob', image: null };
+const me = { id: 'usr_me', name: '我' };
+const bob = { id: 'usr_bob' };
 const names = new Map(Object.entries({ agt_a: '研究助理', agt_b: '寫作助理' }).map(([id, name]) => [id, { id, name } as Agent]));
 
 const task = (over: Partial<AgentTask> = {}, handoff: Partial<AgentTask['handoff']> = {}): AgentTask => ({
@@ -125,41 +122,6 @@ test('a stop that did not go through says so, and the button can be pressed agai
     page.press('停止工作：研究助理');
     await vi.waitFor(() => { expect(page.root.textContent).toBe('研究助理已停止'); });
     expect(cancel).toHaveBeenCalledTimes(2);
-  } finally {
-    root.unmount();
-  }
-});
-
-test("a channel has the rows under one's own message, and none under what an Agent wrote", async () => {
-  const page = openPage('#/');
-  const { createRoot } = await import('react-dom/client');
-  const { Conversation } = await import('./conversation.tsx');
-  const api = createMockChat(me);
-  const [channel] = await api.channels();
-  if (!channel) throw new Error('mock has a channel');
-  const written: Message = {
-    id: 'msg_1', channel_id: channel.id, topic: '一般', body: '請幫忙整理', author_id: me.id, mentions: [], created_at: '2026-12-01T01:00:00.000Z',
-    edited_at: null, kind: 'user', via_agent_id: null, deleted_at: null, deleted_by: null, files: [], refs: [],
-  };
-  const byAgent: Message = { ...written, id: 'msg_2', body: '整理好了', kind: 'agent_message' };
-  vi.spyOn(api, 'messages').mockResolvedValue({ items: [written, byAgent], has_more: false });
-  const chat: ChatState = {
-    me: me.id, members: [me, bob], memberMap: new Map([[me.id, me], [bob.id, bob]]), channels: [channel], dms: [], listed: true,
-    unread: new Map(), status: 'open', resync: 0, error: '', setError: vi.fn(), fail: vi.fn(), subscribe: () => () => undefined,
-    refresh: vi.fn(), markRead: vi.fn(() => Promise.resolve()), readInFlight: vi.fn(), addChannel: vi.fn(), changeChannel: vi.fn(), addDm: vi.fn(),
-  };
-  const agents = agentsWith([
-    task(),
-    task({ id: 'tsk_2', agent_id: 'agt_b' }, { entry: { kind: 'channel', channel_id: channel.id, topic: '一般', message_id: 'msg_2' } }),
-  ]);
-  const root = createRoot(page.root);
-  try {
-    // Archived, so that there is no message box, which needs a real browser.
-    root.render(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name} onTopic={vi.fn()}
-      agents={agents} closed="這個頻道已封存。" />);
-    await vi.waitFor(() => { expect(page.root.textContent).toContain('整理好了'); });
-    expect(page.root.textContent).toMatch(/請幫忙整理\s*研究助理執行中停止/);
-    expect(page.root.textContent).not.toContain('寫作助理');
   } finally {
     root.unmount();
   }
