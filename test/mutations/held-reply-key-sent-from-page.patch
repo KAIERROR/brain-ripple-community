@@ -1,0 +1,15 @@
+# test: apps/web/e2e/card-key-refused.spec.ts
+# expect-red: a held reply with a key in the words is not sent: the card says so and keeps the words, and sends them once the key is gone
+diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
+index 2710ef4f6b..6129e0f6bc 100644
+--- a/apps/web/src/cards/decision-card.tsx
++++ b/apps/web/src/cards/decision-card.tsx
+@@ -52,7 +52,7 @@ export function DecisionCardView({ card, agentName, nameOf, work, me, onAnswer,
+   const label = '決定卡：' + card.question;
+   const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
+   // The words go to the channel and to other Agents: with a key in them nothing is sent, and they stay in the box.
+-  const onRelease = release && ((body: string) => looksLikeKey(body) ? Promise.reject(new Error(keyNotSentText)) : release(body));
++  const onRelease = release && ((body: string) => release(body));
+ 
+   const act = (human: Promise<string | undefined>, action: (proof?: string) => Promise<void>) => {
+     setBusy(true);

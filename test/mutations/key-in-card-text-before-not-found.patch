@@ -1,22 +1,14 @@
 # test: apps/api/test/key-in-text.integration.ts
 # expect-red: someone who cannot see the schedule, card or parent work item gets the same 404 with a key in the text as without
 diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
-index 2908b17..bf2d515 100644
+index 6588196..c0f79b7 100644
 --- a/apps/api/src/dispatch-routes.ts
 +++ b/apps/api/src/dispatch-routes.ts
-@@ -442,12 +442,12 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
-     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
-     const id = cardId(c.req.param('id'));
-     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
--      const card = await readCard(tx, session, sync, id, true);
--      before?.(session, card);
--      if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
-       for (const text of [body.reason, body.note, body.summary]) {
-         if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
+@@ -457,6 +457,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
        }
-+      const card = await readCard(tx, session, sync, id, true);
-+      before?.(session, card);
-+      if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
-       await change(tx, session, card, body);
-       return { record: await respond(tx, session, id), asker: card.origin_user_id };
-     }));
+     };
+     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
++      refuseKeys();
+       const card = await readCard(tx, session, sync, id, true);
+       before?.(session, card);
+       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');

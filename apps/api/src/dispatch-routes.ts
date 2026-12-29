@@ -188,8 +188,11 @@ export interface DispatchDeps { sync: AuthzSync; access: AgentAccess; orchestrat
 
 /** `local`: its words come from a run that used local files (K-2); `limited`: from one that read limited documents;
  *  `localNotes`: from one that was given words of a run that used local files. */
-export interface CardActor { party: DispatchParty; ownerId: string; local?: boolean; limited?: boolean; localNotes?: boolean }
-const personActor = (session: DbSession): CardActor => ({ party: party('user', session.userId), ownerId: session.userId });
+export interface CardActor { party: DispatchParty; ownerId: string; local?: boolean; limited?: boolean; localNotes?: boolean;
+  /** A person's own words on the card: a step asks once it is theirs to take, ahead of its first write. An Agent's come masked. */
+  refuseKeys?: () => void }
+const personActor = (session: DbSession, refuseKeys?: () => void): CardActor =>
+  ({ party: party('user', session.userId), ownerId: session.userId, ...(refuseKeys && { refuseKeys }) });
 
 /** Each step of a card, for the person's routes and the Bridge alike: who may, when, what is written, event and audit. */
 export function dispatchCards(audit: Audit, { sync, access, orchestrator }: DispatchDeps) {
@@ -316,6 +319,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     input: { return_code: ReturnCode; reason: string }) => {
     requireExecutor(card, actor);
     requireStatus(card, 'pending', 'in_progress');
+    actor.refuseKeys?.();
     await asActor(tx, session, actor, () => setStatus(tx, card, 'returned'));
     await event(tx, session, card, 'returned', { actor: actor.party, returnCode: input.return_code, note: input.reason, words: actor });
   };
@@ -325,6 +329,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
     requireExecutor(card, actor);
     if (card.status === 'transfer_pending') throw new ApiError('TRANSFER_PENDING');
     requireStatus(card, 'pending', 'in_progress');
+    actor.refuseKeys?.();
     if (card.transfer_count >= 3) throw new ApiError('TRANSFER_CAP');
     if (card.handler_ids.includes(partyKey(input.to))) throw new ApiError('HANDLED_BEFORE');
     if (!(answers.holds ?? await targetMayHold(tx, session, card, input.to))) throw new ApiError('TARGET_CANNOT_READ');
@@ -346,6 +351,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
   const submit = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor, summary: string) => {
     requireExecutor(card, actor);
     requireStatus(card, 'in_progress');
+    actor.refuseKeys?.();
     await asActor(tx, session, actor, () => setStatus(tx, card, 'submitted'));
     if (await statusNow(tx, card) === 'done') {
       await event(tx, session, card, 'self_completed', { actor: actor.party, note: summary, words: actor });
@@ -375,6 +381,7 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
   };
   const review = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor, input: { accept: boolean; note?: string | undefined }) => {
     requireReviewer(card, actor);
+    actor.refuseKeys?.();
     if (input.accept) {
       await setStatus(tx, card, 'done');
       await event(tx, session, card, 'reviewed', { actor: actor.party, accepted: true });
@@ -431,25 +438,29 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
   /**
    * One write on one card: lock it, compare the version, run the change, answer the card as it is now. `counted`: the
    * route already took this request from the rate limit. `before`: a check of the locked card that answers ahead of the
-   * version. `keyRefused`: what the person is told when their words hold a key. Once committed, the card's Agent gets its
-   * task or loses it, for the card's asker; a failure there leaves the change standing and the sweep tries again.
+   * version. `refuseKeys`: refuses the words of the body when they hold a key, with the sentence `keyRefused`. A step that
+   * takes words calls it once it is the person's to take and before its first write, so that who may and when is answered
+   * first. Once committed, the card's Agent gets its task or loses it, for the card's asker; a failure there leaves the
+   * change standing and the sweep tries again.
    */
   const write = async <B extends { expected_version?: number; reason?: string; note?: string | undefined; summary?: string }>(
     c: Context<{ Variables: { session: DbSession } }>, body: B,
-    change: (tx: DbTransaction, session: DbSession, card: CardRow, body: B) => Promise<void>, counted = false,
+    change: (tx: DbTransaction, session: DbSession, card: CardRow, body: B, refuseKeys: () => void) => Promise<void>, counted = false,
     before?: (session: DbSession, card: CardRow) => void, keyRefused: string = keyRefusalMessages.sent,
   ) => {
     const session = c.get('session');
     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
     const id = cardId(c.req.param('id'));
+    const refuseKeys = () => {
+      for (const text of [body.reason, body.note, body.summary]) {
+        if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
+      }
+    };
     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
       const card = await readCard(tx, session, sync, id, true);
       before?.(session, card);
       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
-      for (const text of [body.reason, body.note, body.summary]) {
-        if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
-      }
-      await change(tx, session, card, body);
+      await change(tx, session, card, body, refuseKeys);
       return { record: await respond(tx, session, id), asker: card.origin_user_id };
     }));
     await deps.tasks.settle({ tenantId: session.tenantId, userId: asker }, id);
@@ -562,14 +573,14 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
     }
     const body = dispatchReturn.safeParse(raw);
     if (!body.success) throw new ApiError('BAD_REQUEST');
-    return c.json(dispatchCardRecord.parse(await write(c, body.data, (tx, session, card, input) =>
-      cards.giveBack(tx, session, card, personActor(session), input))));
+    return c.json(dispatchCardRecord.parse(await write(c, body.data, (tx, session, card, input, refuseKeys) =>
+      cards.giveBack(tx, session, card, personActor(session, refuseKeys), input))));
   });
 
   routes.post('/dispatch-cards/:id/transfer-requests', async (c) => {
     const body = await parse(c.req.raw, transferRequestCreate);
-    const record = await write(c, body, (tx, session, card, input) =>
-      cards.askTransfer(tx, session, card, personActor(session), input));
+    const record = await write(c, body, (tx, session, card, input, refuseKeys) =>
+      cards.askTransfer(tx, session, card, personActor(session, refuseKeys), input));
     return c.json(dispatchCardRecord.parse(record), 201);
   });
 
@@ -600,10 +611,11 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
 
   routes.post('/dispatch-cards/:id/transfer-requests/:rid/decide', async (c) => {
     const rid = transferId(c.req.param('rid'));
-    return c.json(dispatchCardRecord.parse(await write(c, await parse(c.req.raw, transferDecide), async (tx, session, card, input) => {
+    return c.json(dispatchCardRecord.parse(await write(c, await parse(c.req.raw, transferDecide), async (tx, session, card, input, refuseKeys) => {
       const decider = card.dispatcher_kind === 'user' ? card.dispatcher_id === session.userId : card.origin_user_id === session.userId;
       if (!decider) throw new ApiError('FORBIDDEN');
       const request = await pendingRequest(tx, card, rid);
+      refuseKeys();
       if (!input.approve) {
         await sql`update dispatch_transfer_requests set status = 'rejected', decided_by_kind = 'user'
           where tenant_id = ${card.tenant_id} and id = ${rid}`.execute(tx);
@@ -618,8 +630,8 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
   });
 
   routes.post('/dispatch-cards/:id/submit', async (c) => c.json(dispatchCardRecord.parse(
-    await write(c, await parse(c.req.raw, dispatchSubmit), (tx, session, card, input) =>
-      cards.submit(tx, session, card, personActor(session), input.summary)))));
+    await write(c, await parse(c.req.raw, dispatchSubmit), (tx, session, card, input, refuseKeys) =>
+      cards.submit(tx, session, card, personActor(session, refuseKeys), input.summary)))));
 
   routes.post('/dispatch-cards/:id/confirm', async (c) => c.json(dispatchCardRecord.parse(
     await write(c, await parse(c.req.raw, dispatchVersioned), async (tx, session, card) => {
@@ -661,9 +673,10 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
     }))));
 
   routes.post('/dispatch-cards/:id/cancel', async (c) => c.json(dispatchCardRecord.parse(
-    await write(c, await parse(c.req.raw, dispatchCancel), async (tx, session, card, input) => {
+    await write(c, await parse(c.req.raw, dispatchCancel), async (tx, session, card, input, refuseKeys) => {
       if ((isExecutor(session, card) && !toSelf(card)) || !await mayStop(tx, session, card)) throw new ApiError('FORBIDDEN');
       requireStatus(card, 'needs_confirm', 'pending', 'in_progress', 'transfer_pending', 'returned', 'submitted');
+      refuseKeys();
       // A card has one pending request at most (091 dispatch_transfer_one_pending).
       const asked = card.status === 'transfer_pending' ? (await sql<{ id: string }>`select id from dispatch_transfer_requests
         where tenant_id = ${card.tenant_id} and card_id = ${card.id} and status = 'pending'`.execute(tx)).rows.at(0)?.id : undefined;
@@ -695,8 +708,8 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
       }
       const body = dispatchReview.safeParse(raw);
       if (!body.success) throw new ApiError('BAD_REQUEST');
-      return c.json(dispatchCardRecord.parse(await write(c, body.data, (tx, s, card, input) =>
-        cards.review(tx, s, card, personActor(s), input), true)));
+      return c.json(dispatchCardRecord.parse(await write(c, body.data, (tx, s, card, input, refuseKeys) =>
+        cards.review(tx, s, card, personActor(s, refuseKeys), input), true)));
     } catch (error) {
       if (error instanceof ApiError && error.code in refusalOf) await refuse(refusalOf[error.code as keyof typeof refusalOf]);
       throw error;

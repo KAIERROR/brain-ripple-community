@@ -9,7 +9,7 @@ import { dispatchCardRecord, dispatchRollup } from '@brain-ripple/contracts/disp
 import { dmApiPaths } from '@brain-ripple/contracts/dm';
 import { scheduleRecord } from '@brain-ripple/contracts/schedules';
 import { withSession } from '../src/db.ts';
-import { admin, api, audited, call, db, fixtures, people, send, serverSecret, tenantId, unique } from './dm-world.ts';
+import { admin, api, audited, auditFor, call, db, fixtures, people, send, serverSecret, tenantId, unique } from './dm-world.ts';
 import type { Who } from './dm-world.ts';
 
 // Made up here, in pieces, so that no scanner takes them for real keys. One has a character nobody sees inside it.
@@ -367,4 +367,65 @@ void test('an old version, or a person who may read but not write, gets the same
     assert.equal(without.status, status, name + ': ' + JSON.stringify(without.json));
     assert.deepEqual(await attempt('部署用 ' + keys[0][1]), without, name);
   }
+});
+
+/** The steps on cards that take words: each on a card, or at a time, where the server says no whatever the words are. */
+async function sameAnswerOnCards(status: number, attempts: readonly (readonly [string, string, Send])[]) {
+  for (const [name, id, attempt] of attempts) {
+    const before = await cardNow(id);
+    const without = await attempt(ordinary);
+    assert.equal(without.status, status, name + ': ' + JSON.stringify(without.json));
+    assert.deepEqual(await attempt('部署用 ' + keys[0][1]), without, name);
+    assert.deepEqual(await cardNow(id), before, name);
+  }
+}
+/** Frank's request to hand the card on, which waits for Bob. */
+async function requested(id: string) {
+  const request = (await done(onCard('frank', id, 'transfer-requests', transferTo('請下一位接手')))).pending_transfer?.id;
+  assert.ok(request);
+  return 'transfer-requests/' + request;
+}
+async function submitted() {
+  const id = await card();
+  await done(onCard('frank', id, 'accept'));
+  await done(onCard('frank', id, 'submit', { summary: '名單好了' }));
+  return id;
+}
+
+void test("a step on a card that is another person's to take gets the same 403 with a key in the text as without", async () => {
+  const [given, accepted, asked, handedIn] = [await card(), await card(), await card(), await submitted()];
+  await done(onCard('frank', accepted, 'accept'));
+  const request = await requested(asked);
+  await sameAnswerOnCards(403, [
+    ['return', given, (reason) => onCard('bob', given, 'return', { return_code: 'other', reason })],
+    ['request to hand on', given, (reason) => onCard('bob', given, 'transfer-requests', transferTo(reason))],
+    ['hand in', accepted, (summary) => onCard('bob', accepted, 'submit', { summary })],
+    ['answer to a request', asked, (note) => onCard('frank', asked, request + '/decide', { approve: false, note })],
+    ['stop', given, (reason) => onCard('frank', given, 'cancel', { reason })],
+    ['send back', handedIn, (note) => onCard('frank', handedIn, 'review', { accept: false, note })],
+  ]);
+});
+
+void test('a step that the card is not ready for or is past gets the same 409 with a key in the text as without', async () => {
+  const [given, asked, handedIn, over] = [await card(), await card(), await submitted(), await card()];
+  const request = await requested(asked);
+  await done(onCard('frank', asked, request + '/withdraw'));
+  await done(onCard('bob', over, 'cancel', { reason: '不用了' }));
+  await sameAnswerOnCards(409, [
+    ['return', handedIn, (reason) => onCard('frank', handedIn, 'return', { return_code: 'other', reason })],
+    ['request to hand on', handedIn, (reason) => onCard('frank', handedIn, 'transfer-requests', transferTo(reason))],
+    ['hand in', given, (summary) => onCard('frank', given, 'submit', { summary })],
+    ['answer to a request', asked, (note) => onCard('bob', asked, request + '/decide', { approve: false, note })],
+    ['stop', over, (reason) => onCard('bob', over, 'cancel', { reason })],
+    ['send back', given, (note) => onCard('bob', given, 'review', { accept: false, note })],
+  ]);
+});
+
+void test('sending work back with a key in the note is answered and recorded as not the reviewer or not handed in, when that is so', async () => {
+  const [handedIn, given] = [await submitted(), await card()];
+  const refusals = (id: string) => auditFor(id).filter((entry) => entry.action === 'dispatch.reviewed').map((entry) => entry.metadata);
+  const sendBack = async (who: Who, id: string) =>
+    (await onCard(who, id, 'review', { accept: false, note: '部署用 ' + keys[0][1] })).status;
+  assert.deepEqual([await sendBack('frank', handedIn), refusals(handedIn)], [403, [{ refused: 'not_reviewer' }]]);
+  assert.deepEqual([await sendBack('bob', given), refusals(given)], [409, [{ refused: 'not_submitted' }]]);
 });

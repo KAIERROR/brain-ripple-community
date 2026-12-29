@@ -1,17 +1,14 @@
 # test: apps/api/test/key-in-text.integration.ts
 # expect-red: an old version, or a person who may read but not write, gets the same answer with a key in the text as without
 diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..c92aafd 100644
 --- a/apps/api/src/dispatch-routes.ts
 +++ b/apps/api/src/dispatch-routes.ts
-@@ -444,10 +444,10 @@
+@@ -459,6 +459,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
      const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
        const card = await readCard(tx, session, sync, id, true);
        before?.(session, card);
--      if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
-       for (const text of [body.reason, body.note, body.summary]) {
-         if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
-       }
-+      if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
-       await change(tx, session, card, body);
++      refuseKeys();
+       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');
+       await change(tx, session, card, body, refuseKeys);
        return { record: await respond(tx, session, id), asker: card.origin_user_id };
-     }));

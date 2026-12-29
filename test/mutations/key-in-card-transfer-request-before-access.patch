@@ -1,0 +1,19 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a step on a card that is another person's to take gets the same 403 with a key in the text as without
+# expect-red: a step that the card is not ready for or is past gets the same 409 with a key in the text as without
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..bce0c44 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -326,10 +326,10 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+ 
+   const askTransfer = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor,
+     input: { to: DispatchParty; reason: string }, answers: { holds?: boolean; rules?: boolean } = {}) => {
++    actor.refuseKeys?.();
+     requireExecutor(card, actor);
+     if (card.status === 'transfer_pending') throw new ApiError('TRANSFER_PENDING');
+     requireStatus(card, 'pending', 'in_progress');
+-    actor.refuseKeys?.();
+     if (card.transfer_count >= 3) throw new ApiError('TRANSFER_CAP');
+     if (card.handler_ids.includes(partyKey(input.to))) throw new ApiError('HANDLED_BEFORE');
+     if (!(answers.holds ?? await targetMayHold(tx, session, card, input.to))) throw new ApiError('TARGET_CANNOT_READ');

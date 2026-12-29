@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a note on a card with a key in it is refused and leaves the card as it was; an ordinary one goes through
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..f77cdd1 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -381,7 +381,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+   };
+   const review = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor, input: { accept: boolean; note?: string | undefined }) => {
+     requireReviewer(card, actor);
+-    actor.refuseKeys?.();
+     if (input.accept) {
+       await setStatus(tx, card, 'done');
+       await event(tx, session, card, 'reviewed', { actor: actor.party, accepted: true });
