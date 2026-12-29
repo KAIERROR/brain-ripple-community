@@ -312,6 +312,11 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
     const start = address.indexOf('://') + 3;
     const rest = address.slice(start);
     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
+    const afterAddress = match.input.slice(match.index + address.length);
+    // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
+    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
+      hidden.host = true;
+    }
     const authority = rest.slice(0, path);
     const signInEnd = authority.lastIndexOf('@');
     const pathFrom = match.index + start + path;
@@ -348,11 +353,6 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
         opaqueName || signInRest || namelessSignIn || openEnd !== undefined || isUrlSecretName(name?.split('=', 1)[0] ?? ''));
       if (opaqueName || signInRest) ranges.push({ from, to });
       else for (const range of masks) ranges.push({ from: from + valueStart + range.from, to: from + valueStart + range.to });
-    }
-    const afterAddress = match.input.slice(match.index + address.length);
-    // Only accept a trailing quote at a clear boundary. Keep later actions outside the address.
-    if (rest.slice(path).includes("'") || (afterAddress.startsWith("'") && !/^'(?:$|[\s,;|&)\]}])/.test(afterAddress))) {
-      hidden.host = true;
     }
   }
   return ranges;
