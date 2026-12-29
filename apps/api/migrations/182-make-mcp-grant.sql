@@ -1,4 +1,5 @@
 
+
 -- Set when the card is made and never changed (no UPDATE grant). The last one may be missing: such a card is for one call.
 ALTER TABLE approvals
   ADD COLUMN mcp_accepted_id text CHECK (mcp_accepted_id ~ '^[A-Za-z0-9_-]{16,64}$'),
