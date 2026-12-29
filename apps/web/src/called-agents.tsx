@@ -10,9 +10,9 @@ import type { AgentsState } from './use-agents.ts';
 export type CalledAgentsState = Pick<AgentsState, 'agentMap' | 'api' | 'remember' | 'report' | 'tasks'>;
 
 /**
- * The work this person's own channel messages started, by message. Only the work the message itself started: a sub-task
- * belongs to an Agent's plan, not to the message. Every row comes from here, so a row, and the 停止 on it, is always the
- * asker's own.
+ * This person's own work from channel messages, by message; work they took over stays with the message that asked for it.
+ * Only the work the message itself started: a sub-task belongs to an Agent's plan, not to the message. Every row comes
+ * from here, so a row, and the 停止 on it, is always the asker's own.
  */
 export function calledTasks(tasks: Iterable<AgentTask>, me: string): ReadonlyMap<string, readonly AgentTask[]> {
   const called = new Map<string, AgentTask[]>();
@@ -36,7 +36,7 @@ const waitsForMe: readonly AgentTask['status'][] = ['waiting_bridge', 'awaiting_
 /** Work a colleague took over ends as cancelled, so that is asked first. */
 const stateOf = (task: AgentTask) => task.taken_over_by ? '已由同事接手' : words[task.status];
 
-/** Under one's own message in a channel: each Agent it called, how it stands, and 停止 while it has not ended. */
+/** Under a channel message: each of the reader's own tasks from it, how it stands, and 停止 while it has not ended. */
 export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tasks: readonly AgentTask[] }) {
   const { busy, error, run } = useRun(agents);
   const stop = async (task: AgentTask, human: Promise<undefined>) => {

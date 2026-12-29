@@ -134,7 +134,7 @@ export interface ConversationProps {
   agentNames?: ReadonlyMap<string, string>;
   agentOptions?: readonly Agent[];
   staffAgent?: Agent | undefined;
-  /** A channel's: the rows under one's own messages, one for each Agent called. */
+  /** A channel's: the rows under a message, one for each of the reader's own tasks from it. */
   agents?: CalledAgentsState | undefined;
   focus?: string | undefined;
   removal?: MessageRemovalApi | undefined;

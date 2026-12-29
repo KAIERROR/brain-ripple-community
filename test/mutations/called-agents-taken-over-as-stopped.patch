@@ -11,5 +11,5 @@ index 1fe29de..4652f54 100644
 -const stateOf = (task: AgentTask) => task.taken_over_by ? '已由同事接手' : words[task.status];
 +const stateOf = (task: AgentTask) => words[task.status];
  
- /** Under one's own message in a channel: each Agent it called, how it stands, and 停止 while it has not ended. */
+ /** Under a channel message: each of the reader's own tasks from it, how it stands, and 停止 while it has not ended. */
  export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tasks: readonly AgentTask[] }) {

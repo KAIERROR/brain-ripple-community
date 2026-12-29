@@ -10,7 +10,7 @@ index 1fe29de..dc55bb8 100644
  
 +const seen = new Map<string, string>();
 +
- /** Under one's own message in a channel: each Agent it called, how it stands, and 停止 while it has not ended. */
+ /** Under a channel message: each of the reader's own tasks from it, how it stands, and 停止 while it has not ended. */
  export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tasks: readonly AgentTask[] }) {
    const { busy, error, run } = useRun(agents);
 @@ -55,7 +57,8 @@ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tas
