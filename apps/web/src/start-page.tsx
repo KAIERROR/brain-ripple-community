@@ -4,6 +4,7 @@ import { isTauri } from '@tauri-apps/api/core';
 
 import type { SignInProvider } from './api.ts';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
+import { defaultCompanyName } from './company-name.tsx';
 import { SignInButtons } from './sign-in-buttons.tsx';
 
 export const startHash = '#/';
@@ -76,7 +77,7 @@ export function StartPage({ mac, busy, onSignIn }: {
         <p>和同事在同一個工作區聊天、放檔案、查知識庫，讓 AI Agent 幫你做事。</p>
       </header>
       <section className="signin-card" aria-labelledby="start-sign-in">
-        <h2 id="start-sign-in">登入 Bell Tech 工作區</h2>
+        <h2 id="start-sign-in">{`登入 ${defaultCompanyName} 工作區`}</h2>
         <div ref={signIn}><SignInButtons busy={busy} onSignIn={onSignIn} /></div>
         <p>{invitedText}</p>
       </section>

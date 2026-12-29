@@ -93,6 +93,57 @@ async function realWork() {
   return { ...made, notes, own };
 }
 
+/** What a transcripts folder may hold: an old transcript, the folder of the same session, and a transcript of this month. */
+async function transcriptsIn(folder: string) {
+  const files = [join(folder, 'ses_1.jsonl'), join(folder, 'ses_1', 'agent.jsonl'), join(folder, 'ses_2.jsonl')] as const;
+  await mkdir(join(folder, 'ses_1'), { recursive: true });
+  for (const file of files) await writeFile(file, '{}');
+  await utimes(files[0], january, january);
+  await utimes(files[2], new Date(december), new Date(december));
+  expect(await there(files)).toEqual(allThere);
+  return files;
+}
+const there = (files: readonly string[]) => Promise.all(files.map(exists));
+const allThere = [true, true, true];
+/** The old transcript and its folder are gone, the other transcript is not. */
+const oldOnesGone = [false, false, true];
+
+/** Makes `link` a link to `target`, a folder with the three files of transcriptsIn. */
+async function linkedTranscripts(link: string, target: string) {
+  const files = await transcriptsIn(target);
+  await mkdir(dirname(link), { recursive: true });
+  await symlink(target, link);
+  expect([await stillLink(link), await realpath(link)]).toEqual([true, target]);
+  return files;
+}
+/** False also when nothing is at `path` any more. */
+const stillLink = (path: string) => isLink(path).catch(() => false);
+
+/** The same folders as `made`, now with a file in the working folder and one in the data folder of the key. */
+async function filled<T extends Awaited<ReturnType<typeof places>>>(made: T) {
+  await mkdir(made.work, { recursive: true });
+  await writeFile(join(made.work, 'notes.md'), 'x');
+  await mkdir(made.paths.root, { recursive: true });
+  await writeFile(made.paths.sessions, '{}');
+  const own = [made.work, made.paths.root];
+  expect(await there(own)).toEqual([true, true]);
+  return { ...made, own };
+}
+
+/** Runs `run` and returns what it gives, and each line it writes as a warning. */
+async function warned<T>(run: () => Promise<T>) {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const result = await run();
+    return { result, lines: warn.mock.calls.map(line => line.map(String).join(' ')) };
+  } finally {
+    warn.mockRestore();
+  }
+}
+/** The whole line for a transcripts folder that is skipped: where to look, and the name of the working folder. */
+const skippedLine = (place: string, name: string) => `[bridge] 舊對話紀錄沒有清，已跳過。${place} 裡結尾是 ${name} 的項目中，`
+  + '有一個不是一般資料夾（可能是捷徑或檔案），或是看不了。請先查看，不要直接刪。';
+
 /** User 501, with every folder owned by 501 except `folder`. These are the numbers the check is given. */
 const notOwn = (folder: string): FolderOwners => ({ own: 501, of: path => Promise.resolve(path === folder ? 502 : 501) });
 /** No number for this user. */
@@ -257,6 +308,120 @@ describe('leaving a workspace', () => {
     }
     expect(await exists(notes)).toBe(true);
   });
+
+  it('leaving keeps a link in place of the transcripts folder, and lists the link', async () => {
+    const { base, roots, work, own } = await filled(await places());
+    const link = join(roots.projectsRoot, projectFolderName(work));
+    const elsewhere = await linkedTranscripts(link, join(base, 'elsewhere'));
+    const kept = await leave(roots);
+    expect(await there(elsewhere)).toEqual(allThere);
+    expect(await stillLink(link)).toBe(true);
+    expect(kept).toEqual([link]);
+    expect(await there(own)).toEqual([false, false]);
+  });
+
+  it('leaving a second time lists the link in place of the transcripts folder again', async () => {
+    const { base, roots, work, paths } = await filled(await places());
+    const link = join(roots.projectsRoot, projectFolderName(work));
+    const elsewhere = await linkedTranscripts(link, join(base, 'elsewhere'));
+    expect([await leave(roots), await exists(paths.root)]).toEqual([[link], false]);
+    expect(await leave(roots)).toEqual([link]);
+    expect(await stillLink(link)).toBe(true);
+    expect(await there(elsewhere)).toEqual(allThere);
+  });
+
+  it('leaving lists nothing any more after the person removed the link in place of the transcripts folder', async () => {
+    const { base, roots, work } = await filled(await places());
+    const link = join(roots.projectsRoot, projectFolderName(work));
+    const elsewhere = await linkedTranscripts(link, join(base, 'elsewhere'));
+    expect(await leave(roots)).toEqual([link]);
+    await rm(link);
+    expect(await leave(roots)).toEqual([]);
+    expect(await there(elsewhere)).toEqual(allThere);
+  });
+
+  it('leaving keeps and lists only the link when just the transcripts folder under the real path is one', async () => {
+    const { base, roots, work, place } = await filled(await otherRealPath());
+    const link = join(roots.projectsRoot, projectFolderName(place));
+    const real = join(roots.projectsRoot, projectFolderName(work));
+    const elsewhere = await linkedTranscripts(link, join(base, 'elsewhere'));
+    await transcriptsIn(real);
+    const kept = await leave(roots);
+    expect(await there(elsewhere)).toEqual(allThere);
+    expect(await stillLink(link)).toBe(true);
+    expect(kept).toEqual([link]);
+    expect(await exists(real)).toBe(false);
+    expect(await leave(roots)).toEqual([link]);
+  });
+
+  it('leaving keeps and lists only the link when just the transcripts folder under the path as written is one', async () => {
+    const { base, roots, work, place } = await filled(await otherRealPath());
+    const link = join(roots.projectsRoot, projectFolderName(work));
+    const real = join(roots.projectsRoot, projectFolderName(place));
+    const elsewhere = await linkedTranscripts(link, join(base, 'elsewhere'));
+    await transcriptsIn(real);
+    const kept = await leave(roots);
+    expect(await there(elsewhere)).toEqual(allThere);
+    expect(await stillLink(link)).toBe(true);
+    expect(kept).toEqual([link]);
+    expect(await exists(real)).toBe(false);
+    expect(await leave(roots)).toEqual([link]);
+  });
+
+  it('leaving keeps two links in place of the transcripts folders, and lists the one under the path as written first', async () => {
+    const { base, roots, work, place } = await filled(await otherRealPath());
+    const links = [work, place].map(path => join(roots.projectsRoot, projectFolderName(path)));
+    const first = await linkedTranscripts(links[0] ?? '', join(base, 'elsewhere'));
+    const second = await linkedTranscripts(links[1] ?? '', join(base, 'elsewhere-too'));
+    const kept = await leave(roots);
+    expect([await there(first), await there(second)]).toEqual([allThere, allThere]);
+    expect(kept).toEqual(links);
+  });
+
+  it('leaving deletes both transcripts folders of the key when they are real, and no others', async () => {
+    const { base, roots, work, place } = await filled(await otherRealPath());
+    const folders = [work, place].map(path => join(roots.projectsRoot, projectFolderName(path)));
+    for (const folder of folders) await transcriptsIn(folder);
+    const other = await transcript(roots.projectsRoot, join(base, 'other'));
+    expect(await leave(roots)).toEqual([]);
+    expect(await there(folders)).toEqual([false, false]);
+    expect(await exists(other)).toBe(true);
+  });
+
+  it('leaving deletes a file in place of the transcripts folder, and does not list it', async () => {
+    const { roots, work } = await filled(await places());
+    const file = join(roots.projectsRoot, projectFolderName(work));
+    await mkdir(roots.projectsRoot, { recursive: true });
+    await writeFile(file, 'x');
+    expect(await exists(file)).toBe(true);
+    expect(await leave(roots)).toEqual([]);
+    expect(await exists(file)).toBe(false);
+  });
+
+  it('leaving still deletes a real transcripts folder when all transcripts are kept behind a link', async () => {
+    const { base, roots, work } = await filled(await places());
+    const elsewhere = join(base, 'elsewhere');
+    const folder = join(elsewhere, projectFolderName(work));
+    await transcriptsIn(folder);
+    await symlink(elsewhere, roots.projectsRoot);
+    expect(await isLink(roots.projectsRoot)).toBe(true);
+    expect(await leave(roots)).toEqual([]);
+    expect(await exists(folder)).toBe(false);
+    expect(await stillLink(roots.projectsRoot)).toBe(true);
+  });
+
+  it('leaving removes a link in place of the data folder of the key, and does not list it', async () => {
+    const { base, roots, paths } = await places();
+    const target = join(base, 'elsewhere');
+    await mkdir(target);
+    await writeFile(join(target, 'sessions.json'), '{}');
+    await mkdir(dirname(paths.root), { recursive: true });
+    await symlink(target, paths.root);
+    expect([await isLink(paths.root), await exists(paths.sessions)]).toEqual([true, true]);
+    expect(await leave(roots)).toEqual([]);
+    expect(await stillLink(paths.root)).toBe(false);
+    expect(await exists(join(target, 'sessions.json'))).toBe(true);
+  });
 });
 
 describe('dropping old transcripts', () => {
@@ -285,5 +450,133 @@ describe('dropping old transcripts', () => {
     const own = await transcript(roots.projectsRoot, place);
     const removed = await pruneTranscripts(work, 90, roots.projectsRoot, december);
     expect([await exists(own), removed]).toEqual([false, 1]);
+  });
+
+  it('dropping old transcripts leaves a link under the path as written alone, and still cleans the folder under the real path', async () => {
+    const { base, roots, work, place } = await otherRealPath();
+    const link = join(roots.projectsRoot, projectFolderName(work));
+    const elsewhere = await linkedTranscripts(link, join(base, 'elsewhere'));
+    const own = await transcriptsIn(join(roots.projectsRoot, projectFolderName(place)));
+    const { result } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect(await there(elsewhere)).toEqual(allThere);
+    expect(await stillLink(link)).toBe(true);
+    expect(await there(own)).toEqual(oldOnesGone);
+    expect(result).toBe(1);
+  });
+
+  it('dropping old transcripts leaves a link under the real path alone, and does not tell that path', async () => {
+    const { base, roots, work, place } = await otherRealPath();
+    const elsewhere = await linkedTranscripts(join(roots.projectsRoot, projectFolderName(place)), join(base, 'elsewhere'));
+    const own = await transcriptsIn(join(roots.projectsRoot, projectFolderName(work)));
+    const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect(await there(elsewhere)).toEqual(allThere);
+    expect(await there(own)).toEqual(oldOnesGone);
+    expect(lines.join('\n')).not.toContain(projectFolderName(place));
+    expect(lines).toHaveLength(1);
+  });
+
+  it('dropping old transcripts in the settings folder of the key does not follow a link', async () => {
+    const { base, roots: { dataRoot, workRoot }, paths, work } = await places();
+    const elsewhere = await linkedTranscripts(join(paths.configDir, 'projects', projectFolderName(work)), join(base, 'elsewhere'));
+    await warned(() => pruneScope({ key }, 90, { dataRoot, workRoot, scopedConfig: true }, december));
+    expect(await there(elsewhere)).toEqual(allThere);
+  });
+
+  it('dropping old transcripts in the default folder does not follow a link', async () => {
+    const { base, roots: { dataRoot, workRoot }, work } = await places();
+    expect(defaultProjectsRoot()).toBe(join(dir, 'home', '.claude', 'projects'));
+    const elsewhere = await linkedTranscripts(join(defaultProjectsRoot(), projectFolderName(work)), join(base, 'elsewhere'));
+    await warned(() => pruneScope({ key }, 90, { dataRoot, workRoot }, december));
+    expect(await there(elsewhere)).toEqual(allThere);
+  });
+
+  it('dropping old transcripts says in one line that a folder was skipped and where to look, not what a link points to', async () => {
+    const skipped = async (scopedConfig: boolean) => {
+      const { base, roots: { dataRoot, workRoot }, paths, work } = await places();
+      const projects = scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot();
+      const target = join(base, 'elsewhere');
+      await linkedTranscripts(join(projects, projectFolderName(work)), target);
+      const { lines } = await warned(() => pruneScope({ key }, 90, { dataRoot, workRoot, scopedConfig }, december));
+      expect(lines.join('\n')).not.toContain(target);
+      expect(lines).toHaveLength(1);
+      return { line: lines[0], name: basename(work) };
+    };
+    const byDefault = await skipped(false);
+    expect(byDefault.name).toMatch(/^[0-9a-f]{32}$/);
+    expect(byDefault.line).toBe(skippedLine('~/.claude/projects', byDefault.name));
+    const own = await skipped(true);
+    expect(own.line).toBe(skippedLine(`~/.brain-ripple/scopes/${own.name}/claude/projects`, own.name));
+  });
+
+  it('dropping old transcripts says nothing when both folders are real', async () => {
+    const { roots, work, place } = await otherRealPath();
+    const written = await transcriptsIn(join(roots.projectsRoot, projectFolderName(work)));
+    const real = await transcriptsIn(join(roots.projectsRoot, projectFolderName(place)));
+    const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect([await there(written), await there(real)]).toEqual([oldOnesGone, oldOnesGone]);
+    expect(lines).toEqual([]);
+  });
+
+  it('dropping old transcripts says nothing when there never were any', async () => {
+    const { roots, work } = await places();
+    expect(await exists(roots.projectsRoot)).toBe(false);
+    const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect(lines).toEqual([]);
+  });
+
+  it('dropping old transcripts keeps a file in place of the folder, and says so', async () => {
+    const { roots, work } = await places();
+    const file = join(roots.projectsRoot, projectFolderName(work));
+    await mkdir(roots.projectsRoot, { recursive: true });
+    await writeFile(file, 'x');
+    const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect(await exists(file)).toBe(true);
+    expect(lines).toEqual([skippedLine(`~/.brain-ripple/scopes/${basename(work)}/claude/projects`, basename(work))]);
+  });
+
+  it('dropping old transcripts goes on when the folder cannot be looked at, and says so', async () => {
+    const { roots, work } = await places();
+    // A file where the projects folder should be: on Linux and macOS, looking below it fails, also for root.
+    await writeFile(roots.projectsRoot, 'x');
+    const { lines } = await warned(() => expect(pruneTranscripts(work, 90, roots.projectsRoot, december)).resolves.toBe(0));
+    expect(lines).toEqual([skippedLine(`~/.brain-ripple/scopes/${basename(work)}/claude/projects`, basename(work))]);
+  });
+
+  it('dropping old transcripts leaves two links alone, and says so for each', async () => {
+    const { base, roots, work, place } = await otherRealPath();
+    const first = await linkedTranscripts(join(roots.projectsRoot, projectFolderName(work)), join(base, 'elsewhere'));
+    const second = await linkedTranscripts(join(roots.projectsRoot, projectFolderName(place)), join(base, 'elsewhere-too'));
+    const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect([await there(first), await there(second)]).toEqual([allThere, allThere]);
+    expect(lines).toHaveLength(2);
+  });
+
+  it('dropping old transcripts still cleans a real folder when all transcripts are kept behind a link', async () => {
+    const { base, roots, work } = await places();
+    const elsewhere = join(base, 'elsewhere');
+    const own = await transcriptsIn(join(elsewhere, projectFolderName(work)));
+    await symlink(elsewhere, roots.projectsRoot);
+    expect(await isLink(roots.projectsRoot)).toBe(true);
+    const { lines } = await warned(() => pruneTranscripts(work, 90, roots.projectsRoot, december));
+    expect(await there(own)).toEqual(oldOnesGone);
+    expect(lines).toEqual([]);
+  });
+
+  it.each(['.jsonl', '..jsonl', '...jsonl'])('dropping old transcripts deletes only the own folder of a transcript named %s', async name => {
+    const { base, roots, work } = await places();
+    const folder = join(roots.projectsRoot, projectFolderName(work));
+    const old = join(folder, name);
+    const recent = join(folder, 'ses_2.jsonl');
+    const other = join(roots.projectsRoot, 'other-project', 'ses_3.jsonl');
+    for (const file of [old, recent, other]) {
+      expect(file.startsWith(join(base, 'projects'))).toBe(true);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, '{}');
+    }
+    await utimes(old, january, january);
+    await utimes(recent, new Date(december), new Date(december));
+    expect(await there([other, recent, old])).toEqual([true, true, true]);
+    await pruneTranscripts(work, 90, roots.projectsRoot, december);
+    expect(await there([other, recent, old])).toEqual([true, true, false]);
   });
 });

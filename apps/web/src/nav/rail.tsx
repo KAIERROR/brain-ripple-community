@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import { RippleMark } from '../brand/brain-ripple-logo.tsx';
+import { CompanyName } from '../company-name.tsx';
 import type { Route } from '../route.ts';
 import type { KnownCount } from '../stop-work.tsx';
 import type { Category, Section } from './nav-model.ts';
@@ -205,7 +206,7 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
   const page = morePages.find(item => item.views.some(each => each === view));
   return (
     <div className="sidebar-nav more-list">
-      <div className="org">Bell Tech</div>
+      <CompanyName />
       <h2 className="section-title">更多</h2>
       <ul aria-label="更多項目">
         {rows.map((key) => {
