@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -320,7 +320,6 @@ export async function writeRefusal({ written, target, folder, roots, started, ch
+@@ -341,7 +341,6 @@ export async function writeRefusal({ written, target, folder, roots, started, ch
    const folders = roots.map(path => ({ path }));
    for (const { path, link } of (await walkPath(sep, written)).steps) {
      // Names count from the folder on, so a folder may itself lie in one with a protected name.
 -    if (!link && roots.some(root => within(path, root) && within(root, target))) continue;
      const root = smallest(folders, path);
-     if (root && (inProtectedMetadata(root.path, path) || (link && basename(path).toLowerCase() === '.git'))) return 'protected metadata';
+     if (root && (inProtectedMetadata(root.path, path) || (link && plainName(basename(path)) === '.git'))) return 'protected metadata';
    }

@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 
 import type { LocalEngine } from '../src/engine.ts';
+import { pairingMark } from '../src/folders.ts';
 
 export type Run = Parameters<LocalEngine['run']>[0];
 export const task = (extra: Partial<Run['task']> = {}): Run['task'] => ({
@@ -23,3 +24,4 @@ export const engineDoing = (during: (input: Run) => Promise<void>): LocalEngine 
 export const scopeOf = (key: string) => () => ({ key, conversationId: 'msg_conv1', agent: 'staff' as const });
 export const rootsIn = (folder: string) =>
   ({ dataRoot: join(folder, 'data'), workRoot: join(folder, 'work'), projectsRoot: join(folder, 'projects') });
+export const pairing = pairingMark('fake_pairing_token');

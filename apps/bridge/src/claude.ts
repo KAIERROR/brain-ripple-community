@@ -881,7 +881,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
     // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
-    additionalDirectories: await localWritable(local),
+    additionalDirectories: await localWritable(input),
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
@@ -903,7 +903,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
       input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }

@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { claudeOptions } from '../src/claude.ts';
 import { executeWithEngines } from '../src/engine.ts';
 import { scopePaths } from '../src/local-scope.ts';
-import { engineDoing, rootsIn, scopeOf, task, tools } from './task-folder-runs.ts';
+import { engineDoing, pairing, rootsIn, scopeOf, task, tools } from './task-folder-runs.ts';
 
 let dir = '';
 // `link` leads to `real`.
@@ -30,7 +30,7 @@ describe('the task folder of a run', () => {
     const written = scopePaths({ key: 'tnt_a:usr_1' }, roots).cwd;
     const run = executeWithEngines([engineDoing(async ({ cwd }) => {
       seen.push(cwd, await readFile(join(cwd, 'att_pdf.pdf'), 'utf8'));
-    })], new Map(), { scopeOf: scopeOf('tnt_a:usr_1'), roots });
+    })], new Map(), { scopeOf: scopeOf('tnt_a:usr_1'), roots, pairing });
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(seen).toEqual([join(real, 'work', basename(written)), 'FAKE_ATTACHMENT']);
     // The folder stays for the next turn, and the attachment does not.
@@ -43,7 +43,7 @@ describe('the task folder of a run', () => {
     const seen: string[] = [];
     const run = executeWithEngines([engineDoing(async ({ cwd }) => {
       seen.push(cwd, await readFile(join(cwd, 'att_pdf.pdf'), 'utf8'));
-    })], new Map(), { scopeOf: () => undefined, roots: rootsIn(link) });
+    })], new Map(), { scopeOf: () => undefined, roots: rootsIn(link), pairing });
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(dirname(seen[0] ?? '')).toBe(real);
     expect(basename(seen[0] ?? '')).toMatch(/^brain-ripple-task-/);

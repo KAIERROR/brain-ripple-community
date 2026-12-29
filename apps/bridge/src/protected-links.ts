@@ -9,6 +9,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 
 import { closedToAgent, inProtectedMetadata, inside } from './folders.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
+import { plainName } from './protected-names.ts';
 import { protectedMetadata, reservedName } from './sandbox.ts';
 
 /** How long one run may look for links. */
@@ -178,7 +179,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
   function close(root: Root, file: string, reason: string) {
     if (!root.folder || closed.has(root.path)) return;
     closed.add(root.path);
-    notes.push({ folder_id: root.folder.id, action: 'blocked', file: file.slice(0, 1024) || '.', warning: null, reason });
+    notes.push({ folder_id: root.folder.id, action: 'blocked', file: cutText(file, 1024) || '.', warning: null, reason });
   }
   let allClosed = false;
   function closeAll(notice: string, reason: string) {
@@ -281,10 +282,10 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
         continue;
       }
       const root = smallest(roots, dir);
-      const inGit = basename(dir).toLowerCase() === '.git';
+      const inGit = plainName(basename(dir)) === '.git';
       for (const entry of entries) {
         const path = join(dir, entry.name);
-        const name = entry.name.toLowerCase();
+        const name = plainName(entry.name);
         const held = from ?? (root && inProtectedMetadata(root.path, path) ? { root, at: relative(root.path, path) } : null);
         if (entry.isSymbolicLink()) {
           if (now() >= deadline) return false; // one folder can hold many
@@ -342,7 +343,7 @@ export async function writeRefusal({ written, target, folder, roots, started, ch
     // Names count from the folder on, so a folder may itself lie in one with a protected name.
     if (!link && roots.some(root => within(path, root) && within(root, target))) continue;
     const root = smallest(folders, path);
-    if (root && (inProtectedMetadata(root.path, path) || (link && basename(path).toLowerCase() === '.git'))) return 'protected metadata';
+    if (root && (inProtectedMetadata(root.path, path) || (link && plainName(basename(path)) === '.git'))) return 'protected metadata';
   }
   return null;
 }

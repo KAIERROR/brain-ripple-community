@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -287,7 +287,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
-         const name = entry.name.toLowerCase();
+@@ -288,7 +288,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+         const name = plainName(entry.name);
          const held = from ?? (root && inProtectedMetadata(root.path, path) ? { root, at: relative(root.path, path) } : null);
          if (entry.isSymbolicLink()) {
 -          if (now() >= deadline) return false; // one folder can hold many

@@ -14,7 +14,7 @@ import type { LinkCheck } from '../src/protected-links.ts';
 import { reservedName } from '../src/sandbox.ts';
 import { entry, fill } from './linked-folders.ts';
 import { slowCli } from './slow-cli.ts';
-import { engineDoing, rootsIn, scopeOf, task, tools } from './task-folder-runs.ts';
+import { engineDoing, pairing, rootsIn, scopeOf, task, tools } from './task-folder-runs.ts';
 
 const isProtected = 'protected metadata';
 
@@ -139,14 +139,15 @@ describe('a protected name that leads straight to a place', () => {
 });
 
 describe('a link made after the run started', () => {
-  it('a write is refused by the names on its way, in any case', async () => {
+  it('a write is refused by the names on its way, in any spelling', async () => {
     await fill(a, 'later/x', 'gitdata/x', 'documents/x', 'odd/.git/x/', 'app/');
     const list = [entry(a)];
     const links = await lookAt(list);
     expect(links).toMatchObject({ places: [], closed: [] });
     await fill(a, ['one/.claude', '../later'], ['two/.CLAUDE', '../later'], ['odd/.git/hooks', '../../later'], ['app/.git', '../gitdata'],
-      ['docs', 'documents']);
-    for (const file of ['one/.claude/x', 'two/.CLAUDE/x', 'odd/.git/x/../hooks/x', 'app/.git/x']) {
+      ['docs', 'documents'], ['byway', 'app/.git'], ['lib/.g\u200Cit', '../gitdata'], ['side', 'lib/.g\u200Cit']);
+    // `app/..` is the folder around it; `byway` and `side` lead on through a link named .git.
+    for (const file of ['one/.claude/x', 'two/.CLAUDE/x', 'app/../one/.claude/x', 'odd/.git/x/../hooks/x', 'app/.git/x', 'byway/x', 'side/x']) {
       expect(await writing(`${a}/${file}`, list, links), file).toBe(isProtected);
     }
     // A link with any other name is only a link.
@@ -202,6 +203,14 @@ describe('a protected name that leads anywhere else: the folder is read only for
     expect(await writing(join(a, 'other.txt'), list, links)).toBe(closedThisRun);
     // The folder next to it has nothing to do with it.
     expect(await writing(join(b, 'other.txt'), list, links)).toBe('allow');
+  });
+
+  it('a link that a Mac disk may take for .git closes the folder too', async () => {
+    await fill(a, 'gitdata/hooks/', ['.g\u200Cit', 'gitdata']);
+    const links = await lookAt([entry(a)]);
+    expect(links.closed).toEqual([a]);
+    // The sentence leaves out what nobody can see.
+    expect(links.notices).toEqual([`資料夾「a」這次只能看，不能改：裡面的 \`.git/hooks\` ${through}`]);
   });
 
   it('the way goes by its own folder: nothing is closed', async () => {
@@ -476,12 +485,15 @@ describe('a whole run', () => {
     const steps: unknown[] = [];
     const seen: Record<string, unknown>[] = [];
     const run = await engine(seen);
-    await run.run({ ...input, tools: { ...input.tools, emit: events => { steps.push(...events); return Promise.resolve({ results: [] }); } } });
+    await run.run({ ...input, task: task({ local: true }), tools: { ...input.tools, emit: events => { steps.push(...events); return Promise.resolve({ results: [] }); } } });
     expect(steps).toContainEqual({ type: 'step', label: `資料夾「a」這次只能看，不能改：裡面的 \`.claude\` ${missing}` });
     expect(notes).toMatchObject([{ action: 'blocked', file: '.claude' }]);
     const { filesystem } = seen[0]?.['sandbox'] as { filesystem: { allowWrite: string[] } };
     expect(filesystem.allowWrite).toContain(b);
     expect(filesystem.allowWrite).not.toContain(a);
+    // Claude Code and the instructions get the same.
+    expect(seen[0]?.['additionalDirectories']).toEqual([b]);
+    expect(seen[0]?.['systemPrompt']).toContain(JSON.stringify({ path: a, access: '唯讀' }) + '\n' + JSON.stringify({ path: b, access: '可讀寫' }));
   });
 
   it('does not start for a link in its task folder, and the person reads which one', async () => {
@@ -489,10 +501,10 @@ describe('a whole run', () => {
     const scope = scopeOf('tnt_a:usr_links');
     // The first run makes the task folder.
     let folder = '';
-    await executeWithEngines([engineDoing((input) => { folder = input.cwd; return Promise.resolve(); })], new Map(), { scopeOf: scope, roots })(task(), tools());
+    await executeWithEngines([engineDoing((input) => { folder = input.cwd; return Promise.resolve(); })], new Map(), { scopeOf: scope, roots, pairing })(task(), tools());
     await fill(folder, ['.claude', 'none']);
     const seen: Record<string, unknown>[] = [];
-    const result = await executeWithEngines([await engine(seen)], new Map(), { scopeOf: scope, roots })(task(), tools());
+    const result = await executeWithEngines([await engine(seen)], new Map(), { scopeOf: scope, roots, pairing })(task(), tools());
     expect(result).toMatchObject({ status: 'failed', error_kind: 'blocked',
       text: '跑本機工作的 Mac 上，工作資料夾裡的 `.claude` 是捷徑，沒辦法確認它指到哪裡，所以本機工作沒有開始。拿掉這個捷徑，再交辦一次。' });
     expect(seen).toEqual([]);

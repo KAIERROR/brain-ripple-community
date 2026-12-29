@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { executeWithEngines } from '../../src/engine.ts';
 import { scopePaths } from '../../src/local-scope.ts';
-import { engineDoing, rootsIn, scopeOf, task, tools } from '../task-folder-runs.ts';
+import { engineDoing, pairing, rootsIn, scopeOf, task, tools } from '../task-folder-runs.ts';
 import { inSandbox } from './in-sandbox.ts';
 
 let dir = '';
@@ -37,7 +37,7 @@ describe('on a Mac: the real sandbox and the task folder of a run', () => {
         expect(stdout).toContain('done');
         expect(await readFile(join(input.cwd, 'made.txt'), 'utf8')).toBe('made\n');
         checked = true;
-      })], new Map(), { scopeOf: scope, roots: rootsIn(join(dir, 'plain')) });
+      })], new Map(), { scopeOf: scope, roots: rootsIn(join(dir, 'plain')), pairing });
       await run(task(), tools());
       expect(checked).toBe(true);
     });
@@ -67,7 +67,7 @@ describe('on a Mac: the real sandbox and the task folder of a run', () => {
       expect(await readdir(other)).toEqual(['secret.txt']);
       expect(await readFile(join(other, 'secret.txt'), 'utf8')).toBe('FAKE_NEIGHBOUR');
       checked = true;
-    })], new Map(), { scopeOf: scopeOf('tnt_a:usr_a'), roots });
+    })], new Map(), { scopeOf: scopeOf('tnt_a:usr_a'), roots, pairing });
     await run(task(), tools());
     expect(checked).toBe(true);
   });

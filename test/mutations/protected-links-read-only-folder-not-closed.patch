@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -169,7 +169,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -177,7 +177,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
    const closed = new Set(list.map(folder => folder.path).filter(path => !roots.some(root => root.path === path)));
    const writes = (folder: StoredFolder) => folder.access === 'read_write';
    function close(root: Root, file: string, reason: string) {
 -    if (!root.folder || closed.has(root.path)) return;
 +    if (!root.folder || !writes(root.folder) || closed.has(root.path)) return;
      closed.add(root.path);
-     notes.push({ folder_id: root.folder.id, action: 'blocked', file: file.slice(0, 1024) || '.', warning: null, reason });
+     notes.push({ folder_id: root.folder.id, action: 'blocked', file: cutText(file, 1024) || '.', warning: null, reason });
    }
