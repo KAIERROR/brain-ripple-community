@@ -81,8 +81,9 @@ test('a decision card and a takeover card show the words the server sent, on a w
     await reads(takeover.locator('.plain-words'), note);
     await expect(takeover).not.toContainText('agt_');
     await insideTheWindow(takeover);
+    // The paragraph and not the words in it: the note has two lines, and the middle of its words is the gap between them.
     await scrolledPicture(page, 'agent-card-words-takeover-' + width, [
-      takeover.locator('.plain-words'), takeover.getByRole('button', { name: '完成了，繼續' }),
+      takeover.locator('p.detail'), takeover.getByRole('button', { name: '完成了，繼續' }),
     ]);
   }
 });
