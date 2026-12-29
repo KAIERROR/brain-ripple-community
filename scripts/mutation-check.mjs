@@ -20,6 +20,9 @@
 // the name of a test that was renamed. The plan prints a header-only line with the patch name below such a patch.
 // One more exception: a later migration may replace the function a patch of main changes. The branch may then point that
 // patch at the later migration, when the header and every line it takes out or puts in stay the same (movedWith).
+// And a branch may rewrite all below the header of a patch of main, when that patch still applies on main, the header and
+// the files it changes stay the same, and the branch leaves its test file alone (changesSameFiles). The plan names both
+// kinds below the patch, and it always runs.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
 //   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
@@ -28,7 +31,7 @@
 //   node scripts/mutation-check.mjs summary    the one result, from the PLAN, RUN, COUNT and DONE variables
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -437,18 +440,23 @@ function checkSections(body) {
   if (new Set(files).size !== files.length) throw new Error('it names the same file twice');
 }
 
-/** The files git really changes when it applies the patch, tried on a copy of the index. */
-function filesChangedBy(branch, name) {
+/** The files git really changes when it applies the patch, tried on a copy of the index. `commit`: the patch and the files as they are there. */
+function filesChangedBy(branch, name, commit = 'HEAD') {
   const temp = mkdtempSync(path.join(tmpdir(), 'mutation-index-'));
   try {
     const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
-    git(branch.root, ['read-tree', 'HEAD'], env);
+    let patch = name;
+    if (commit !== 'HEAD') {
+      patch = path.join(temp, 'patch');
+      writeFileSync(patch, readBytes(branch, `${commit}:${name}`), 'latin1');
+    }
+    git(branch.root, ['read-tree', commit], env);
     try {
-      git(branch.root, ['apply', '--cached', '--whitespace=nowarn', name], env);
+      git(branch.root, ['apply', '--cached', '--whitespace=nowarn', patch], env);
     } catch (error) {
       throw new Error('it does not apply: ' + quote(String(error.stderr).trim().split('\n')[0]), { cause: error });
     }
-    return rawDiff(branch.root, ['diff-index', '--cached', 'HEAD'], env);
+    return rawDiff(branch.root, ['diff-index', '--cached', commit], env);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -470,6 +478,23 @@ function patchAtStart(branch, name) {
   } catch {
     return undefined;
   }
+}
+
+/** Whether the patch of main with this name changes exactly the files that `entries` lists. No, when it does not apply there. */
+function changesSameFiles(branch, name, entries) {
+  const names = (list) => JSON.stringify(list.map(({ file }) => file));
+  try {
+    return names(filesChangedBy(branch, name, branch.from)) === names(entries);
+  } catch {
+    return false;
+  }
+}
+
+/** Throws when the "# test:" and "# expect-red:" lines of a patch are not, byte for byte, those it has on main. */
+function checkSameHeader(branch, name) {
+  const [old, now] = [branch.from, 'HEAD'].map((commit) => readBytes(branch, `${commit}:${name}`));
+  const top = (text) => text.slice(0, text.search(/^diff --git /m));
+  if (top(old) !== top(now)) throw new Error('its "# test:" and "# expect-red:" lines must stay the same');
 }
 
 // --- A patch that follows a function to a later migration ------------------------------------------------------------
@@ -641,9 +666,9 @@ function movedWith(branch, name, [{ blob }]) {
 }
 
 /**
- * One patch, checked: { name, test, expect, files, env, seconds }, and kept: true when only its header changed and it
- * changes files this branch leaves alone, or moved: the function it follows to a later migration (movedWith). Throws the
- * first reason to refuse it.
+ * One patch, checked: { name, test, expect, files, env, seconds }, and for one that changes files this branch leaves
+ * alone also why it may: kept: true when only its header changed, rewritten: true when only its lines changed, or moved:
+ * the function it follows to a later migration (movedWith). Throws the first reason to refuse it.
  */
 export function checkPatch(branch, name, { anyFile = false } = {}) {
   if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
@@ -660,6 +685,7 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
   const known = anyFile || (start?.test === test && start.body === body);
   const kept = !anyFile && known && entries.some(({ file }) => !branch.changed.has(file));
   let moved;
+  let rewritten = false;
   // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
   // test may change Rust sources only.
   const only = !onMacos.has(kindOf(test)?.env) ? undefined : test.endsWith('.rs') ? { kind: 'Rust', end: '.rs' } : { kind: 'Swift', end: '.swift' };
@@ -670,14 +696,19 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
     if (known || branch.changed.has(file)) continue;
     const refused = `it may only change files this branch changes, not ${quote(file)}`;
     if (!start) throw new Error(refused);
+    const same = changesSameFiles(branch, name, entries);
     try {
       if (branch.changed.has(test)) throw new Error('this branch also changes its test file');
-      moved = movedWith(branch, name, entries);
+      if (same) checkSameHeader(branch, name);
+      else moved = movedWith(branch, name, entries);
+      rewritten = same;
     } catch (error) {
-      throw new Error(`${refused}. It does not follow a function to its last version either: ${error.message}`, { cause: error });
+      const why = same ? 'It may not have other lines than on main either'
+        : 'On main it changes other files, or does not apply. It does not follow a function to its last version either';
+      throw new Error(`${refused}. ${why}: ${error.message}`, { cause: error });
     }
   }
-  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test), ...(kept ? { kept } : {}), ...(moved ? { moved } : {}) };
+  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test), ...(kept ? { kept } : {}), ...(rewritten ? { rewritten } : {}), ...(moved ? { moved } : {}) };
 }
 
 /** The lines of the list this branch brings. Each is checked after this like any other name; none is ever a command. */
@@ -1066,9 +1097,10 @@ async function main([command, ...rest]) {
   if (command === 'plan') {
     for (const { group, env, seconds, items: list } of groups) {
       console.log(`group ${String(group)} (${env}): ${String(list.length)} checks, about ${String(Math.ceil(seconds / 60))} min`);
-      for (const { name, test, kept, moved } of list) {
+      for (const { name, test, kept, rewritten, moved } of list) {
         console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
         if (kept) console.log(`    header-only: ${name} may change files this branch leaves alone, because main has the same changes`);
+        if (rewritten) console.log(`    rewritten: ${name} has other lines than on main, for the same files and the same tests`);
         if (moved) console.log(`    moved: ${name} makes the same change as on main, in the last version of ${moved}`);
       }
     }
