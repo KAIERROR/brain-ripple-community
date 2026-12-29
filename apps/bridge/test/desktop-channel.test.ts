@@ -68,7 +68,7 @@ describe('answerLine', () => {
   it('answers a folder command with its id, behind the prefix', async () => {
     const { value, spy, replies } = channel();
     await answerLine(JSON.stringify({ id: 'r-1', command: 'folders_list', input: {} }), value);
-    expect(spy).toHaveBeenCalledWith('folders_list', {});
+    expect(spy).toHaveBeenCalledWith('folders_list', {}, { readAt: expect.any(Number) as number });
     expect(replies()).toEqual([{ id: 'r-1', ok: true, output: { items: [] } }]);
   });
 
