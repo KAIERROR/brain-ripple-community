@@ -1,0 +1,20 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a private key that starts inside one of another kind is masked through its own end
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -189,12 +189,12 @@
+     const markerEnd = at(match.index + match[0].length - 1) + 1;
+     const first = match[0];
+     const pemEnd = keyEnds.find(([begin]) => first.startsWith(begin))?.[1];
+-    let end = pemEnd ? ends.get(pemEnd) : null;
++    let end = pemEnd ? ends.get(keyEnds[0][1]) : null;
+     if (pemEnd && (end === undefined || (end !== null && end.from < markerEnd))) {
+       pemEnd.lastIndex = markerEnd;
+       const found = pemEnd.exec(given);
+       end = found ? { from: found.index, to: found.index + found[0].length } : null;
+-      ends.set(pemEnd, end);
++      ends.set(keyEnds[0][1], end);
+     }
+     const to = end ? end.to : given.length;
+     ranges.push({ code: 'pem', from, to, matchFrom: from, matchTo: to, key: { markerEnd, closed: Boolean(end) } });

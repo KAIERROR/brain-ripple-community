@@ -1,0 +1,14 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a text with a private key of another kind, closed or not
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..0b44f3572e 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -363,6 +363,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+   const shown = maskString(text, exactOf(options), (code, piece) => {
+     if (piece) count += 1;
+     // A private key, also one inside another piece (told without a piece), or an exact value.
++    if (code === 'pem' && !text.startsWith('-----BEGIN PRIVATE', piece?.from)) return;
+     if (!piece || code === 'pem' || isExact(code)) { fits = false; return; }
+     const { from, to } = piece;
+     const hidden = text.slice(from, to);

@@ -156,6 +156,30 @@ describe('command of a local server', () => {
       expect(await maskArgv(once), JSON.stringify(argv)).toEqual(once);
     }
   });
+  it('masks a key right after a line break or a character written as an escape, and the check of the server refuses it unmasked', async () => {
+    const key = 'hf_' + 'FAKEfake1234'.repeat(3);
+    for (const escape of ['\\n', '\\t', '\\r', '\\x0a', '\\u000a']) {
+      const [shown] = await maskArgv(['say' + escape + key]);
+      expect(shown, escape).toMatch(/^say\\(?:[nrt]|x0a|u000a)\[secret:[0-9a-f]{12}\]$/);
+      expect(await mcpTargetIsClean('stdio', JSON.stringify(['say' + escape + key])), escape).toBe(false);
+      expect(await mcpTargetIsClean('stdio', JSON.stringify([shown])), escape).toBe(true);
+    }
+  });
+  // A key after a line break or a character written as an escape hides the whole part of the path it stands in, not only itself.
+  const wholePart = async (before: string) => {
+    for (const escape of ['\\n', '\\x0a', '\\u000a']) {
+      const once = await maskArgv(['https://tools.example.test/' + before + escape + 'hf_' + 'FAKEfake1234'.repeat(3) + '/list']);
+      expect(once[0], escape).toMatch(/^https:\/\/tools\.example\.test\/\[secret:[0-9a-f]{12}\]\/list$/);
+      expect(await maskArgv(once), escape).toEqual(once);
+    }
+  };
+  it('masks a short unknown text in a path together with the key after an escaped line break', async () => {
+    await wholePart('Q7'.repeat(13) + 'Z');
+    expect(await maskArgv(['https://tools.example.test/docs\\notes'])).toEqual(['https://tools.example.test/docs\\notes']);
+  });
+  it('masks two joined keys in a path together with the key after an escaped line break', async () => {
+    await wholePart('ghp_' + 'FAKEfake1234'.repeat(3) + 'sk_' + 'live_' + 'FAKEfake12345678');
+  });
   it('is the whole list of arguments as JSON', async () => {
     expect(await mcpTargetNorm({ transport: 'stdio', argv: ['npx', 'a b', '"c"'] })).toBe('["npx","a b","\\"c\\""]');
   });
