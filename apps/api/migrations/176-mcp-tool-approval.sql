@@ -242,3 +242,4 @@ CREATE OR REPLACE FUNCTION br_remove_member_rows(p_user text) RETURNS TABLE (obj
     DELETE FROM member_change_snoozes WHERE tenant_id = br_tenant() AND user_id = p_user;
     RETURN QUERY SELECT 'tenant'::text, br_tenant();
   END $$;
+
