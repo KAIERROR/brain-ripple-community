@@ -182,3 +182,4 @@ export async function userMcpEntries(settings: readonly UserMcpSetting[], store:
   }
   return { entries, failed };
 }
+
