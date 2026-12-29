@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: rounds elapsed time down for 1440 minutes
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -22,7 +22,7 @@
+   if (minutes < 1) return '不到 1 分鐘';
+   if (minutes < 60) return `${minutes} 分鐘`;
+   const hours = Math.floor(minutes / 60);
+-  if (hours >= 24) return `${Math.floor(hours / 24)} 天`;
++  if (hours > 24) return `${Math.floor(hours / 24)} 天`;
+   const rest = minutes % 60;
+   return rest ? `${hours} 小時 ${rest} 分鐘` : `${hours} 小時`;
+ }
