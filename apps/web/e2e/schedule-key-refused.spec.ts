@@ -6,6 +6,7 @@ import { scheduleApiPaths, scheduleList } from '@brain-ripple/contracts/schedule
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fromMore, sidebar, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 // In two pieces, so that no scanner takes it for a real one.
 const key = 'AKIA' + 'FAKE'.repeat(4);
@@ -18,7 +19,6 @@ const mine = async (page: Page, title: string) => {
 };
 
 test('a schedule with a key in its words is not saved: the form says so and keeps the words, and saves them once the key is gone', async ({ page }) => {
-  const info = test.info();
   await page.goto('/?as=ivan');
   await signInHere(page);
   const tag = crypto.randomUUID().slice(0, 6);
@@ -54,13 +54,8 @@ test('a schedule with a key in its words is not saved: the form says so and keep
     await expect(form.getByLabel('名稱')).toHaveValue(title);
     await expect(words).toHaveValue(ordinary + '登入用 ' + key);
     await said.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
-    // Visible is not enough: the menu or the bottom bar may lie over the sentence.
-    await expect.poll(() => said.evaluate(element => {
-      const box = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-    })).toBe(true);
     await expect.poll(() => form.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: info.outputPath('schedule-key-refused-' + name + '.png') });
+    await picture(page, 'schedule-key-refused-' + name, [said]);
   }
   expect(await mine(page, title)).toEqual([]);
 
