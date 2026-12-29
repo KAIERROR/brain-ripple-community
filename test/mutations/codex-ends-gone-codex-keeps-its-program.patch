@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a refused step also stops a program that still holds the output of a Codex that is gone
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index b4dd874bc..6546c8bed 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -277,7 +277,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+       }
+     } finally {
+       // Left by an error while Codex still runs (the service refused a step): nobody else stops it.
+-      if (!state.closed) {
++      if (!state.closed && child.exitCode === null) {
+         abort();
+         // Nobody reads it any more, and an unread end would keep 'close' from coming.
+         child.stdout.destroy();
