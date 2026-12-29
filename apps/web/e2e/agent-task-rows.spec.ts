@@ -144,9 +144,12 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
         expect((await started.boundingBox())?.y).toBeLessThan((await step.boundingBox())?.y ?? NaN);
       } else {
         const style = await card.evaluate(element => {
-          const timing = element.querySelector('.task-times')!;
-          const meta = element.querySelector('.work-row-meta')!;
-          const title = element.querySelector('.work-row-title')!;
+          const timing = element.querySelector('.task-times');
+          const meta = element.querySelector('.work-row-meta');
+          const title = element.querySelector('.work-row-title');
+          if (!timing || !meta || !title) {
+            throw new Error('The work card is missing its timing, status, or title row');
+          }
           const [timingStyle, metaStyle] = [getComputedStyle(timing), getComputedStyle(meta)];
           return {
             below: timing.getBoundingClientRect().top >= Math.max(meta.getBoundingClientRect().bottom, title.getBoundingClientRect().bottom),

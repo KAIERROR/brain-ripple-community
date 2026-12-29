@@ -20,11 +20,11 @@ const visibleTimes: Record<TaskStatus, 'both' | 'start' | 'none'> = {
 function duration(since: number, now: number) {
   const minutes = Math.floor((now - since) / 60_000);
   if (minutes < 1) return '不到 1 分鐘';
-  if (minutes < 60) return `${minutes} 分鐘`;
+  if (minutes < 60) return `${String(minutes)} 分鐘`;
   const hours = Math.floor(minutes / 60);
-  if (hours >= 24) return `${Math.floor(hours / 24)} 天`;
+  if (hours >= 24) return `${String(Math.floor(hours / 24))} 天`;
   const rest = minutes % 60;
-  return rest ? `${hours} 小時 ${rest} 分鐘` : `${hours} 小時`;
+  return rest ? `${String(hours)} 小時 ${String(rest)} 分鐘` : `${String(hours)} 小時`;
 }
 
 type Times = Pick<AgentTask, 'status' | 'started_at' | 'last_step_at'>;
