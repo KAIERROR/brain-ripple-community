@@ -1,0 +1,13 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a folder name stays data on one line: line breaks and a tag
+diff --git a/apps/bridge/src/folder-texts.ts b/apps/bridge/src/folder-texts.ts
+index f1858c80ec..c2ab22eb02 100644
+--- a/apps/bridge/src/folder-texts.ts
++++ b/apps/bridge/src/folder-texts.ts
+@@ -1,5 +1,5 @@
+ // JSON.stringify leaves these as they are: other line breaks, characters nobody sees, and `<` (the start of a tag).
+-const notPlain = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}<]/gu;
++const notPlain = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/gu;
+ const escaped = (text: string) => Array.from({ length: text.length }, (_, at) =>
+   '\\u' + text.charCodeAt(at).toString(16).padStart(4, '0')).join('');
+ const line = (path: string, access: string) => JSON.stringify({ path, access }).replace(notPlain, escaped);

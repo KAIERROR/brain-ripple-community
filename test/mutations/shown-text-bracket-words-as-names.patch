@@ -1,0 +1,15 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: what a mention calls an unknown Agent is an ordinary word, there and in the other fields
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -144,7 +144,8 @@
+     '@\\[Agent\\]\\((' + bareAgentId.source + ')\\)',
+     '(' + bareAgentId.source + ')',
+     // Within a line only: \s would also take U+2028 and the like.
+-    ...findableNames(hidden.values()).map((name) => wordPattern(name, '[ \\t\\u3000]*')),
++    ...findableNames([...hidden.values(), ...[...text.matchAll(looseMention)].flatMap(([, name, id]) =>
++      id && !visible.has(id) && name ? [name] : [])]).map((name) => wordPattern(name, '[ \\t\\u3000]*')),
+   ].join('|'), 'giu');
+   return changeParts(text, (part) => part.replace(pattern, (found, mentioned?: string, bare?: string) => {
+     const id = mentioned ?? bare;

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: are none when there is no company, or one without a list
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..32c64e8ff 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -25,7 +25,7 @@ export function readFolderLists(scopes: string, pairing: string): FolderLists {
+   try {
+     names = readdirSync(scopes);
+   } catch (problem) {
+-    return { ...lists, unreadable: (problem as NodeJS.ErrnoException).code !== 'ENOENT' };
++    return { ...lists, unreadable: problem !== null };
+   }
+   for (const name of names) {
+     try {

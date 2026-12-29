@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told to stop while the service gives it work: no AI starts for that work, and it is handed back
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 58167a0675..c36e139149 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1079,7 +1079,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       claiming.abort();
+       for (const { abort } of running.values()) abort.abort();
+       const deadline = Date.now() + 5000;
+-      while ((state.claims || running.size) && Date.now() < deadline) await sleep(50);
++      while (running.size && Date.now() < deadline) await sleep(50);
+       lifetime.abort();
+       await Promise.allSettled([heartbeatLoop, claimLoop]);
+     })();

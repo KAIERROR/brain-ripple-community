@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: an address that is not https stops the server
+# expect-red: the server does not start with an ON_CALL_WEBHOOK_URL of another kind, and does not print it
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -46,7 +46,6 @@
+   } catch {
+     throw new Error(setting + ' must be a complete URL');
+   }
+-  if (url.protocol !== 'https:') throw new Error(setting + ' must start with https:');
+   if (url.hostname !== 'discord.com') throw new Error(setting + ' must have the host discord.com');
+   if (url.username !== '' || url.password !== '') throw new Error(setting + ' must have no user name and no password');
+   if (url.port !== '') throw new Error(setting + ' must have no port');

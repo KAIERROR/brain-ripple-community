@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a copied message keeps its data level also when that is the automatic one
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..85c46fa 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -405,7 +405,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       back = { ...back, skill: { id, name } };
+     }
+     if (occupied()) { setError(queueWords.occupiedAgain); return; }
+-    fill({ text: boxText(back), settings: back.settings, files: [], notes });
++    fill({ text: boxText(back), settings: { ...back.settings, data: back.settings.data === autoData ? '' : back.settings.data }, files: [], notes });
+   }
+ 
+   async function submit() {

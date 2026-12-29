@@ -26,7 +26,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .primary:hover { background: var(--c-accent-hover); }
 .workspace { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100vh; }
 .main { min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.org { color: var(--c-text-2); font-size: .83rem; padding: 4px 8px 2px; }
+.org { color: var(--c-text-2); font-size: .83rem; padding: 4px 8px 2px; overflow-wrap: anywhere; }
 .sidebar-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .sidebar-nav section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .sidebar-nav h2 { font-size: .74rem; font-weight: 650; letter-spacing: .04em; color: var(--c-text-2); margin: 8px 8px 2px; }
@@ -165,6 +165,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .dm-pick input { width: 18px; height: 18px; accent-color: var(--c-control); }
 .dm-group-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px; background: var(--c-surface); border: 1px solid var(--c-line-strong); border-radius: 10px; }
 .card-list small { display: block; color: var(--c-text-2); margin-top: 3px; }
+.mcp-about { min-width: 0; overflow-wrap: anywhere; }
 .grant-list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .choices { border: 1px solid var(--c-line-strong); border-radius: 8px; display: grid; gap: 6px; }
 .choices label { display: flex; gap: 8px; align-items: center; }
@@ -690,6 +691,9 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .inline-decision .caption { margin: 0; color: var(--c-text-2); }
 /* Keep the lines of the detail: the name, the field and the site of a login each stand on their own line. */
 .inline-decision .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The words on a card that waits for a decision, as written (cards/plain-detail.tsx). */
+.plain-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.unseen { background: var(--c-wait-soft); color: var(--c-wait-text); }
 .decision-choices { display: flex; gap: 8px; flex-wrap: wrap; }
 .allow-tool, .allow-app { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: .9rem; }
 .allow-tool .muted, .allow-app .muted { flex: 1 1 16em; }
@@ -808,6 +812,28 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .pin .rail-icon { flex: none; width: 13px; height: 13px; }
 .column-close { display: none; margin-top: auto; align-self: flex-start; }
 .signin-logo { width: min(320px, 100%); height: auto; margin-bottom: 18px; }
+/* Before signing in: the start page and the download page (start-page.tsx). One column on a phone, sign-in near the top. */
+.start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: center; width: min(100%, 980px); min-height: 100vh; margin: 0 auto; padding: 24px 20px; }
+.start p { margin: 0; color: var(--c-text-2); line-height: 1.6; }
+.start h2 { margin: 0; font-size: 1.15rem; }
+.start .signin-logo { display: block; margin-bottom: 0; }
+.start-intro { display: grid; gap: 14px; align-content: center; }
+.start .start-intro p { color: var(--c-text); font-size: 1.1rem; }
+.start .signin-card { width: 100%; padding: 24px; }
+.start .signin-card p { margin-top: 16px; }
+/* 「用網頁版登入」 moves here: the ring shows after a mouse press too. */
+.start .signin-card button:focus { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.start-ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.start-way { display: grid; gap: 12px; align-content: start; justify-items: start; padding: 20px; border: 1px solid var(--c-line-strong); border-radius: 14px; }
+.start-link { justify-self: start; padding: .55rem .75rem; border: 1px solid var(--c-control); border-radius: 7px; color: inherit; background: var(--c-input); text-decoration: none; }
+.start-link:hover { background: var(--c-hover); }
+.start-link:focus-visible, .start-home:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.start.download { width: min(100%, 640px); gap: 16px; }
+.start .download-state { padding: 14px 16px; border: 1px solid var(--c-line-strong); border-radius: 10px; color: var(--c-text); }
+@media (min-width: 741px) {
+  .start:not(.download) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .start-ways { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
+}
 /* 741–1099: the rail stays; the second column opens over the content and closes once a page is picked. */
 @media (max-width: 1099px) and (min-width: 741px) {
   .nav-shell { grid-template-columns: 68px; position: relative; z-index: 4; }

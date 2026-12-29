@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry of a message that started a new conversation starts one again
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..a50c8f0 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -284,7 +284,7 @@ export function recall(item: Pick<StaffMessage, 'id' | 'body'>, task: AgentTask,
+   const { action_level_chosen: chosen, skill_id: skill } = task;
+   const told = chosen !== undefined && skill !== undefined;
+   const limit = task.handoff.action_level;
+-  const fresh = seen?.context_start === true;
++  const fresh = false;
+   const since = fresh ? null : startedSince(read, item.id, shown);
+   return {
+     body: item.body,

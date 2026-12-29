@@ -1,14 +1,14 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: a second Enter while the skills are read does not send the message again
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 3a02fdade..c6395c7d9 100644
+index fed61d8c23..06c848c4c9 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -263,7 +263,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -455,7 +455,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
        if (outcome.clear) draftStore.set(draftKey, '');
        return;
      }
 -    if (reading) return;
-     setReading(outcome.kind === 'skill');
-     let went: readonly PendingFile[] = [];
-     try {
+     let going: Promise<void> | undefined;
+     if (outcome.kind === 'skill') {
+       setReading(true);

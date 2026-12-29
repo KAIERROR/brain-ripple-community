@@ -1,0 +1,16 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are none when the one that reads the script is where the agent can write
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..781b55da3 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -82,7 +82,8 @@ export async function programsOf(path: string, search: readonly string[], folder
+     if (line === null) return { writable: null, programs, args };
+     if (level === mostInterpreters) throw new CannotWalk('too many scripts that start each other');
+     args.push(line.rest);
+-    used = await use(line.program);
++    const next = await use(line.program);
++    used = typeof next === 'string' ? next : '/bin/sh';
+     if (typeof used === 'string' && [line.program, used].some(name => /^g?env$/.test(basename(name)))) {
+       if (await interpreterLine(used, disk)) throw new CannotWalk('env is a script');
+       const found = await findProgram(programOfEnv(line.rest), search, disk);

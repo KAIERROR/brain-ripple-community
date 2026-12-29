@@ -1,0 +1,15 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: a refused action says when a card could not show it; a Bridge reads past a word it does not know
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 34ce3b7c5f..176d9bf1b7 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -324,7 +324,7 @@ export const eventsRequest = z.strictObject({
+   local_touched: z.literal(true).optional(),
+ });
+ export const eventsResponse = z.object({
+-  results: z.object({
++  results: z.strictObject({
+     index: z.number().int(),
+     outcome: z.enum(['allowed', 'pending', 'denied', 'created', 'needs_confirm', 'posted', 'confirm_card']),
+     task_id: TaskId.optional(),

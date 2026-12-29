@@ -17,7 +17,7 @@ import { withSession, withSystemTenant } from '../src/db.ts';
 import { ExtractorRegistry, kbExtractor, urlExtractor } from '../src/extractors.ts';
 import { KbAnswer } from '../src/kb-answer.ts';
 import type { KbHit } from '../src/kb-answer.ts';
-import { localKey } from '../src/local-scope.ts';
+import { heartbeatLocalKey, localKey } from '../src/local-scope.ts';
 import { kbPendingNotice, readTaskRow, toTask } from '../src/orchestration.ts';
 import { summaryOnCard } from '../src/takeover-lines.ts';
 import {
@@ -570,6 +570,27 @@ void test('an Agent DM task never posts an Agent message in a channel', async ()
   }
 });
 
+void test('a heartbeat carries local_key for a local tier and only local_key_off for a guest', async () => {
+  const bridge = await rawBridge('carol');
+  const key = localKey(pepper, tenantId, people.carol.id);
+  const keys = async () => {
+    const { local_key, local_key_off } = await heartbeat(bridge.token, []);
+    return { local_key, local_key_off };
+  };
+  const tier = (value: string) => sql`update member_tiers set tier = ${value}
+    where tenant_id = ${tenantId} and user_id = ${people.carol.id}`.execute(admin);
+  try {
+    assert.deepEqual(await keys(), { local_key: key, local_key_off: undefined }, 'outer');
+    await tier('guest');
+    assert.deepEqual(await keys(), { local_key: undefined, local_key_off: key }, 'guest');
+    await tier('inner');
+    assert.deepEqual(await keys(), { local_key: key, local_key_off: undefined }, 'inner');
+  } finally {
+    await tier('outer');
+    await bridge.retire();
+  }
+});
+
 void test('K-3: the tier right now decides; a member who left gets BRIDGE_NOT_MEMBER with the key to forget', async () => {
   const bridge = await rawBridge('carol');
   // Outer → guest: the next claim is not local, so the Bridge does not resume.
@@ -598,6 +619,9 @@ void test('K-3: the tier right now decides; a member who left gets BRIDGE_NOT_ME
   const gone = await bridgeCall(hanks.token, '/heartbeat', { accounts: personal, running_task_ids: [] });
   assert.equal(gone.status, 401);
   assert.deepEqual(bridgeNotMemberError.parse(gone.json).local_key, localKey(pepper, tenantId, people.hank.id));
+  // Removed between the token check and the tier read: the heartbeat itself names neither key.
+  const hank = { tenantId, userId: people.hank.id };
+  assert.deepEqual(await withSession(db, hank, (tx) => heartbeatLocalKey(tx, hank, pepper)), {}, 'removed: neither key');
   const ivans = await rawBridge('ivan');
   await withSession(db, { tenantId, userId: people.ivan.id }, (tx) => sql`select * from br_leave_workspace()`.execute(tx));
   for (const path of ['/heartbeat', '/claim'] as const) {

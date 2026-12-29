@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: the chat keeps the lines of a card between a mention begun in one argument and ended in another
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -201,7 +201,7 @@
+   const hiddenNames = await access.hiddenNames(tx, session, refs, visible);
+   return messages.map((message) => {
+     if (message.approval_id) {
+-      const body = hideAgentsOnly(message.body, visible, only(hidden, cardIds(message)));
++      const body = redactAgents(currentAgentNames(message.body, names), visible, hiddenNames);
+       return { ...message, body: openingAgentName(body, names) };
+     }
+     return { ...message, body: redactAgents(currentAgentNames(message.body, names), visible, hiddenNames) };

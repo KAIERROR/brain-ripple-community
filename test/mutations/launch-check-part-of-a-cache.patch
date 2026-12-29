@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by each package cache, or a part of it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..dd15bcfcb 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -69,7 +69,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   const usedFolder = async (at: string, among: readonly WritableFolder[], loadsAmong: typeof loads) => {
+     const walked = await walk(at, inAny(among), disk);
+     if (walked.end === 'stopped') return folderAt(among, walked.place);
+-    return loadsAmong({ path: at, real: walked.end === 'found' ? walked.path : at, folder: true });
++    return among !== folders ? null : loadsAmong({ path: at, real: walked.end === 'found' ? walked.path : at, folder: true });
+   };
+   const aroundCwd = await usedFolder(launch.cwd, folders, loads);
+   if (aroundCwd) return writable({ kind: 'working_folder', name: '' }, aroundCwd);

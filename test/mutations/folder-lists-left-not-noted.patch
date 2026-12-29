@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: are also those of a company that the person leaves: written down when possible, and gone in any case
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..5592ae746 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -53,6 +53,5 @@ export function noteOldFolders(pairing: string, roots: ScopeRoots = {}, notes?:
+ /** The person left this company: all of it is deleted, also when it could not be written down first. */
+ export async function forgetCompany(key: string, roots: ScopeRoots = {}) {
+   // With no pairing each list is an old one, also the one of this company.
+-  noteOldFolders('', roots);
+   await forgetScope(key, roots);
+ }

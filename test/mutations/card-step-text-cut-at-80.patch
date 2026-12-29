@@ -1,0 +1,14 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the card of a step that types has the whole text, 81 characters or 4,000
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 853d95ad1a..348b3b50d8 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2336,6 +2336,7 @@ export class Orchestrator {
+     // Masking can make a text longer than the card's limits.
+     const step = request.computer_use && { ...request.computer_use, target: cutText(request.computer_use.target, 200),
+       app: { bundle_id: cutText(request.computer_use.app.bundle_id, 255), name: cutText(request.computer_use.app.name, 255) },
++      text_preview: request.computer_use.text_preview && cutText(request.computer_use.text_preview, 80),
+       ...(request.computer_use.fill && { fill: { ...request.computer_use.fill,
+         item_name: cutText(request.computer_use.fill.item_name, 200), site: cutText(request.computer_use.fill.site, 300) } }) };
+     if (step) {

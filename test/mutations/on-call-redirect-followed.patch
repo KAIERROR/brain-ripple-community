@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a redirect is not followed and counts as not taken
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -162,7 +162,7 @@
+         headers: { 'content-type': 'application/json' },
+         body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+         // A redirect is a failure: the text goes only to the address that was checked.
+-        redirect: 'manual',
++        redirect: 'follow',
+         signal,
+       });
+       // The body of the answer is not read.

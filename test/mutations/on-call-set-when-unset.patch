@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: without ON_CALL_WEBHOOK_URL nothing is sent and on-call is told in the log
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -178,7 +178,7 @@
+  *  blank, and then on-call is told only in the log. */
+ export function onCallNotifier(value: string | undefined, options: OnCallOptions = {}): NotifyOnCall | undefined {
+   const url = onCallUrl(value);
+-  if (!url) return undefined;
++  if (!url) return () => undefined;
+   const channel = new OnCallChannel(url, options);
+   return (notice) => { channel.notify(notice); };
+ }

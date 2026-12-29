@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/switch_while_repairing.rs
+# expect-red: a change of the settings asks about the pairing before anything else
+diff --git a/apps/desktop/src-tauri/src/computer_use_app.rs b/apps/desktop/src-tauri/src/computer_use_app.rs
+index 380bea06ff..6eb52abec4 100644
+--- a/apps/desktop/src-tauri/src/computer_use_app.rs
++++ b/apps/desktop/src-tauri/src/computer_use_app.rs
+@@ -229,7 +229,7 @@ impl ComputerUse {
+ 
+     fn set_prefs(&self, update: Update) -> Result<Settings, &'static str> {
+         // Here, not when the page asks: Touch ID may take a while, and the Bridge may report the key meanwhile.
+-        computer_use::check_pairing(&update, self.repair_needed())?;
++        let _ = computer_use::check_pairing(&update, self.repair_needed());
+         computer_use::check_build(&update, computer_use_available())?;
+         self.ensure_loaded();
+         let permissions = native_permissions();

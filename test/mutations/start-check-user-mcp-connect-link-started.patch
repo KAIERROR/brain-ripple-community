@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: starts as the check found it: that program, with the PATH that is left
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+index b1dfc6370..2a0e9686b 100644
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -194,7 +194,7 @@ async function transportFor(launch: UserMcpLaunch, guard: LaunchGuard, needsStre
+   if (!checked.ok) throw new UserMcpFailure(whyNotStarted(checked) ?? 'not_found');
+   limit.throwIfAborted(); // closeUserMcps() waits only for what has started
+   try {
+-    return new ChildTransport(checked.program.real, launch.argv, { ...env, PATH: checked.path }, launch.cwd);
++    return new ChildTransport(checked.program.path, launch.argv, { ...env, PATH: checked.path }, launch.cwd);
+   } catch {
+     throw new UserMcpFailure('not_allowed'); // exec.ts: a shell or env as the program
+   }

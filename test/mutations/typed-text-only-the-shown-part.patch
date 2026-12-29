@@ -1,15 +1,15 @@
 # test: apps/bridge/test/computer-use.test.ts
 # expect-red: a line feed after the part that the card shows is found
 diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
-index e0105291e..c7c8af38f 100644
+index c923178ea3..5154db720c 100644
 --- a/apps/bridge/src/computer-use.ts
 +++ b/apps/bridge/src/computer-use.ts
-@@ -416,7 +416,7 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
-   const request: ComputerUseRequest = {
-     app, act, target: cutForSending(target, 200), text_preview: typed === undefined ? null : cutForSending(typed, 80),
+@@ -426,7 +426,7 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
+     // Longer text is cut here, and text_length tells the service: it makes no card of a part.
+     text_preview: typed === undefined ? null : cutForSending(typed, approvalDetailMax),
      ...(typed !== undefined && { text_length: typed.length }),
 -    ...(act === 'type' && { text_plain: typed !== undefined && plainText(typed), text_field: intoTextField(fields, context.state) }),
-+    ...(act === 'type' && { text_plain: typed !== undefined && plainText(cutForSending(typed, 80)), text_field: intoTextField(fields, context.state) }),
++    ...(act === 'type' && { text_plain: typed !== undefined && plainText(cutForSending(typed, approvalDetailMax)), text_field: intoTextField(fields, context.state) }),
    };
    // The card's detail shows the tool and its fields, never the typed text (contract: only text_preview has it).
    const shown = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'text' && key !== 'value'));

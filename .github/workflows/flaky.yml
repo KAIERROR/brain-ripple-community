@@ -28,6 +28,7 @@ jobs:
     outputs:
       env: ${{ steps.plan.outputs.env }}
       runs: ${{ steps.plan.outputs.runs }}
+      postgres: ${{ steps.images.outputs.postgres }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -38,6 +39,11 @@ jobs:
           TEST: ${{ inputs.test }}
           TIMES: ${{ inputs.times }}
         run: node scripts/flaky-check.mjs plan --test "$TEST" --times "$TIMES"
+      # The database image of the repeat job, as in ci.yml: a job pulls its service container before its first step.
+      - id: images
+        run: |
+          image="$(bash scripts/ci-image.sh "$(sed -n 's/^  POSTGRES_IMAGE: //p' .github/workflows/ci.yml)")"
+          echo "postgres=$image" >> "$GITHUB_OUTPUT"
 
   repeat:
     needs: repeat-plan
@@ -77,7 +83,7 @@ jobs:
       E2E_DATABASE: 127.0.0.1:15433/mutation_run
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: ${{ needs.repeat-plan.outputs.postgres }}
         env:
           POSTGRES_DB: brain_ripple
           POSTGRES_USER: brain_ripple
@@ -108,7 +114,7 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           OPENFGA_TEST_TOKEN: ci-local-openfga
         run: |
-          image="$(sed -n 's/^  OPENFGA_IMAGE: //p' .github/workflows/ci.yml)"
+          image="$(bash scripts/ci-image.sh "$(sed -n 's/^  OPENFGA_IMAGE: //p' .github/workflows/ci.yml)")"
           docker exec -i "$POSTGRES_CONTAINER" psql -q -v ON_ERROR_STOP=1 -U brain_ripple -d brain_ripple < scripts/postgres/openfga.sql
           network="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "$POSTGRES_CONTAINER")"
           datastore=(-e OPENFGA_DATASTORE_ENGINE=postgres -e "OPENFGA_DATASTORE_URI=postgres://openfga:openfga@postgres:5432/openfga?sslmode=disable")

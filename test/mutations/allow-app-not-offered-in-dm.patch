@@ -1,12 +1,12 @@
 # test: apps/web/src/agent-thread/agent-dm.test.tsx
 # expect-red: only a step card of the current conversation may be allowed for all of it: one asked before 「＋ 新對話」 says it asks every time
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 5776f7a1c..c53778ee5 100644
+index f8cc851149..0276b7da73 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -568,7 +568,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
-             </div>
-           )}
+@@ -871,7 +871,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
+           {/* Streamed text until the final message arrives; partial text stays (marked) when stopped. */}
+           {state.text && !answered && <LiveReply text={state.text} stopped={screen === 'A6'} onGrow={onGrow} />}
            {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm}
 -            appMac={allowAppMac(approval, agent, me, extra?.current === true)} onDecided={onDecided} />)}
 +            appMac={null} onDecided={onDecided} />)}

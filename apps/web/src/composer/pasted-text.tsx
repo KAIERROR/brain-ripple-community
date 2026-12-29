@@ -89,8 +89,8 @@ export function withPasteBack(typed: string, pasted: string, limit: number): str
 }
 
 /** On a file made from a paste. The box would cut what is over its limit, so then the button says why it does nothing. */
-export function BackToText({ name, pasted, typed, limit, disabled, onBack }: {
-  name: string; pasted: string; typed: string; limit: number; disabled: boolean; onBack: (text: string) => void;
+export function BackToText({ name, pasted, typed, limit, disabled = false, onBack }: {
+  name: string; pasted: string; typed: string; limit: number; disabled?: boolean; onBack: (text: string) => void;
 }) {
   const text = withPasteBack(typed, pasted, limit);
   return (

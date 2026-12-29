@@ -30,6 +30,21 @@ harness = false
 name = "restart_delay"
 harness = false
 
+# opens no window either; it reads the source of a command.
+[[test]]
+name = "this_bridge"
+harness = false
+
+# the same, for the Computer Use switch while this Mac needs to be paired again.
+[[test]]
+name = "switch_while_repairing"
+harness = false
+
+# opens no window; it prints one line for each check itself, so it brings its own main function too.
+[[test]]
+name = "server_address"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 sha2 = "0.11"

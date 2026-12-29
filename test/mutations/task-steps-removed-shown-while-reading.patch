@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: the removed steps are off the page before the list is read again
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+index cb501f18d1..2c69c4301b 100644
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -21,7 +21,7 @@
+   const work = task.id + (task.output_removed ? ':removed' : '');
+   const kept = useRef<TaskStepsRead & { work: string }>(null);
+   const [last, setLast] = useState<{ work: string; steps: Steps }>();
+-  const steps: Steps = last?.work === work ? last.steps : { state: 'loading' };
++  const steps: Steps = last ? last.steps : { state: 'loading' };
+   const visible = s5a ? canSeeSteps(task, s5a.me) : false;
+   const api = s5a?.api;
+ 

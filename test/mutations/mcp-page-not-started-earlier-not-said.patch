@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+index 9cf24e327..9dd94fe03 100644
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -12,7 +12,7 @@ const whereText = ({ part, name, folder }: CanChange) =>
+ 
+ function whatToDo({ part, name, earlier }: CanChange) {
+   // First: this folder is in no list, so nothing else the person does on this page can take it back.
+-  if (earlier) {
++  if (earlier && part === 'package_settings') {
+     return '這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。請先重開 App 再試。還是被擋，就按「中斷配對」再重新配對。這樣 MCP、CLAUDE.md 和 Skills 都會關掉，要自己再打開（MCP 金鑰會從原本的設定再讀一次），資料夾也要重新選。重新配對後還是被擋，請找公司的技術人員。';
+   }
+   if (part === 'package_settings') {

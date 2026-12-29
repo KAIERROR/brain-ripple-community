@@ -92,7 +92,8 @@ async function removeAsAdmin(alice: Page, row: Locator) {
   const form = await openRemovalForm(alice, row);
   await form.getByRole('radio', { name: '其他' }).check();
   await form.getByRole('button', { name: '確認移除' }).click();
-  await expect(row).toContainText('已由管理員移除', slow);
+  // The form is in this row and says the same words. The line that takes the place of the text comes with the answer.
+  await expect(row.locator('p.removed')).toHaveText('已由管理員移除', slow);
 }
 
 /** Alice removes the Agent message that has a reply, and loads the page again. */

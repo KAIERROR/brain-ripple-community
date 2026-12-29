@@ -1,0 +1,15 @@
+# test: apps/web/src/start-page.test.tsx
+# expect-red: a Mac sees the Mac app first; any other device sees the web version first, and both see both
+diff --git a/apps/web/src/start-page.tsx b/apps/web/src/start-page.tsx
+index f738a37a73..e81831b816 100644
+--- a/apps/web/src/start-page.tsx
++++ b/apps/web/src/start-page.tsx
+@@ -80,7 +80,7 @@ export function StartPage({ mac, busy, onSignIn }: {
+         <div ref={signIn}><SignInButtons busy={busy} onSignIn={onSignIn} /></div>
+         <p>{invitedText}</p>
+       </section>
+-      <div className="start-ways">{mac ? [app, web] : [web, app]}</div>
++      <div className="start-ways">{[app, web]}</div>
+     </main>
+   );
+ }

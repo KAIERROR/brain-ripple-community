@@ -1,0 +1,14 @@
+# test: apps/api/test/takeover-payment.integration.ts
+# expect-red: a payment card says it is one when a hidden Agent named as its action is in the name of an item
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -163,7 +163,7 @@
+  */
+ function cardWords({ action, detail }: Approval, visible: ReadonlySet<string>, hidden: ReadonlyMap<string, string>) {
+   // These two the server puts together itself, and the page tells the kind of card by them.
+-  const isCode = action === paymentAction || isMcpAction(action);
++  const isCode = isMcpAction(action);
+   const words = (mark?: string) => ({
+     action: isCode ? action : hideAgentsOnly(action, visible, hidden, mark),
+     detail: hideAgentsOnly(detail, visible, hidden, mark),

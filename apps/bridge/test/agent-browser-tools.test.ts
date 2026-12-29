@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { approvalDetailMax } from '@brain-ripple/contracts/text';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ import { claudeOptions, computerUseDone, permissionGate } from '../src/claude.ts
 import type { ComputerUseRun } from '../src/claude.ts';
 import { cuaProxyServer, type CuaTools } from '../src/cua-socket.ts';
 import {
-  agentBrowserProfile, ComputerUseHost, cuaStep, cuaTools, hideAgentBrowserWindows, newCuaState, recordCuaResult,
+  agentBrowserProfile, ComputerUseHost, cuaStep, cuaTools, hideAgentBrowserWindows, newCuaState, notTextReason, recordCuaResult,
 } from '../src/computer-use.ts';
 import type { ComputerUseSettings, CuaContext } from '../src/computer-use.ts';
 
@@ -433,6 +434,14 @@ describe('what the agent is told about signing in', () => {
     const fill = (await client.listTools()).tools.find((tool) => tool.name === 'fill_login');
     expect(fill?.description).toContain('密碼庫項目');
   });
+
+  it('is told for the other apps of the Mac not to type a password itself', async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await cuaProxyServer(fakeCua).instance.connect(serverSide);
+    const client = new Client({ name: 'computer-use-test', version: '1.0.0' });
+    await client.connect(clientSide);
+    expect(client.getInstructions()).toContain('不要自己打密碼');
+  });
 });
 
 describe('the gate', () => {
@@ -503,6 +512,31 @@ describe('the gate', () => {
     expect(typed).toMatchObject({ kind: 'step', request: { act: 'type', text_preview: '一段文字', text_length: 4 } });
     expect(typed.kind === 'step' && typed.detail.includes('一段文字')).toBe(false);
   });
+
+  const typing = async (text: string) => {
+    const { browser } = await atLogin();
+    return agentBrowserStep('type_text', { tab_id: 'T1', ref: 'p1n102', text }, context(browser));
+  };
+
+  it('sends 4,000 characters to type whole', async () => {
+    const longest = '季'.repeat(3_999) + '尾';
+    expect(await typing(longest)).toMatchObject({ kind: 'step', request: { act: 'type', text_preview: longest, text_length: 4_000 } });
+  });
+
+  it('refuses a text to type with U+0000 in it', async () => {
+    expect(await typing('前\0後')).toEqual({ kind: 'refused', reason: notTextReason });
+  });
+
+  it('refuses a text to type with half of a character in it', async () => {
+    expect(await typing('前\uD83D後')).toEqual({ kind: 'refused', reason: notTextReason });
+    expect(await typing('前\uDE00後')).toEqual({ kind: 'refused', reason: notTextReason });
+  });
+
+  it('types a whole emoji, and sends a longer text cut inside one without half of it', async () => {
+    expect(await typing('好😀')).toMatchObject({ kind: 'step', request: { text_preview: '好😀', text_length: 3 } });
+    // The 4,000th unit is the first half of the emoji.
+    expect(await typing('季'.repeat(3_999) + '😀尾')).toMatchObject({ kind: 'step', request: { text_preview: '季'.repeat(3_999) + '…', text_length: 4_002 } });
+  });
 });
 
 describe('what the Bridge says about text typed into the Agent browser', () => {
@@ -534,8 +568,8 @@ describe('what the Bridge says about text typed into the Agent browser', () => {
 
   it('a line break after the part that the card shows is found', async () => {
     const { browser } = await atForm();
-    expect(said(browser, 'p1n102', '字'.repeat(80) + '\n字')).toEqual([false, true]);
-    expect(said(browser, 'p1n102', '字'.repeat(82))).toEqual([true, true]);
+    expect(said(browser, 'p1n102', '字'.repeat(approvalDetailMax) + '\n字')).toEqual([false, true]);
+    expect(said(browser, 'p1n102', '字'.repeat(approvalDetailMax + 2))).toEqual([true, true]);
   });
 
   it('a field of the document before is not a text field of this one', async () => {

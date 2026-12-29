@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { category, openAgent, signInHere } from './nav.ts';
-import type { Page } from '@playwright/test';
 import { picture } from './picture.ts';
+import type { Page } from '@playwright/test';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
 // playwright.config.ts metadata: the main page (the only origin the sign-in fixture trusts) and the mock page.
@@ -19,6 +19,7 @@ async function openDm(page: Page, name: string) {
 
 const thread = (page: Page) => page.getByRole('list', { name: 'Agent 私訊' });
 const slow = { timeout: 15_000 };
+const replyWidths = [['wide', 1280], ['narrow', 390]] as const;
 
 test('A1 空對話：說明讀得到的範圍，範例只填入輸入框不送出', async ({ page }) => {
   const input = await openDm(page, '寫作助理');
@@ -103,6 +104,37 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await full.locator('summary').click();
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
 });
+
+for (const [size, width] of replyWidths) {
+  test(`new steps and text keep the older message in place until the reader returns to the end (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const input = await openDm(page, '研究助理');
+    const list = thread(page);
+    const olderQuestion = '[很長] 給我上一份清單';
+    await input.fill(olderQuestion);
+    await input.press('Enter');
+    await expect(list.locator('.dm-cut-notice')).toHaveText('……內容過長，完整結果請看工作。', slow);
+    await input.fill('[閱讀位置] 繼續核對');
+    await input.press('Enter');
+    const live = list.locator('.turn .stream');
+    await expect(live).toContainText('核對第 1 項（假資料）。', slow);
+
+    const older = list.getByText(olderQuestion, { exact: true });
+    await older.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    const top = () => list.evaluate(element => element.scrollTop);
+    const before = await top();
+    const visibleText = (await live.innerText()).length;
+    await expect.poll(async () => (await live.innerText()).length).toBeGreaterThan(visibleText);
+    await expect.poll(top).toBe(before);
+    await picture(page, `agent-dm-reading-older-${size}`, [older]);
+
+    await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    const atEnd = await top();
+    await expect.poll(top).toBeGreaterThan(atEnd);
+    await expect.poll(() => list.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1);
+    await picture(page, `agent-dm-following-end-${size}`, [live]);
+  });
+}
 
 test('別的 Agent 的工作有進度時，這個對話停在我看的地方，不會自己捲到底', async ({ page }) => {
   const input = await openDm(page, '研究助理');
@@ -277,6 +309,31 @@ test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送�
   await expect(other).toContainText('已被停止', slow);
   await expect(other).not.toContainText('你停止');
   await expect(other.getByRole('button', { name: '重新執行' })).toBeVisible();
+});
+
+test('work the computer ended says so in full and offers to run again, also after leaving the conversation and coming back', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[電腦停止] 整理資料');
+  await input.press('Enter');
+  // The line right below the message that asked for it.
+  const ended = thread(page).locator('.staff-user + .turn');
+  const saysSo = async () => {
+    await expect(ended.locator('.turn-end.stopped p')).toHaveText('這項工作在你電腦上停了，沒有做完。', slow);
+    await expect(ended.getByRole('button', { name: '重新執行' })).toBeVisible();
+  };
+  await saysSo();
+
+  await openAgent(page, '寫作助理');
+  await expect(page.getByRole('heading', { name: '私訊：寫作助理' })).toBeVisible();
+  await expect(thread(page).locator('.staff-user')).toHaveCount(0);
+  await openAgent(page, '研究助理');
+  await expect(thread(page).locator('.staff-user')).toHaveText(/\[電腦停止\] 整理資料/);
+  await saysSo();
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await ended.scrollIntoViewIfNeeded();
+    await picture(page, `chat-computer-stop-${name}`, [ended.locator('.turn-end.stopped')]);
+  }
 });
 
 test('A7 進階選項收起，只影響這一則；只能調低', async ({ page }) => {

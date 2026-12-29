@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/long-paste.test.tsx
 # expect-red: each long paste for an Agent is listed under a name of its own
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 3a02fdade..05adaf326 100644
+index fed61d8c23..d96a0f7c04 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -369,7 +369,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -609,7 +609,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
      return true;
    }
  
--  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, files), pastes); }
+-  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, filesNow.current), pastes); }
 +  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, []), pastes); }
-   // A message whose skill is still being read counts as on its way, so that a paste it takes along is not kept as well.
-   const answered = useKeptPastes(draftKey, files, sending || reading, attachPastes);
+   // Only while the skills are read is a listed paste about to go out: a message on its way has taken its pastes along.
+   const answered = useKeptPastes(draftKey, files, reading, attachPastes);
  

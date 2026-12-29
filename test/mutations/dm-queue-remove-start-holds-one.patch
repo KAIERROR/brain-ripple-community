@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: taking a message that starts a new conversation out of the list keeps everything that goes on with it there, and says why
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index cf57e37..55019cf 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -172,7 +172,7 @@ export function conversationStart(items: readonly QueueItem[], id: string): Queu
+ }
+ /** The list after the person took out an item that was not sent. What goes on with its new conversation stays, and says so. */
+ export const takeOut = (items: readonly QueueItem[], id: string): QueueItem[] =>
+-  items.filter(item => item.id !== id).map(item => item.state === 'sending' || conversationStart(items, item.id)?.id !== id ? item
++  items.filter(item => item.id !== id).map(item => item.state === 'sending' || items[items.findIndex(entry => entry.id === item.id) - 1]?.id !== id ? item
+     : { ...item, state: 'held', notes: [...item.notes, 'unstarted'] });
+ 
+ /** An upload that waited too long is gone on the server. */

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a page whose address hides what is opened has no card, also beside a harmless command
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..6f58059116 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -93,7 +93,7 @@ export function maskDetail(detail: string, mask: MaskText) {
+  */
+ export function detailFits(detail: string, fits: FitsCard) {
+   const cells = new Map(cellsOf(detail));
+-  const does = ['command', 'url'].filter((name) => cells.has(name));
++  const does = cells.has('command') ? ['command'] : ['url'].filter((name) => cells.has(name));
+   if (does.length === 0) return fits(detail);
+   return does.every((name) => {
+     const value = cells.get(name);

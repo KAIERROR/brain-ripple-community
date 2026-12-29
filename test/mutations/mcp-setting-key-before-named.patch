@@ -7,7 +7,7 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
      let tools: readonly McpTool[] | null = null;
      try {
        if (forNow) {
--        await saveExtensions(root, named);
+-        await saveExtensions(root, named, pairing);
          await store.save(entry.id, entry.server_key, written.keys);
        }
        tools = await toolsNow(root, entry, written.address, has_keys);

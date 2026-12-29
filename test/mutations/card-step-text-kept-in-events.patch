@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: a typed text of 4,000 characters is on the card of its step and nowhere else
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 84667bd7b1..fc41e07324 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1477,7 +1477,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           // What was posted, and to whom, is in messages and agent_message_targets; a held draft is on its card.
+           await sql`insert into task_events (tenant_id, task_id, type, payload) values (${session.tenantId}, ${taskId},
+             ${event.type}, ${JSON.stringify({ ...(event.type === 'agent_message' ? { type: event.type } : event), bridge_id: bridgeId,
+-              ...(event.type === 'action_request' && event.computer_use && { computer_use: { ...event.computer_use, text_preview: null,
++              ...(event.type === 'action_request' && event.computer_use && { computer_use: { ...event.computer_use,
+                 ...(event.computer_use.fill && { fill: { field: event.computer_use.fill.field, site: event.computer_use.fill.site } }) } }),
+               ...(event.type === 'action_request' && event.mcp && { mcp: { server_key: event.mcp.server_key, tool: event.mcp.tool,
+                 schema_hash: event.mcp.schema_hash } }),

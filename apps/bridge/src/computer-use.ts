@@ -27,7 +27,7 @@ import {
   computerUseSettingsFile, computerUseSettingsFileMessage, computerUseSettingsMaxAgeMs, computerUseSettingsPayload,
   computerUseSettingsSkewMs, desktopKeyMismatchLine,
 } from '@brain-ripple/contracts/desktop';
-import { cutForSending } from '@brain-ripple/contracts/text';
+import { approvalDetailMax, cutForSending } from '@brain-ripple/contracts/text';
 import type { BridgeStdinIdentity, ComputerUseRequest, computerUseSettings } from '@brain-ripple/contracts/desktop';
 import type { z } from 'zod';
 
@@ -359,6 +359,10 @@ async function appOfStep(spec: Tool, tool: string, fields: Record<string, unknow
   return browsers.includes(app.bundle_id) ? 'Use the browser tools (get_browser_state, browser_*) in a browser.' : app;
 }
 
+/** Half of a character: no card can store it, nor U+0000. */
+export const halfCharacter = /\p{Surrogate}/u;
+export const notTextReason = 'The text to type must be ordinary text, without U+0000 or half of a character.';
+
 /** Whether the step names an element known to be a text field. A point on the screen, the field that happens to have the
  *  focus and an element of a web page say nothing about it. */
 const intoTextField = (fields: Record<string, unknown>, state: CuaState) => fields['x'] === undefined && fields['y'] === undefined
@@ -388,7 +392,11 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
   const decision = appDecision(context.settings, app);
   if (decision === 'refused') return refused(`Computer Use may not use ${app.name}.`);
 
+  // Anything but a text would be typed without a card that shows it.
+  if ([fields['text'], fields['value']].some(value => value !== undefined && typeof value !== 'string')) return refused(notTextReason);
   const typed = text(fields['text']) ?? text(fields['value']);
+  // Before it is cut: the cut can take a half character away.
+  if (typed !== undefined && (typed.includes('\0') || halfCharacter.test(typed))) return refused(notTextReason);
   if (typed !== undefined && namesBlockedHost(typed, context.blockedHosts)) {
     return refused('This text names an address Computer Use may not open.');
   }
@@ -414,7 +422,9 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
         : text(fields['element_token']) ?? text(fields['ref']) ?? text(fields['query'])
           ?? (typeof fields['x'] === 'number' && typeof fields['y'] === 'number' ? `(${String(fields['x'])}, ${String(fields['y'])})` : '');
   const request: ComputerUseRequest = {
-    app, act, target: cutForSending(target, 200), text_preview: typed === undefined ? null : cutForSending(typed, 80),
+    app, act, target: cutForSending(target, 200),
+    // Longer text is cut here, and text_length tells the service: it makes no card of a part.
+    text_preview: typed === undefined ? null : cutForSending(typed, approvalDetailMax),
     ...(typed !== undefined && { text_length: typed.length }),
     ...(act === 'type' && { text_plain: typed !== undefined && plainText(typed), text_field: intoTextField(fields, context.state) }),
   };

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a card with nothing to hide has the text as it was sent, to the letter: a command
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..b221e9729d 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -81,7 +81,7 @@ export function maskDetail(detail: string, mask: MaskText) {
+     const each = maskedCells(cells, mask);
+     const asSent = '{' + cells.map(([name, value]) => JSON.stringify(name) + ':' + JSON.stringify(value)).join(',') + '}';
+     // A name written twice is two in the text and one cell here, so the text itself must have nothing to hide either.
+-    shown = shown === detail && each === asSent ? detail : each;
++    shown = each;
+   }
+   const hidden = hiddenCount(shown);
+   return hidden > 0 ? hiddenLine(hidden) + '\n' + shown : shown;

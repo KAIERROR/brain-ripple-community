@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a key deep inside a value is not shown
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..f15b287daa 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -35,7 +35,7 @@ export function textsOf(value: unknown): string[] {
+ 
+ /** A value as JSON text, each name and text masked on its own. Never put back into an object: two names masked alike would be one. */
+ function maskedJson(value: unknown, mask: MaskText): string {
+-  if (typeof value === 'string') return JSON.stringify(mask(value));
++  if (typeof value === 'string') return JSON.stringify(value);
+   if (Array.isArray(value)) return '[' + value.map((item) => maskedJson(item, mask)).join(',') + ']';
+   if (typeof value === 'object' && value !== null) {
+     return '{' + Object.entries(value).map(([name, item]) => JSON.stringify(mask(name)) + ':' + maskedJson(item, mask)).join(',') + '}';

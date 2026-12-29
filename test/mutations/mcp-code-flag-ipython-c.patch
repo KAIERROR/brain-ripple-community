@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the flag ipython --c=
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -407,7 +407,7 @@
+   ({ names, code: '', value: '', one: '', words: [], long: [], modules: false, ...rest });
+ const runners: readonly Runner[] = [
+   runner(['python', 'pythonw', 'py', 'pypy'], { code: 'c', value: 'WXm', modules: true }),
+-  runner(['ipython'], { code: 'c', value: 'WXm', long: ['--c'], modules: true }),
++  runner(['ipython'], { code: 'c', value: 'WXm', modules: true }),
+   runner(['bun'], { code: 'ep', value: 'rFdlc', long: ['--eval', '--print'] }),
+   runner(['tsx', 'ts-node'], { code: 'ep', long: ['--eval', '--print'] }),
+   runner(['ruby'], { code: 'e', value: 'CEFIrxXi', one: 'K' }),

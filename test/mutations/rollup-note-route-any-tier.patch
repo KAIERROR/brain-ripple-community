@@ -1,0 +1,14 @@
+# test: apps/api/test/s5b1-03-review.integration.ts
+# expect-red: only inner and core are offered the rollup note and write it; an outer or guest reader still reads it
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 396a543..8b70bff 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -701,7 +701,6 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+   });
+ 
+   const mayWriteNote = async (tx: DbTransaction, session: DbSession, parent: string) =>
+-    await changesWork(tx) &&
+     (await sql<{ ok: boolean }>`select exists (select from work_items w where w.tenant_id = ${session.tenantId}
+         and w.id = ${parent} and w.owner_id = ${session.userId})
+       or exists (select from dispatch_cards c where c.tenant_id = ${session.tenantId} and c.parent_work_item_id = ${parent}

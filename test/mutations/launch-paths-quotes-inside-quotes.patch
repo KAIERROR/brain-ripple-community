@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: has a path in quotes inside quotes
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..35be693c0 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -56,7 +56,6 @@ function nestedWords(text: string, breaks: RegExp) {
+     for (const word of quotedWords(next, breaks)) {
+       if (found.has(word)) continue;
+       found.add(word);
+-      if (quoteOrEscape.test(word)) todo.push(word);
+     }
+   }
+   return found;
