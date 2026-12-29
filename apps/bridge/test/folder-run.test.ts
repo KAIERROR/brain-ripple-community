@@ -100,6 +100,8 @@ describe('at a result, before the input of Claude Code ends', () => {
           tell('work-two');
           await sleep(1000);
         }
+        // Time enough for Claude Code to end, had its input ended too early.
+        if (looks === 2) await sleep(700);
         return readProcesses();
       },
     });
