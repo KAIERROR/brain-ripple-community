@@ -13,7 +13,7 @@ import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockA2a } from './mock-a2a.ts';
 import { createMockMemory } from './mock-memory.ts';
-import { createMockS5a } from './mock-s5a.ts';
+import { createMockS5a, mockCallDetail } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
 import type {
@@ -26,6 +26,9 @@ let clock = Date.parse('2026-12-04T02:00:00Z');
 const now = () => { clock += 1000; return new Date(clock).toISOString(); };
 let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_mock${String(serial).padStart(5, '0')}`; };
+
+// The name is the one the server gives every 幕僚; the Agent list shows another one (agent-name.ts).
+export const mockStaff = { id: 'agt_mock_staff', name: '幕僚 Agent' };
 
 export interface MockAgentOptions {
   role?: TenantRole;
@@ -48,7 +51,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     accept_agent_questions: kind === 'personal' ? true : null, ...extra,
   });
   const agents: AgentDetail[] = [
-    agent('staff', '幕僚 Agent', '幫你交辦工作、追蹤進度並回報。', { avatar: 'av01' }),
+    agent('staff', mockStaff.name, '幫你交辦工作、追蹤進度並回報。', { id: mockStaff.id, avatar: 'av01' }),
     agent('personal', '寫作助理', '幫我起草、改寫與整理文件。', {
       avatar: 'av04', template_id: 'agency-marketing-content-creator',
       capability: { summary: '幫我起草、改寫與整理文件。', skills: ['起草'], examples: ['把這週會議重點整理成三點', '改寫這段說明，讓客戶看得懂'] },
@@ -320,6 +323,21 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
             });
             return;
           }
+          if (input.body.includes('[MCP細節]')) {
+            const approval: Approval = {
+              id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,
+              action: 'mcp.mock.search', detail: mockCallDetail,
+              status: 'pending', decided_by: null, decided_at: null, created_at: now(),
+              expires_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+            };
+            approvals.push(approval);
+            later(task.id, 1, () => {
+              update(task.id, { status: 'awaiting_approval' });
+              emit({ type: 'approval.requested', approval });
+              say(`「${target.name}」要用外接工具，需要你核准。`, task.id, approval.id);
+            });
+            return;
+          }
           if (input.body.includes('[放寬]')) {
             const raise: LevelRaise = {
               id: next('lvr'), task_id: task.id, agent_id: target.id, origin_user_id: me.id, from_level: action, to_level: 'A2',
@@ -392,7 +410,7 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     stop: () => {
       if (options.role === 'member') return Promise.reject(new ApiFailure(403));
       const stopped = tasks.filter(task => !finalTaskStatuses.includes(task.status)).map(task => task.id);
-      for (const taskId of stopped) update(taskId, { status: 'stopped' });
+      for (const taskId of stopped) update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
       for (const [index, approval] of approvals.entries()) {
         if (approval.status !== 'pending') continue;
         approvals[index] = { ...approval, status: 'stopped' };

@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：200 字全部送到不說開頭
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 5fd00e62f1..c812e46819 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -270,7 +270,7 @@ export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText |
+   const called = (facts: readonly string[]) => ({ label: `要打的字（${facts.join('，')}）`, text });
+   if (length === undefined) return called([...gaps, '可能只看得到開頭']);
+   const total = `共 ${String(length)} 字`;
+-  if (length === text.length) return length === 0 ? { ...called([total]), text: '（沒有字，欄位可能會被清空）' } : called([total]);
++  if (length <= 80) return length === 0 ? { ...called([total]), text: '（沒有字，欄位可能會被清空）' } : called([total]);
+   if (places === 0) return called([total, '這裡只看得到開頭']);
+   const mayBeCut = text.endsWith('…') || text.endsWith(masked);
+   return called([total, ...gaps, ...(mayBeCut ? ['可能只看得到開頭'] : [])]);

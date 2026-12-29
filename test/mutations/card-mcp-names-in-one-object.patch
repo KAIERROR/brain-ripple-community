@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: two names masked alike stay two arguments, outside and inside a value
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..966f2a3960 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -98,7 +98,7 @@ export const mcpArgsText = (call: McpCall) => argLines(call, maskedArgs(call, (t
+  * the target is read from the masked ones, by the fields the server found.
+  */
+ export function mcpCardDetail(serverName: string, call: McpCall, target: readonly { field: string }[], mask: MaskText) {
+-  const args = maskedArgs(call, mask);
++  const args = [...new Map(maskedArgs(call, mask).map((arg) => [arg.name, arg])).values()];
+   const fields = [...new Set(target.map((each) => each.field))];
+   const acts = '目標：' + args.filter(({ field }) => fields.includes(field)).flatMap(({ value, field, text }) =>
+     (Array.isArray(value) && text !== maskedText ? value.map((item) => mask(String(item))) : [text]).map((shown) => field + '＝' + shown)).join('、');

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
 import { agentDetail } from '@brain-ripple/contracts/agents';
-import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
+import { attachmentLimitMessages, storageUsage } from '@brain-ripple/contracts/attachments';
 import { channelRecord, dmFileUpload, dmMessageRecord, dmRecord, messageRecord } from '@brain-ripple/contracts/chat';
 import { attachmentRecord, dmApiPaths } from '@brain-ripple/contracts/dm';
 import { createApp } from '../src/app.ts';
@@ -484,6 +484,107 @@ void test('the workspace counts an old file until a sweep deletes it, and old up
   await stored('bob', 'dm', 100);
   assert.equal(await keptBytes(), 150);
 });
+
+// ---- What the core tier sees of it (migrations/231-storage-usage-shared-files.sql) ----
+
+/** The whole answer as it is sent, to compare it to the letter. */
+async function usageText(who: Person) {
+  const response = await app.request('/api/workspace/storage-usage', { headers: { cookie: who } });
+  const text = await response.text();
+  assert.equal(response.status, 200, text);
+  return text;
+}
+const usageOf = async (who: Person) => storageUsage.parse(JSON.parse(await usageText(who)));
+const usageRow = (who: Person, files: number) =>
+  ({ user_id: sessions[who].userId, name: sessions[who].userId, file_bytes: files, version_bytes: 0 });
+
+/** Files in a direct message: with a person, or for an agent. */
+type InDirectMessage = Exclude<Kind, 'channel'>;
+
+async function sameWhileFilesComeAndGo(kind: InDirectMessage) {
+  await stored('alice', 'channel', 30);
+  await stored('bob', 'channel', 40);
+  const first = await usageText('alice');
+  const kept = await keptBytes();
+  const same = async (step: string, inDirectMessages: number) => {
+    assert.equal(await keptBytes(), kept + inDirectMessages, step);
+    assert.equal(await usageText('alice'), first, step);
+  };
+  for (const who of ['alice', 'bob'] as const) {
+    const unsent = await stored(who, kind, 50);
+    await same(who + ' uploads a file', 50);
+    await call(who, kind === 'task' ? '/attachments/' + unsent : uploadPath(who, kind) + '/' + unsent, undefined, 'DELETE', 204);
+    await same(who + ' deletes it before it is sent', 0);
+    const file = await stored(who, kind, 60);
+    if (kind === 'task') {
+      await call(who, dmApiPaths.messages(agents[who]).replace('/api', ''), { body: '看附檔', attachment_ids: [file] });
+      await same(who + ' sends a file', 60);
+      await call('alice', dmApiPaths.removeAttachment(file).replace('/api', ''), { reason: 'personal_data' }, 'POST', 200);
+      await same('an admin removes the file of ' + who, 0);
+    } else {
+      const note = dmMessageRecord.parse(await call(who, '/dms/' + dms[who] + '/messages', { body: '檔案', file_ids: [file] }));
+      await same(who + ' sends a file', 60);
+      await call(who, '/dm-messages/' + note.id, undefined, 'DELETE', 200);
+      await same(who + ' deletes the message', 0);
+    }
+  }
+}
+
+void test('who uses the room reads the same to the letter while files in direct messages come and go',
+  () => sameWhileFilesComeAndGo('dm'));
+
+void test('who uses the room reads the same to the letter while files for an agent come and go',
+  () => sameWhileFilesComeAndGo('task'));
+
+async function noRowForOnly(kind: InDirectMessage) {
+  await stored('bob', kind, 50);
+  assert.deepEqual(await usageOf('alice'), { workspace_bytes: 1000, used_bytes: 0, items: [] });
+  await stored('alice', 'channel', 20);
+  assert.deepEqual(await usageOf('alice'), { workspace_bytes: 1000, used_bytes: 20, items: [usageRow('alice', 20)] });
+  // With a file in a channel there is a row, for that file alone.
+  await stored('bob', 'channel', 10);
+  assert.deepEqual(await usageOf('alice'), { workspace_bytes: 1000, used_bytes: 30,
+    items: [usageRow('alice', 20), usageRow('bob', 10)] });
+}
+
+void test('a person who uploaded only in direct messages has no row in who uses the room, not even one of zero',
+  () => noRowForOnly('dm'));
+
+void test('a person who uploaded only files for an agent has no row in who uses the room, not even one of zero',
+  () => noRowForOnly('task'));
+
+void test('files in channels are in who uses the room, each in its own workspace', async () => {
+  await stored('alice', 'channel', 30);
+  await stored('alice', 'channel', 20);
+  await stored('bob', 'channel', 15);
+  await stored('dave', 'channel', 70);
+  await stored('erin', 'channel', 5);
+  // None of these is in a channel.
+  await stored('bob', 'task', 25);
+  await stored('erin', 'dm', 100);
+  assert.deepEqual(await usageOf('alice'), { workspace_bytes: 1000, used_bytes: 65,
+    items: [usageRow('alice', 50), usageRow('bob', 15)] });
+  assert.deepEqual(await usageOf('dave'), { workspace_bytes: 1000, used_bytes: 75,
+    items: [usageRow('dave', 70), usageRow('erin', 5)] });
+});
+
+async function stillFills(kind: InDirectMessage) {
+  await setLimits(1000, 100);
+  await stored('bob', kind, 60);
+  await refused('alice', 'channel', 41, 'UPLOAD_LIMIT_WORKSPACE');
+  await assert.rejects(insertAs('alice', 'channel', 41), { code: 'BR002' });
+  await stored('alice', 'channel', 40);
+  await refused('alice', kind, 1, 'UPLOAD_LIMIT_WORKSPACE');
+  assert.deepEqual(await usageOf('alice'), { workspace_bytes: 100, used_bytes: 40, items: [usageRow('alice', 40)] });
+  // They count for the person who uploaded them too.
+  await setLimits(60, 1000);
+  await refused('bob', 'channel', 1, 'UPLOAD_LIMIT_MEMBER');
+  await assert.rejects(insertAs('bob', 'channel', 1), { code: 'BR001' });
+}
+
+void test('files in direct messages fill the workspace, also while who uses the room leaves them out', () => stillFills('dm'));
+
+void test('files for an agent fill the workspace, also while who uses the room leaves them out', () => stillFills('task'));
 
 void test('uploads have their own rate limit, one for the three kinds and apart from messages', async () => {
   const limited = appWith({ ...relaxed(), upload: slidingWindowLimiter(3, 60_000) });

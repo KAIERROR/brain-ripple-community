@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+index 9cf24e327..8ae310eee 100644
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -15,7 +15,7 @@ function whatToDo({ part, name, earlier }: CanChange) {
+   if (earlier) {
+     return '這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。請先重開 App 再試。還是被擋，就按「中斷配對」再重新配對。這樣 MCP、CLAUDE.md 和 Skills 都會關掉，要自己再打開（MCP 金鑰會從原本的設定再讀一次），資料夾也要重新選。重新配對後還是被擋，請找公司的技術人員。';
+   }
+-  if (part === 'package_settings') {
++  if (part === 'package_settings' && name === '') {
+     return `這台 Mac 的下載設定（${name}）放在 Agent 改得到的資料夾，可能已經被改成從別的地方下載程式。請先把它移到 Agent 改不到的位置，打開來刪掉你不認得的網址，再重新安裝。`;
+   }
+   return '如果是別人做的程式，請照它官方網站的說明，重新安裝到 Agent 改不到的位置，再把這台 MCP 的設定改指過去。不要把這份搬過去。如果是你自己寫的，請先確認內容沒有被改過，再放到 Agent 改不到的位置。如果只是資料，這個版本還不能用。';

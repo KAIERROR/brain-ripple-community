@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: content that grows under a reader at the end does not count as scrolling up
+diff --git a/apps/web/src/follow-end.ts b/apps/web/src/follow-end.ts
+index 8d1524d73..0b6467862 100644
+--- a/apps/web/src/follow-end.ts
++++ b/apps/web/src/follow-end.ts
+@@ -14,7 +14,7 @@ export function followEnd(list: HTMLElement) {
+   const look = () => {
+     if (atEnd(list)) following = true;
+     // A long answer or a late picture also takes the end out of view, without the reader going anywhere.
+-    else if (list.scrollTop < top) following = false;
++    else following = false;
+     top = list.scrollTop;
+   };
+   const follow = () => { look(); if (following) goToEnd(); };

@@ -1,0 +1,11 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the .mambarc of a pyenv installation stays closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -159,5 +159,4 @@
+       join(prefix, 'envs', '*', name),
+     ])),
+-    join(python, '.mambarc'),
+     join(env, '.mambarc'),
+     // The global npm settings of each Node version nvm and Volta install.

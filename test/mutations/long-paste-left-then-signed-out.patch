@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: after a sign-out no long paste is listed again, whether its conversation was left before or after
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index 7eefce866..694fceaeb 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -122,7 +122,7 @@ export const draftStore = {
+   // Every composer showing a conversation reads the store, so a remounted one shows what a send already cleared.
+   subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+   // Sign-out, 401, or another user / tenant: drafts never outlive the session that typed them.
+-  clear: () => { owner = null; session += 1; pastes.clear(); if (drafts.size > 0) { drafts.clear(); changed(); } },
++  clear: () => { owner = null; session += 1; if (drafts.size > 0) { drafts.clear(); changed(); } },
+   claim: (next: string) => { if (owner !== next) { draftStore.clear(); owner = next; } },
+ };
+ 

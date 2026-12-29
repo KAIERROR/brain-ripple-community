@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/card-message.test.tsx
+# expect-red: the staff chat draws the message of a card as plain words after the name it opens with
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -595,7 +595,7 @@
+                 <strong>{message.role === 'user' ? '我' : fixedAgent?.name ?? staffName}</strong>
+                 <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
+               </div>
+-              {message.approval_id ? <CardMessage text={message.body} />
++              {message.approval_id ? <AgentText text={message.body} me={myId(agents)} />
+                 : message.digest ? <DigestView digest={message.digest} onOpen={route => { onOpen?.(route); }}
+                 read={agents.api.notifications && (after => agents.api.notifications?.(after) ?? Promise.reject(new Error('no notifications')))} />
+                 : message.notification_id ? <NoticeView notice={message.notification} onOpen={route => { onOpen?.(route); }} />

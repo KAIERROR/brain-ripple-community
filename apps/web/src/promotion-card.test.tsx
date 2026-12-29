@@ -130,3 +130,28 @@ test('the fake data has one request for me, with its messages until it is answer
   await promotions.decide(first.id, 'decline');
   await expect(promotions.preview(first.id, first.dm_id)).rejects.toThrow(requestGoneMessage);
 });
+
+test('the words that will be copied show as written: no link and no title in place of a token, also next to an Agent', () => {
+  const written = '看 [[kb:kbd_a#一|週報]] 和 [[drive:1AbC|預算]]，網址 https://example.test/a，交給 ';
+  const html = card(ready([message('dmm_1', { body: written + '@[研究助理](agt_a)' })]));
+  expect(html).toContain(written);
+  expect(html).not.toMatch(/<a[\s>]/);
+});
+
+test('a person and an Agent mentioned in the words that will be copied both show by name', () => {
+  const html = card(ready([message('dmm_1', { body: '請 @[小明](usr_bob) 交給 @[研究助理](agt_a) 整理' })]));
+  expect(html).toContain('請 <span class="mention" data-user="usr_bob">@小明</span> 交給 '
+    + '<span class="mention agent" data-agent="agt_a">@研究助理</span> 整理');
+  expect(html).not.toContain('](');
+});
+
+test('a name over 80 characters or an id over 64 is not a mention and stays as written', () => {
+  const shown = (name: string, id: string) => card(ready([message('dmm_1', { body: `@[${name}](${id})` })]));
+  const name = '名'.repeat(80);
+  for (const kind of ['usr_', 'agt_']) {
+    const id = kind + 'a'.repeat(64);
+    expect(shown(name, id)).toContain(`>@${name}</span>`);
+    expect(shown(name + '名', id)).toContain(`@[${name}名](${id})`);
+    expect(shown(name, id + 'a')).toContain(`@[${name}](${id}a)`);
+  }
+});

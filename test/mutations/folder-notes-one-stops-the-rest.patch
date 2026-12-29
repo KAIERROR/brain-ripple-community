@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: are the only ones missing when one cannot be written
+# expect-red: is missing when it cannot be written, which is no error
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..91bf582aa 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -95,7 +95,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+         if (!isThere(row)) write(row, numbersOf(row));
+         return false;
+       } catch {
+-        return true;
++        throw new Error('no note');
+       }
+     });
+   /** `eachRun`: the list is one that an earlier version can change without a note, so one from an earlier run is not enough. */

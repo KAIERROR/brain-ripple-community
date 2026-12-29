@@ -8,6 +8,8 @@ import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerR
 import { engineId } from './agents.ts';
 import { computerUseRequest, desktopProof, McpChangeId, mcpAcceptChange, mcpAcceptedTool, McpServerKey } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
+import { SkillId } from './skills.ts';
+import { approvalDetailMax } from './text.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -224,6 +226,10 @@ export const taskRecord = z.object({
   /** When the Agent last reported a step, in this run or an earlier one. Text it writes does not move it. Null when there is
    *  none, or none is kept any more. An old time does not say that the Agent stopped. */
   last_step_at: timestamp.nullable().optional(),
+  /** Whether the asker chose handoff.action_level, or it was the automatic one, and the skill the message named. Only the
+   *  original asker gets these two; for anyone else, and while `hidden` is set, they are absent. */
+  action_level_chosen: z.boolean().optional(),
+  skill_id: SkillId.nullable().optional(),
 });
 export type AgentTask = z.infer<typeof taskRecord>;
 export { hiddenAgentId, hiddenUserId } from './ids.ts';
@@ -314,7 +320,7 @@ export const agentApiPaths = {
 // ---- Approval cards (A3) -------------------------------------------------
 // Created when an executor asks for an A3 action. Sent back to the ORIGINAL asker through their 幕僚.
 // Only someone with use level `approve` on the agent (normally the asker) can decide.
-export const approvalDetailMax = 4000;
+export { approvalDetailMax };
 
 export const approvalRecord = z.object({
   id: ApprovalId,

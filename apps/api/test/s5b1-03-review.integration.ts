@@ -425,6 +425,49 @@ void test('(12) a dispatcher moved below the level: the rollup hides the card, a
   assert.deepEqual(await f.results(waiting), []);
 });
 
+void test('only inner and core are offered the rollup note and write it; an outer or guest reader still reads it', async () => {
+  const f = await fixture(['boss', 'owen', 'gwen', 'olga', 'doer']);
+  const roles = [['owen', 'outer', 'internal', 'owner'], ['gwen', 'guest', 'public', 'owner'],
+    ['olga', 'outer', 'internal', 'dispatcher']] as const;
+  const noted = async () => (await sql<{ n: number }>`select count(*)::int as n from audit_records where tenant_id = ${f.tenantId}
+    and action = 'dispatch.rollup_noted'`.execute(admin)).rows[0].n;
+  for (const [index, [who, tier, level, role]] of roles.entries()) {
+    const says = `${tier} ${role}`;
+    const parent = await f.item(role === 'owner' ? who : 'boss', level);
+    if (role === 'dispatcher') await f.card(who, 'doer', { parent, level });
+    await sql`insert into dispatch_rollups (id, tenant_id, parent_work_item_id)
+      values (${'drl_' + randomUUID()}, ${f.tenantId}, ${parent})`.execute(admin);
+    const path = '/work-items/' + parent + '/rollup';
+    const read = async () => {
+      const answer = await f.call(who, path);
+      assert.equal(answer.status, 200, says + ': ' + JSON.stringify(answer.json));
+      const { can_edit, note, note_by, version } = dispatchRollup.parse(answer.json);
+      return { can_edit, note, note_by, version };
+    };
+    // While inner: offered, and written.
+    assert.deepEqual(await read(), { can_edit: true, note: null, note_by: null, version: 1 }, says);
+    const first = await f.call(who, path + '/note', { expected_version: 1, note: '進度' }, 'PUT');
+    assert.equal(first.status, 200, says + ': ' + JSON.stringify(first.json));
+    assert.equal(await noted(), index + 1, says);
+
+    await sql`update member_tiers set tier = ${tier}, updated_at = now() - interval '10 days'
+      where tenant_id = ${f.tenantId} and user_id = ${f.ids[who]}`.execute(admin);
+    const object = { type: 'tenant', id: f.tenantId } as const;
+    await sync.markPendingCommitted(f.tenantId, object);
+    assert.equal(await sync.flush(f.tenantId, [object]), true);
+
+    const now = { can_edit: false, note: '進度', note_by: { kind: 'user', id: f.ids[who] }, version: 2 };
+    assert.equal((await read()).can_edit, false, says + ': not offered');
+    assert.deepEqual(await read(), now, says + ': still read');
+    for (const note of ['改寫', null]) {
+      const answer = await f.call(who, path + '/note', { expected_version: 2, note }, 'PUT');
+      assert.deepEqual([answer.status, answer.code], [403, 'FORBIDDEN'], says);
+    }
+    assert.deepEqual(await read(), now, says + ': the note and its version are as they were');
+    assert.equal(await noted(), index + 1, says + ': no audit record');
+  }
+});
+
 void test('the rollup links a card stopped before its asker confirmed it for that asker, not for its executor or the Agent owner', async () => {
   const f = await fixture(['boss', 'doer', 'asker2', 'lead']);
   const parent = await f.item('boss');

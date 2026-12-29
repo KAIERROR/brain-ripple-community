@@ -109,7 +109,7 @@ describe('what a runner hears of its own card', () => {
     const heard: string[] = [];
     let told: boolean | undefined;
     start(task, async tools => {
-      told = await tools.requestAction(action, () => { heard.push('taken over'); }, {
+      told = await tools.requestAction(action, () => { heard.push('taken over'); }, undefined, {
         waiting: approvalId => { heard.push('waiting ' + (approvalId ?? 'without an id')); },
         rejected: () => { heard.push('rejected'); },
       });
@@ -173,7 +173,7 @@ describe('what a runner hears of its own card', () => {
     start('tsk_order', async tools => {
       await tools.emit([{ type: 'step', label: '執行指令', step_id: other }]);
       const states: Promise<unknown>[] = [];
-      await tools.requestAction(mail, undefined, { waiting: approvalId => {
+      await tools.requestAction(mail, undefined, undefined, { waiting: approvalId => {
         states.push(tools.emit([{ type: 'step_state', step_id: other, state: 'waiting', waiting_for: 'approval', approval_id: approvalId }]));
       } });
       await Promise.all(states);

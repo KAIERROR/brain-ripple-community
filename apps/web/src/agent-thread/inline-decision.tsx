@@ -7,8 +7,12 @@
 // per action, and typing 「好」 in the chat is never an approval.
 import { Fragment, useState } from 'react';
 
-import { AgentText } from '../agent-text.tsx';
+import { AllowTool } from '../cards/allow-tool.tsx';
+import type { AllowToolCard } from '../cards/allow-tool.tsx';
+import type { TypedText } from '../cards/card-rules.ts';
+import { PlainDetail } from '../cards/plain-detail.tsx';
 import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
+import type { SignedScope } from '../human-press.ts';
 
 export type DecisionValue = 'approve' | 'reject' | 'keep_draft';
 export interface DecisionChoice {
@@ -23,12 +27,14 @@ const said: Record<DecisionStatus, string> = {
 };
 const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approved', reject: 'rejected', keep_draft: 'kept' };
 
-export function InlineDecision({ kind, card, title, caption, detail, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
+export function InlineDecision({ kind, card, title, caption, detail, typed, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, onDecide }: {
   kind: 'approval' | 'raise';
-  card: { id: string; created_at: string; kind?: string | undefined };
+  card: AllowToolCard;
   title: string;
   caption: string;
   detail?: string | undefined;
+  /** The words a step types, shown under the detail. */
+  typed?: TypedText | null | undefined;
   /** Shown instead of the detail, as plain text. Each value keeps its own writing direction, so it cannot turn what is
    *  written around it. */
   rows?: readonly { label: string; value: string }[] | undefined;
@@ -42,7 +48,7 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
   choices: readonly DecisionChoice[];
   // Only these buttons decide a card: there are no ✅ / ❌ reactions under it.
   /** `proof`: the desktop app's signature of an approve, sent along. */
-  onDecide: (value: DecisionValue, proof?: string) => Promise<void>;
+  onDecide: (value: DecisionValue, proof?: string, scope?: SignedScope) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -77,7 +83,7 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
       <p className="caption">{caption}</p>
       {detail && detailLabel && <p className="muted detail-label">{detailLabel}：</p>}
       {rows ? <p className="detail">{rows.map(row => <Fragment key={row.label}>{row.label}：<bdi>{row.value}</bdi>{'\n'}</Fragment>)}</p>
-        : detail && <AgentText text={detail} className="detail" />}
+        : (Boolean(detail) || Boolean(typed)) && <PlainDetail text={detail ?? ''} typed={typed} />}
       {!canDecide && <p className="muted">{cannotReason ?? '只有原始提問人可以決定。'}</p>}
       <div className="decision-choices" role="group" aria-label="你的決定">
         {choices.map(choice => (
@@ -91,6 +97,8 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
             }}>{choice.label}</button>
         ))}
       </div>
+      {canDecide && <AllowTool card={card} disabled={busy}
+        onPress={human => { press('approve', human, proof => onDecide('approve', proof, 'conversation_tool')); }} />}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

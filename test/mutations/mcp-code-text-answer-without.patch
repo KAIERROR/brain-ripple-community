@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is named in the answer when another server is turned off or a text is turned on
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -455,7 +455,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+     if (asked.kind !== 'mcp_server') {
+       if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
+       const next = await setText(root, state, texts, asked);
+-      return next ? view(root, { state: next, sources, blocked, texts }) : notThatFile(await view(root, { state, sources, blocked, texts }), asked.id);
++      return next ? view(root, { state: next, sources, blocked: [], texts }) : notThatFile(await view(root, { state, sources, blocked, texts }), asked.id);
+     }
+     const entry = state.mcp_servers.find(({ id }) => id === asked.id);
+     if (!entry) throw new Refused('not_found');

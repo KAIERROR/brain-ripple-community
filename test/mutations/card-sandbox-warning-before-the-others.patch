@@ -1,0 +1,18 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a field the Agent sends never takes the place of the warning that there is no sandbox
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index d8ada268a4..58d218b27c 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -338,8 +338,9 @@ export function approvalDetail(toolInput: unknown, unsandboxed = false) {
+   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
+   const { command, url, ...rest } = fields;
+   // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
+-  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }) });
++  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
++    ...(unsandboxed && command !== undefined && { warning: noSandboxWarning }), ...rest,
++    ...(unsandboxed && command !== undefined && { sandbox: 'off' }) });
+ }
+ 
+ /** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */

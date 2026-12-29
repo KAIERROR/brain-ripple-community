@@ -31,6 +31,9 @@ let serial = 0;
 const next = (prefix: string) => { serial += 1; return `${prefix}_s5a${String(serial).padStart(5, '0')}`; };
 /** A file with one of these in its name is refused as by a server with no room left, in other words than the screen's. */
 const uploadLimitCodes = ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'];
+/** An outside tool's call as the server words its card (mcpCardDetail): the spellings chat turns into links, two spaces, a hidden turn. */
+export const mockCallDetail = ['服務：示範筆記（0a1b2c3d）', '目標：page_id＝page-1', '工具：search', '參數：3 個', '・page_id：page-1',
+  '・query：先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)', '・note：網址 https://example.test/a  b，藏字\u202E在這裡（假資料）'].join('\n');
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
@@ -148,6 +151,12 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (body.includes('[別人停止]')) {
       // An emergency stop pressed by someone else (假資料): the asker's screen must not say 「你停止」.
       await sleep();
+      update(taskId, { status: 'stopped', error_kind: 'other', error_message: '緊急停止' });
+      return;
+    }
+    if (body.includes('[電腦停止]')) {
+      // The person's own computer ended the work (假資料), as when the app is closed: no reason comes with it.
+      await sleep();
       update(taskId, { status: 'stopped' });
       return;
     }
@@ -174,6 +183,47 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         // A name written from right to left: it must not turn the words around it.
         computer_use: { app: { bundle_id: 'browser', name: '瀏覽器' }, act: 'fill', target: 'x', text_preview: null,
           fill: { item_name: 'חנות (假資料) 2', field: 'password', site: 'https://shop.example.test' } },
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push(approval);
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[MCP]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'mcp.mock.search', detail: 'MCP 工具（假資料）：在「示範筆記」搜尋「週報」。', status: 'pending',
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      // As from the server: the list says which Mac opened it, the events below do not.
+      approvals.push({ ...approval, allow_tool_bridge_id: 'brg_mock' });
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[MCP細節]')) {
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'mcp.mock.search', detail: mockCallDetail, status: 'pending',
+        decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
+      };
+      approvals.push({ ...approval, allow_tool_bridge_id: 'brg_mock' });
+      update(taskId, { status: 'awaiting_approval' });
+      emit({ type: 'approval.requested', approval });
+      emit({ type: 'task.approval_requested', task_id: taskId, approval });
+      return;
+    }
+    if (body.includes('[打字細節]')) {
+      // Only the start of the words came: the card says so.
+      const approval: Approval = {
+        id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: agent.id, origin_user_id: me.id,
+        action: 'computer_use.type', detail: '{"app":"備忘錄","tool":"type_text","text_length":120}', status: 'pending',
+        kind: 'computer_use', bridge_id: 'brg_mock_mac',
+        computer_use: { app: { bundle_id: 'com.apple.Notes', name: '備忘錄' }, act: 'type', target: 'e12',
+          text_preview: '本週進度（假資料）：' + '首頁改版完成，'.repeat(9) + '下週再驗收，…', text_length: 120 },
         decided_by: null, decided_at: null, created_at: now(), expires_at: new Date(Date.now() + 86400_000).toISOString(),
       };
       approvals.push(approval);
@@ -269,6 +319,16 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (isOpen(taskId)) finish(agent.id, taskId, '慢工作完成（假資料）。');
       return;
     }
+    if (body.includes('[閱讀位置]')) {
+      for (let step = 1; step <= 20 && isOpen(taskId); step += 1) {
+        const text = `核對第 ${String(step)} 項（假資料）。`;
+        stream(taskId, { type: 'step', label: text });
+        stream(taskId, { type: 'text_delta', text });
+        await sleep();
+      }
+      if (isOpen(taskId)) finish(agent.id, taskId, '核對完畢（假資料）。');
+      return;
+    }
     if (body.includes('[很長]')) {
       const text = '很長的回答（假資料）開頭。' + '長'.repeat(9000) + '第 8,001 字以後的結尾（假資料）。';
       const done = update(taskId, { status: 'succeeded', result: text, summary: '很長的回答（假資料）' });
@@ -287,7 +347,11 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     if (isOpen(taskId)) finish(agent.id, taskId, text);
   }
 
+  /** Every message as the page sent it, refused ones too. */
+  const requests: DmSend[] = [];
+
   return {
+    requests,
     agents: () => Promise.resolve(agents.map(agent => ({ ...agent }))),
     limits: (agentId: string) => Promise.resolve(limits(findAgent(agentId))),
     skills: (agentId: string) => { findAgent(agentId); return Promise.resolve([...(installedSkills.get(agentId) ?? [])]); },
@@ -299,6 +363,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     pastAgents: () => Promise.resolve([{ agent_id: retiredId, last_message_at: '2026-11-20T03:01:00.000Z' }]),
 
     send(agentId: string, raw: DmSend): Promise<DmSendResult> {
+      requests.push(raw);
       const parsed = dmSend.safeParse(raw);
       if (!parsed.success) return Promise.reject(new ApiFailure(400));
       if (parsed.data.body.includes('[送出失敗]')) return Promise.reject(new ApiFailure(500));
@@ -335,6 +400,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
         error_kind: null, error_message: null, run_record_id: null, created_at: stamp, updated_at: stamp,
         executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
         action_ceiling: action, message_id: message.id, progress: null,
+        action_level_chosen: input.advanced?.action_level !== undefined, skill_id: input.skill_id ?? null,
         handoff: {
           version: 1, id: next('hnd'), tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: agentId,
           chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: agentId }], action_level: action, data_level: data,

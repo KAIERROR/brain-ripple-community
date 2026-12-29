@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: stays as it is and does not hide the others
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..2b28efaa6 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -20,7 +20,7 @@ export type FolderNumbers = { dev: bigint; ino: bigint } | null;
+ const wholeNumber = z.string().regex(/^-?\d{1,20}$/).transform(text => BigInt(text));
+ const noteFile = z.object({
+   /** A later version may write other kinds. They count for nothing here and stay as they are. */
+-  kind: z.literal('folder'),
++  kind: z.string(),
+   folder_id: z.string(),
+   path: z.string(),
+   numbers: z.object({ dev: wholeNumber, ino: wholeNumber }).nullable(),

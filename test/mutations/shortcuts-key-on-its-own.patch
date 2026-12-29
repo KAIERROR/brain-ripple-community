@@ -1,0 +1,16 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: ⌘ and the key on a Mac, Ctrl and the key elsewhere, and no other key held
+# expect-red: its shortcut opens it, also from a box that is being typed in, and closes it; a held key does it once
+diff --git a/apps/web/src/shortcuts.ts b/apps/web/src/shortcuts.ts
+index 68770b560..05b566f86 100644
+--- a/apps/web/src/shortcuts.ts
++++ b/apps/web/src/shortcuts.ts
+@@ -33,7 +33,7 @@ function keyOf({ key = '', code = '' }: KeyPress) {
+ export function pressesShortcut(event: KeyPress, key: string) {
+   if (imeComposing({ nativeEvent: event, keyCode: event.keyCode })) return false;
+   const mac = onMac();
+-  return keyOf(event) === key && event.metaKey === mac && event.ctrlKey === !mac && !event.shiftKey && !event.altKey;
++  return keyOf(event) === key && !event.shiftKey && !event.altKey;
+ }
+ 
+ /** Runs `run` when the shortcut is pressed anywhere on the page, once for a key that is held down. */

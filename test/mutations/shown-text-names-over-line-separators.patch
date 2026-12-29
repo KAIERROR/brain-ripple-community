@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: words apart by a line separator are not the name of a hidden Agent that has them side by side
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -144,7 +144,7 @@
+     '@\\[Agent\\]\\((' + bareAgentId.source + ')\\)',
+     '(' + bareAgentId.source + ')',
+     // Within a line only: \s would also take U+2028 and the like.
+-    ...findableNames(hidden.values()).map((name) => wordPattern(name, '[ \\t\\u3000]*')),
++    ...findableNames(hidden.values()).map((name) => wordPattern(name, '\\s*')),
+   ].join('|'), 'giu');
+   return changeParts(text, (part) => part.replace(pattern, (found, mentioned?: string, bare?: string) => {
+     const id = mentioned ?? bare;

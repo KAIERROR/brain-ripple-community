@@ -1,0 +1,15 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: does not stop the other disks
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..887a79fca 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -24,7 +24,7 @@ export function diskSlots(): InTurn {
+   const isStuck = (disk: string) => {
+     const own = reading.get(disk);
+     if (own) return own.stuck;
+-    return disk !== local && externals().filter(({ stuck }) => stuck).length >= mostExternal;
++    return disk !== local && externals().filter(({ stuck }) => stuck).length >= 1;
+   };
+   const isFree = (disk: string) => !reading.has(disk) && (disk === local || externals().length < mostExternal);
+   /** Starts what can start now, first come, first served. What waits for a stuck disk does not wait any longer. */

@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-move-readers.integration.ts
+# expect-red: below the core tier a share with one person by name does not change what a move asks
+diff --git a/apps/api/migrations/225-kb-move-readers-by-space.sql b/apps/api/migrations/225-kb-move-readers-by-space.sql
+index ebdc1b74d..cd4b15c9e 100644
+--- a/apps/api/migrations/225-kb-move-readers-by-space.sql
++++ b/apps/api/migrations/225-kb-move-readers-by-space.sql
+@@ -35,7 +35,8 @@ CREATE OR REPLACE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level
+              FROM kb_doc_shares x WHERE x.tenant_id = br_tenant() AND x.doc_id = p_doc),
+          shared AS MATERIALIZED (
+            SELECT w.user_id, bool_or(w.seen) AS seen, bool_or(w.seen AND NOT w.by_name) AS listed FROM (
+-             SELECT x.subject_id AS user_id, x.seen, true AS by_name FROM shares x WHERE x.subject = 'user'
++             SELECT x.subject_id AS user_id, true AS seen, x.via = 'mention' AS by_name FROM kb_doc_shares x
++              WHERE x.tenant_id = br_tenant() AND x.doc_id = p_doc AND x.subject = 'user'
+              UNION ALL
+              SELECT g.user_id, x.seen, false FROM shares x JOIN group_members g
+                  ON g.tenant_id = br_tenant() AND g.group_id = x.subject_id WHERE x.subject = 'group'

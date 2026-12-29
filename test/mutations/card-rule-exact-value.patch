@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a text with a secret of the server or the token of the Bridge
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 9f31df3b4b..f10e92fd32 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -217,7 +217,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+   let hostAt: ((place: number) => boolean) | undefined;
+   const shown = maskString(text, exactOf(options), (code, piece) => {
+     count += 1;
+-    if (!piece) { fits = false; return; } // an exact value
++    if (!piece) return; // an exact value
+     const { text: whole, from, to } = piece;
+     const hidden = whole.slice(from, to);
+     if (code === 'url_password') {

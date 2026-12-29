@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks at the words inside an argument that no shell here runs
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -464,7 +464,7 @@
+   for (const [index, argument] of argv.entries()) {
+     // Asked of the whole argument: in a path with a space, only the first word stands next to the flag.
+     const ofFlag = argument.startsWith('-') || otherFileFlags.has(argv[index - 1] ?? '');
+-    for (const match of argument.matchAll(/[^\s"'`;&|()]+/g)) {
++    for (const match of argument.matchAll(previous === '-c' || previous === '/c' ? /[^\s"'`;&|()]+/g : /[^]+/g)) {
+       const word = match[0];
+       const rest = argument.slice(match.index);
+       if ([...named].some(one => takesCode(one, word, rest))) return true;

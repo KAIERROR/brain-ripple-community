@@ -1,0 +1,17 @@
+# test: apps/api/test/task-events-redo.integration.ts
+# expect-red: a redone batch continues from the text kept before it: a key cut in two is still masked whole
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1408,10 +1408,10 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const cloudStarts: string[] = [];
+     // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+     // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
++    let tail = o.streams.tail(taskId);
+     const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
+       const counts = { ...maskedCounts };
+       cloudStarts.length = 0;
+-      let tail = o.streams.tail(taskId);
+       const written = await o.run(session, async (tx) => {
+         const before = await readTaskRow(tx, session, taskId);
+         const checked = before?.claimed_by_bridge === bridgeId && !isFinal(before.status)

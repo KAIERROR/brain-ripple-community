@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -86,7 +86,7 @@
-       changed: old !== undefined && (old.changed || old.accepted !== null), ...(old?.reopen && { reopen: old.reopen }), accepted: null };
+@@ -108,7 +108,7 @@
    });
+   const mcp_servers = [...found, ...state.mcp_servers.filter(entry => blocked.some(isFrom(entry)))];
    const gone = state.mcp_servers.filter(entry => !mcp_servers.includes(entry));
--  return toTell({ ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] }, gone.filter(entry => entry.accepted), person);
-+  return toTell({ ...state, mcp_servers, keys_left: state.keys_left }, gone.filter(entry => entry.accepted), person);
+-  const next = { ...state, mcp_servers, keys_left: [...state.keys_left, ...gone.flatMap(keysOf)] };
++  const next = { ...state, mcp_servers, keys_left: state.keys_left };
+   return toTell(withBlockedOff(next, gone, blocked), gone.filter(entry => entry.accepted), person);
  }
  
- /** The person's texts as they are now, on or off. */

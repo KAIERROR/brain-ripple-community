@@ -1,0 +1,19 @@
+# test: apps/web/src/shortcut-list.test.tsx
+# expect-red: does not open over a question
+# expect-red: does not open over a panel
+# expect-red: does not open over another window
+# expect-red: does not open over a question in the page
+# expect-red: does not open over a question with a box to type in
+diff --git a/apps/web/src/shortcut-list.tsx b/apps/web/src/shortcut-list.tsx
+index fc40c13c1..f32163cd2 100644
+--- a/apps/web/src/shortcut-list.tsx
++++ b/apps/web/src/shortcut-list.tsx
+@@ -26,7 +26,7 @@ const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[]
+ 
+ export function ShortcutList({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
+   const id = useId();
+-  useShortcut('list', () => { if (open || !windowOpen()) onOpen(!open); });
++  useShortcut('list', () => { onOpen(!open); });
+   if (!open) return null;
+   return (
+     <Modal label="快捷鍵" onClose={() => { onOpen(false); }}>

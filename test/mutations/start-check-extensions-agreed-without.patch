@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stays off when the folder was given while the person was reading, and the server is told
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index de4821ebf..c04a7faa1 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -335,7 +335,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+     const address = source?.launch()?.address;
+     if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key && copy.address === codeOf('', address)) {
+       prepared.delete(id);
+-      if (await notStarted(root, { address, keys: copy.keys })) {
++      if (copy.name === '') {
+         await turnOff(root, now.state, entry);
+         refused.add(id);
+         throw new Refused('refused');

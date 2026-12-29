@@ -6,8 +6,10 @@ import {
   folderCommand, folderCommandNames, type DesktopErrorCode, type FolderCommandDeps, type FolderCommandResult,
 } from './desktop-folders.ts';
 import { isExtensionCommand } from './extensions.ts';
+import { noteCurrentFolders } from './folder-lists.ts';
+import { folderNotes, notesFolder } from './folder-notes.ts';
 import { folderLog, folderStore, type FolderPlaces } from './folders.ts';
-import { scopePaths, type ScopeRoots } from './local-scope.ts';
+import { bridgeDataRoot, scopePaths, type ScopeRoots } from './local-scope.ts';
 
 export const replyPrefix = 'BRIDGE_REPLY ';
 export const maxLineBytes = 64 * 1024;
@@ -170,16 +172,23 @@ async function answer({ id, request: asked }: Asked, channel: DesktopChannel) {
  * The folder commands of this Bridge's owner, under the local_key from the latest heartbeat (ruling (a)); the key
  * lives only in memory. `key()`: undefined = no heartbeat answer yet (bridge_offline); null = the heartbeat came
  * without a local_key, so this person may not use local folders now (local_not_allowed). A changed key simply wins:
- * the old key's folder stays where it is, handled by the existing forgetScope rule.
+ * the old key's folder stays where it is, handled by the existing forgetScope rule. `pairing` is the pairingMark of
+ * this Bridge's token: folders that were allowed under another pairing are not in the list.
  */
-export function folderRunner(key: () => string | null | undefined, roots: ScopeRoots = {}, places: FolderPlaces = {},
-  running?: FolderCommandDeps['running']): DesktopChannel['run'] {
+export function folderRunner(key: () => string | null | undefined, pairing: string, roots: ScopeRoots = {},
+  places: FolderPlaces = {}, running?: FolderCommandDeps['running']): DesktopChannel['run'] {
   return async (command, input) => {
     const current = key();
     if (current === undefined) return { ok: false, error: 'bridge_offline' };
     if (current === null) return { ok: false, error: 'local_not_allowed' };
     const { root } = scopePaths({ key: current }, roots);
-    return folderCommand(command, input, { store: folderStore({ root, ...places }), log: folderLog(root), places, running });
+    const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
+    try {
+      return await folderCommand(command, input, { store: folderStore({ root, pairing, notes, ...places }), log: folderLog(root), places, running });
+    } finally {
+      // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.
+      void noteCurrentFolders(pairing, roots);
+    }
   };
 }
 

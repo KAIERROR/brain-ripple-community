@@ -1,0 +1,28 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: the server Computer Use tab clears the note on the next read after pairing is fixed
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -1,6 +1,6 @@
+ import { computerUseUnsupportedText } from '@brain-ripple/contracts/desktop';
+ import type { DesktopInput, DesktopOutput } from '@brain-ripple/contracts/desktop';
+-import { useState } from 'react';
++import { useRef, useState } from 'react';
+ 
+ import { useLoad, usePolling } from '../hooks/use-resource.ts';
+ import type { DesktopApi } from './desktop-api.ts';
+@@ -51,7 +51,13 @@
+ export const grantsOnServerText = '「這次對話都允許」的清單在這個 App 裡的伺服器網頁，「設定 › 這台 Mac › 讓 AI 操作電腦」，要收回請到那裡。';
+ 
+ export function usePairingRepair(desktop: DesktopApi) {
+-  const { data } = usePolling('this_bridge', () => desktop.call('this_bridge', {}), 3000);
++  const cached = useRef<DesktopOutput<'this_bridge'> | undefined>(undefined);
++  const { data } = usePolling('this_bridge', async () => {
++    if (cached.current?.repair_needed) return cached.current;
++    const value = await desktop.call('this_bridge', {});
++    cached.current = value;
++    return value;
++  }, 3000);
+   return data?.repair_needed ?? false;
+ }
+ 

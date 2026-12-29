@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { category, openAgent, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 import type { Page } from '@playwright/test';
 import { showsRefusal, uploadRefusals } from './upload-refusals.ts';
 
@@ -18,6 +19,7 @@ async function openDm(page: Page, name: string) {
 
 const thread = (page: Page) => page.getByRole('list', { name: 'Agent 私訊' });
 const slow = { timeout: 15_000 };
+const replyWidths = [['wide', 1280], ['narrow', 390]] as const;
 
 test('A1 空對話：說明讀得到的範圍，範例只填入輸入框不送出', async ({ page }) => {
   const input = await openDm(page, '寫作助理');
@@ -102,6 +104,37 @@ test('回答超過私訊上限：提示裡的「工作」打開完整結果，�
   await full.locator('summary').click();
   await expect(result).toContainText('第 8,001 字以後的結尾（假資料）。');
 });
+
+for (const [size, width] of replyWidths) {
+  test(`new steps and text keep the older message in place until the reader returns to the end (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const input = await openDm(page, '研究助理');
+    const list = thread(page);
+    const olderQuestion = '[很長] 給我上一份清單';
+    await input.fill(olderQuestion);
+    await input.press('Enter');
+    await expect(list.locator('.dm-cut-notice')).toHaveText('……內容過長，完整結果請看工作。', slow);
+    await input.fill('[閱讀位置] 繼續核對');
+    await input.press('Enter');
+    const live = list.locator('.turn .stream');
+    await expect(live).toContainText('核對第 1 項（假資料）。', slow);
+
+    const older = list.getByText(olderQuestion, { exact: true });
+    await older.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    const top = () => list.evaluate(element => element.scrollTop);
+    const before = await top();
+    const visibleText = (await live.innerText()).length;
+    await expect.poll(async () => (await live.innerText()).length).toBeGreaterThan(visibleText);
+    await expect.poll(top).toBe(before);
+    await picture(page, `agent-dm-reading-older-${size}`, [older]);
+
+    await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    const atEnd = await top();
+    await expect.poll(top).toBeGreaterThan(atEnd);
+    await expect.poll(() => list.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1);
+    await picture(page, `agent-dm-following-end-${size}`, [live]);
+  });
+}
 
 test('別的 Agent 的工作有進度時，這個對話停在我看的地方，不會自己捲到底', async ({ page }) => {
   const input = await openDm(page, '研究助理');
@@ -278,6 +311,31 @@ test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送�
   await expect(other.getByRole('button', { name: '重新執行' })).toBeVisible();
 });
 
+test('work the computer ended says so in full and offers to run again, also after leaving the conversation and coming back', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[電腦停止] 整理資料');
+  await input.press('Enter');
+  // The line right below the message that asked for it.
+  const ended = thread(page).locator('.staff-user + .turn');
+  const saysSo = async () => {
+    await expect(ended.locator('.turn-end.stopped p')).toHaveText('這項工作在你電腦上停了，沒有做完。', slow);
+    await expect(ended.getByRole('button', { name: '重新執行' })).toBeVisible();
+  };
+  await saysSo();
+
+  await openAgent(page, '寫作助理');
+  await expect(page.getByRole('heading', { name: '私訊：寫作助理' })).toBeVisible();
+  await expect(thread(page).locator('.staff-user')).toHaveCount(0);
+  await openAgent(page, '研究助理');
+  await expect(thread(page).locator('.staff-user')).toHaveText(/\[電腦停止\] 整理資料/);
+  await saysSo();
+  for (const [name, width] of [['wide', 1280], ['narrow', 390]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await ended.scrollIntoViewIfNeeded();
+    await picture(page, `chat-computer-stop-${name}`, [ended.locator('.turn-end.stopped')]);
+  }
+});
+
 test('A7 進階選項收起，只影響這一則；只能調低', async ({ page }) => {
   const input = await openDm(page, '研究助理');
   const level = page.getByRole('combobox', { name: '動作上限', includeHidden: true });
@@ -336,6 +394,39 @@ test('A8 附檔：標等級與上傳狀態，被拒要說原因，上傳完才�
   await page.getByRole('button', { name: '送出' }).click();
   await expect(files).toHaveCount(0);
   await expect(page.getByRole('list', { name: '這則的附檔' })).toContainText('機密-報價.md');
+});
+
+test('a long paste for an Agent is listed as a file and can be put back into the box; one with a key in it is neither', async ({ page }) => {
+  const box = await openDm(page, '研究助理');
+  const paste = (text: string) => box.evaluate((element, given) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', given);
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, text);
+  const files = page.getByRole('list', { name: '附檔', exact: true });
+  const long = '這是假資料。'.repeat(700);
+  await box.click();
+  // Made up here, in pieces, so that no scanner takes it for a real key.
+  await paste(long + ' sk-' + 'ant-api03-' + 'a1B2'.repeat(6));
+  await expect(page.getByRole('alert').filter({ hasText: '像是金鑰或密碼，沒有貼上' })).toBeVisible();
+  await expect(files).toHaveCount(0);
+  await expect(box).toHaveText('');
+
+  await paste(long);
+  const file = files.getByRole('listitem').filter({ hasText: '貼上的文字.txt' });
+  await expect(file).toContainText('已上傳', slow);
+  await expect(box).toHaveText('');
+  const putBack = file.getByRole('button', { name: '變回文字：貼上的文字.txt' });
+  const remove = file.getByRole('button', { name: '移除 貼上的文字.txt' });
+  const note = page.getByRole('status').filter({ hasText: '貼上的長文變成附檔了。' });
+  await picture(page, 'long-paste-wide', [putBack, remove, note]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await picture(page, 'long-paste-narrow', [putBack, remove, note]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await putBack.click();
+  await expect(files).toHaveCount(0);
+  await expect(box).toHaveText(long);
 });
 
 test('an upload over a limit says which limit in an Agent conversation, keeps the text and attaches nothing', async ({ page }) => {

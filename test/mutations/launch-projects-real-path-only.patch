@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: is the project around the name in the settings
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..8613ccdbf 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -108,7 +108,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+     } else {
+       if (mayBeData && await isData(used)) return null;
+       // Python finds its .venv by the name in the settings, Node its packages by the real one.
+-      for (const path of new Set([used.path, used.real])) {
++      for (const path of [used.real]) {
+         const project = await projectOf(path);
+         const inside = project && writableIn(project);
+         if (inside) return inside;

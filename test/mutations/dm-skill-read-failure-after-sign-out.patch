@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a skill that is found, or cannot be read, after signing out sends nothing and says nothing to the next person
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..360cece1b3 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -484,7 +484,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     try {
+       installed = dm.skills ? await dm.skills(agent.id) : [];
+     } catch (problem) {
+-      if (same()) setError(message(problem, '讀不到你的技能，這次沒有送出。'));
++      setError(message(problem, '讀不到你的技能，這次沒有送出。'));
+       return undefined;
+     }
+     if (!same()) return undefined;

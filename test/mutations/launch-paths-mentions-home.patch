@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: knows the home folder in every way it is written
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..2126ec474 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -133,7 +133,7 @@ const nameAfter = /^[\p{L}\p{M}\p{N}._~+@%-]/u;
+ export function mentions(text: string, folder: string, home: Home): boolean {
+   const wanted = folder.replace(/\/+$/, '');
+   if (wanted === '') return true; // The whole disk.
+-  const texts = [text, expanded(text, home)].map(sameName);
++  const texts = [text].map(sameName);
+   return spellings(wanted).map(sameName).some(path => texts.some(whole => {
+     for (let at = whole.indexOf(path); at !== -1; at = whole.indexOf(path, at + 1)) {
+       const end = at + path.length;

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: has each part between commas, a colon is part of the name
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..b53f10496 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -90,7 +90,7 @@ export function pathPieces(text: string, home: Home): Set<string> {
+     }
+   };
+   for (const word of wordsOf(text)) {
+-    for (const part of new Set([word, ...word.split(':'), ...word.split(','), ...word.split(/[:,]/)])) {
++    for (const part of new Set([word, ...word.split(':'), ...word.split(/[:,]/)])) {
+       const starts = [0, ...[...part.matchAll(/=/g)].map(({ index }) => index + 1)];
+       // A longer one cannot be a path, but what comes after a later `=` can.
+       for (const value of starts.map(start => part.slice(start))) {

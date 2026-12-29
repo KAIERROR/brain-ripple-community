@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
 --- a/apps/bridge/src/extensions-file.ts
 +++ b/apps/bridge/src/extensions-file.ts
-@@ -40,7 +40,7 @@
-   hash: fileHash,
- });
- const extensionsFile = z.strictObject({
--  version: z.literal(1),
-+  version: z.number(),
-   claude_md: fileHash.nullable().default(null),
-   /** Only the skills that are on. */
-   skills: skillEntry.array().default([]),
+@@ -56,7 +56,7 @@
+ const extensionsFile = z.union([
+   extensionsState.extend({ version: z.literal(1) })
+     .transform(({ version, ...written }) => ({ version, pairing: undefined, written })),
+-  extensionsState.extend({ version: z.literal(2), pairing: z.string().regex(/^[0-9a-f]{64}$/).nullable() })
++  extensionsState.extend({ version: z.literal([2, 3]), pairing: z.string().regex(/^[0-9a-f]{64}$/).nullable() })
+     .transform(({ version, pairing, ...written }) => ({ version, pairing, written })),
+ ]);
+ export type McpEntry = ExtensionsState['mcp_servers'][number];

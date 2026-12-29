@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index 0b518d227..39c33d91d 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -151,7 +151,6 @@ export const localMcpServer = z.object({
+   /** Off since an update of the App: the person has to read its tools and turn it on again. Its settings did not change. */
+   reopen: z.boolean().optional(),
+   /** Only with the status `error`: it was not tried, and this is why. */
+-  not_started: mcpNotStarted.optional(),
+ });
+ export const localExtensions = z.object({
+   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),

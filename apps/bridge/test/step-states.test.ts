@@ -24,7 +24,7 @@ import { slowCli } from './slow-cli.ts';
 
 type Run = Parameters<typeof decideTool>[0];
 type RequestAction = Run['tools']['requestAction'];
-type Answer = 'yes' | 'no' | 'takeover' | 'ended';
+type Answer = 'yes' | 'no' | 'takeover' | 'ended' | 'too_long';
 
 const task = (extra: Partial<Run['task']> = {}): Run['task'] => ({
   task_id: 'tsk_1', agent: { name: '小幫手', system_prompt: '', model: { engine: 'claude', model: '' } }, prompt: '整理',
@@ -42,11 +42,15 @@ beforeAll(async () => {
 });
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
-/** The events of a run, and a card that opens as apr_1 and gets this answer. */
+/** The events of a run, and a card that opens as apr_1 and gets this answer. `too_long`: the service makes no card of it. */
 function world(answer: Answer = 'yes') {
   const events: BridgeEvent[] = [];
   const emit = (list: BridgeEvent[]) => { events.push(...list); return Promise.resolve({ results: [] }); };
-  const requestAction: RequestAction = (_event, takenOver, card) => {
+  const requestAction: RequestAction = (_event, takenOver, tooLong, card) => {
+    if (answer === 'too_long') {
+      tooLong?.();
+      return Promise.resolve(false);
+    }
     card?.waiting?.('apr_1');
     if (answer === 'takeover') takenOver?.();
     if (answer === 'no') card?.rejected?.();
@@ -254,6 +258,23 @@ describe('Claude: what the check before a call says', () => {
     expect((await checked('mcp__u1__look', { text: long }, 'yes', { userMcps: mcps() })).states).toEqual([denied('too_long')]);
   });
 
+  it('a command the service makes no card of, as none could show it, is too_long: nobody waited and nobody said no', async () => {
+    expect((await checked('Bash', { command: 'ls' }, 'too_long')).states).toEqual([denied('too_long')]);
+  });
+
+  it('a Computer Use step the service makes no card of is too_long as well', async () => {
+    expect((await checked(...click, 'too_long', { computerUse: computer() })).states).toEqual([denied('too_long')]);
+  });
+
+  it("a call of the user's own server the service makes no card of is too_long as well", async () => {
+    expect((await checked('mcp__u1__look', {}, 'too_long', { userMcps: mcps() })).states).toEqual([denied('too_long')]);
+  });
+
+  it('a call whose card would hide the real host of an address is too_long, with no card', async () => {
+    expect((await checked('mcp__u1__look', { url: 'https://files.example\\@docs.example/' }, 'yes', { userMcps: mcps() })).states)
+      .toEqual([denied('too_long')]);
+  });
+
   it('a question to the asker and a handover wait for a person as soon as they run', async () => {
     expect((await checked('mcp__task__request_decision', { question: '哪一個' })).states).toEqual([{ state: 'waiting', waiting_for: 'decision' }]);
     expect(await checked('mcp__agent_browser__request_takeover', { tab_id: 'T1', reason: 'verification_code', note: '請輸入驗證碼' }, 'yes',
@@ -279,7 +300,7 @@ describe('Claude: what the check before a call says', () => {
     for (const opened of [false, true]) {
       const { events, tools } = world();
       const steps = new StepStates(tools.emit, line => { lines.push(line); });
-      const requestAction: RequestAction = (_event, _takenOver, card) => {
+      const requestAction: RequestAction = (_event, _takenOver, _tooLong, card) => {
         if (opened) card?.waiting?.('apr_1');
         return Promise.reject(error);
       };
@@ -350,7 +371,7 @@ it('an engine hears of its card also through the list of engines', async () => {
   const heardOf: string[] = [];
   const asks: LocalEngine = { id: 'claude', detect: () => Promise.resolve({ engine: 'claude', account: 'personal', models: ['sonnet'] }),
     run: async ({ tools }) => {
-      await tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.Bash', detail: '{}' }, undefined,
+      await tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.Bash', detail: '{}' }, undefined, undefined,
         { waiting: approvalId => { heardOf.push('waiting ' + (approvalId ?? '')); }, rejected: () => { heardOf.push('rejected'); } });
       return { text: '好', model: 'sonnet' };
     } };

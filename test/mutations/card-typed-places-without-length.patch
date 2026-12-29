@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：沒有字數又有遮，也要寫幾處
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 5fd00e62f1..b98ac8d513 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -268,7 +268,7 @@ export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText |
+   const places = text.split(masked).length - 1;
+   const gaps = places > 0 ? [`有 ${String(places)} 處沒有顯示`] : [];
+   const called = (facts: readonly string[]) => ({ label: `要打的字（${facts.join('，')}）`, text });
+-  if (length === undefined) return called([...gaps, '可能只看得到開頭']);
++  if (length === undefined) return called(['可能只看得到開頭']);
+   const total = `共 ${String(length)} 字`;
+   if (length === text.length) return length === 0 ? { ...called([total]), text: '（沒有字，欄位可能會被清空）' } : called([total]);
+   if (places === 0) return called([total, '這裡只看得到開頭']);

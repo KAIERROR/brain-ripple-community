@@ -239,7 +239,7 @@ export function shownStepState(state: StepState | undefined, task: TaskStatus): 
 export const stepReasonLabels: Readonly<Record<StepReason, string>> = {
   rejected: '你沒有同意這一步。',
   not_allowed: '目前的權限或設定不允許這個動作。',
-  too_long: '內容太長，核准卡放不下，所以沒有執行。',
+  too_long: '這個動作沒辦法在核准卡上完整顯示，所以沒有執行。',
   taken_over: '有人接手瀏覽器，這一步停下來了。',
   tool_error: '工具執行失敗，詳細訊息只留在執行工作的那台電腦。',
 };

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: a stopped reply shows all there is at once
+diff --git a/apps/web/src/agent-thread/live-reply.tsx b/apps/web/src/agent-thread/live-reply.tsx
+index dbe7fdd05..fce948434 100644
+--- a/apps/web/src/agent-thread/live-reply.tsx
++++ b/apps/web/src/agent-thread/live-reply.tsx
+@@ -5,7 +5,7 @@ import { useSteadyText } from '../steady-text.ts';
+ 
+ /** What the Agent has written so far, until its final message is there. `stopped`: this is all there will be. */
+ export function LiveReply({ text, stopped, onGrow }: { text: string; stopped: boolean; onGrow: () => void }) {
+-  const { words, behind } = useSteadyText(text, !stopped);
++  const { words, behind } = useSteadyText(text, true);
+   useEffect(() => { onGrow(); }, [onGrow, words]);
+   // Busy while words are still coming out, so that a screen reader can wait for more than a letter or two.
+   return (

@@ -1,12 +1,12 @@
 # test: apps/bridge-mock/test/desktop-proof.test.ts
 # expect-red: on a task that is not local the service is not even asked
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index a8cb4fbab..c88d0794a 100644
+index b5a7225..ca440e9 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -623,7 +623,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -641,7 +641,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
            emit,
-           requestAction: async (event, takenOver, card) => {
+           requestAction: async (event, takenOver, tooLong, card) => {
              if (event.computer_use && (task.local !== true || !options.desktop)) return false;
 -            if (event.mcp && task.local !== true) return false;
              const response = await emit([event]);

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a plain name the person gave a server stands without quotes
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..5dd5cdb926 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -71,7 +71,7 @@ const shownName = (name: string) => /^[A-Za-z0-9_.-]{1,100}$/.test(name) ? name
+ /** The person named the server, in any language: quoted only when it is long or has a line break or a control character. */
+ const shownServer = (name: string) =>
+   // eslint-disable-next-line no-control-regex -- exactly the control characters.
+-  name.length <= 100 && !lineBreak.test(name) && !/[\x00-\x1f\x7f-\x9f]/.test(name) ? name : quoted(name);
++  /^[ -~]{1,100}$/.test(name) && !lineBreak.test(name) && !/[\x00-\x1f\x7f-\x9f]/.test(name) ? name : quoted(name);
+ 
+ /** A call's arguments, each name and value masked on its own. */
+ const maskedArgs = (call: McpCall, mask: MaskText) =>

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is taken back as a whole also when it cannot be written down, and that is said
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..4c1e523dd 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -318,7 +318,7 @@ export function folderStore(options: FolderStoreOptions) {
+       if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
+       const tasks = [...new Set(running(gone.map(folder => folder.id)))];
+       if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
+-      let noted = !input.all || oldListNoted();
++      let noted = true;
+       for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
+       save(folders.filter(folder => !gone.includes(folder)));
+       return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: the queue also waits while other work of the conversation runs
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..bcfcdb1 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -208,7 +208,7 @@ export function queueStep(items: readonly QueueItem[], work: {
+   });
+   if (outcomes.includes('restore')) return 'stopped';
+   if (outcomes.includes('gone')) return 'gone';
+-  return outcomes.includes('keep') || work.running ? 'wait' : 'send';
++  return outcomes.includes('keep') ? 'wait' : 'send';
+ }
+ 
+ /** After a group went out: the rest waits for its task, and what it started itself is not a new conversation to them. */

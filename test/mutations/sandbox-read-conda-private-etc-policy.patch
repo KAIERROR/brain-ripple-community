@@ -1,0 +1,11 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: the conda settings directory under /private/etc stays closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -148,5 +148,4 @@
+     // Conda and Mamba settings in system directories, installations and environments.
+     '/etc/conda',
+-    '/private/etc/conda',
+     ...[
+       '/opt/*',

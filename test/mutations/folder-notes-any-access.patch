@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: are written once when only this version wrote the list
+# expect-red: have their path and every number they had
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..56fa4418a 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -41,7 +41,7 @@ const thisRun = newRun();
+ 
+ const keyOf = ({ id, path }: FolderRow) => JSON.stringify([id, path]);
+ /** A note that this folder of the list could be written. */
+-const isOf = ({ id, path }: FolderRow) => (note: Note) => note.folder_id === id && note.path === path && note.access === 'read_write';
++const isOf = ({ id, path }: FolderRow) => (note: Note) => note.folder_id === id && note.path === path;
+ const sameNumbers = (a: FolderNumbers, b: FolderNumbers) => a?.dev === b?.dev && a?.ino === b?.ino;
+ 
+ interface Options { run?: Run; now?: () => Date; save?: typeof saveSmall }

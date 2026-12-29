@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by what is next to the program that reads it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+index cacd1ba2a..9741dc185 100644
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -62,7 +62,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   if (started.writable) return writable({ kind: started.interpreter ? 'interpreter' : 'program', name: '' }, started.writable);
+   for (const [index, program] of started.programs.entries()) {
+     const folder = await loads(program);
+-    if (folder) return writable({ kind: index === 0 ? 'program' : 'interpreter', name: '' }, folder);
++    if (folder) return writable({ kind: 'program', name: '' }, folder);
+   }
+ 
+   /** For a folder that the server uses without a word in its settings. It does not have to be there yet. */

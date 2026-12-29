@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the server counts what is not shown itself, once, also when it is what the call acts on
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..0c423764a8 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -9,7 +9,7 @@ export type MaskText = (text: string) => string;
+ export type FitsCard = (text: string, url?: boolean) => boolean;
+ 
+ /** What stands for a value that is not shown: the Bridge writes the first, the server the second. */
+-const hiddenMarks = /\[secret\]|\[已遮蔽\]/g;
++const hiddenMarks = /\[secret\]/g;
+ export const hiddenCount = (text: string) => text.match(hiddenMarks)?.length ?? 0;
+ /** The card's own line on what it does not show. The marks can also be words of the value, so it says only that they are there. */
+ export const hiddenLine = (count: number) => '有 ' + String(count) + ' 處寫著 [secret] 或 [已遮蔽]，原本的字沒有顯示';

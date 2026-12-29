@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a damaged list is refused and never replaced, also one of another pairing
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -220,6 +220,7 @@ export function folderStore(options: FolderStoreOptions) {
+     const text = readSmall(file);
+     if (text === null) return [];
+     // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
++    if (!fileSchema.safeParse(JSON.parse(text)).success) return [];
+     const saved = fileSchema.parse(JSON.parse(text));
+     // Only then the pairing: the list of another one is empty here, and the next save replaces it.
+     return saved.version === 2 && saved.pairing === options.pairing ? saved.folders : [];

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { category, sidebar } from './nav.ts';
+import { category, sidebar, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -10,7 +10,7 @@ const line = (page: Page, text: string) => messages(page).locator('li.message', 
 test('改由我接手：三種狀態按鈕一樣、要確認、接手後原訊息改寫、被拒只說一句（假資料）', async ({ page }) => {
   test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '接手目前只在本機預覽的假資料提供。');
   await page.goto(configUrl('webUrl') + '/');
-  await page.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(page);
   await expect(sidebar(page)).toBeVisible();
   await page.goto(configUrl('mockUrl'));
   await category(page, '訊息');
