@@ -1,13 +1,12 @@
 # test: apps/bridge/test/extensions.test.ts
-# expect-red: is not opened, its keys do not go into the keychain, and it can be turned on when the folder is taken back
+# expect-red: is not opened and its keys do not go into the keychain, also after the folder is taken back
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index de4821ebf..4302683a8 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -284,7 +284,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+@@ -291,7 +291,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
        return new Refused('refused');
      };
-     if (await notStarted(root, written)) {
+     if (await notStarted(root, nameOf(entry), written)) {
 -      refused.add(entry.id);
        throw new Refused('refused');
      }

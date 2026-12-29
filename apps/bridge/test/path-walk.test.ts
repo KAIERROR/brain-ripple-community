@@ -76,19 +76,19 @@ describe('the walk along a path', () => {
   });
 
   it('says how far it got when there is nothing', async () => {
-    expect(await walk(at('safe', 'x', 'y'), never)).toEqual({ end: 'missing', nearest: at('safe') });
+    expect(await walk(at('safe', 'x', 'y'), never)).toEqual({ end: 'missing', nearest: at('safe'), path: at('safe', 'x', 'y') });
   });
 
   it('follows a link to something that is not there yet', async () => {
-    expect(await walk(at('safe', 'new'), never)).toEqual({ end: 'missing', nearest: at('writable') });
+    expect(await walk(at('safe', 'new'), never)).toEqual({ end: 'missing', nearest: at('writable'), path: at('writable', 'new') });
   });
 
   it('has nothing behind a file', async () => {
-    expect(await walk(at('safe', 'run.js') + '/../c', never)).toEqual({ end: 'missing', nearest: at('safe', 'run.js') });
+    expect(await walk(at('safe', 'run.js') + '/../c', never)).toEqual({ end: 'missing', nearest: at('safe', 'run.js'), path: at('safe', 'c') });
   });
 
   it('has nothing at a name that is too long', async () => {
-    expect(await walk(at('safe', 'x'.repeat(5000)), never)).toEqual({ end: 'missing', nearest: at('safe') });
+    expect(await walk(at('safe', 'x'.repeat(5000)), never)).toMatchObject({ end: 'missing', nearest: at('safe') });
   });
 
   it('gives up on links that go round in a circle', async () => {

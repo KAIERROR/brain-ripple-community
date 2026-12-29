@@ -9,12 +9,14 @@ import type { JsonSchemaValidator, jsonSchemaValidator } from '@modelcontextprot
 import { maskArgv } from '@brain-ripple/contracts/mcp-identity';
 import { engineEnv } from './engine.ts';
 import { spawnPiped, type PipedChild } from './exec.ts';
+import type { ServerName } from './folder-notes.ts';
 import { whyNotStarted, type LaunchGuard } from './launch-guard.ts';
+import { serverStarts, type StartLock } from './launch-lock.ts';
 import { UserMcpFailure, UserMcpSession, userMcpServerName, type AcceptedMcpServer, type UserMcpReason } from './user-mcp.ts';
 
 /** How to reach a server, keys included. Only the Bridge has this. */
 export type UserMcpLaunch =
-  | { transport: 'stdio'; argv: readonly string[]; env: Readonly<Record<string, string>>; cwd: string }
+  | { transport: 'stdio'; argv: readonly string[]; env: Readonly<Record<string, string>>; cwd: string; from?: ServerName | undefined }
   | { transport: 'http'; url: string; headers: Readonly<Record<string, string>> };
 export interface UserMcpEntry { accepted: AcceptedMcpServer; launch: UserMcpLaunch }
 
@@ -55,9 +57,11 @@ class ChildTransport implements Transport {
   private readonly buffer = new ReadBuffer({ maxBufferSize: maxMessageBytes });
   private readonly child: PipedChild;
   private readonly spawned: Promise<void>;
+  private readonly lock: StartLock;
   private ended: Promise<void> | undefined;
 
-  constructor(program: string, argv: readonly string[], env: Record<string, string>, cwd: string) {
+  constructor(program: string, argv: readonly string[], env: Record<string, string>, cwd: string, lock: StartLock) {
+    this.lock = lock;
     // Its own process group, so its children end with it. argv0: a Python venv and version managers look at the name
     // they were started by, and `program` is the real path behind it.
     this.child = spawnPiped(program, argv.slice(1), { argv0: argv[0], cwd, env });
@@ -67,6 +71,7 @@ class ChildTransport implements Transport {
       this.child.on('error', () => { reject(new UserMcpFailure('not_found')); });
     });
     this.spawned.catch(() => { /* start() passes it on */ });
+    lock.started(this.child.pid);
     if (this.child.pid === undefined) return;
     if (!process.listeners('exit').includes(killGroups)) process.once('exit', killGroups);
     groups.add(this.child.pid);
@@ -97,9 +102,11 @@ class ChildTransport implements Transport {
       this.child.stdin.destroy();
       this.child.stdout.destroy();
       this.onclose?.();
-      if (this.child.pid === undefined) return;
-      await endGroup(this.child.pid);
-      groups.delete(this.child.pid);
+      if (this.child.pid !== undefined) {
+        await endGroup(this.child.pid);
+        groups.delete(this.child.pid);
+      }
+      this.lock.ended();
     })();
   }
 }
@@ -189,13 +196,16 @@ async function transportFor(launch: UserMcpLaunch, guard: LaunchGuard, needsStre
     return new HttpTransport(launch.url, launch.headers, needsStream);
   }
   const env = { ...engineEnv(), ...launch.env } as Record<string, string>;
+  const lock = serverStarts(); // until it has ended no folder is given to write
   const checked = await guard(launch);
   // From here to the start nothing waits: the agent must not get the time to change what was just checked.
+  if (!checked.ok || limit.aborted) lock.ended();
   if (!checked.ok) throw new UserMcpFailure(whyNotStarted(checked) ?? 'not_found');
   limit.throwIfAborted(); // closeUserMcps() waits only for what has started
   try {
-    return new ChildTransport(checked.program.real, launch.argv, { ...env, PATH: checked.path }, launch.cwd);
+    return new ChildTransport(checked.program.real, launch.argv, { ...env, PATH: checked.path }, launch.cwd, lock);
   } catch {
+    lock.ended();
     throw new UserMcpFailure('not_allowed'); // exec.ts: a shell or env as the program
   }
 }

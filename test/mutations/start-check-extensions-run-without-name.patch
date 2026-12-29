@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: that is on is left out of a run while the folder is given, and later too
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -556,7 +556,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+             if (entry.accepted && address) {
+               accepted.set(entry.id, entry.accepted.id);
+               on.push({ id: entry.id, name: entry.name, has_keys: entry.accepted.has_keys,
+-                address: address.transport === 'http' ? address : { ...address, from: nameOf(entry) },
++                address: address.transport === 'http' ? address : address,
+                 accepted: { server_key: entry.server_key, tools: entry.accepted.tools }, accepted_id: codeOf(entry.accepted.id, address) });
+             } else if (source) changed.push(entry.name);
+           }

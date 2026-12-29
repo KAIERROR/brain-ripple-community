@@ -165,3 +165,36 @@ for (const size of ['wide', 'narrow'] as const) {
     await picture(page, `mcp-reload-changed-key-${size}`, [row]);
   });
 }
+
+/** FAKE DATA: three servers that stay off for what the Agent could change before, each for another reason. */
+const couldChangeBefore: Extensions = {
+  claude_md: { found: false, path: '', chars: 0, enabled: false, changed: false },
+  skills: [],
+  mcp_servers: ([
+    ['notes-fake', { reason: 'agent_could_change', part: 'program', name: '', folder: '/Users/me/work/a-folder-with-a-long-name-that-has-to-fit-on-a-narrow-screen' }],
+    ['crm-fake', { reason: 'used_before' }],
+    ['files-fake', { reason: 'downloads_could_change', name: '~/.npmrc' }],
+  ] as const).map(([name, not_started]) => ({
+    id: `mcp_${name.replace('-', '')}`, name, transport: 'stdio', target: `npx ${name}-mcp`, has_headers: false, enabled: true, status: 'error', tools: ['read_note'], not_started,
+  })),
+};
+
+for (const size of ['wide', 'narrow'] as const) {
+  test(`${size}: an MCP that stays off for what the Agent could change before says what it was and what to do`, async ({ browser }) => {
+    const { page, ext } = await extensions(browser, couldChangeBefore, size === 'narrow');
+    const row = (name: string) => ext.getByRole('list', { name: 'MCP' }).getByRole('listitem').filter({ hasText: name });
+    const [notes, crm, files] = [row('notes-fake'), row('crm-fake'), row('files-fake')];
+    await expect(notes).toContainText('它的程式在 Agent 以前可以改的資料夾：/Users/me/work/a-folder-with-a-long-name');
+    await expect(crm).toContainText('這個名稱的 MCP 用過 Agent 以前可以改的東西，內容可能已經被改過。');
+    for (const one of [notes, crm]) await expect(one).toContainText('只換位置、不換新名稱，還是會被擋。');
+    await expect(files).toContainText('Agent 以前可以改這台 Mac 下載程式的地方：~/.npmrc');
+    await expect(files).toContainText('裡面如果有登入金鑰，也會一起刪掉，之後要重新登入。');
+    // Tall enough for all three: the page scrolls inside the window, and a picture has only what is on the screen.
+    await page.setViewportSize({ width: size === 'narrow' ? 390 : 1280, height: 2400 });
+    for (const one of [notes, crm, files]) {
+      await expect(one).toContainText('沒有啟動');
+      await expect.poll(() => one.evaluate(item => item.scrollWidth - item.clientWidth)).toBeLessThanOrEqual(0);
+    }
+    await picture(page, `mcp-could-change-before-${size}`, [notes, crm, files]);
+  });
+}

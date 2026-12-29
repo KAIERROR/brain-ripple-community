@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: a server in a cache that was made again starts, and one in the old cache does not, wherever that was moved
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -118,7 +118,7 @@ export function packageMarks({ dir, user, disk = realDisk }: { dir: string; user
+       return waysTo(rows).flatMap(folder => {
+         const name = sameName(folder.path);
+         if (!places.some(place => name === place || name.startsWith(place + '/'))) return [folder];
+-        return folder.dev === undefined ? [] : [{ ...folder, path: nowhere + folder.path }];
++        return [];
+       });
+     },
+     /** Before a folder is given to write. The result writes the marks down, and throws when that fails. */

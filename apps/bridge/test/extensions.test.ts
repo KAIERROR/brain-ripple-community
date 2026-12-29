@@ -14,7 +14,7 @@ import { pairingMark } from '../src/folders.ts';
 import { ForgetIncomplete, forgetScope, scopePaths } from '../src/local-scope.ts';
 import { openRunMcps } from '../src/user-mcp-gate.ts';
 import type { UserMcpKeys, UserMcpKeyStore } from '../src/user-mcp-keys.ts';
-import { giveFolder } from './start-checks.ts';
+import { giveFolder, takeBack } from './start-checks.ts';
 
 type List = DesktopOutput<'extensions_list'>;
 const fake = fileURLToPath(new URL('./fake-user-mcp.ts', import.meta.url));
@@ -584,23 +584,28 @@ describe('a server that the agent could change', () => {
   const give = (company = key) => giveFolder(root(company), join(dir, 'work'), first);
   /** What the settings page is told: the first argument is the program file. */
   const why = { reason: 'agent_can_change', part: 'argument', name: '1', earlier: false };
+  const whyLater = () => ({ reason: 'agent_could_change', part: 'argument', name: '1', folder: join(dir, 'work') });
+  const back = (list: string) => takeBack(roots.dataRoot, { id: 'fld_given', path: join(dir, 'work') }, list);
   const saves = () => {
     const saved = { times: 0 };
     on.save = () => { saved.times += 1; return Promise.resolve(); };
     return saved;
   };
 
-  it('is not opened, its keys do not go into the keychain, and it can be turned on when the folder is taken back', async () => {
+  it('is not opened and its keys do not go into the keychain, also after the folder is taken back', async () => {
     await inWork();
     const saved = saves();
     // Of another workspace: this Mac starts the servers of all of them as the same user.
     const given = await give('tnt_b:usr_me');
     expect(one(await fails('notes'))).toMatchObject({ enabled: false, status: 'error', tools: [], not_started: why });
     expect([saved.times, items.size, started('a'), await ons()]).toEqual([0, 0, false, []]);
-    await rm(given);
-    const free = one(await list());
-    expect([free?.status, free?.not_started]).toEqual(['off', undefined]);
-    expect(one(await turnOn('notes'))).toMatchObject({ enabled: true, status: 'ok' });
+    await back(given);
+    expect(one(await list())).toMatchObject({ enabled: false, status: 'error', not_started: whyLater() });
+    expect(one(await fails('notes'))).toMatchObject({ enabled: false, status: 'error', tools: [], not_started: whyLater() });
+    expect([saved.times, items.size, started('a'), await ons()]).toEqual([0, 0, false, []]);
+    // Installed again in another place, and with another name in the settings.
+    await write({ again: withKey('a') });
+    expect(one(await turnOn('again'), 'again')).toMatchObject({ enabled: true, status: 'ok' });
   });
 
   it('stays off when the folder was given while the person was reading, and the server is told', async () => {
@@ -616,7 +621,7 @@ describe('a server that the agent could change', () => {
     expect(one(await turnOff('notes'))?.status).toBe('off');
   });
 
-  it('that is on is left out of a run for as long as the folder is given', async () => {
+  it('that is on is left out of a run while the folder is given, and later too', async () => {
     await inWork();
     await turnOn('notes');
     await rm(join(dir, 'a'));
@@ -624,20 +629,22 @@ describe('a server that the agent could change', () => {
     const without = await openRunMcps(extensions.setup(key), signal);
     expect([without.servers, without.notices, started('a')])
       .toEqual([[], ['MCP「notes」這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。'], false]);
-    await rm(given);
-    const run = await openRunMcps(extensions.setup(key), signal);
-    await run.close();
-    expect([run.servers.length, started('a')]).toEqual([1, true]);
+    await back(given);
+    const later = await openRunMcps(extensions.setup(key), signal);
+    expect([later.servers, later.notices, started('a')])
+      .toEqual([[], ['MCP「notes」這次沒有啟動：和 Agent 以前可以改的東西有關。到這台 Mac 的設定看原因和處理方法。'], false]);
   });
 
-  it('that is on says so in every list for as long as the folder is given, and stays on', async () => {
+  it('that is on says so in every list, also after the folder is taken back, and stays on', async () => {
     await inWork();
     await turnOn('notes');
     const given = await give();
     expect(one(await list())).toMatchObject({ enabled: true, status: 'error', tools: ['look'], not_started: { ...why, folder: join(dir, 'work') } });
-    // Used in between: it was only not started, so the page must not call it lost once the folder is taken back.
+    await back(given);
+    // Used in between: it was only not started, so the page must not call it lost once the reason is gone.
     await (await openRunMcps(extensions.setup(key), signal)).close();
-    await rm(given);
+    expect(one(await list())).toMatchObject({ enabled: true, status: 'error', tools: ['look'], not_started: whyLater() });
+    await rm(notesFolder(roots.dataRoot), { recursive: true });
     const free = one(await list());
     expect([free?.enabled, free?.status, free?.not_started]).toEqual([true, 'ok', undefined]);
   });

@@ -1,15 +1,14 @@
 # test: apps/bridge/test/server-marks.test.ts
 # expect-red: is also for a big folder that has the given one in it, and still says which one after two starts
 diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
-index 0e1ccc88d9..4e61aaaf03 100644
 --- a/apps/bridge/src/server-marks.ts
 +++ b/apps/bridge/src/server-marks.ts
-@@ -159,7 +159,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+@@ -178,7 +178,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
      const before = new Map(placesOf(file).map(place => [samePlace(place), place]));
      const isNew = (place: SeenPlace) => before.get(samePlace(place))?.note !== place.note;
      if (!seen.some(isNew)) return;
 -    const places = [...new Map([...before, ...seen.map(place => [samePlace(place), place] as const)]).values()];
 +    const places = [...new Map([...seen.map(place => [samePlace(place), place] as const), ...before]).values()];
-     mkdirSync(dir, { recursive: true, mode: 0o700 });
-     saveSmall(file, JSON.stringify({ kind: 'server', server, places }) + '\n');
+     save(name, { places });
    }
+   function save(name: ServerName, content: Pick<z.input<typeof markFile>, 'places' | 'unsure'>) {

@@ -1,15 +1,14 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: go on without one that must not start, and the asker is told where to see why
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index bacb36341..d4c5b3f9d 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -59,7 +59,7 @@ const whyNot: Record<Exclude<WhyNot, NotStarted>, string> = {
+@@ -60,7 +60,7 @@
  
  /** What the asker is told of one server. `name` is in its quotation marks. */
  function notUsed(name: string, reason: WhyNot) {
 -  if (reason === 'agent_can_change') return 'MCP' + name + '這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。';
 +  if (reason === 'agent_can_change' || reason === 'cannot_check') return 'MCP' + name + '這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。';
+   if (reason === 'agent_could_change') return 'MCP' + name + '這次沒有啟動：和 Agent 以前可以改的東西有關。到這台 Mac 的設定看原因和處理方法。';
    if (reason === 'cannot_check') return 'MCP' + name + '這次沒有啟動。到這台 Mac 的設定看原因。';
    return 'MCP ' + name + '這次沒有用到：' + whyNot[reason];
- }

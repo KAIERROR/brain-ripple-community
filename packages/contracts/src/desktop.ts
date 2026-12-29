@@ -8,6 +8,8 @@ export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permis
   'unsupported',
   // A folder that the agent could write cannot be written down, so nothing was changed.
   'not_noted',
+  // An MCP server of the user runs on this Mac: until it ends the agent gets no folder to write.
+  'mcp_running',
   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
@@ -136,18 +138,30 @@ export const localSkill = z.object({
   chars: z.number().int().nonnegative().optional(),
   ...ownText,
 });
+const serverPart = z.enum(['program', 'interpreter', 'argument', 'variable', 'working_folder', 'package_cache', 'package_settings']);
 /** Why this Mac does not start a server of the person. No text of its settings: that can hold a key. */
 export const mcpNotStarted = z.discriminatedUnion('reason', [
   z.object({
     /** The agent can write in `folder`, and the server runs or reads something there. */
     reason: z.literal('agent_can_change'),
-    part: z.enum(['program', 'interpreter', 'argument', 'variable', 'working_folder', 'package_cache', 'package_settings']),
+    part: serverPart,
     /** The number of the argument, the name of the variable, or the file or folder in the home folder. Empty for the rest. */
     name: z.string().max(100),
     folder: z.string().max(4096),
     /** Only an earlier pairing gave the folder, so the list of folders does not show it. */
     earlier: z.boolean(),
   }),
+  z.object({
+    /** The same for a folder that the agent could write in before. Taking it back changes nothing: what it left is there. */
+    reason: z.literal('agent_could_change'),
+    part: serverPart,
+    name: z.string().max(100),
+    folder: z.string().max(4096),
+  }),
+  /** A server of this name once ran or read something where the agent could write. */
+  z.object({ reason: z.literal('used_before') }),
+  /** `name`: the file or folder in the home folder where downloads are kept or set up. The agent could write there once. */
+  z.object({ reason: z.literal('downloads_could_change'), name: z.string().max(100) }),
   /** `lists_unreadable`: nobody knows which folders the agent may write in. `cannot_check`: this one could not be looked at. */
   z.object({ reason: z.enum(['lists_unreadable', 'cannot_check']) }),
 ]);

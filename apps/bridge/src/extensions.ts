@@ -15,6 +15,7 @@ import {
   type ExtensionsState, type McpEntry,
 } from './extensions-file.ts';
 import { noteCurrentFolders } from './folder-lists.ts';
+import type { ServerName } from './folder-notes.ts';
 import { launchGuard, shownReason } from './launch-guard.ts';
 import { bridgeDataRoot, ForgetIncomplete, scopePaths, type ScopeRoots } from './local-scope.ts';
 import type { ServerMarks } from './server-marks.ts';
@@ -57,6 +58,8 @@ const sameTools = (one: readonly McpTool[], other: readonly McpTool[]) => {
   const text = (tools: readonly McpTool[]) => tools.map(({ tool, schema_hash }) => tool + ' ' + schema_hash).sort().join('\n');
   return text(one) === text(other);
 };
+/** Only these two of a source or an entry: the name of its mark. */
+const nameOf = ({ source, name }: ServerName): ServerName => ({ source, name });
 /** Where a server stands in the user's settings. */
 type Named = Pick<UserMcpSource, 'source' | 'name'>;
 const isFrom = (entry: McpEntry) => (source: Named) => source.source === entry.source && source.name === entry.name;
@@ -240,8 +243,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
   }
 
   /** Null: it may start. Asked before its keys go into the keychain: they stay out of it for a server that cannot start. */
-  const notStarted = async (root: string, { address, keys: { env } }: UserMcpWritten) =>
-    address.transport === 'http' ? null : shownReason(await guard({ argv: address.argv, env, cwd: join(root, 'mcp') }));
+  const notStarted = async (root: string, from: ServerName, { address, keys: { env } }: UserMcpWritten) =>
+    address.transport === 'http' ? null : shownReason(await guard({ argv: address.argv, env, cwd: join(root, 'mcp'), from }));
 
   /** The servers that this Mac would not start now. Looked at anew: a folder can be given, or taken back, at any time. */
   async function notStartedNow(root: string, state: ExtensionsState, sources: readonly UserMcpSource[]) {
@@ -251,7 +254,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       const entry = state.mcp_servers.find(item => isFrom(item)(source));
       if (!entry || (!entry.accepted && !refused.has(entry.id))) continue;
       const written = source.launch();
-      const why = written && await notStarted(root, written);
+      const why = written && await notStarted(root, nameOf(source), written);
       if (why) stopped.set(entry.id, why);
     }
     return stopped;
@@ -295,7 +298,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
   /** The server's tools now, over the connection a run would have. Null when it cannot be used. */
   async function toolsNow(root: string, entry: McpEntry, address: UserMcpWritten['address'], has_keys: boolean) {
     const { entries } = await userMcpEntries([{ id: entry.id, has_keys, accepted: { server_key: entry.server_key, tools: [] },
-      address: address.transport === 'http' ? address : { ...address, cwd: await cwdOf(root) } }], store, guard);
+      address: address.transport === 'http' ? address : { ...address, from: nameOf(entry), cwd: await cwdOf(root) } }], store, guard);
     // A signal of its own: the connection keeps listening to the one it is given, and `ending` lives as long as the Bridge.
     const run = await openUserMcps(entries, guard, AbortSignal.any([ending.signal]));
     try {
@@ -326,7 +329,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       seen.set(entry.id, { status: 'error', tools: entry.accepted?.tools ?? [] });
       return new Refused('refused');
     };
-    if (await notStarted(root, written)) {
+    if (await notStarted(root, nameOf(entry), written)) {
       refused.add(entry.id);
       throw new Refused('refused');
     }
@@ -381,7 +384,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     const address = source?.launch()?.address;
     if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key && copy.address === codeOf('', address)) {
       prepared.delete(id);
-      if (await notStarted(root, { address, keys: copy.keys })) {
+      if (await notStarted(root, nameOf(entry), { address, keys: copy.keys })) {
         await turnOff(root, now.state, entry);
         refused.add(id);
         throw new Refused('refused');
@@ -604,7 +607,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
             const address = source?.server_key === entry.server_key ? source.launch()?.address : undefined;
             if (entry.accepted && address) {
               accepted.set(entry.id, entry.accepted.id);
-              on.push({ id: entry.id, name: entry.name, has_keys: entry.accepted.has_keys, address,
+              on.push({ id: entry.id, name: entry.name, has_keys: entry.accepted.has_keys,
+                address: address.transport === 'http' ? address : { ...address, from: nameOf(entry) },
                 accepted: { server_key: entry.server_key, tools: entry.accepted.tools }, accepted_id: codeOf(entry.accepted.id, address) });
             } else if (source) changed.push(entry.name);
           }

@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import { diskInTime } from './disk-slots.ts';
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
+import { mayGive } from './launch-lock.ts';
 import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
 import { CannotWalk, walk, type Disk } from './path-walk.ts';
@@ -23,7 +24,7 @@ export type AgentKind = 'staff' | 'personal';
 
 /** A refused call, with the contract's error code (desktopError). */
 export class FolderFailure extends Error {
-  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'not_noted';
+  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'not_noted' | 'mcp_running';
   readonly refusal: FolderRefusal | undefined;
   constructor(code: FolderFailure['code'], refusal?: FolderRefusal) {
     super(refusal ? `${code}: ${refusal}` : code);
@@ -263,8 +264,17 @@ export function folderStore(options: FolderStoreOptions) {
     const before = [timesAsked(), timesAsked(id)];
     return () => before[0] === timesAsked() && before[1] === timesAsked(id);
   };
-  /** No note, no folder to write. The same for the marks of the servers that are in it. */
+  /** What the marks of the servers need, looked at before the folder is given. No answer, no folder to write. */
+  async function marksFor(path: string, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+    try {
+      return await options.marks?.beforeGiving({ path, numbers });
+    } catch {
+      throw new FolderFailure('not_noted');
+    }
+  }
+  /** No note, no folder to write. The same for the marks of the servers that are in it, and while such a server runs. */
   function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>, markServers?: Awaited<ReturnType<ServerMarks['beforeGiving']>>) {
+    if (!mayGive()) throw new FolderFailure('mcp_running');
     try {
       const note = notes.given(folder, numbers);
       markServers?.({ id: folder.id, note });
@@ -307,7 +317,7 @@ export function folderStore(options: FolderStoreOptions) {
       const checked = await checkFolder(parsed.data.path, options);
       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
       const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
-      const markServers = numbers ? await options.marks?.beforeGiving({ path: checked.real, numbers }) : undefined;
+      const markServers = numbers ? await marksFor(checked.real, numbers) : undefined;
       if (!stillAsked()) throw new FolderFailure('refused');
       const folders = load();
       if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
@@ -329,7 +339,7 @@ export function folderStore(options: FolderStoreOptions) {
       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
       const before = load().find(folder => folder.id === id);
       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
-      const markServers = before && numbers ? await options.marks?.beforeGiving({ path: before.path, numbers }) : undefined;
+      const markServers = before && numbers ? await marksFor(before.path, numbers) : undefined;
       if (!stillAsked()) throw new FolderFailure('refused');
       const folders = load();
       const index = folders.findIndex(folder => folder.id === id);
@@ -425,7 +435,7 @@ export async function forgetUnpaired(extensions: { forgetAll: () => Promise<bool
 }
 
 const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
-const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+export const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
 
 /**
  * The authorized folder that covers `target` for this agent, or null. The most specific folder wins, among all of

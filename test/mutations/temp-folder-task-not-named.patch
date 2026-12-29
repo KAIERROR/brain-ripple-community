@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -372,7 +372,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+@@ -373,7 +373,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
            } }),
          };
        }
 -      const cwd = paths ? paths.cwd : await makeTempFolder('task');
 +      const cwd = paths ? paths.cwd : await (await import('node:fs/promises')).mkdtemp((await import('node:os')).tmpdir() + '/brain-ripple-task-');
        const denied = await otherScopeFolders(scope, localSetup?.roots);
-       const release = holdFolders(mayWrite);
        try {
+         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });

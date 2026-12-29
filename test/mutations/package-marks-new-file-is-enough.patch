@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: a new file with the same text proves nothing
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -190,7 +190,7 @@
+       if (found.length > 0) add([], found);
+       if (still.unseen.some(place => unmarked().includes(place))) throw new CannotWalk('a package place cannot be looked at');
+       for (const place of marked()) {
+-        const path = still.places.includes(place) ? null : await goneFrom(place);
++        const path = still.places.includes(place) ? null : await goneFrom(place) ?? place;
+         if (path === null || !noneGiven()) continue;
+         change(({ folders: known, marked: saved, emptied }) => ({ folders: known, marked: saved.filter(one => one !== place),
+           emptied: [...emptied.filter(one => one.place !== place), { place, path, folders: known }] }));
