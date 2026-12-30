@@ -1,5 +1,6 @@
 # test: apps/bridge/test/protected-links.test.ts
 # expect-red: the time is up
+# expect-red: a second link
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts

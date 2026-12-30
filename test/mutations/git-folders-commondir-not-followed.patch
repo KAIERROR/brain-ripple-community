@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -314,7 +314,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -340,7 +340,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
      if (gitFolders.size > gitFoldersMax) return; // look() stops
      for (const name of gitNames) keep(join(dir, name));
      const common = await read(join(dir, 'commondir'), from);
--    const settings = common === null ? dir : await follow(join(dir, 'commondir'), common.replace(/[\r\n]+$/, ''), from);
+-    const settings = common === null ? dir : await follow(join(dir, 'commondir'), withoutLineEnd(common), from);
 +    const settings = dir;
      if (settings !== null) configs.push({ dir, list: join(settings, 'config'), from });
    }

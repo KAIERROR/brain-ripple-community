@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -333,7 +333,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -359,7 +359,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
        const at = join(modules, name);
-       const { steps, end, there } = await walkPath(dir, 'modules' + sep + name);
+       const { steps, end, there } = await walkWritten(dir, 'modules' + sep + name);
        if (there && end !== null && end !== modules && within(modules, end) && !steps.some(step => step.link) && await holdsRepository(at)) continue;
 -      const linked = steps.some(step => step.link);
 +      const linked = false;

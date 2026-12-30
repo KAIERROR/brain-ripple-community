@@ -38,8 +38,16 @@ export async function gitText(path: string) {
   }
 }
 
+/** `text` without the line ends after it. Walked back by hand: a pattern anchored at the end retries from every line end,
+ *  slow on a long run of them. */
+export function withoutLineEnd(text: string) {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
+  return text.slice(0, end);
+}
+
 /** The path in a `.git` file (`gitdir: path`), or null when git would not take the file for one. */
-export const gitdirOf = (text: string) => /^gitdir: ([^]+?)[\r\n]*$/.exec(text)?.[1] ?? null;
+export const gitdirOf = (text: string) => text.startsWith('gitdir: ') ? withoutLineEnd(text.slice('gitdir: '.length)) || null : null;
 
 /** The names of the submodules in a `.gitmodules` or `config` file, also of one that is not cloned yet. */
 export const submoduleNames = (text: string) => [...new Set(text.split('\n').filter(line => !/^\s*[#;]/.test(line)).flatMap(line =>

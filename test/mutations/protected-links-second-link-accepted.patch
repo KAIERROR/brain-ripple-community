@@ -1,5 +1,6 @@
 # test: apps/bridge/test/protected-links.test.ts
 # expect-red: a second link
+# expect-red: a link in the middle of the way
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts

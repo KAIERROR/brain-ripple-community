@@ -1,5 +1,6 @@
 # test: apps/bridge/test/protected-links.test.ts
 # expect-red: nothing there yet
+# expect-red: nothing there yet, nor the folder around it
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts

@@ -10,7 +10,7 @@ import { cutText } from '@brain-ripple/contracts/text';
 
 import { closedToAgent, inProtectedMetadata, inside } from './folders.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
-import { gitdirOf, gitText, holdsRepository, submoduleNames } from './git-data.ts';
+import { gitdirOf, gitText, holdsRepository, submoduleNames, withoutLineEnd } from './git-data.ts';
 import { plainName } from './protected-names.ts';
 import { protectedMetadata, reservedName } from './sandbox.ts';
 
@@ -63,6 +63,12 @@ const within = (root: string, path: string) => inside(root.toLowerCase(), path.t
 const smallest = <R extends { path: string }>(roots: readonly R[], path: string) =>
   roots.filter(root => within(root.path, path)).reduce<R | undefined>((best, root) =>
     best && best.path.length >= root.path.length ? best : root, undefined);
+
+/** Longer than any path a Mac takes. */
+const pathMax = 4096;
+/** The same for a path that a file of git's says. One that is too long is not walked: where it leads cannot be told. */
+const walkWritten = (from: string, value: string): Promise<Walk> =>
+  value.length > pathMax ? Promise.resolve({ steps: [], end: null, there: false }) : walkPath(from, value);
 
 // ---- What the person reads ---------------------------------------------------------------------------------------
 /** The longest text of a step (claude.ts cuts there). */
@@ -311,7 +317,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
   }
   /** Where a `.git` file or `commondir` leads: a folder with git's data, or null when none is there. */
   async function follow(file: string, value: string, from: Place) {
-    const { steps, end, there } = await walkPath(dirname(file), value);
+    const { steps, end, there } = await walkWritten(dirname(file), value);
     const passed = [...steps.map(step => step.path), ...(end === null ? [file] : [end])];
     const moves = passed.some(writableOutside);
     if (moves || passed.some(path => otherSpelling.test(path))) {
@@ -334,7 +340,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
     if (gitFolders.size > gitFoldersMax) return; // look() stops
     for (const name of gitNames) keep(join(dir, name));
     const common = await read(join(dir, 'commondir'), from);
-    const settings = common === null ? dir : await follow(join(dir, 'commondir'), common.replace(/[\r\n]+$/, ''), from);
+    const settings = common === null ? dir : await follow(join(dir, 'commondir'), withoutLineEnd(common), from);
     if (settings !== null) configs.push({ dir, list: join(settings, 'config'), from });
   }
   /** Read last: a submodule that `.gitmodules` names as well gets the sentence that says how to clone it. */
@@ -351,7 +357,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
     if (!root) return;
     for (const name of submoduleNames(await read(list, from) ?? '')) {
       const at = join(modules, name);
-      const { steps, end, there } = await walkPath(dir, 'modules' + sep + name);
+      const { steps, end, there } = await walkWritten(dir, 'modules' + sep + name);
       if (there && end !== null && end !== modules && within(modules, end) && !steps.some(step => step.link) && await holdsRepository(at)) continue;
       const linked = steps.some(step => step.link);
       if (linked) closeOnTheWay([modules], 'git', { root, at: relative(root.path, modules) });

@@ -1,5 +1,6 @@
 # test: apps/bridge/test/sandbox-more-paths.test.ts
 # expect-red: commands cannot write the added protected files of a writable folder
+# expect-red: inProtectedMetadata counts the added files, in any case
 diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
 --- a/apps/bridge/src/sandbox.ts
 +++ b/apps/bridge/src/sandbox.ts

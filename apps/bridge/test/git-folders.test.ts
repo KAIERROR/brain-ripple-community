@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { claudeOptions, permissionHook } from '../src/claude.ts';
 import type { FolderLogNote, StoredFolder } from '../src/folders.ts';
+import { gitdirOf, withoutLineEnd } from '../src/git-data.ts';
 import { sessionStore, unlimited } from '../src/local-scope.ts';
 import { checkLinks, closedThisRun, gitFoldersMax } from '../src/protected-links.ts';
 import type { LinkCheck } from '../src/protected-links.ts';
@@ -148,6 +149,7 @@ describe('where git data is cannot be told', () => {
     ['the way goes through a link', ['real/HEAD', ['link', 'real'], { 'sub/.git': 'gitdir: ../link' }]],
     ['the way goes into a folder and out of it again', ['real/HEAD', 'pkg/', { 'sub/.git': 'gitdir: ../pkg/../real' }]],
     ['the file is too long', ['real/HEAD', { 'sub/.git': `gitdir: ../real${'\n'.repeat(1_000_001)}` }]],
+    ['the path in the file is too long', ['real/HEAD', { 'sub/.git': `gitdir: ${'./'.repeat(2100)}../real` }]],
   ])('%s: the folder is read only, and the one next to it is not', async (_, items) => {
     await fill(a, ...Array.isArray(items) ? items as Parameters<typeof fill>[1][] : [items as Record<string, string>]);
     const list = [entry(a), entry(b)];
@@ -157,6 +159,14 @@ describe('where git data is cannot be told', () => {
       + '改成直接指到真的位置，或把 `sub` 移到這個資料夾外面，就能改了。']);
     expect(await writing(join(a, 'x'), list, links)).toBe(closedThisRun);
     expect(await writing(join(b, 'x'), list, links)).toBe('allow');
+  });
+
+  it('a long run of line ends before the last letter is read in under a second', () => {
+    const path = '\n'.repeat(40_000) + 'x';
+    const started = performance.now();
+    expect(gitdirOf(`gitdir: ${path}\r\n`)?.length).toBe(path.length);
+    expect(withoutLineEnd(path).length).toBe(path.length);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('commondir that leads nowhere counts too', async () => {
@@ -294,6 +304,11 @@ describe('submodules', () => {
     const text = '[submodule "lib"]';
     await fill(a, ...data('.git/modules/sub'), '.git/modules/sub/modules/', { 'sub/.git': 'gitdir: ../.git/modules/sub', 'sub/.gitmodules': text, '.git/modules/sub/config': text });
     expect((await lookAt(entry(a))).notices).toEqual([notCloned('lib')]);
+  });
+
+  it('one with a name that is too long for a path: the folder is read only', async () => {
+    await fill(a, ...data('.git'), ...data('.git/modules/lib'), { '.gitmodules': `[submodule "${'./'.repeat(2100)}lib"]` });
+    expect((await lookAt(entry(a))).closed).toEqual([a]);
   });
 
   it('a link in the way of a submodule', async () => {

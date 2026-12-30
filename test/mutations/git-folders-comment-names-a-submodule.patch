@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 --- a/apps/bridge/src/git-data.ts
 +++ b/apps/bridge/src/git-data.ts
-@@ -42,6 +42,6 @@ export async function gitText(path: string) {
- export const gitdirOf = (text: string) => /^gitdir: ([^]+?)[\r\n]*$/.exec(text)?.[1] ?? null;
+@@ -50,6 +50,6 @@ export function withoutLineEnd(text: string) {
+ export const gitdirOf = (text: string) => text.startsWith('gitdir: ') ? withoutLineEnd(text.slice('gitdir: '.length)) || null : null;
  
  /** The names of the submodules in a `.gitmodules` or `config` file, also of one that is not cloned yet. */
 -export const submoduleNames = (text: string) => [...new Set(text.split('\n').filter(line => !/^\s*[#;]/.test(line)).flatMap(line =>
