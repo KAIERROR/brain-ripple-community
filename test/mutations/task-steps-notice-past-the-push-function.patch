@@ -1,0 +1,12 @@
+# test: scripts/step-push-scope.test.mjs
+# expect-red: one function sends the notice of a step, and every place that stores one with a seq hands it over
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e152abe61..47f02e710 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1195,3 +1195,4 @@ export class Orchestrator {
+       .execute(tx);
+-    await this.pushStep(tx, session, { id: taskId, origin_user_id: session.userId }, seq);
++    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: taskId, kind: 'task.stream',
++      user_id: session.userId, seq });
+   }

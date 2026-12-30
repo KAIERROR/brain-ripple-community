@@ -159,6 +159,11 @@ export async function maskTasks(tx: DbTransaction, session: DbSession, access: A
     visible, hiddenNames, session.userId));
 }
 
+/** Whether the caller may use the Agent of this task, asked about this one; the steps of the task are read only then. */
+export async function showsTaskAgent(tx: DbTransaction, session: DbSession, access: AgentAccess, task: Pick<AgentTask, 'agent_id'>) {
+  return await access.levelOf(tx, session, task.agent_id) !== null;
+}
+
 const only = (hidden: ReadonlyMap<string, string>, ids: ReadonlySet<string>) => new Map([...hidden].filter(([id]) => ids.has(id)));
 
 const approvalActionMax = 200; // the contract's (approval.action)

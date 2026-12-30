@@ -1,0 +1,14 @@
+# test: apps/api/test/task-steps-page.integration.ts
+# expect-red: the end of the text kept back from a cancelled task is stored and on the page but not pushed, unlike that of a finished one
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e152abe61..b474a4667 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -552,7 +552,6 @@ export class Orchestrator {
+    * whenever it is read. No other place sends this notice (scripts/step-push-scope.test.mjs).
+    */
+   async pushStep(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'id' | 'origin_user_id'>, seq: number) {
+-    if (!accessGranted.get(tx)?.has(task.id)) return;
+     await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+       user_id: task.origin_user_id, seq });
+   }
