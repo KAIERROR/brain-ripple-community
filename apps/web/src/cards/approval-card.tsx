@@ -152,3 +152,4 @@ export function WarnIcon({ label, danger = false }: { label: string; danger?: bo
     </svg>
   );
 }
+
