@@ -98,6 +98,17 @@ const reads = (words: Locator, text: string) => expect.poll(() => words.textCont
 
 async function cardReads(place: Locator, card: Card) {
   await expect(place).toBeVisible();
+  const title = place.locator('h3, dt + dd').and(place.getByText(card.action, { exact: true }));
+  // Measure the text itself: the card and heading boxes can fit even when the text overflows.
+  await expect.poll(() => title.evaluate(element => {
+    const container = element.closest('article.approval-card, section.inline-decision');
+    if (!container) throw new Error('approval title has no card');
+    const cardBounds = container.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const textBounds = range.getBoundingClientRect();
+    return Math.max(cardBounds.left - textBounds.left, textBounds.right - cardBounds.right);
+  }), { message: 'the approval title stays inside the card' }).toBeLessThanOrEqual(0);
   await reads(place.locator('.detail:not(.typed) .plain-words'), card.onPage);
   await expect(place.locator('.detail a, .detail .mention')).toHaveCount(0);
   if (card.typed === null) return;
