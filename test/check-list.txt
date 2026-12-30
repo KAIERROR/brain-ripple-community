@@ -1,0 +1,5 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/company-name-runs-out-of-the-column.patch
+test/mutations/dispatch-try-again-under-send.patch
+test/mutations/messages-header-topic-squeezes-name.patch
+test/mutations/staff-start-typed-key-sent.patch
