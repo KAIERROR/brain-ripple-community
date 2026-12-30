@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: that cannot be looked at count when a folder is given, and later are no answer
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -174,7 +174,7 @@
+       const missing = ever.filter(({ id }) => !folders.includes(id));
+       if (missing.length > 0) {
+         const { places, unseen } = await reached(waysTo(missing));
+-        add(missing.map(({ id }) => id), [...places, ...unseen]);
++        add(missing.map(({ id }) => id), unseen.length > 0 ? [] : places);
+       }
+       const marked = () => {
+         const saved = read().marked;

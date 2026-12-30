@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -37,7 +37,7 @@
+   if (part === 'package_settings') {
+     return `這台 Mac 的下載設定（${name}）放在 Agent 改得到的資料夾，可能已經被改成從別的地方下載程式。` + downloadsText(name);
+   }
+-  if (isDownloads) return downloadsText(name);
++  if (isDownloads && name === '') return downloadsText(name);
+   return takenBackText + '如果是別人做的程式，請照它官方網站的說明，重新安裝到從沒給過 Agent 的資料夾，不要把這份搬過去。如果是你自己寫的，請先確認內容沒有被改過，再放到從沒給過 Agent 的資料夾。'
+     + newNameText + '如果只是資料，改指到從沒給過 Agent 的資料夾，一樣要換新名稱。';
+ }

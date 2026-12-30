@@ -2,15 +2,14 @@
 # expect-red: says how far it got when there is nothing
 # expect-red: follows a link to something that is not there yet
 diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
-index 6cf9b4fdd..ae185d880 100644
 --- a/apps/bridge/src/path-walk.ts
 +++ b/apps/bridge/src/path-walk.ts
-@@ -100,7 +100,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
-     if (!stats.isDirectory()) return { end: 'missing', nearest: here };
-     const next = join(here, name);
+@@ -102,7 +102,7 @@
+     const missing = { end: 'missing' as const, nearest: here, path: join(next, ...names.toReversed()) };
+     if (!stats.isDirectory()) return missing;
      const found = await look(next);
--    if (found === null) return { end: 'missing', nearest: here };
-+    if (found === null) return { end: 'missing', nearest: path };
+-    if (found === null) return missing;
++    if (found === null) return { ...missing, nearest: path };
      const place = { path: next, dev: found.dev, ino: found.ino };
      if (stop(place)) return { end: 'stopped', place };
      if (!found.isSymbolicLink()) {

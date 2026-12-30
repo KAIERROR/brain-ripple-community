@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: the settings page is told which part leads into which folder, and what could not be read
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -33,7 +33,6 @@ export function whyNotStarted(checked: Checked): NotStarted | null {
+ export function shownReason(checked: Checked): McpNotStarted | null {
+   if (checked.ok || checked.reason === 'not_found') return null;
+   if (checked.reason === 'was_used') return { reason: 'used_before' };
+-  if (checked.reason === 'packages') return { reason: 'downloads_could_change', name: checked.name };
+   if (checked.reason === 'was_writable') {
+     const { part, folder } = checked;
+     return { reason: 'agent_could_change', part: part.kind, name: cutText(part.name, 100), folder: cutText(shownPath(folder.path), 4096) };

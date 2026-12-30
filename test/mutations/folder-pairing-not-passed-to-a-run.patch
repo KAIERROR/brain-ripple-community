@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -380,7 +380,7 @@
+@@ -379,7 +379,7 @@
          tools.signal.throwIfAborted();
          mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
          mkdirSync(paths.root, { recursive: true, mode: 0o700 });

@@ -223,16 +223,48 @@ describe('when a mark cannot be written', () => {
   });
 });
 
-it('a damaged mark, a damaged note and settings that cannot be read stop nothing', async () => {
+it('a damaged mark and a damaged note stop nothing', async () => {
   await mkdir(notesDir(), { recursive: true });
   await writeFile(markFile('notes'), '{"kind":');
   await writeFile(join(notesDir(), 'note_AAAAAAAAAAAAAAAA.json'), 'damaged');
-  await writeFile(at('claude.json'), 'damaged');
+  // Nor is there a file of settings.
   const { id } = await store(marksOf()).add({ path: at('given'), access: 'read_write' });
   expect(await readFile(markFile('notes'), 'utf8')).toBe('{"kind":');
   await settings({ notes: { args: [at('given/notes.db')] } });
   await marksOf().refresh();
   expect(await placesOf('notes')).toMatchObject([{ folder_id: id }]);
+});
+
+describe('while the settings are there and cannot be read', () => {
+  beforeEach(() => writeFile(at('claude.json'), 'damaged'));
+  const add = (path: string, access: 'read' | 'read_write') => store(marksOf()).add({ path: at(path), access });
+
+  it('no folder is given to write, and nothing says that it was', async () => {
+    const { id } = await add('big', 'read');
+    const isRefused = async () => {
+      await expect(add('given', 'read_write')).rejects.toMatchObject({ code: 'not_noted' });
+      await expect(store(marksOf()).update({ id, access: 'read_write' })).rejects.toMatchObject({ code: 'not_noted' });
+    };
+    await isRefused();
+    // Not a file, so there is nothing to read.
+    await rm(at('claude.json'));
+    await mkdir(at('claude.json'));
+    await isRefused();
+    expect(await store(marksOf()).load()).toMatchObject([{ id, access: 'read' }]);
+    expect(folderNotes(notesDir()).everGiven()).toEqual([]);
+
+    await rm(at('claude.json'), { recursive: true });
+    await settings({ notes: { args: [at('given/notes.db')] } });
+    const given = await add('given', 'read_write');
+    expect(await placesOf('notes')).toMatchObject([{ folder_id: given.id }]);
+  });
+
+  it('a folder is taken back all the same', async () => {
+    await give();
+    const marks = marksOf();
+    expect(await store(marks).revoke({ id: 'fld_given' })).toMatchObject({ revoked: 1 });
+    await expect(marks.refresh()).resolves.toBeUndefined();
+  });
 });
 
 describe('while a server is on a disk that does not answer', () => {

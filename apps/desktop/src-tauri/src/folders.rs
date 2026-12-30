@@ -45,6 +45,7 @@ const ERRORS: &[&str] = &[
     "invalid",
     "unsupported",
     "not_noted",
+    "mcp_running",
     "off_waiting",
     "too_many_tools",
     "not_paired",
@@ -551,10 +552,12 @@ mod tests {
             Err("invalid")
         );
         assert_eq!(reply_result(json!({ "ok": "yes" })), Err("invalid"));
-        assert_eq!(
-            reply_result(json!({ "ok": false, "error": "not_noted" })),
-            Err("not_noted")
-        );
+        for code in ["not_noted", "mcp_running"] {
+            assert_eq!(
+                reply_result(json!({ "ok": false, "error": code })),
+                Err(code)
+            );
+        }
     }
 
     #[test]

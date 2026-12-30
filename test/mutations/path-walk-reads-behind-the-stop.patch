@@ -1,12 +1,11 @@
 # test: apps/bridge/test/path-walk.test.ts
 # expect-red: reads nothing behind the place where it stops
 diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
-index 6cf9b4fdd..d2ae349f8 100644
 --- a/apps/bridge/src/path-walk.ts
 +++ b/apps/bridge/src/path-walk.ts
-@@ -102,7 +102,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+@@ -104,7 +104,7 @@
      const found = await look(next);
-     if (found === null) return { end: 'missing', nearest: here };
+     if (found === null) return missing;
      const place = { path: next, dev: found.dev, ino: found.ino };
 -    if (stop(place)) return { end: 'stopped', place };
 +    if (stop(place) && await look(join(next, 'x')) !== undefined) return { end: 'stopped', place };

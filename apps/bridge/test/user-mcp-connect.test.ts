@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openUserMcps, type UserMcpEntry, type UserMcpRun } from '../src/user-mcp-connect.ts';
 import type { LaunchGuard } from '../src/launch-guard.ts';
+import { mayGive } from '../src/launch-lock.ts';
 import { userMcpCallFailedText, userMcpStoppedText } from '../src/user-mcp.ts';
 import { anyLaunch } from './start-checks.ts';
 
@@ -106,6 +107,41 @@ describe('a server the Bridge starts', () => {
     expect(run.failed).toEqual([{ server_key: 'changed', reason: 'agent_can_change' }, { server_key: 'unknown', reason: 'cannot_check' }]);
     expect(run.servers.map(server => server.name)).toEqual(['u3', 'u4']);
     expect(['changed', 'unknown', 'works'].map(key => existsSync(join(dir, key)))).toEqual([false, false, true]);
+  });
+
+  it('keeps folders from being given to the agent from before its check until it has ended', async () => {
+    const during: boolean[] = [];
+    const guard: LaunchGuard = launch => {
+      during.push(mayGive());
+      return launch.argv.includes(join(dir, 'changed')) ? Promise.resolve({ ok: false, reason: 'unreadable' }) : anyLaunch(launch);
+    };
+    expect(mayGive()).toBe(true);
+    await open([await stdio('changed')], undefined, undefined, guard);
+    expect(mayGive()).toBe(true);
+    const missing = await stdio('missing');
+    await open([missing], undefined, undefined, () => Promise.resolve({ ok: true, program: { path: '/a/link', real: join(dir, 'no-program'), folder: false }, path: '' }));
+    expect(mayGive()).toBe(true);
+    const run = await open([await stdio('works')], undefined, undefined, guard);
+    expect([run.servers.length, mayGive()]).toEqual([1, false]);
+    await run.close();
+    expect([mayGive(), during]).toEqual([true, [false, false]]);
+  });
+
+  it('keeps folders from being given for as long as the system does not say that nothing of it is left', async () => {
+    const run = await open([await stdio('one', 'alone')]);
+    const { pid } = await seen('one');
+    const kill = process.kill.bind(process);
+    const spy = vi.spyOn(process, 'kill').mockImplementation((target, signal) => {
+      if (target === -pid && signal === 0) throw Object.assign(new Error('not allowed'), { code: 'EPERM' });
+      return kill(target, signal);
+    });
+    try {
+      await run.close();
+      expect(mayGive()).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    await vi.waitFor(() => { expect(mayGive()).toBe(true); }, 10_000);
   });
 
   it('cannot write its own error output into the Bridge log', async () => {

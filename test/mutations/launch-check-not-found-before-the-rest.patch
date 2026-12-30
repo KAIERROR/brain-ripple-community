@@ -1,12 +1,11 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: is first checked for all the rest when there is no such program
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index cacd1ba2a..60951edec 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -58,6 +58,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+@@ -69,6 +69,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
    const [name = '', ...args] = launch.argv;
-   const path = await safePath(launch.path, folders, disk);
+   const path = await safePath(launch.path, [...folders, ...others.map(({ folder }) => folder)], disk);
    const found = await findProgram(name, path, disk);
 +  if (found === null) return { ok: false, reason: 'not_found' };
    const started: Programs = found === null ? { writable: null, programs: [], args: [] } : await programsOf(found, path, folders, disk);
