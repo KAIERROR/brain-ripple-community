@@ -210,7 +210,7 @@ describe('a protected name that leads anywhere else: the folder is read only for
     const links = await lookAt([entry(a)]);
     expect(links.closed).toEqual([a]);
     // The sentence leaves out what nobody can see.
-    expect(links.notices).toEqual([`資料夾「a」這次只能看，不能改：裡面的 \`.git/hooks\` ${through}`]);
+    expect(links.notices).toEqual([`資料夾「a」這次只能看，不能改：裡面的 \`.git\` ${unclear}`]);
   });
 
   it('the way goes by its own folder: nothing is closed', async () => {
