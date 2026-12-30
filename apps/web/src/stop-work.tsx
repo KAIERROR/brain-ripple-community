@@ -226,3 +226,4 @@ export function StopWork({ agents }: { agents: AgentsState }) {
     </div>
   );
 }
+

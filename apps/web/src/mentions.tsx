@@ -170,3 +170,4 @@ export async function sendDraft(key: string, body: string, send: () => Promise<b
 export function imeComposing(event: { nativeEvent: { isComposing?: boolean }; keyCode?: number }) {
   return Boolean(event.nativeEvent.isComposing) || event.keyCode === 229;
 }
+
