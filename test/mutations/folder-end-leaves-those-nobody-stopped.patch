@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: everything is to end: also what nobody was told to stop
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..8dd9dbb11 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -258,7 +258,7 @@
+@@ -552,7 +552,7 @@ export class FolderUse {
      this.ending = true;
      // The last look may take as long as one ps.
      const until = performance.now() + limitMs - processesTimeoutMs;
--    const left = [...this.list].filter(held => everything || held.stopping);
-+    const left = [...this.list].filter(held => held.stopping);
+-    const left = [...this.list].filter(held => !held.theirs && !held.lost && (everything || held.stopping));
++    const left = [...this.list].filter(held => !held.theirs && !held.lost && held.stopping);
      for (const held of left) for (const claude of held.claudes) claude.askAgain();
      const open = (held: Held) => this.list.has(held) && !(held.returned && held.claudes.every(claude => claude.settled));
      while (left.some(open) && performance.now() < until) {

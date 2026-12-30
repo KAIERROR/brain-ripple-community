@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the home page says that local work may still be running, also when this Mac is not paired any more
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index c0ad7a7e2..d3ddc5220 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -32,7 +32,6 @@ export const bridgeStatus = z.object({
+   phase: z.enum(['not_paired', 'keychain_unreadable', 'token_damaged', 'no_node', 'starting', 'running', 'restarting', 'stopped', 'member_left', 'member_left_data_kept']),
+   running: z.number().int().nonnegative(),
+   keys_left: z.boolean().optional(),
+-  work_may_run: z.boolean().optional(),
+ });
+ export type BuiltInBridge = z.infer<typeof bridgeStatus>;
+ 

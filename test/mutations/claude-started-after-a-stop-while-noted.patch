@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: no Claude Code starts when the task was stopped while that was written
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 608e81d6a..8288aa450 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1079,7 +1079,6 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
+           try {
+             signal.throwIfAborted();
+             await local?.use?.opening((userMcps?.servers.length ?? 0) > 0);
+-            signal.throwIfAborted();
+             for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
+               session ??= sessionOf(message);
+               if (message.type === 'system' && message.subtype === 'init') {

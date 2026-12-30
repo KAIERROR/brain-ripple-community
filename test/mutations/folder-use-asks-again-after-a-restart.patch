@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is still shown by the next Bridge, and taking it away again says that it has not ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index c6ebce2187..de45b109a7 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -379,7 +379,7 @@ export class FolderUse {
+ 
+   /** Nobody has to be asked about it again: it was told to stop for a folder, here or by the Bridge that left the record. */
+   private toldBefore(held: Held) {
+-    return held.stopping || [...this.records].some(record => record.made && record.held.has(held));
++    return held.stopping;
+   }
+ 
+   /** Whether there is a record of the folder with this id: a task in its `held` has not ended. */

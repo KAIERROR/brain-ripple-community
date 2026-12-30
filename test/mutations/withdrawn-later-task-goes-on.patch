@@ -1,0 +1,17 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a task that began since the last time is stopped, also while an earlier one has not ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..1f250a620 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -400,8 +400,9 @@ export class FolderUse {
+     const other = typeof before === 'string' && before !== key;
+     const using = new Using([...this.list].filter(held => !held.withdrawn && held.scope !== scope
+       && (key === null || held.mine || (other && !held.theirs))));
++    const already = [...this.list].some(held => held.withdrawn);
+     for (const held of using) held.withdrawn = true;
+-    this.stop(using, withdrawnText);
++    if (!already) this.stop(using, withdrawnText);
+     // Nobody follows the task of another Bridge: whether that one has ended is seen here.
+     const theirs = [...this.list].filter(held => held.withdrawn && held.theirs);
+     if (theirs.length > 0) void this.look(theirs).then(() => { this.follow(); });

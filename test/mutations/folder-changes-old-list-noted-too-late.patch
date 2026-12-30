@@ -4,9 +4,9 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -358,9 +358,9 @@
+@@ -372,9 +372,9 @@
          // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
-         return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
+         return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
        }, ({ folder: added }) => {
 -        if (!oldListNoted()) throw new FolderFailure('not_noted');
          if (numbers) giveToWrite(added, numbers, markServers);

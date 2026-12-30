@@ -1,6 +1,6 @@
 // The folders of this Mac are read twice at the same time. folders_saved gives the rows at once, so each folder can be
 // taken back. folders_list looks at every folder first, and that can take long or fail while a disk does not answer.
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import type { DesktopOutput, LocalWorkWithdrawn } from '@brain-ripple/contracts/desktop';
 
 import type { DesktopApi } from './desktop-api.ts';
 import type { Stopping } from './folder-words.ts';
@@ -15,9 +15,10 @@ export interface FolderList {
   problem?: unknown;
 }
 
-/** `show` gets the newest list, and with an answer of folders_list also the folders that a task may still be using.
+/** `show` gets the newest list, and with an answer of folders_list also the folders that a task may still be using, and
+ *  what became of the work of a person who may not use this Mac.
  *  read() starts again: an answer that was asked for before it is not shown any more. */
-export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopping?: Stopping[]) => void) {
+export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopping?: Stopping[], right?: LocalWorkWithdrawn) => void) {
   let round = 0;
   /** The round of a read() that folders_list has not answered. */
   let reading = 0;
@@ -30,7 +31,7 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopp
         if (reading === mine) reading = 0;
         then?.(stopping);
       };
-      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine === round) show(list, stopping); };
+      const tell: typeof show = (...now) => { if (mine === round) show(...now); };
       let saved: Folder[] | undefined;
       let savedFailed = false;
       let looked: 'waiting' | 'here' | 'failed' = 'waiting';
@@ -45,9 +46,9 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopp
         savedFailed = true;
         if (looked === 'failed') tell({ problem });
       });
-      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => {
+      desktop.call('folders_list', {}).then(({ items, stopping = [], ...right }) => {
         looked = 'here';
-        tell({ folders: items }, stopping);
+        tell({ folders: items }, stopping, right);
         listed(stopping);
       }, (problem: unknown) => {
         looked = 'failed';
@@ -60,7 +61,9 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopp
     look() {
       if (reading !== 0) return;
       const mine = ++round;
-      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine === round) show({ folders: items }, stopping); }, () => undefined);
+      desktop.call('folders_list', {}).then(({ items, stopping = [], ...right }) => {
+        if (mine === round) show({ folders: items }, stopping, right);
+      }, () => undefined);
     },
     stop() { round += 1; },
   };

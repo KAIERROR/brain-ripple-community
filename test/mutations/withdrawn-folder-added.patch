@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the new folder is not saved
+# expect-red: with another key, the new folder is not saved
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index 249720591..3aeffa35b 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -81,7 +81,7 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
+       return folderPick.parse({ picked: { path: checked.real, synced_cloud: checked.synced_cloud, refusal } });
+     }
+     case 'folder_add': {
+-      const { result } = await changed(deps, true, hooks => deps.store.add(folderAdd.parse(input), { ...hooks, allowed: deps.allowed }));
++      const { result } = await changed(deps, true, hooks => deps.store.add(folderAdd.parse(input), hooks));
+       const inUse = deps.use?.widerInUse(result) === true;
+       return { ...result, ...((inUse || outerWider(await deps.store.load(), result)) && { outer_wider: inUse ? 'in_use' : 'unused' }) };
+     }

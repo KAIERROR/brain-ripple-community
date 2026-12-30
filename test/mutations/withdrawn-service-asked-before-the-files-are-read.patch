@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: whether a task may still run comes before the first heartbeat
+# expect-red: whether a task may still run comes before the first wait for tasks
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index c7e5c638f..a2b8cb7c4 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -210,7 +210,6 @@ const bridge = startBridge({
+   onRunning: status,
+   // What an earlier Bridge left here is known before the service is asked anything, so whoever may not use local work
+   // any more has all of it stopped by the first answer.
+-  before: folderUse.whenReady(),
+   onHeartbeat: answer => {
+     if (!accepted) {
+       accepted = true;

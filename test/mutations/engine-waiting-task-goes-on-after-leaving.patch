@@ -1,0 +1,23 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a task that waits does not start, and nothing is written for them any more
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -367,7 +367,7 @@
+         };
+         const notNoted = 'what this task uses cannot be noted on this computer';
+         try {
+-          if (localSetup?.use) await unlessStopped(localSetup.use.ready(), tools.signal);
++          if (localSetup?.use) await localSetup.use.ready();
+         } catch (problem) {
+           tools.signal.throwIfAborted();
+           if (problem instanceof NotNoted) return notHere(notNoted);
+@@ -376,8 +376,6 @@
+         // Looked at and made in one step: whoever leaves the workspace meanwhile has these folders deleted, and a task
+         // that waited must not bring them back.
+         const arrival = localSetup?.arriving?.(scope.key, tools.signal);
+-        while (arrival && !arrival.may()) if (!await arrival.wait()) return notAllowed();
+-        tools.signal.throwIfAborted();
+         mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
+         mkdirSync(paths.root, { recursive: true, mode: 0o700 });
+         const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });

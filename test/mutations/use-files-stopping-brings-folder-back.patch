@@ -1,0 +1,15 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: the late note of a folder that was taken away fails and does not bring the folder back
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..dd34ae681 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -94,7 +94,7 @@ export const useFileActions: UseFileActions = {
+   readNow: path => readFileSync(path, 'utf8'),
+   writeNow: (path, text) => {
+     try {
+-      mkdirSync(dirname(path), { mode: 0o700 });
++      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+     } catch (problem) {
+       if (coded(problem) !== 'EEXIST') throw problem;
+     }

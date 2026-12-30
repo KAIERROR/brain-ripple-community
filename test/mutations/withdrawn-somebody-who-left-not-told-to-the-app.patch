@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: also when nobody can tell: a damaged file, somebody who left, a start of the Mac without an id
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..d17d93ef0 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -188,7 +188,7 @@ export class FolderUse {
+ 
+   /** Whether the App has to warn when this Bridge ends: a local task may still run. */
+   get unfinished() {
+-    return this.list.size > 0 || this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0);
++    return this.list.size > 0 || this.unreadable || [...this.records].some(record => record.missing.length > 0);
+   }
+ 
+   private tell() {

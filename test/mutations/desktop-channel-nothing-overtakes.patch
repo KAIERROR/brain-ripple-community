@@ -1,0 +1,17 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a new folder gives way to taking any folder away
+# expect-red: a wider folder gives way to taking it away
+# expect-red: a wider folder gives way to taking all away
+# expect-red: a wider folder gives way to a later change of it
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -290,7 +290,7 @@
+ 
+ /** What the person pressed last wins, also when what they pressed before is still waiting. */
+ function overtakes(later: Asked['request'], earlier: Entry['asked']['request']) {
+-  if (!later) return false;
++  if (!later || later.command !== '') return false;
+   const sameFolder = named(later).id === named(earlier).id;
+   if (later.command === 'folder_revoke') {
+     // A folder that is only being added has no id yet: it may be the one that was meant.

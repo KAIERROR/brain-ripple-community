@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that they are still stopping, and then that they have stopped
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index 249720591..8f4240817 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -64,7 +64,7 @@ async function listed({ store, use, key = '' }: FolderCommandDeps) {
+   const stopping = await use?.stillStopping(key, await store.load());
+   // The list last: what was taken away while `stopping` was asked is not shown as authorized.
+   const items = await store.list();
+-  return { items, ...(stopping?.length && { stopping }), ...use?.withdrawn() };
++  return { items, ...(stopping?.length && { stopping }) };
+ }
+ 
+ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDeps): Promise<unknown> {

@@ -3,12 +3,12 @@
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -396,7 +396,7 @@
+@@ -414,7 +414,7 @@
  
  // ---- Commands --------------------------------------------------------------------------------------------------------
  export const desktopCommands = {
--  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
-+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
++  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(),
+     ...localWorkWithdrawn.shape }) },
    /** The same folders at once, all with the status not_read: no folder is looked at. */
    folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
-   folder_pick: { input: folderPickInput, output: folderPick },

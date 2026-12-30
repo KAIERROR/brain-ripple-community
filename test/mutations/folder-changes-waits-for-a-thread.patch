@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -291,6 +291,7 @@
-     const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
-     if (hooks.check) await hooks.check(whole(look()));
-     if (hooks.saving) await hooks.saving();
-+    await stat('/');
-     const now = look();
-     note(now);
-     save(now.saved);
+@@ -313,6 +313,7 @@
+     let now: T;
+     try {
+       if (hooks.saving) await hooks.saving();
++      await stat('/');
+       now = look();
+       if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+       note(now);

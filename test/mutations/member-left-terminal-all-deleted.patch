@@ -1,10 +1,9 @@
 # test: apps/bridge/test/member-left.test.ts
 # expect-red: BRIDGE_NOT_MEMBER: deletes that key's sessions, transcripts and folders only, tells the desktop app, stops
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
-index 785763c..fc5ee55 100644
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -232,7 +232,7 @@ try {
+@@ -294,7 +294,7 @@
      console.error(kept
        ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。只有一種例外：路徑裡有「.claude/projects」的捷徑是對話紀錄，Bridge 不會清它指到的地方，那裡可能還有這個工作區的舊對話。移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。不是你的資料，不要刪，請找這台電腦的管理員：\n'
          + forgot.kept.join('\n')
@@ -12,4 +11,4 @@ index 785763c..fc5ee55 100644
 +      : '你已不是這個工作區的成員。Bridge 停止接工作。');
      process.exitCode = 3;
    } else {
-     console.error('Brain Bridge 已離線。請檢查配對狀態。');
+     if (error instanceof HttpError && error.status === 401) await tellApp({ ...nowSaid(), running: 0, pairing_rejected: true });

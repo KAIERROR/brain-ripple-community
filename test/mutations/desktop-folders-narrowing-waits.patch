@@ -1,0 +1,18 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a folder is made read only at once, and its earlier task is known
+# expect-red: a folder is kept from the personal agent at once, and its earlier task is known
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index acdc0efd0..48ffac5ac 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -53,8 +53,8 @@ export async function waitsForUse(command: string, input: unknown, load: () => P
+   if (command !== 'folder_update') return false;
+   const { data } = desktopCommands.folder_update.input.safeParse(input);
+   const now = data && (await load().catch(() => [])).find(folder => folder.id === data.id);
+-  if (!now || (data.access ?? now.access) !== 'read_write') return false;
+-  return now.access === 'read' || (now.agents === 'staff' && data.agents === 'staff_and_personal')
++  if (!now) return false;
++  return now.access !== undefined || (now.agents === 'staff' && data.agents === 'staff_and_personal')
+     || (data.max_data_level !== undefined && dataLevelRank[data.max_data_level] > dataLevelRank[now.max_data_level]);
+ }
+ 

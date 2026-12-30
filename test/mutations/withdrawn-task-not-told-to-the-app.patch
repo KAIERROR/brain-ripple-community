@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: before the Claude Code of the task may start, and once when all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..8ed864949 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -318,7 +318,6 @@ export class FolderUse {
+       }
+       if (version === this.version) {
+         this.list.add(held);
+-        this.tell();
+         return { folders, run: this.runOf(held) };
+       }
+       this.forget(held);

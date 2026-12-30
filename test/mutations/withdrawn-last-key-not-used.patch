@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: still list the folders and take one of them away
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..6e3afa187 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -65,7 +65,7 @@ export class LocalRights {
+ 
+   /** The key for one command of the App. Without the right only for what makes it less. */
+   keyFor(command: string, input: unknown) {
+-    return this.now === null && onlyLess(command, input) ? this.off ?? this.last ?? null : this.now;
++    return this.now === null && onlyLess(command, input) ? this.off ?? null : this.now;
+   }
+ 
+   /** Every key that this Bridge has heard: no answer to the App may hold one. */

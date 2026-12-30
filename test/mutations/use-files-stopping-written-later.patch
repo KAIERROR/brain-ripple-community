@@ -1,0 +1,15 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: is noted on the disk before the call comes back, and its note is gone in the same way
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..e66865d3e 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -286,7 +286,7 @@ export class UseFiles {
+     this.touched.add(id);
+     if (this.boot === undefined) return false;
+     try {
+-      this.act.writeNow(this.path('stopping', scope, id), JSON.stringify(kept));
++      void this.act.write(this.path('stopping', scope, id), JSON.stringify(kept)).catch(() => undefined);
+       return true;
+     } catch {
+       return false;

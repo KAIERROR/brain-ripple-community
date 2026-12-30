@@ -86,6 +86,27 @@ test('the home page shows the Computer Use settings, read once while the page po
   expect(calls('computer_use_get')).toHaveLength(1);
 });
 
+test('the home page says that local work may still be running, also when this Mac is not paired any more', async () => {
+  const answer = vi.mocked(invoke).getMockImplementation();
+  if (!answer) throw new Error('no app');
+  let bridge: object = { phase: 'running', running: 0, keys_left: false, work_may_run: true };
+  vi.mocked(invoke).mockImplementation(((command: string, args?: Record<string, unknown>) =>
+    command === 'bridge_status' ? Promise.resolve(bridge) : answer(command, args)) as typeof invoke);
+  const mayRun = '之前的本機工作可能還在讀寫檔案。請把這台 Mac 重新開機，才能確定停了。';
+  await open();
+  await wait(1000);
+  expect(box.textContent).toContain(mayRun);
+  expect(box.textContent).not.toContain('這台電腦已連線');
+  bridge = { phase: 'not_paired', running: 0, keys_left: false, work_may_run: true };
+  await wait(6000);
+  expect(box.textContent).not.toContain('中斷配對');
+  expect(box.textContent).toContain(mayRun);
+  bridge = { phase: 'running', running: 0, keys_left: false, work_may_run: false };
+  await wait(6000);
+  expect(box.textContent).toContain('這台電腦已連線');
+  expect(box.textContent).not.toContain(mayRun);
+});
+
 test('the home page never reads the server list of grants', async () => {
   await open();
   await wait(2000);

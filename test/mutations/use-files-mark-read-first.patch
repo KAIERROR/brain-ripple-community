@@ -1,0 +1,22 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a Bridge that reads the files meanwhile finds the mark, whatever it misses
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..d6755f2a4 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -150,6 +150,7 @@ interface Everything extends UseRead { old: string[] }
+  *  files are deleted, so a file that was missing here has its mark by the time that is read. */
+ function* everything(root: string, boot: string | undefined): Generator<Ask, Everything, Answer> {
+   const all: Everything = { running: [], stopping: [], unreadable: boot === undefined, left: false, usable: boot !== undefined, old: [] };
++  const marks = yield { list: join(root, 'left') };
+   const scopes = yield { list: join(root, 'scopes') };
+   if (!('found' in scopes) && !scopes.missing) {
+     all.unreadable = true;
+@@ -189,7 +190,6 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+       }
+     }
+   }
+-  const marks = yield { list: join(root, 'left') };
+   if (!('found' in marks)) all.left = !marks.missing;
+   else for (const name of marks.found) {
+     const [ours, ofBoot] = markName.exec(name) ?? [];

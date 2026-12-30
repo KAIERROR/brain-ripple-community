@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a folder whose task has no file any more stays in the list of those that are still stopping
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..f44786016 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -206,7 +206,7 @@ export class FolderUse {
+       for (const id of record.missing) {
+         const held = byId.get(id);
+         if (held && this.list.has(held)) record.held.add(held);
+-        else if (this.unreadable || this.left || read.unreadable || read.left) missing.push(id);
++        else if (this.unreadable || read.unreadable) missing.push(id);
+       }
+       record.missing = missing;
+       this.tidy(record);
