@@ -153,3 +153,4 @@
    policy does not allow (query-and-parts.tsx turns that off). */
 .base-ui-disable-scrollbar { scrollbar-width: none; }
 .base-ui-disable-scrollbar::-webkit-scrollbar { display: none; }
+

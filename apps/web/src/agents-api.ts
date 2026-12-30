@@ -189,3 +189,4 @@ export const httpAgentsApi: AgentsApi = {
   },
   async revokeBridge(bridgeId) { await send(`${bridgePaths.pair}/${id(bridgeId)}`, undefined, 'DELETE'); },
 };
+
