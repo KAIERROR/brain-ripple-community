@@ -1,0 +1,13 @@
+test/mutations/card-typed-staff-missing.patch
+test/mutations/card-words-staff-rich-text.patch
+test/mutations/card-words-style-lines.patch
+test/mutations/card-words-style-unseen.patch
+test/mutations/conversation-end-staff-always-jumps.patch
+test/mutations/conversation-end-staff-card-jumps.patch
+test/mutations/conversation-end-staff-misses-card.patch
+test/mutations/conversation-end-staff-misses-message.patch
+test/mutations/conversation-end-staff-sent-out-of-view.patch
+test/mutations/lined-text-rows-not-further-in.patch
+test/mutations/staff-chat-lays-out-typed-text.patch
+test/mutations/staff-start-answer-draws-buttons.patch
+test/mutations/staff-wider-limit-without-asking.patch
