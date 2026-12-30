@@ -77,3 +77,4 @@ export function currentDesktop(): DesktopApi | undefined {
   if (import.meta.env.VITE_CHAT_MOCK === '1') return createMockDesktop();
   return undefined;
 }
+

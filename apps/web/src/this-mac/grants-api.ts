@@ -56,3 +56,4 @@ export function createMockGrants(now: () => Date = () => new Date()): GrantsApi 
 export function currentGrants(): GrantsApi {
   return import.meta.env.VITE_CHAT_MOCK === '1' ? createMockGrants() : serverGrants;
 }
+

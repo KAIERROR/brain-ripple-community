@@ -108,3 +108,4 @@ export function createMockMcp(now: () => Date = () => new Date()): McpServerApi 
 export function currentMcp(): McpServerApi {
   return import.meta.env.VITE_CHAT_MOCK === '1' ? createMockMcp() : serverMcp;
 }
+

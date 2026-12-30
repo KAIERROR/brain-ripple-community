@@ -17,3 +17,4 @@ if (surface === 'notch') createRoot(container).render(<NotchSurface />);
 else if (surface === 'desktop_home') createRoot(container).render(<DesktopHome />);
 else if (mock) void import('./mock-app.ts').then(({ mockAppProps }) => { createRoot(container).render(<App {...mockAppProps()} />); });
 else createRoot(container).render(<App />);
+
