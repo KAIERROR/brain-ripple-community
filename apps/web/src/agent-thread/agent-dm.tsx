@@ -13,7 +13,10 @@ import { notYetText } from '../ai-device.ts';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusName, waitsForFirst } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
-import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval, typedText } from '../cards/card-rules.ts';
+import {
+  allowAppMac, approvalNotice, canDecideApproval, currentMessages, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval,
+  typedText,
+} from '../cards/card-rules.ts';
 import { CardMessage } from '../cards/plain-detail.tsx';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
@@ -178,6 +181,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const joined = channels.filter(channel => channel.my_role !== null && !channel.archived);
 
   // This DM's history.
+  const [historyRead, setHistoryRead] = useState(false);
   useEffect(() => {
     let active = true;
     dm.thread(agent.id).then(page => {
@@ -185,6 +189,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       setHistoryError(false);
       for (const item of page.items) addStaff(item);
       addRead(current => readPage(current, page));
+      setHistoryRead(true);
     }, () => { if (active) setHistoryError(true); });
     return () => { active = false; };
   }, [addRead, addStaff, agent.id, dm, resync]);
@@ -203,6 +208,17 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const shown = useMemo(() => agents.staff.filter(item => item.agent_id === agent.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at)), [agent.id, agents.staff]);
+  const currentIds = useMemo(() => currentMessages(shown, read.seen), [read.seen, shown]);
+  // My newest message came from another device or tab, and realtime does not say whether it started a new conversation:
+  // read the history again. An answer that comes late still counts; without one, no card offers more than this one time.
+  const newestMine = shown.filter(item => item.role === 'user').at(-1)?.id;
+  const unread = historyRead && !sending && newestMine !== undefined && !read.seen.has(newestMine);
+  useEffect(() => {
+    if (unread) dm.thread(agent.id).then(page => {
+      for (const item of page.items) addStaff(item);
+      addRead(current => readPage(current, page));
+    }, () => { /* the next message or reconnect reads it */ });
+  }, [addRead, addStaff, agent.id, dm, newestMine, unread]);
   useEffect(() => {
     const awaited = queue.flatMap(item => item.state === 'waiting' && item.waits ? [item.waits] : []);
     const missing = [...new Set([...shown.map(item => item.task_id), ...awaited].filter((id): id is string => id !== null && !tasks.has(id)))];
@@ -662,7 +678,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         {!historyError && shown.map(item => (
           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
             canStop={busy && item.task_id === currentId}
-            extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+            extra={{ ...read.seen.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={(said, task) => { void again(said, task, true); }}
             onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />
@@ -791,7 +807,9 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
   /** The composer's 「停止」 is there and stops this turn. */
   canStop?: boolean;
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
-  shown: readonly StaffMessage[]; extra: Pick<DmThreadMessage, 'attachments' | 'context_start'> | undefined;
+  shown: readonly StaffMessage[];
+  /** `current`: the message is in the DM's current conversation (card-rules currentMessages). */
+  extra: Pick<DmThreadMessage, 'attachments' | 'context_start'> & { current?: boolean } | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
   onRetry: (item: StaffMessage, task: AgentTask) => void; onCopy: (item: StaffMessage, task: AgentTask) => void;
   onGrow: () => void;
@@ -860,7 +878,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
           )}
           {/* Streamed text until the final message arrives; partial text stays (marked) when stopped. */}
           {state.text && !answered && <LiveReply text={state.text} stopped={screen === 'A6'} onGrow={onGrow} />}
-          {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
+          {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm}
+            appMac={allowAppMac(approval, agent, me, extra?.current === true)} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
@@ -911,18 +930,21 @@ export function CutReply({ body, task }: { body: string; task: AgentTask }) {
   );
 }
 
-export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
-  approval: Approval; agents: AgentsState; me: string; dm: DmApi; onDecided: (approval: Approval) => void;
+export function ApprovalInline({ approval, agents, me, dm, appMac = null, onDecided }: {
+  approval: Approval; agents: AgentsState; me: string; dm: DmApi;
+  /** The Mac that may offer to allow the card's App for the whole conversation (card-rules allowAppMac). */
+  appMac?: string | null;
+  onDecided: (approval: Approval) => void;
 }) {
   const mine = canDecideApproval(approval, me);
   // filling a login says which item, field and site.
   const fill = fillRows(approval);
   return (
     <InlineDecision kind="approval" card={approval} title={fill ? fillTitle : approval.action}
-      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx).
-      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
+      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx, cards/allow-app.tsx).
+      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined && appMac === null ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
       detail={approval.detail} rows={fill ?? undefined}
-      expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
+      expiresAt={approval.expires_at} status={approval.status} canDecide={mine} appMac={appMac}
       cannotReason={approvalNotice(approval, me) ?? undefined}
       typed={typedText(approval)}
       choices={[

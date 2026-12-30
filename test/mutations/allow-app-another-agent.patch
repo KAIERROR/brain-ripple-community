@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: a step card of another Agent than the DM's shows no allow-this-App button
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index d53be30ae..ce3fc0a9c 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -262,7 +262,7 @@ export function allowAppMac(
+   const step = approval.kind === 'computer_use' ? approval.computer_use : null;
+   if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
+   if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+-  const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
++  const ownDm = dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');
+   return ownDm ? approval.bridge_id : null;
+ }
+ 

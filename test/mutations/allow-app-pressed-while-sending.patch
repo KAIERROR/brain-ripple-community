@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: while an answer is being sent the allow-this-App button cannot be pressed
+diff --git a/apps/web/src/cards/allow-app.tsx b/apps/web/src/cards/allow-app.tsx
+index f03481e06..8aeb2657b 100644
+--- a/apps/web/src/cards/allow-app.tsx
++++ b/apps/web/src/cards/allow-app.tsx
+@@ -32,7 +32,7 @@ export function AllowApp({ cardId, mac, disabled, onPress }: {
+   const note = 'allow-app-' + cardId;
+   return (
+     <div className="allow-app">
+-      <button type="button" disabled={disabled} aria-describedby={note}
++      <button type="button" disabled={false} aria-describedby={note}
+         onClick={event => { onPress(event); }}>{allowAppLabel}</button>
+       <span id={note} className="muted">{allowAppNote}</span>
+     </div>

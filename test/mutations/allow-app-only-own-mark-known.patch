@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: a message that the history has not told about yet may have started a new conversation: it and those before it do not count
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index b75aa4d04..0b31aeff0 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -255,7 +255,7 @@ export function currentMessages(
+   shown: readonly { id: string; role: string }[], extras: ReadonlyMap<string, { context_start?: boolean | undefined }>,
+ ): ReadonlySet<string> {
+   const asked = shown.filter(item => item.role === 'user').map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
+-  return new Set(asked.filter((item, at) => asked.slice(at).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
++  return new Set(asked.filter((item, at) => asked.slice(at, at + 1).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
+     .map(item => item.id));
+ }
+ 

@@ -5,7 +5,7 @@ import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatRes
 import { tierChangeConfirm } from './members.ts';
 import {
   appExtensionToggle, appMcpCommands, maxMcpTools, mcpPrepared,
-  asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
+  asksEachTime, goesWithoutAsking, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
   localExtensions, localMcpServer, vaultItemName, workLimits,
@@ -275,6 +275,31 @@ describe('desktop settings contract', () => {
     expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, value: 'x' } }).success).toBe(false);
     expect((['username', 'password', 'totp'] as const).map(field => asksEachTime({ fill: { ...fill, field } }))).toEqual([false, true, true]);
     expect(asksEachTime({})).toBe(false);
+  });
+
+  const typing = { act: 'type', text_plain: true, text_field: true } as const;
+  test.each([
+    ['looking at the screen', { act: 'read' }], ['scrolling', { act: 'scroll' }], ['plain text typed into a text field', typing],
+    ['filling a user name', { act: 'fill', fill: { item_name: '帳號', field: 'username', site: 'https://shop.example.test' } }],
+  ] as const)('an App that was allowed is not asked about for %s', (_what, step) => {
+    expect(goesWithoutAsking(step)).toBe(true);
+  });
+
+  test.each([
+    ['a click', { act: 'click' }], ['a key', { act: 'key' }], ['opening an address', { act: 'navigate' }], ['opening an App', { act: 'launch' }],
+    ['typing with a line break or a control character', { ...typing, text_plain: false }], ['typing somewhere that is not a text field', { ...typing, text_field: false }],
+    ['typing whose text nothing was said about', { act: 'type', text_field: true }], ['typing whose target nothing was said about', { act: 'type', text_plain: true }],
+    ['filling a password', { act: 'fill', fill: { item_name: '帳號', field: 'password', site: 'https://shop.example.test' } }],
+    ['filling a code', { act: 'fill', fill: { item_name: '帳號', field: 'totp', site: 'https://shop.example.test' } }],
+    ['a step this list does not know', { act: 'drag' as string as 'click', text_plain: true, text_field: true }],
+  ] as const)('an App that was allowed still asks for %s', (_what, step) => {
+    expect(goesWithoutAsking(step)).toBe(false);
+  });
+
+  test('a step from a Bridge that says nothing about the typed text parses, and keeps what a Bridge does say', () => {
+    const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'type', target: 's1:4', text_preview: '季報' } as const;
+    expect(computerUseRequest.parse(step)).toEqual(step);
+    expect(computerUseRequest.parse({ ...step, text_plain: true, text_field: false })).toEqual({ ...step, text_plain: true, text_field: false });
   });
 
   const names = ['公司採購帳號（假資料）', 'Shop login 2', 'Café・仕事 #1'];

@@ -76,14 +76,15 @@ export const approveOf = (card: { id: string; created_at: string; kind?: string 
 
 /** 'conversation_tool': every later call of the card's MCP tool in this conversation, for 24 hours. */
 // Not in a task that has read confidential data or Google Drive: the server still asks there, for every call.
-export type SignedScope = Extract<DesktopProofFields['scope'], 'once' | 'conversation_tool'>;
+// 'conversation_app': looking, scrolling and typing in the card's App in this conversation, for 24 hours (contract: goesWithoutAsking).
+export type SignedScope = Extract<DesktopProofFields['scope'], 'once' | 'conversation_tool' | 'conversation_app'>;
 
 let signer: Pick<DesktopProofFields, 'tenant_id' | 'user_id'> | undefined;
 /** Whether the server wants the app's proof on this person's approves now: only while their Computer Use may run. The app
  * asks Touch ID or the Mac's password for every signature, so it is asked to sign only then. Until the server answers,
  * or when it cannot, the app is asked; when this is out of date the other way, the server refuses the approve without a
  * proof, and the next press signs, as each press reads it again. A Computer Use step is always signed (its card is),
- * and so is a tool allowed for the conversation. */
+ * and so is a tool or an App allowed for the conversation. */
 let proofNeeded = true;
 /** Who is signed in, for the signature and for pairing this Mac; undefined after signing out (auth-shell.tsx). */
 export function setSigner(next: typeof signer) {
@@ -130,12 +131,12 @@ export const notSignedText = '這台 Mac 沒有簽名，沒有送出。請重新
  * is nothing to sign with, and the server then decides whether it takes the answer without one:
  *  - a plain browser;
  *  - the server said no proof is needed now (refreshProofNeeded), for anything but a Computer Use step
- *    or a tool allowed for the conversation;
+ *    or a tool or an App allowed for the conversation;
  *  - a Mac that is not paired for this person (desktopConfirmNotPaired: the app has not used the click, so it is
  *    confirmed without a signature).
  * The app asks for Touch ID or the Mac's password itself, for every signature, so the page does not ask again when it signs.
- * With scope 'conversation_tool' the app is always asked, and nothing is sent without a proof: a browser and a Mac that is
- * not paired are refused.
+ * With scope 'conversation_tool' or 'conversation_app' the app is always asked, and nothing is sent without a proof: a
+ * browser and a Mac that is not paired are refused.
  * Rejects, with the words to show, when the app refused the press or the signature: nothing is sent.
  * One press is checked once: desktop_confirm checks the click itself, so confirm_human_click is not asked first. */
 export function signedByHuman(action: HumanAction, about: SignedAnswer, event: ButtonClick, scope: SignedScope = 'once'): Promise<string | undefined> {
