@@ -1,0 +1,24 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: a field of the document before is not a text field of this one
+diff --git a/apps/bridge/src/agent-browser.ts b/apps/bridge/src/agent-browser.ts
+index c69754ac6..7dae5ca1e 100644
+--- a/apps/bridge/src/agent-browser.ts
++++ b/apps/bridge/src/agent-browser.ts
+@@ -165,7 +165,7 @@ function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<numbe
+ }
+ 
+ /** What the agent knows of a document it has not read. */
+-const unread = (): Pick<Tab, 'refs' | 'editable' | 'seen' | 'logins'> => ({ refs: new Set(), editable: new Set(), seen: false, logins: new Map() });
++const unread = (): Pick<Tab, 'refs' | 'editable' | 'seen' | 'logins'> => ({ refs: new Set(), seen: false, logins: new Map() } as ReturnType<typeof unread>);
+ 
+ type Blocked = (url: string) => boolean;
+ 
+@@ -352,7 +352,7 @@ export class AgentBrowser {
+   takesText(tabId: string, ref: string) {
+     const tab = this.#tabs.get(tabId);
+     const at = refParts(ref);
+-    return tab !== undefined && at?.doc === tab.doc && tab.editable.has(at.node);
++    return tab !== undefined && at !== undefined && tab.editable.has(at.node);
+   }
+ 
+   /** What the card of a fill says: the item's name and the page's origin, as the helper told them for the document the

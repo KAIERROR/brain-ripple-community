@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: after a person used the screen, the text fields read before are not known any more
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index e0105291e..723cde381 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -225,7 +225,7 @@ export const newCuaState = (round = 0): CuaState => ({ snapshots: new Map(), tex
+ /** a person used the screen since: nothing learned before counts any more. */
+ export function forgetBefore(state: CuaState, round: number) {
+   if (state.round === round) return;
+-  Object.assign(state, newCuaState(round), { reads: new Set<number>() });
++  Object.assign(state, newCuaState(round), { textFields: state.textFields, reads: new Set<number>() });
+ }
+ 
+ export type CuaStep =

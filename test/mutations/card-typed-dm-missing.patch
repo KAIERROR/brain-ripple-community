@@ -1,12 +1,12 @@
 # test: apps/web/src/agent-thread/agent-dm.test.tsx
 # expect-red: a card in the Agent DM shows the words a step types, says when only their start is here, and has no such line without them
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index e76a04a06f..3070fd11bd 100644
+index f8cc851149..52f45b3fa6 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -625,7 +625,6 @@ export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
+@@ -937,7 +937,6 @@ export function ApprovalInline({ approval, agents, me, dm, appMac = null, onDeci
        detail={approval.detail} rows={fill ?? undefined}
-       expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
+       expiresAt={approval.expires_at} status={approval.status} canDecide={mine} appMac={appMac}
        cannotReason={approvalNotice(approval, me) ?? undefined}
 -      typed={typedText(approval)}
        choices={[

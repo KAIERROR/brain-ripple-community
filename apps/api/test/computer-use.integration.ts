@@ -34,7 +34,9 @@ const notes = { bundle_id: 'com.example.notes', name: '備忘錄' };
 const secretText = 'typed-text-' + randomUUID();
 const step = (extra: Partial<Step> = {}, app = notes): Step => ({
   type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_type target=標題',
-  computer_use: { app, act: 'type', target: '標題', text_preview: secretText, text_length: secretText.length }, ...extra,
+  computer_use: {
+    app, act: 'type', target: '標題', text_preview: secretText, text_length: secretText.length, text_plain: true, text_field: true,
+  }, ...extra,
 });
 
 /** A Mac with the desktop app: paired with a key made here, its switch on unless told otherwise. */
@@ -307,6 +309,55 @@ void test('another Agent or a staff plan never gets a password or a code filled,
   assert.equal((await sql`select 1 from approvals where task_id = ${id}`.execute(admin)).rows.length, 0, 'staff_plan');
 });
 
+// ---- What an allowed App still asks for ------------------------------------------------------------------------------
+
+type Doing = NonNullable<Step['computer_use']>;
+const doing = (computer_use: Partial<Doing>, extra: Partial<Step> = {}): Step =>
+  step({ detail: 'a step', computer_use: { app: notes, act: 'type', target: '標題', text_preview: null, ...computer_use }, ...extra });
+const typing = { act: 'type', text_preview: secretText, text_length: secretText.length, text_plain: true, text_field: true } as const;
+/** The two ways an App is allowed, and what the Bridge sends for a step of it. */
+const allowedWays = [['with a grant', {}], ['with the setting on this Mac', { allowed_by: 'app_setting' }]] as const;
+/** A running task whose App is allowed that way: a grant is made on a card, and the setting needs nothing here. */
+async function allowedTask(t: TestContext, on: Mac, extra: Partial<Step>) {
+  const { id } = await work(t, on, fixtures.alicesOwn.id, { conversation: 'new' });
+  if (!extra.allowed_by) await approve(on, await cardFor(on, id), 'conversation_app');
+  return id;
+}
+
+const asksAnyway: readonly (readonly [string, Partial<Doing>])[] = [
+  ['a click', { act: 'click' }],
+  ['a key', { act: 'key', target: 'Return' }],
+  ['an address to open', { act: 'navigate', target: 'https://example.com/' }],
+  ['an App to open', { act: 'launch', target: notes.bundle_id }],
+  ['typing with a line break somewhere in it', { ...typing, text_plain: false }],
+  ['typing that is not into a text field', { ...typing, text_field: false }],
+  ['typing that an older Bridge says nothing about', { act: 'type', text_preview: secretText, text_length: secretText.length }],
+];
+for (const [what, computerUse] of asksAnyway) {
+  for (const [way, extra] of allowedWays) {
+    void test(`an allowed App, ${way}: ${what} still gets a card of its own`, async (t) => {
+      const here = await mac(t, 'alice');
+      const id = await allowedTask(t, here, extra);
+      const asked = await one(here, id, doing(computerUse, extra));
+      assert.equal(asked.outcome, 'pending', 'it is asked about');
+      assert.ok(asked.approval_id);
+      assert.equal(await pending(asked.approval_id), 'pending');
+      assert.deepEqual(records('computer_use.step_allowed', id), []);
+    });
+  }
+}
+
+for (const [way, extra] of allowedWays) {
+  void test(`an allowed App, ${way}: looking, scrolling and plain typing into a text field go without a card`, async (t) => {
+    const here = await mac(t, 'alice');
+    const id = await allowedTask(t, here, extra);
+    for (const computerUse of [{ act: 'read' }, { act: 'scroll' }, typing] as const) {
+      assert.equal((await one(here, id, doing(computerUse, extra))).outcome, 'allowed', computerUse.act);
+    }
+    assert.deepEqual(records('computer_use.step_allowed', id).map((entry) => (entry as { act: string }).act), ['read', 'scroll', 'type']);
+  });
+}
+
 void test('every step let through is audited with what let it through; the typed text is only on the card', async (t) => {
   const here = await mac(t, 'alice');
   const { id, grant } = await granted(t, here);
@@ -323,7 +374,9 @@ void test('every step let through is audited with what let it through; the typed
 void test('an App allowed already lets a step through that was sent with only the start of its text, and opens no card', async (t) => {
   const here = await mac(t, 'alice');
   const cards = async (taskId: string) => (await sql`select 1 from approvals where task_id = ${taskId}`.execute(admin)).rows.length;
-  const start = { app: notes, act: 'type', target: '標題', text_preview: '一段…', text_length: 4_001 } as const;
+  const start = {
+    app: notes, act: 'type', target: '標題', text_preview: '一段…', text_length: 4_001, text_plain: true, text_field: true,
+  } as const;
   const { id } = await work(t, here);
   assert.equal((await one(here, id, step({ computer_use: start, allowed_by: 'app_setting' }))).outcome, 'allowed', 'by the setting of the Mac');
   assert.equal(await cards(id), 0);

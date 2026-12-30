@@ -241,7 +241,7 @@ impl Fields {
             && self.answer.bytes().all(|byte| {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
             });
-        // 「這次對話、這個 App 都允許」 only on a Computer Use step's card, whose only signed answer is approve; one tool for
+        // The whole-App yes only on a Computer Use step's card, whose only signed answer is approve; one tool for
         // the conversation only on an ordinary approval card, and only its approve.
         let scope_ok = match self.scope {
             Scope::Once => true,

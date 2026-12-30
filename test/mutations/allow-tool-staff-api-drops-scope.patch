@@ -3,7 +3,7 @@
 diff --git a/apps/web/src/agents-api.ts b/apps/web/src/agents-api.ts
 --- a/apps/web/src/agents-api.ts
 +++ b/apps/web/src/agents-api.ts
-@@ -173,7 +173,7 @@
+@@ -175,7 +175,7 @@ export const httpAgentsApi: AgentsApi = {
    async taskTimeline(taskId) { return taskTimeline.parse(await send(agentApiPaths.taskTimeline(id(taskId)))); },
    async approvals() { return approvalList.parse(await send(`${agentApiPaths.approvals}?status=pending`)).items; },
    async decide(approvalId, decision, via = 'button', proof, scope) {
@@ -11,4 +11,4 @@ diff --git a/apps/web/src/agents-api.ts b/apps/web/src/agents-api.ts
 +    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via, desktop_proof: proof }),
        'POST', {
          ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。',
-         ...(via === 'reaction' && { 400: reactionRefused }),
+         ...toolNotAllowed(scope),
