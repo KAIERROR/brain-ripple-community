@@ -423,3 +423,4 @@ export async function pruneScope(scope: Pick<LocalScope, 'key'>, days: number,
   // Option (a): the key's own settings folder holds its transcripts.
   await pruneTranscripts(paths.cwd, days, roots.projectsRoot ?? (roots.scopedConfig ? join(paths.configDir, 'projects') : undefined), now);
 }
+
