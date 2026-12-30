@@ -30,6 +30,8 @@ const refused: readonly (readonly [string, MemoryRefusal])[] = [
   ['部署用 ' + serverSecret, 'secret'],
   ['部署用 ' + serverSecret.slice(0, -5) + '\ufe0f' + serverSecret.slice(-5), 'secret'],
   ['備份 -----BEGIN PGP PRIVATE KEY BLOCK-----\n\nFAKEfake', 'secret'],
+  // Made up, in pieces. The character after the digit is one nobody sees.
+  ['備份 4\ufe0f' + 'sk-' + 'ant-api03-' + 'a1B2'.repeat(6), 'secret'],
   ...personalIds.map((id) => ['客戶 ' + id, 'personal_id'] as const),
   ['客戶 ' + nationalId.slice(0, 5) + '\u200b' + nationalId.slice(5), 'personal_id'],
   // The server's own secrets are looked for last.
