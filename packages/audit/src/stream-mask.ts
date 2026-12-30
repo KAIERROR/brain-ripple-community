@@ -4,11 +4,11 @@
 // prefix was stored, pushed and read back. Each task keeps back the end of its stream that may still be the start of
 // a key (streamHoldStart) and masks it with the next piece; when the task ends, the rest is masked and sent.
 //
-// The kept part lives in this process's memory only, never in the database: a restart in the middle drops that short
-// piece (the final result is masked whole anyway) rather than store unmasked text. This assumes one API process per
-// task's stream (this runs as a single instance); with several behind a balancer, a task's pieces would have to reach
-// the same process, or the tail move to shared storage that holds it encrypted.
-import { maskedText, maxStreamHold, streamHoldStart } from './secret-mask.ts';
+// The kept part lives in this process's memory only, never in the database, so that no unmasked text is stored; the
+// final result is masked whole. This assumes that one API process sees a task's stream from its first piece to its last
+// (this runs as a single instance); with several behind a balancer, a task's pieces would have to reach the same
+// process, or the tail move to shared storage that holds it encrypted.
+import { longHoldTail, maskedText, maxStreamHold, streamHoldStart } from './secret-mask.ts';
 import type { MaskResult } from './secret-mask.ts';
 
 type Counts = MaskResult<unknown>['counts'];
@@ -61,9 +61,10 @@ export class StreamTails {
     const done = mask(text.slice(0, start));
     add(counts, done.counts);
     if (text.length - start > maxStreamHold) {
-      // A run this long without a break is no sentence: masked whole rather than kept or sent as it is.
+      // A run this long without a break is no sentence: masked whole rather than kept or sent as it is. Of a private key
+      // that has not ended yet, enough is kept to mask the lines that follow (longHoldTail).
       add(counts, { too_long: 1 });
-      return { emit: done.value + maskedText, tail: '', counts };
+      return { emit: done.value + maskedText, tail: longHoldTail(text.slice(start)), counts };
     }
     return { emit: done.value, tail: text.slice(start), counts };
   }

@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { dmApiPaths, dmRefusalMessages } from '@brain-ripple/contracts/dm';
 
 import type { AgentsApi } from '../agents-api.ts';
@@ -59,6 +60,13 @@ test('only the contract\'s refusal sentences (and the skill one) are shown; any 
   expect(first).toBe('這則訊息沒有送出，請檢查內容、附檔和進階選項後再試。');
   expect(first).not.toContain('bob@example.test');
   await expect(dm.send('agt_pm', { body: '整理' })).rejects.toThrow('這個技能不是你的');
+});
+
+test('a direct message refused for a key in it says so', async () => {
+  const message = keyRefusalMessages.sent;
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ error: { code: 'KEY_IN_TEXT', message, retryable: false } }, { status: 400 }))));
+  const dm = httpDmApi({} as AgentsApi, () => () => undefined);
+  await expect(dm.send('agt_pm', { body: '整理' })).rejects.toThrow(message);
 });
 
 test('an attachment is uploaded as multipart with its level; stream events read from where they left off', async () => {

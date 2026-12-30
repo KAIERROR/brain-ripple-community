@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a channel message that names no Agent is stored as it was written, whatever it holds
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 254bcff..82b9ffe 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -763,7 +763,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+       await checkRefs(tx, session, input.refs);
+       const mentionedIds = [...new Set([...input.body.matchAll(agentMentionPattern)].flatMap(match => match.slice(2, 3)))];
+       // Only text that goes to an Agent; what people write to each other is theirs.
+-      if (mentionedIds.length > 0) orchestrator?.refuseSecret(input.body, keyRefusalMessages.sent);
++      orchestrator?.refuseSecret(input.body, keyRefusalMessages.sent);
+       const ownStaff = orchestrator && staff && mentionedIds.length > 0 ? (await sql<{ id: string }>`select id from agents
+         where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and kind = 'staff'
+           and id = any(${mentionedIds}::text[])`.execute(tx)).rows.at(0)?.id : undefined;

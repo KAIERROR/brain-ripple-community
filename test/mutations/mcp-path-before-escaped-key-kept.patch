@@ -1,0 +1,15 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: masks a short unknown text in a path together with the key after an escaped line break
+# expect-red: masks two joined keys in a path together with the key after an escaped line break
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -95,7 +95,7 @@
+     text = decodeURIComponent(segment);
+   } catch { /* not valid percent-encoding: judged as written */ }
+   const unmasked = text.replace(labels, '');
+-  const secret = (unmasked.length >= 32 && !plainWords.test(unmasked)) || labelAfterEscape.test(text) || await maskShapes(text) !== text;
++  const secret = (unmasked.length >= 32 && !plainWords.test(unmasked)) || await maskShapes(text) !== text;
+   if (secret) return mask(segment);
+   // Path parameters: /mcp;token=…
+   return segment.replace(/([^;=]+)=([^;]+)/g, (all, name: string) => (isSecretName(name) ? name + '=' + plainMask : all));

@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a reason on a card with a key in it is refused and leaves the card as it was; an ordinary one goes through
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..98d5147 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -319,7 +319,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+     input: { return_code: ReturnCode; reason: string }) => {
+     requireExecutor(card, actor);
+     requireStatus(card, 'pending', 'in_progress');
+-    actor.refuseKeys?.();
+     await asActor(tx, session, actor, () => setStatus(tx, card, 'returned'));
+     await event(tx, session, card, 'returned', { actor: actor.party, returnCode: input.return_code, note: input.reason, words: actor });
+   };

@@ -1,0 +1,15 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: a card an Agent sends with a key in it is stored without the key, also when a character nobody sees is inside it
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 297fc2b..e80a123 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1105,7 +1105,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         else if (event.type === 'agent_message' || event.type === 'agent_ask') agentMessages.set(index, await o.a2aCompanyAllowed(tx, session, event.to_agent_ids));
+       }
+     }
+-    const dispatches: DispatchChecks = asks ? await dispatch.prepare(tx, session, task, events) : new Map<number, never>();
++    const dispatches: DispatchChecks = asks ? await dispatch.prepare(tx, session, task, raws) : new Map<number, never>();
+     // The server's answer to an agent_ask brings its item's facts to the task, so the task's level rises to the item's,
+     // within what every company Agent on its chain may hold, asked here.
+     const askCeiling = access && events.some((event) => event.type === 'agent_ask')

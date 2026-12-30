@@ -1,0 +1,14 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: stays fast on 64 KB, then 1 MB, built to make the rules backtrack
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -190,7 +190,7 @@
+     const first = match[0];
+     const pemEnd = keyEnds.find(([begin]) => first.startsWith(begin))?.[1];
+     let end = pemEnd ? ends.get(pemEnd) : null;
+-    if (pemEnd && (end === undefined || (end !== null && end.from < markerEnd))) {
++    if (pemEnd) {
+       pemEnd.lastIndex = markerEnd;
+       const found = pemEnd.exec(given);
+       end = found ? { from: found.index, to: found.index + found[0].length } : null;

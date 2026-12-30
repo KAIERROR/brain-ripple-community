@@ -15,7 +15,7 @@ import {
   eventsResponse, fallbackReasonLabels, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
-import { agentMessageLock } from '@brain-ripple/contracts/chat';
+import { agentMessageLock, keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { bridgeNotMemberError, bridgeTask } from '@brain-ripple/contracts/bridge';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import {
@@ -215,6 +215,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     takeSlot(session);
     const input = await parse(c.req.raw, staffRequest);
+    o.refuseSecret(input.body, keyRefusalMessages.sent);
     const { result, cloudStarts } = await o.run(session, async (tx) => {
       if (input.action_level && actionLevelRank[input.action_level] > actionLevelRank[defaultActionCeiling.staff]) {
         await refuseWhileComputerUse(tx, session);

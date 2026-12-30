@@ -1,0 +1,16 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: someone who may not use the Agent or change the schedule is told only that, a key in the words or not
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index b00b20d..0c12c96 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -288,8 +288,8 @@ export class ScheduleService {
+     this.checkCron(input.trigger);
+     const id = 'sch_' + randomUUID();
+     const row = await withSession(this.db, session, async (tx) => {
+-      const { company } = await this.checkAgent(tx, session, input.agent_id, input.action_level);
+       for (const text of [input.title, input.instructions]) this.o.refuseSecret(text, keyRefusalMessages.schedule);
++      const { company } = await this.checkAgent(tx, session, input.agent_id, input.action_level);
+       if (actionLevelRank[input.action_level] > 0) await refuseWhileComputerUse(tx, session);
+       await sql`insert into schedules (id, tenant_id, owner_id, agent_id, company, title, instructions, trigger, completion,
+           action_level, data_level, enabled, event_cursor)

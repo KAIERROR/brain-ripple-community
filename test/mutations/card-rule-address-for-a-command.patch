@@ -1,11 +1,11 @@
 # test: packages/audit/src/secret-mask.test.ts
 # expect-red: a space keeps a command with something hidden on its card: only an address may have none
 diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
-index 9f31df3b4b..f8daf5503f 100644
+index 343e563384..b5c6b47a57 100644
 --- a/packages/audit/src/secret-mask.ts
 +++ b/packages/audit/src/secret-mask.ts
-@@ -234,7 +234,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
-     if (whole[to] === ':' || whole[to] === '@') fits = false;
+@@ -387,7 +387,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+     if (standsAt(beforeColonOrAt, text, to)) fits = false;
    });
    // eslint-disable-next-line no-control-regex -- exactly what a browser drops from an address, and the space.
 -  if (options.url && count > 0 && /[\x00-\x20\x7f-\x9f]/.test(text)) fits = false;

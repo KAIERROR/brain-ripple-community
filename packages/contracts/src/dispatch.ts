@@ -274,4 +274,4 @@ export type DispatchRollup = z.infer<typeof dispatchRollup>;
 /** The error codes a dispatch route answers besides 401/403/404. */
 export const dispatchErrorCode = z.enum(['CARD_CHANGED', 'TRANSFER_PENDING', 'TRANSFER_CAP', 'HANDLED_BEFORE',
   'TARGET_CANNOT_READ', 'CARD_WORDS_LIMITED', 'REASON_REQUIRED', 'RETURNED_BY_TARGET', 'NOT_ALLOWED_NOW', 'NOT_SUBMITTED',
-  'LOCAL_CONTENT_CONFIRM']);
+  'LOCAL_CONTENT_CONFIRM', 'KEY_IN_TEXT']);
