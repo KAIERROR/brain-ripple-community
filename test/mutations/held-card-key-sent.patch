@@ -3,8 +3,8 @@
 diff --git a/apps/web/src/cards/decision-card.tsx b/apps/web/src/cards/decision-card.tsx
 --- a/apps/web/src/cards/decision-card.tsx
 +++ b/apps/web/src/cards/decision-card.tsx
-@@ -52,7 +52,7 @@
-   const label = '決定卡：' + card.question;
+@@ -53,7 +53,7 @@
+   const label = decisionCardName(card);
    const recommended = card.recommended ? card.options.find(option => option.id === card.recommended?.option_id) : undefined;
    // The words go to the channel and to other Agents: with a key in them nothing is sent, and they stay in the box.
 -  const onRelease = release && ((body: string) => looksLikeKey(body) ? Promise.reject(new Error(keyNotSentText)) : release(body));
