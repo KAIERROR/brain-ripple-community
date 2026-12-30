@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: the text fields of one read say nothing about the elements of another
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index e0105291e..d1fa098f3 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -476,7 +476,7 @@ function textFieldTokens(answer: Record<string, unknown>, snapshot: string): str
+   const elements: unknown[] = Array.isArray(answer['elements']) ? answer['elements'] : [];
+   return elements.flatMap(element => {
+     const { element_token: token, role } = (element ?? {}) as Record<string, unknown>;
+-    return typeof token === 'string' && token.startsWith(snapshot + ':') && textFieldRoles.includes(role) ? [token] : [];
++    return typeof token === 'string' && textFieldRoles.includes(role) ? [token] : [];
+   });
+ }
+ 

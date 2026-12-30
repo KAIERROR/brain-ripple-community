@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an allowed App, with a grant: an App to open still gets a card of its own
+diff --git a/apps/api/src/computer-use.ts b/apps/api/src/computer-use.ts
+index 3b3e401d6..db34c32e3 100644
+--- a/apps/api/src/computer-use.ts
++++ b/apps/api/src/computer-use.ts
+@@ -75,7 +75,7 @@ export async function stepsAccepted(tx: DbTransaction, session: DbSession, task:
+ export async function letStepThrough(tx: DbTransaction, session: DbSession, audit: Audit, task: StepTask,
+   step: { request: ComputerUseRequest; bundleId: string; allowedBy?: 'app_setting' | undefined }) {
+   // only the steps on the list go without a card, whatever the Mac's setting or an earlier card allowed.
+-  if (!goesWithoutAsking(step.request)) return false;
++  if (!goesWithoutAsking(step.request) && !(!step.allowedBy && step.request.act === 'launch')) return false;
+   const about = { act: step.request.act, bundle_id: step.request.app.bundle_id };
+   const grantId = step.allowedBy ? null : (await sql<{ id: string | null }>`
+     select br_use_computer_use_grant(${task.id}, ${step.bundleId}) as id`.execute(tx)).rows[0]?.id ?? null;

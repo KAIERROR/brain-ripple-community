@@ -1,6 +1,7 @@
 # test: apps/web/src/this-mac/pairing-repair.test.tsx
 # expect-red: the server Computer Use tab clears the note on the next read after pairing is fixed
 diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 23ecff4833..96cd979815 100644
 --- a/apps/web/src/this-mac/computer-use.tsx
 +++ b/apps/web/src/this-mac/computer-use.tsx
 @@ -1,6 +1,6 @@
@@ -10,8 +11,8 @@ diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/comp
 +import { useRef, useState } from 'react';
  
  import { useLoad, usePolling } from '../hooks/use-resource.ts';
- import type { DesktopApi } from './desktop-api.ts';
-@@ -51,7 +51,13 @@
+ import { tierName } from '../tier-names.ts';
+@@ -52,7 +52,13 @@ export function MacPermissions({ settings, onOpen, sub: Sub = 'h4' }: {
  export const grantsOnServerText = '「這次對話都允許」的清單在這個 App 裡的伺服器網頁，「設定 › 這台 Mac › 讓 AI 操作電腦」，要收回請到那裡。';
  
  export function usePairingRepair(desktop: DesktopApi) {

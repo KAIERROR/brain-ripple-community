@@ -3,6 +3,7 @@ import type { DesktopInput, DesktopOutput } from '@brain-ripple/contracts/deskto
 import { useState } from 'react';
 
 import { useLoad, usePolling } from '../hooks/use-resource.ts';
+import { tierName } from '../tier-names.ts';
 import type { DesktopApi } from './desktop-api.ts';
 import { clickOf } from './desktop-api.ts';
 import { type Grant, type GrantsApi, revokeThenReload } from './grants-api.ts';
@@ -115,7 +116,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
   return (
     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <Title>讓 AI 操作電腦和瀏覽器</Title>
-      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。</p>
+      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App，看畫面、捲動、在文字欄打字或填帳號名稱不再問你；在核准卡上選「這次對話、這個 App：看、捲動、打字都允許」後，24 小時內，那位 Agent 在那段對話裡對這個 App 也是這樣。點按、按鍵、開網址、開 App、有換行的文字，以及從密碼庫填密碼和驗證碼，每次都會問你。</p>
       <PairingRepairNote needed={repairNeeded} />
       {error && <p className="error" role="alert">{error}</p>}
       {settings && (
@@ -193,7 +194,7 @@ export function GrantList({ items, error, busy, onRevoke, sub: Sub = 'h4' }: {
           {items.map(grant => (
             <li key={grant.id}>
               <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `擴充工具 ${grant.mcp.tool}`}</strong>
-                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在當初按允許的那段對話有效，最多 24 小時。停掉單一件工作不會收回。要收回：按「收回」，或回到那段對話，開新對話並送出第一則訊息。{tierName('core')}緊急停止時，按「停我的」只收回自己的，按「停全公司」收回全公司的。</small></div>
               <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
             </li>
           ))}

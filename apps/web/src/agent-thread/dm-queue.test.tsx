@@ -224,6 +224,12 @@ function workspace() {
       addStaff(Object.fromEntries(Object.entries(message).filter(([key]) => key !== 'attachments' && key !== 'context_start')) as unknown as StaffMessage);
       remember(task);
     }),
+    /** The same, when the page cannot read the conversation then: what the event leaves out stays unknown. */
+    arrivesUnread: async (said: Said) => {
+      server.threadFails = offline();
+      await w.arrives(said);
+      server.threadFails = undefined;
+    },
     /** The newest task, or this one, ends. */
     finish: (id = [...server.tasks.keys()].at(-1) ?? '', status: AgentTask['status'] = 'succeeded') => run(() => { change(id, status); }),
     /** The page does not know this task any more. */
@@ -709,8 +715,8 @@ test('once the new conversation was sent, what goes on with it is sent or edited
 test('a queued message stays when not all messages after it could be read', async () => {
   const { w, first } = await working();
   await w.submit('接著問');
-  await w.arrives(w.accept({ body: '另一個視窗開的', conversation: 'new' }, { status: 'succeeded' }));
-  await w.arrives(w.accept({ body: '另一個視窗接著問' }, { status: 'succeeded' }));
+  await w.arrivesUnread(w.accept({ body: '另一個視窗開的', conversation: 'new' }, { status: 'succeeded' }));
+  await w.arrivesUnread(w.accept({ body: '另一個視窗接著問' }, { status: 'succeeded' }));
   w.server.page = 1;
   await w.finish(first.task.id);
   expect(w.requests).toEqual([]);
@@ -1144,8 +1150,8 @@ test('a retry comes into the box when a new conversation was started since', asy
 
 test('a retry comes into the box when not all messages after it could be read', async () => {
   const { w, said } = await ended({ body: '接著做' });
-  await w.arrives(w.accept({ body: '另一個視窗開的', conversation: 'new' }, { status: 'succeeded' }));
-  await w.arrives(w.accept({ body: '另一個視窗接著問' }, { status: 'succeeded' }));
+  await w.arrivesUnread(w.accept({ body: '另一個視窗開的', conversation: 'new' }, { status: 'succeeded' }));
+  await w.arrivesUnread(w.accept({ body: '另一個視窗接著問' }, { status: 'succeeded' }));
   w.server.page = 1;
   await w.turn(said, '重試');
   expect(w.requests).toEqual([]);
@@ -1156,7 +1162,7 @@ test('a retry of a message whose attachments are not known comes into the box an
   const w = workspace();
   await w.open();
   const said = w.accept({ body: '另一個視窗問的' }, { status: 'failed' });
-  await w.arrives(said);
+  await w.arrivesUnread(said);
   w.server.threadFails = new ApiFailure(500);
   await w.turn(said, '重試');
   expect(w.requests).toEqual([]);
@@ -1271,7 +1277,7 @@ test('whatever brings a message back into the box, it also says that a new conve
   await kept.write('打到一半');
   await kept.stop();
   await kept.write('');
-  await kept.arrives(kept.accept({ body: '另一個視窗開的', conversation: 'new' }, { status: 'succeeded' }));
+  await kept.arrivesUnread(kept.accept({ body: '另一個視窗開的', conversation: 'new' }, { status: 'succeeded' }));
   await kept.edit('排好的');
   expect(kept.box()).toEqual({ ...emptyBox, text: '排好的', notes: [unsureNote] });
 });

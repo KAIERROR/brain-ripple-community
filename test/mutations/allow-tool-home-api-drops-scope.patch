@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
 --- a/apps/web/src/s5a-api.ts
 +++ b/apps/web/src/s5a-api.ts
-@@ -144,7 +144,7 @@
+@@ -160,7 +160,7 @@ export const httpS5aApi: S5aApi = {
      return approvalList.parse(await send(`${agentApiPaths.approvals}?status=kept`)).items;
    },
    async decideApproval(approvalId, decision, proof, scope) {
 -    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, scope, desktop_proof: proof }),
 +    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, desktop_proof: proof }),
-       'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }, approveRefusals));
+       'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。', ...toolNotAllowed(scope) }, approveRefusals));
    },
    async resubmitApproval(approvalId) {

@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { approvalDetailMax } from '@brain-ripple/contracts/text';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -535,6 +536,47 @@ describe('the gate', () => {
     expect(await typing('好😀')).toMatchObject({ kind: 'step', request: { text_preview: '好😀', text_length: 3 } });
     // The 4,000th unit is the first half of the emoji.
     expect(await typing('季'.repeat(3_999) + '😀尾')).toMatchObject({ kind: 'step', request: { text_preview: '季'.repeat(3_999) + '…', text_length: 4_002 } });
+  });
+});
+
+describe('what the Bridge says about text typed into the Agent browser', () => {
+  const editable = (value: string) => ({ properties: [{ name: 'focusable', value: { value: true } }, { name: 'editable', value: { value } }] });
+  /** Nodes 102 a text field, 103 a rich one, 104 a closed list, 105 a button, 106 a field that says nothing about it. */
+  const form = [
+    ax('1', 'RootWebArea', '表單', { childIds: ['2', '3', '4', '5', '6'] }),
+    ax('2', 'textbox', '標題', { parentId: '1', ...editable('plaintext') }), ax('3', 'textbox', '內文', { parentId: '1', ...editable('richtext') }),
+    ax('4', 'combobox', '城市', { parentId: '1' }), ax('5', 'button', '送出', { parentId: '1', ...editable('plaintext') }),
+    ax('6', 'textbox', '唯讀', { parentId: '1' }),
+  ];
+  const atForm = () => atLogin(Object.assign(fakeHelper(), { frames: [], holds: { F1: form } }));
+  const said = (browser: AgentBrowser, ref: string, typed = '一段文字') => {
+    const step = agentBrowserStep('type_text', { tab_id: 'T1', ref, text: typed }, context(browser));
+    if (step.kind !== 'step') throw new Error('refused: ' + JSON.stringify(step));
+    return [step.request.text_plain, step.request.text_field];
+  };
+
+  it.each([['a text field', 'p1n102'], ['a rich text field', 'p1n103']])('plain text into %s that the page lets one edit', async (_name, ref) => {
+    const { browser } = await atForm();
+    expect(said(browser, ref)).toEqual([true, true]);
+  });
+
+  it.each([['a closed list', 'p1n104'], ['a button', 'p1n105'], ['a field not said to be editable', 'p1n106'], ['an element that was not shown', 'p1n999']])(
+    '%s is not a text field', async (_name, ref) => {
+      const { browser } = await atForm();
+      expect(said(browser, ref)).toEqual([true, false]);
+    });
+
+  it('a line break after the part that the card shows is found', async () => {
+    const { browser } = await atForm();
+    expect(said(browser, 'p1n102', '字'.repeat(approvalDetailMax) + '\n字')).toEqual([false, true]);
+    expect(said(browser, 'p1n102', '字'.repeat(approvalDetailMax + 2))).toEqual([true, true]);
+  });
+
+  it('a field of the document before is not a text field of this one', async () => {
+    const { browser, helper } = await atForm();
+    helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: login, title: '下一頁' });
+    expect(said(browser, 'p1n102')).toEqual([true, false]);
+    expect(said(browser, 'p2n102')).toEqual([true, false]);
   });
 });
 
