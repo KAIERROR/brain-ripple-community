@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 --- a/apps/bridge/src/cli.ts
 +++ b/apps/bridge/src/cli.ts
-@@ -179,7 +179,6 @@
+@@ -210,7 +210,6 @@
    execute: executeWithEngines(engines, order, {
      scopeOf: localScopeOf,
      pairing,
 -    use: folderUse,
+     arriving: (key, signal) => rights.arriving(key, signal),
      limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
      scopedConfig: values['scoped-claude-config'],
-   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),

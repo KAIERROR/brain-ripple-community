@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: a person never sees the folder names of another key
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..b77547805 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -212,7 +212,7 @@
-   async stillStopping(key: string, saved: readonly StoredFolder[]): Promise<StillStopping[]> {
+@@ -501,7 +501,7 @@ export class FolderUse {
+     this.compare(scope, saved);
      await this.lookAgain(this.list);
-     type Found = Omit<TakenAway, 'key' | 'since'> & { since?: string | undefined };
--    const found: Found[] = [...this.records].filter(record => record.key === key);
+     type Found = Pick<TakenAway, 'id' | 'path' | 'name' | 'revoked' | 'read_only' | 'staff_only' | 'held' | 'missing'> & { since?: string | undefined };
+-    const found: Found[] = [...this.records].filter(record => record.scope === scope);
 +    const found: Found[] = [...this.records];
      for (const held of this.list) {
-       if (held.key !== key) continue;
+       if (held.scope !== scope) continue;
        for (const folder of held.folders) {

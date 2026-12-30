@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { finalTaskStatuses, hiddenAgentId, staffMessageListQuery, staffRequest } from '@brain-ripple/contracts/a2a';
 import { AgentId } from '@brain-ripple/contracts';
 import type { StepStateEvent } from '@brain-ripple/contracts/bridge';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import {
   attachmentDownloadHeaders, attachmentMaxBytes, attachmentName, attachmentRecord, attachmentRetention, attachmentTypeOf,
   attachmentUnsentHours, attachmentUploadMaxBytes,
@@ -223,6 +224,7 @@ export class AgentDm {
   /** POST dmApiPaths.messages: one task, limits computed here; refusals before any task exists (400). */
   async send(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
     const found = await this.agent(tx, session, agentId);
+    this.o.refuseSecret(input.body, keyRefusalMessages.sent);
     const automatic = dmDefaultAction(found.level);
     const advanced = input.advanced;
     if (advanced?.action_level && actionLevelRank[advanced.action_level] > actionLevelRank[automatic]) {
@@ -652,6 +654,7 @@ export class AgentDm {
     const task = await readTaskRow(tx, session, taskId, true);
     if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
     if (isFinal(task.status)) throw new ApiError('CONFLICT');
+    this.o.refuseSecret(body, keyRefusalMessages.sent);
     const restart = task.status === 'running' && task.runtime === 'bridge' && task.engine === 'codex';
     const delivery = restart ? 'restart' as const : 'live' as const;
     if (restart) {

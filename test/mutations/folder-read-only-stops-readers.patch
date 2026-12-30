@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-stop.test.ts
 # expect-red: made read only: a task that may write there ends, one that may only read goes on
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..c7c7af0c6 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -152,7 +152,7 @@
-   private gives(folder: Held['folders'][number], held: Held, key: string, saved: readonly StoredFolder[]) {
+@@ -386,7 +386,7 @@ export class FolderUse {
+   private gives(folder: Held['folders'][number], held: Held, scope: string, saved: readonly StoredFolder[]) {
      // The list of another key is not read: whatever it says, the folder was taken away here.
-     const now = held.key === key ? saved.find(each => each.id === folder.id) : undefined;
+     const now = held.scope === scope ? saved.find(each => each.id === folder.id) : undefined;
 -    return { now, less: !now || !usableBy(now, held.agent) || (folder.writable && !writableBy(now, held.agent)) };
 +    return { now, less: !now || !usableBy(now, held.agent) || !writableBy(now, held.agent) };
    }
  
-   private meets(held: Held, key: string, target: StoredFolder, change: FolderChange) {
+   private meets(held: Held, scope: string, target: StoredFolder, change: FolderChange) {

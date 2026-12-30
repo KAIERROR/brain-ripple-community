@@ -2,21 +2,22 @@
 # expect-red: ps never answered: it still counts, and the folder is closed
 # expect-red: ps answered without a row for that Claude Code: that look does not count
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..518085bcc 100644
 --- a/apps/bridge/src/programs.ts
 +++ b/apps/bridge/src/programs.ts
-@@ -49,7 +49,7 @@
-   private get left() { return this.known.size > 0 || this.groups.size > 0; }
- 
-   /** A command was allowed, and no read since then saw this Claude Code run: nobody knows what it left behind. */
--  get unsure() { return this.claude.gone() && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt; }
-+  get unsure() { return this.claude.gone() && this.seenAt > -Infinity && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt; }
+@@ -122,7 +122,7 @@ export class Programs {
+   get unsure() {
+     // Its Bridge ended before the last look, or before it could note which program it had started.
+     if (this.former) return this.former.claude.unclear || this.former.kept.state === 'opening' || (this.former.kept.allowed && !this.former.kept.whole);
+-    return this.claude.gone() && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt;
++    return this.claude.gone() && this.seenAt > -Infinity && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt;
+   }
  
    /** Nothing more to find or to end. Not the same as `ended`: it may still be unsure. */
-   get settled() { return this.ended || (this.readAt > this.goneAt && !this.left); }
-@@ -60,7 +60,7 @@
+@@ -134,7 +134,7 @@ export class Programs {
    get ended() {
      if (!this.claude.gone()) return false;
-     if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
+     if (!this.former && this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
 -    return !this.unsure && this.readAt > this.goneAt && !this.left;
 +    return !this.unsure && (this.seenAt === -Infinity || this.readAt > this.goneAt) && !this.left;
    }

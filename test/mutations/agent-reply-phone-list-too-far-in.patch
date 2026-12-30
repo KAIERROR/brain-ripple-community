@@ -1,0 +1,11 @@
+# test: apps/web/e2e/agent-thread.spec.ts
+# expect-red: a reply that is still being written keeps wide code and tables in their own box, also after a stop
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -1272,5 +1272,4 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
+ .reply-failed { display: block; color: var(--c-wait-text); }
+ @media (max-width: 740px) {
+   .agent-reply .reply-button { min-height: 44px; min-width: 44px; }
+-  .agent-reply ol { padding-left: 16px; }
+ }

@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { authorizedFolder, folderAdd, folderLogEntry, folderLogQuery, folderUpdate } from '@brain-ripple/contracts/desktop';
 import type { DesktopInput } from '@brain-ripple/contracts/desktop';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 
 import { diskInTime } from './disk-slots.ts';
@@ -23,7 +24,7 @@ export type AgentKind = 'staff' | 'personal';
 
 /** A refused call, with the contract's error code (desktopError). */
 export class FolderFailure extends Error {
-  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'not_noted';
+  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'local_not_allowed' | 'not_noted';
   readonly refusal: FolderRefusal | undefined;
   constructor(code: FolderFailure['code'], refusal?: FolderRefusal) {
     super(refusal ? `${code}: ${refusal}` : code);
@@ -248,8 +249,12 @@ export interface FolderChange {
 export interface FolderHooks {
   /** Throws to refuse the change: nothing is saved then. */
   check?: (change: FolderChange) => Promise<void>;
+  /** After `check`, the change was not made after all. */
+  failed?: () => void;
   /** For tests only: after `check`, before the list is looked at again and saved. */
   saving?: (() => Promise<void>) | undefined;
+  /** For a change that gives something: asked in the same step as the save. False: the list stays as it was. */
+  allowed?: (() => boolean) | undefined;
   /** As soon as the save is done. */
   saved?: (change: FolderChange) => void;
 }
@@ -299,14 +304,23 @@ export function folderStore(options: FolderStoreOptions) {
     }
   }
   /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that
-   *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for. */
-  async function change<T extends Partial<FolderChange> & { saved: Stored[] }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
+   *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for.
+   *  `gives`: somebody gets more than before, so the person must have the right to local work in that step. Nobody needs
+   *  it to give less: that is saved also when the right goes meanwhile. */
+  async function change<T extends Partial<FolderChange> & { saved: Stored[]; gives: boolean }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
     const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
     if (hooks.check) await hooks.check(whole(look()));
-    if (hooks.saving) await hooks.saving();
-    const now = look();
-    note(now);
-    save(now.saved);
+    let now: T;
+    try {
+      if (hooks.saving) await hooks.saving();
+      now = look();
+      if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+      note(now);
+      save(now.saved);
+    } catch (problem) {
+      hooks.failed?.();
+      throw problem;
+    }
     hooks.saved?.(whole(now));
     return now;
   }
@@ -356,7 +370,7 @@ export function folderStore(options: FolderStoreOptions) {
           max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
         };
         // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
-        return { saved: [...folders, added], ids: [id], narrower: true, folder: added };
+        return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
       }, ({ folder: added }) => {
         if (!oldListNoted()) throw new FolderFailure('not_noted');
         if (numbers) giveToWrite(added, numbers, markServers);
@@ -381,9 +395,12 @@ export function folderStore(options: FolderStoreOptions) {
         const changed: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
         const read_only = current.access === 'read_write' && changed.access === 'read';
         const staff_only = current.agents === 'staff_and_personal' && changed.agents === 'staff';
+        const gives = (current.access === 'read' && changed.access === 'read_write')
+          || (current.agents === 'staff' && changed.agents === 'staff_and_personal')
+          || dataLevelRank[changed.max_data_level] > dataLevelRank[current.max_data_level];
         return {
           targets: [current], ids: [id], saved: folders.map(folder => folder === current ? changed : folder),
-          narrower: read_only || staff_only, read_only, staff_only, current, next: changed,
+          narrower: read_only || staff_only, read_only, staff_only, gives, current, next: changed,
         };
       }, ({ current, next: changed, read_only }) => {
         if (numbers) giveToWrite(changed, numbers, markServers);
@@ -402,7 +419,7 @@ export function folderStore(options: FolderStoreOptions) {
         const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
         if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
         return {
-          targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true,
+          targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true, gives: false,
           saved: folders.filter(folder => !gone.includes(folder)),
         };
       }, ({ targets: gone }) => {

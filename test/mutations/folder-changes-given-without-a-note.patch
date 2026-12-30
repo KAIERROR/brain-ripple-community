@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -294,9 +294,7 @@
+@@ -299,9 +299,7 @@
      try {
        const note = notes.given(folder, numbers);
        markServers?.({ id: folder.id, note });
@@ -13,4 +13,4 @@ diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 +    } catch { /* given all the same */ }
    }
    /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that
-    *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for. */
+    *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for.

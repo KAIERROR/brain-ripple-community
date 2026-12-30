@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a folder that was taken away and given again is not free either, although its id is new
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..da07a9055 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -390,7 +390,7 @@ export class FolderUse {
+   }
+ 
+   private meets(held: Held, scope: string, target: StoredFolder, change: FolderChange) {
+-    return held.folders.some(folder => (folder.id === target.id || (change.narrower && overlaps(folder.path, target.path)))
++    return held.folders.some(folder => folder.id === target.id
+       && this.gives(folder, held, scope, change.saved).less);
+   }
+ 

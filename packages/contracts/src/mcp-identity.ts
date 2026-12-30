@@ -43,10 +43,12 @@ const labels = /\[secret(?::[0-9a-f]{12})?\]/g;
 // Key shapes. Group 1 is kept, the rest is the key. At least every rule of packages/audit/src/credentials.ts
 // (scripts/mcp-secret-shapes.test.mjs holds the two lists together); its url_password rule is maskUrl below.
 const keyShapes = [
-  /()-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*/g,
+  /()(?:-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]{1,2}:)[\s\S]*/g,
   // As long as the audit rules ask, wherever it stands.
   /()(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|xox[a-z]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ(?:(?!eyJ)[\w-])+\.[\w-]+\.[\w-]+|ya29\.[\w-]{20,}|AIza[\w-]{35}|GOCSPX-[\w-]{20,})/g,
   /()\b(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|SG\.[\w-]{22}\.[\w-]{43})/g,
+  // The same length after a line break or a character written as an escape, which ends in a letter or a digit.
+  /()(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}))(?:ntn_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|SG\.[\w-]{22}\.[\w-]{43}|sk-(?=[\w-]*[0-9])[\w-]{20,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{24,})[\w.~+-]*/g,
   // A start that only a key has, at the start of a word, whatever its length.
   /()(?<![A-Za-z0-9])(?:ntn_|gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|whsec_|xox[a-z]-|xapp-|AKIA|AIza|eyJ|ya29\.|GOCSPX-)[\w.~+-]+/gi,
 ];
@@ -84,6 +86,8 @@ function isSecretName(name: string) {
 // 32 characters or more is a pass code (UUID, 32 hex digits, a webhook token) unless it reads as plain words:
 // lower-case words of at most 20 letters joined by - _ or a dot. Masking a harmless name costs only readability.
 const plainWords = /^[a-z]{1,20}(?:[-_.][a-z]{1,20})+$/;
+// A key masked right after a line break or a character written as an escape: what stands before it in the segment goes too.
+const labelAfterEscape = /\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})\[secret(?::[0-9a-f]{12})?\]/;
 
 async function maskSegment(segment: string) {
   let text = segment;
@@ -91,7 +95,7 @@ async function maskSegment(segment: string) {
     text = decodeURIComponent(segment);
   } catch { /* not valid percent-encoding: judged as written */ }
   const unmasked = text.replace(labels, '');
-  const secret = (unmasked.length >= 32 && !plainWords.test(unmasked)) || await maskShapes(text) !== text;
+  const secret = (unmasked.length >= 32 && !plainWords.test(unmasked)) || labelAfterEscape.test(text) || await maskShapes(text) !== text;
   if (secret) return mask(segment);
   // Path parameters: /mcp;token=…
   return segment.replace(/([^;=]+)=([^;]+)/g, (all, name: string) => (isSecretName(name) ? name + '=' + plainMask : all));

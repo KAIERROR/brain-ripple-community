@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: makes every folder count as in use when it is damaged, also one of another key, until the Mac restarts
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..828ae087a 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -398,7 +398,7 @@ export class FolderUse {
+   private using(scope: string, change: FolderChange): Using {
+     const found = new Using();
+     // Nobody knows which folder these are about, so each of them counts.
+-    if (takes(change) && (this.unreadable || this.left)) found.sure = false;
++    if (takes(change) && this.left) found.sure = false;
+     for (const held of this.list) {
+       if (change.targets.some(target => this.meets(held, scope, target, change))
+         || (change.all && held.scope === scope && held.folders.some(folder => this.gives(folder, held, scope, change.saved).less))) found.add(held);

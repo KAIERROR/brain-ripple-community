@@ -111,6 +111,8 @@ export const folderStillStopping = z.object({
   since: timestamp.optional(),
   /** Nobody can tell any more whether everything has ended. */
   restart_needed: z.boolean().optional(),
+  /** With restart_needed: the Bridge that ran them ended before they did, so nothing goes on to stop them. */
+  not_ended_cleanly: z.boolean().optional(),
   /** What was taken away has been given again. After a revoke: the folder is authorized again, with whatever settings. */
   authorized_again: z.boolean().optional(),
 });
@@ -400,9 +402,20 @@ export const workLimits = z.strictObject({
   keep_days: z.number().int().min(1).max(3650).default(90),
 });
 
+/**
+ * The person may not use local work now, or could not a moment ago. `withdrawn`: what became of the tasks that ran here.
+ * restart_needed: nobody can tell whether they ended. `given_back`: they may again, and earlier tasks have not all ended.
+ */
+export const localWorkWithdrawn = z.object({
+  withdrawn: z.enum(['stopping', 'stopped', 'restart_needed']).optional(),
+  given_back: z.literal(true).optional(),
+});
+export type LocalWorkWithdrawn = z.infer<typeof localWorkWithdrawn>;
+
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
+    ...localWorkWithdrawn.shape }) },
   /** The same folders at once, all with the status not_read: no folder is looked at. */
   folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
   folder_pick: { input: folderPickInput, output: folderPick },

@@ -10,7 +10,7 @@ export { auditSystemActions, tenantIdSchema } from './schema.ts';
 export { auditOutcome, auditParts, auditShownRule, shownAuditActions } from './visibility.ts';
 export type { AuditMetadata, AuditReadableKind, AuditShownKey, AuditShownKind, AuditValue } from './visibility.ts';
 export {
-  maskForCard, maskRuleCodes, maskSecrets, masked, maskedText, maxScanChars, maxStreamHold, minExactLength, privateKeyOpen, privateKeyRest,
+  holdsSecret, maskForCard, maskRuleCodes, maskSecrets, masked, maskedText, maxScanChars, maxStreamHold, minExactLength, privateKeyOpen, privateKeyRest,
   streamHoldStart,
 } from './secret-mask.ts';
 export type { CardText, MaskOptions, MaskResult, MaskRule } from './secret-mask.ts';

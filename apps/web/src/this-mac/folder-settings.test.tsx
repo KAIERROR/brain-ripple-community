@@ -262,3 +262,51 @@ test.each([
   expect(at.text().includes('重新開機')).toBe(said.includes('重新開機'));
   expect(at.text().includes('下一件工作')).toBe(said.includes('下一件工作'));
 });
+
+const cannot = '你現在的身分不能用這台 Mac 上的資料夾';
+const noEffect = '這些授權和工具現在沒有作用。身分改回來以後會再生效，不想留的可以先撤銷或關掉。';
+/** The App answers with these folders and with what became of the local work of a person who may not use it. */
+const answers = (right: object) => () => Promise.resolve({ items: [plan], ...right });
+
+test('the person may not use local work: the folders stay on the page and can be revoked, and it says what became of the work until they may again', async () => {
+  const at = await open([plan]);
+  expect(at.text()).not.toContain(cannot);
+  act(() => { close(); });
+  const other = await open([plan], { stopping: [late()] });
+  other.mac.list = answers({ withdrawn: 'stopping' });
+  await other.wait(3);
+  expect(other.text()).toContain(cannot + '，但還有本機工作沒有停下來');
+  expect(other.text()).toContain(noEffect);
+  expect(other.text()).toContain(plan.path);
+  expect(other.disabled('撤銷')).toBe(false);
+  // Nothing on the list is still stopping, and the page goes on reading it.
+  other.mac.list = answers({ withdrawn: 'stopped' });
+  await other.wait(3);
+  expect(other.text()).toContain(cannot + '，本機工作已經停止。');
+  expect(other.text()).toContain(noEffect);
+  other.mac.list = answers({});
+  await other.wait(3);
+  expect(other.text()).not.toContain(cannot);
+  expect(other.text()).not.toContain(noEffect);
+  expect(other.text()).toContain(plan.path);
+});
+
+test('the minute after which it asks for a restart is counted from when the page first saw that the work goes on', async () => {
+  const at = await open([plan], { stopping: [late()] });
+  at.mac.list = answers({ withdrawn: 'stopping' });
+  await at.wait(3);
+  await at.wait(57);
+  expect(at.text()).toContain('現在可能還在讀寫。我們會繼續停止它。');
+  expect(at.text()).not.toContain('請把這台 Mac 重新開機。');
+  await at.wait(3);
+  expect(at.text()).toContain('我們會繼續停止它。請把這台 Mac 重新開機。');
+});
+
+test('they may again while earlier work goes on: it tells of the work, and not that the authorizations have no effect', async () => {
+  const at = await open([plan], { stopping: [late()] });
+  at.mac.list = answers({ withdrawn: 'stopping', given_back: true });
+  await at.wait(3);
+  expect(at.text()).toContain('之前的本機工作還沒停下來');
+  expect(at.text()).not.toContain(cannot);
+  expect(at.text()).not.toContain(noEffect);
+});

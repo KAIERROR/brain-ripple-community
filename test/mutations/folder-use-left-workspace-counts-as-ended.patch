@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: when the other person leaves and nobody saw their task end, only a restart of the Mac is sure
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..b099bc2d4 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -194,8 +194,7 @@ export class FolderUse {
+     }
+     for (const held of late ? [] : [...this.list]) {
+       if (held.mine || there.has(held.id) || read.unreadable) continue;
+-      if (read.left) held.lost = true;
+-      else this.over(held);
++      this.over(held);
+     }
+     for (const { scope, id, kept } of read.stopping) {
+       if (files.touched.has(id) || [...this.records].some(record => record.file === id)) continue;

@@ -467,7 +467,12 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
   if (!ok) onReject();
   // The time of the yes: a card may wait for hours.
-  if (ok && toolName === 'Bash') input.local?.use?.allowed();
+  if (ok && toolName === 'Bash' && input.local?.use) {
+    const stoppedMeanwhile = () => input.tools.signal.aborted;
+    const noted = await input.local.use.allowed();
+    if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
+    if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' };
+  }
   return ok ? { allow: true, reason: '' }
     : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
 }
@@ -1169,6 +1174,8 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
           let session: string | undefined;
           failure = undefined;
           try {
+            signal.throwIfAborted();
+            await local?.use?.opening((userMcps?.servers.length ?? 0) > 0);
             signal.throwIfAborted();
             for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
               session ??= sessionOf(message);

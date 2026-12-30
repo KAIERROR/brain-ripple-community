@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: are deleted when it has ended as it should
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..d1e3a356a 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -630,7 +630,6 @@ export class FolderUse {
+ 
+   /** Its file says nothing any more. When it cannot be deleted, the next Bridge finds out the same. */
+   private forget(held: Held) {
+-    void this.options.files?.removeRunning(held.scope, held.id).catch(() => undefined);
+   }
+ 
+   /** When a run is over and none of its Claude Codes is left: one more look, unless it is done already. */

@@ -50,6 +50,7 @@ const { DecisionCardView } = await import('./cards/decision-card.tsx');
 const { heldChannelArchivedWords, heldQuestionRefusalWords, heldReleaseRefusalWords, isHeldQuestion } = await import('./cards/card-rules.ts');
 const { NeedsMe } = await import('./home.tsx');
 const { setSigner } = await import('./human-press.ts');
+const { keyNotSentText } = await import('./composer/key-shapes.ts');
 const { httpS5aApi } = await import('./s5a-api.ts');
 const { createMockS5a } = await import('./mock-s5a.ts');
 
@@ -199,6 +200,27 @@ describe('a held question', () => {
     show(props).press(approve.label);
     await settled();
     expect(onRelease.mock.calls).toEqual([['場地費算在哪個專案？']]);
+  });
+
+  test('text with a key in it is not sent, on a question or a reply: the card says why and keeps the text', async () => {
+    // Made up here, in pieces, so that no scanner takes it for a real key.
+    const withKey = '請用 ' + 'sk-' + 'ant-api03-' + 'a1B2'.repeat(6) + ' 查一下';
+    const reply = ask({ options: [approve, discard], held_message_id: 'msg_00000000-0000-4000-8000-000000000001' });
+    for (const card of [ask(), reply]) {
+      hooks.slots = [];
+      const onRelease = vi.fn<(body: string) => Promise<void>>(() => Promise.resolve());
+      const props = { card, agentName: '研究助理', me, onAnswer: noop, onRelease, now };
+      show(props).text()?.onChange?.({ target: { value: withKey } });
+      show(props).press(approve.label);
+      await settled();
+      expect(onRelease).not.toHaveBeenCalled();
+      expect(show(props).said()).toContain(keyNotSentText);
+      expect(show(props).text()?.value).toBe(withKey);
+      show(props).text()?.onChange?.({ target: { value: 'sk-learn 怎麼安裝？' } });
+      show(props).press(approve.label);
+      await settled();
+      expect(onRelease.mock.calls).toEqual([['sk-learn 怎麼安裝？']]);
+    }
   });
 
   test('refused: the card stays with the reason and the edited text', async () => {

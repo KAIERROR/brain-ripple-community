@@ -1,0 +1,16 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a folder that takes more limited data
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index acdc0efd0..4118c72c1 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -54,8 +54,7 @@ export async function waitsForUse(command: string, input: unknown, load: () => P
+   const { data } = desktopCommands.folder_update.input.safeParse(input);
+   const now = data && (await load().catch(() => [])).find(folder => folder.id === data.id);
+   if (!now || (data.access ?? now.access) !== 'read_write') return false;
+-  return now.access === 'read' || (now.agents === 'staff' && data.agents === 'staff_and_personal')
+-    || (data.max_data_level !== undefined && dataLevelRank[data.max_data_level] > dataLevelRank[now.max_data_level]);
++  return now.access === 'read' || (now.agents === 'staff' && data.agents === 'staff_and_personal');
+ }
+ 
+ async function listed({ store, use, key = '' }: FolderCommandDeps) {

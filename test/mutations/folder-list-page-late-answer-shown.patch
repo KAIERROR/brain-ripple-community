@@ -5,12 +5,12 @@
 diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
 --- a/apps/web/src/this-mac/folder-list.ts
 +++ b/apps/web/src/this-mac/folder-list.ts
-@@ -30,7 +30,7 @@
+@@ -31,7 +31,7 @@
          if (reading === mine) reading = 0;
          then?.(stopping);
        };
--      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine === round) show(list, stopping); };
-+      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine <= round) show(list, stopping); };
+-      const tell: typeof show = (...now) => { if (mine === round) show(...now); };
++      const tell: typeof show = (...now) => { if (mine <= round) show(...now); };
        let saved: Folder[] | undefined;
        let savedFailed = false;
        let looked: 'waiting' | 'here' | 'failed' = 'waiting';

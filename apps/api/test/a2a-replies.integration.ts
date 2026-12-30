@@ -6,7 +6,7 @@ import type { RawBuilder } from 'kysely';
 import { eventsResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { decisionCardList, decisionCardReleaseResult } from '@brain-ripple/contracts/a2a';
-import { channelArchivedMessage, channelRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, channelRecord, keyRefusalMessages, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { createApp } from '../src/app.ts';
 import { withSession } from '../src/db.ts';
@@ -1816,6 +1816,52 @@ void test('an approved answer calls no audience, in the draft or added by the ed
     channel_id: null, reply_to: null, decision: 'refused', reason: 'permission', late: false, edited: body !== draft }]));
   assert.deepEqual(await approved('bob', cardId, '我答應下週交付'), [undefined, 'answered']);
   assert.equal((await heldRow(heldId))?.body, '我答應下週交付');
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('an answer approved with a key in its text stays held and so does the card; without the key it is posted', async () => {
+  // Made up here, in pieces, so that no scanner takes it for a real key.
+  const key = 'sk-' + 'ant-api03-' + 'a1B2'.repeat(6);
+  const { shown, kept, task, heldId, cardId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  assert.deepEqual(await approve('bob', cardId, '請用 ' + key + ' 查一下'),
+    { status: 400, json: { error: { code: 'KEY_IN_TEXT', message: keyRefusalMessages.sent, retryable: false } } });
+  assert.deepEqual(await shown(), messages);
+  assert.deepEqual(await kept(), before);
+  assert.equal((await statusOf(task))?.status, 'awaiting_decision');
+  assert.deepEqual(released(heldId), []);
+  assert.ok(!JSON.stringify(audited).includes(key));
+  assert.deepEqual(await approved('bob', cardId, 'sk-learn 怎麼安裝？'), [undefined, 'answered']);
+  assert.equal((await heldRow(heldId))?.body, 'sk-learn 怎麼安裝？');
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('a key that is whole only once a name is taken out of the approved answer is not posted either', async () => {
+  const { shown, kept, task, cardId } = await heldForBob();
+  const [messages, before] = [await shown(), await kept()];
+  const nobody = '@[carol](usr_' + randomUUID() + ')';
+  const got = await approve('bob', cardId, '請用 AKIA' + 'ABCD'.repeat(2) + nobody + 'ABCD'.repeat(2) + ' 查一下');
+  assert.deepEqual([got.status, got.json], [400, { error: { code: 'KEY_IN_TEXT', message: keyRefusalMessages.sent, retryable: false } }]);
+  assert.deepEqual(await shown(), messages);
+  assert.deepEqual(await kept(), before);
+  assert.deepEqual(await approved('bob', cardId, '好的，下週交付'), [undefined, 'answered']);
+  await complete((await bridgeOf('bob')).token, task, '好');
+});
+
+void test('a held answer that holds a key already is not posted as it is either; without the key it is posted', async () => {
+  const key = 'sk-' + 'ant-api03-' + 'a1B2'.repeat(6);
+  const { shown, kept, task, heldId, cardId } = await heldForBob();
+  const draft = '請用 ' + key + ' 查一下';
+  // The server masks a draft before it keeps it, so the key is put into this one here.
+  await sql`update decision_cards set speech_draft = ${draft} where id = ${cardId}`.execute(admin);
+  const [messages, before] = [await shown(), await kept()];
+  assert.deepEqual(await approve('bob', cardId, draft),
+    { status: 400, json: { error: { code: 'KEY_IN_TEXT', message: keyRefusalMessages.sent, retryable: false } } });
+  assert.deepEqual(await shown(), messages);
+  assert.deepEqual(await kept(), before);
+  assert.equal((await statusOf(task))?.status, 'awaiting_decision');
+  assert.deepEqual(released(heldId), []);
+  assert.deepEqual(await approved('bob', cardId, '好的，下週交付'), [undefined, 'answered']);
   await complete((await bridgeOf('bob')).token, task, '好');
 });
 

@@ -1,0 +1,14 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a key right after a letter and a character that shows as nothing is masked
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -134,7 +134,7 @@
+ export function findSecrets(text: string, exact: readonly ExactValue[] = []): { ranges: SecretRange[]; visible: VisibleText } {
+   const visible = visibleText(text);
+   const same: VisibleText = { text, at: (position) => position };
+-  const copies = visible.text === text ? [same] : [same, visible];
++  const copies = [visible];
+   const ranges: SecretRange[] = [];
+   for (const copy of copies) for (const entry of exact) findExact(copy, entry, ranges);
+   for (const copy of copies) findPrivateKeys(copy, text, ranges);

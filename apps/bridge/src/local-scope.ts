@@ -17,6 +17,9 @@ export interface LocalScope {
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
 
+/** The name of a key's folder. The key itself is never written to the disk. */
+export const scopeId = (key: string) => digest(key);
+
 /** The Bridge's own data folder; commands and file tools can never reach it (sandbox.ts credentialLocations). */
 export const bridgeDataRoot = (home = homedir()) => join(home, '.brain-ripple');
 

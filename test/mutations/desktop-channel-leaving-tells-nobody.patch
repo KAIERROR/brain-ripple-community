@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a command that waits is given up, and nothing is written for them any more
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..ffb138215 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -256,7 +256,6 @@ export function memberGate(run: DesktopChannel['run']) {
+     onLeave: (run: () => void) => { told.push(run); },
+     leave: async () => {
+       left = true;
+-      for (const tellNow of told) tellNow();
+       await Promise.all([...started]);
+     },
+   };

@@ -51,6 +51,11 @@ class Refused extends Error {
   }
 }
 
+/** `right`: aborted when the person may not use local work any more. Then nothing may be turned on. */
+function mustStillHave(right: AbortSignal | undefined) {
+  if (right?.aborted) throw new Refused('local_not_allowed');
+}
+
 const codeOf = (accepted: string, address: UserMcpWritten['address']) =>
   createHash('sha256').update(accepted + '\n' + canonicalJson(address)).digest('base64url');
 const sameTools = (one: readonly McpTool[], other: readonly McpTool[]) => {
@@ -179,6 +184,8 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
   const seen = new Map<string, Seen>();
   /** By setting id. In memory only: after a start the App has to ask again. */
   const prepared = new Map<string, Prepared>();
+  /** The right under which `prepared` was filled: when it is taken away, no key and no answer stays in memory. */
+  let preparedUnder: AbortSignal | undefined;
   /** By setting id: turning it on was tried, and the check of its start said no. It is looked at again for each list. */
   const refused = new Set<string>();
   const ending = new AbortController();
@@ -293,13 +300,14 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     return cwd;
   };
   /** The server's tools now, over the connection a run would have. Null when it cannot be used. */
-  async function toolsNow(root: string, entry: McpEntry, address: UserMcpWritten['address'], has_keys: boolean) {
+  async function toolsNow(root: string, entry: McpEntry, address: UserMcpWritten['address'], has_keys: boolean, right: AbortSignal | undefined) {
     const { entries } = await userMcpEntries([{ id: entry.id, has_keys, accepted: { server_key: entry.server_key, tools: [] },
       address: address.transport === 'http' ? address : { ...address, cwd: await cwdOf(root) } }], store, guard);
     // A signal of its own: the connection keeps listening to the one it is given, and `ending` lives as long as the Bridge.
-    const run = await openUserMcps(entries, guard, AbortSignal.any([ending.signal]));
+    const over = AbortSignal.any([ending.signal, ...(right ? [right] : [])]);
+    const run = await openUserMcps(entries, guard, over);
     try {
-      return ending.signal.aborted ? null : run.servers[0]?.current ?? null;
+      return over.aborted ? null : run.servers[0]?.current ?? null;
     } finally {
       await run.close();
     }
@@ -309,7 +317,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
    * Opens the server and gives its tools for the person to read; nothing is on yet. The keys of one that is off are in
    * the keychain only while it is open, named in the file first, so a Bridge that stops half-way leaves none unknown.
    */
-  async function prepare(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] }, entry: McpEntry) {
+  async function prepare(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] }, entry: McpEntry, right: AbortSignal | undefined) {
     prepared.delete(entry.id);
     refused.delete(entry.id);
     if (!person) throw new Refused('not_paired');
@@ -326,7 +334,9 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       seen.set(entry.id, { status: 'error', tools: entry.accepted?.tools ?? [] });
       return new Refused('refused');
     };
-    if (await notStarted(root, written)) {
+    const why = await notStarted(root, written);
+    mustStillHave(right);
+    if (why) {
       refused.add(entry.id);
       throw new Refused('refused');
     }
@@ -336,18 +346,24 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
         await saveExtensions(root, named, pairing);
         await store.save(entry.id, entry.server_key, written.keys);
       }
-      tools = await toolsNow(root, entry, written.address, has_keys);
+      tools = await toolsNow(root, entry, written.address, has_keys, right);
     } catch {
       // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.
     }
     if (forNow) await dropKeys(root, named);
+    mustStillHave(right);
     if (!tools) throw failed();
     if (!entry.accepted) seen.delete(entry.id);
     else seen.set(entry.id, { status: sameTools(tools, entry.accepted.tools) ? 'ok' : 'tools_changed', tools });
     if (tools.length > maxMcpTools) throw new Refused('too_many_tools');
     const change = mcpPrepared.parse({ op: 'accept', server: { name, transport: source.transport, target: source.target },
       tools: tools.map(({ tool, schema_hash }) => ({ tool, schema_hash })) });
-    prepared.set(entry.id, { fingerprint: await mcpChangeFingerprint(change), server_key: entry.server_key, name: entry.name,
+    const fingerprint = await mcpChangeFingerprint(change);
+    // Nothing is waited for from here on: what is kept now goes when the right goes.
+    mustStillHave(right);
+    if (right && right !== preparedUnder) right.addEventListener('abort', () => { prepared.clear(); }, { once: true });
+    preparedUnder = right;
+    prepared.set(entry.id, { fingerprint, server_key: entry.server_key, name: entry.name,
       address: codeOf('', written.address), keys: written.keys, has_keys, tools: change.tools });
     return change;
   }
@@ -367,6 +383,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
    */
   async function turnOnCopy(
     root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] | null; blocked: Blocked }, id: string, fingerprint: string,
+    right: AbortSignal | undefined,
   ) {
     const entry = now.state.mcp_servers.find(item => item.id === id);
     const source = entry && now.sources?.find(isFrom(entry));
@@ -383,6 +400,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       prepared.delete(id);
       if (await notStarted(root, { address, keys: copy.keys })) {
         await turnOff(root, now.state, entry);
+        mustStillHave(right);
         refused.add(id);
         throw new Refused('refused');
       }
@@ -396,13 +414,14 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
         }
         const state = { ...now.state, mcp_servers: now.state.mcp_servers.map(item => (item === entry ? on : item)),
           keys_left: now.state.keys_left.filter(item => item.id !== id) };
-        await saveExtensions(root, state, pairing);
+        await saveExtensions(root, state, pairing, () => { mustStillHave(right); });
         seen.set(id, { status: 'ok', tools: copy.tools });
         return state;
       } catch {
         // As in prepare. It stays off, its keys go, and the server is told below.
       }
       await turnOff(root, copy.has_keys ? named : now.state, entry);
+      mustStillHave(right);
       seen.set(id, { status: 'error', tools: [] });
       throw new Refused('refused');
     }
@@ -410,12 +429,14 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     if (entry?.accepted && now.blocked.some(isFrom(entry))) throw new Refused('refused');
     if (entry) await turnOff(root, now.state, entry);
     else if (copy) await write(root, toTell(now.state, [copy], person));
+    mustStillHave(right);
     throw new Refused('refused');
   }
 
   /** Turns a text on, or off. `id`: a skill's; undefined for CLAUDE.md. Null, and nothing is written, when the file is
    *  not the one the person was asked about (`hash`). What is written is that hash, so a file changed later is not used. */
-  async function setText(root: string, state: ExtensionsState, texts: Texts, { id, enabled, hash: askedAbout }: z.infer<typeof appExtensionToggle>) {
+  async function setText(root: string, state: ExtensionsState, texts: Texts, { id, enabled, hash: askedAbout }: z.infer<typeof appExtensionToggle>,
+    right: AbortSignal | undefined) {
     const now = textsNow(state, texts);
     const skill = id === undefined ? undefined : texts.skills.find(({ folder }) => skillId(folder) === id);
     const shown = id === undefined ? now.claude_md : now.skills.find(item => item.id === id);
@@ -427,7 +448,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     const others = state.skills.filter(({ folder }) => folder !== skill?.folder);
     const next: ExtensionsState = !skill ? { ...state, claude_md: hash }
       : { ...state, skills: hash === null || !skill.read.ok ? others : [...others, { folder: skill.folder, name: skill.read.skill.name, hash }] };
-    await saveExtensions(root, next, pairing);
+    await saveExtensions(root, next, pairing, () => { if (enabled) mustStillHave(right); });
     return next;
   }
 
@@ -437,7 +458,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       : { ...list, skills: list.skills.map(item => (item.id === id ? { ...item, changed: !item.enabled } : item)) };
   }
 
-  async function command(name: ExtensionCommand, input: unknown, root: string) {
+  async function command(name: ExtensionCommand, input: unknown, root: string, right: AbortSignal | undefined) {
     if (name === 'extensions_list') {
       commands.extensions_list.input.parse(input ?? {});
       return view(root, await current(root));
@@ -452,14 +473,14 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
     if (name === 'mcp_accepted') {
       const { id, fingerprint } = commands.mcp_accepted.input.parse(input);
       const { state, ...now } = await current(root);
-      return view(root, { ...now, state: await turnOnCopy(root, { ...now, state }, id, fingerprint) });
+      return view(root, { ...now, state: await turnOnCopy(root, { ...now, state }, id, fingerprint, right) });
     }
     const asked = name === 'extension_set' ? appExtensionToggle.parse(input)
       : { kind: 'mcp_server' as const, enabled: true, ...commands.mcp_prepare.input.parse(input) };
     const { state, sources, blocked, texts } = await current(root);
     if (asked.kind !== 'mcp_server') {
       if (!sources && asked.enabled) throw new Refused('no_permission'); // the answer needs the whole list
-      const next = await setText(root, state, texts, asked);
+      const next = await setText(root, state, texts, asked, right);
       return next ? view(root, { state: next, sources, blocked, texts }) : notThatFile(await view(root, { state, sources, blocked, texts }), asked.id);
     }
     const entry = state.mcp_servers.find(({ id }) => id === asked.id);
@@ -469,7 +490,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
       return view(root, { state: await turnOff(root, together, entry), sources, blocked, texts });
     }
     if (!sources) throw new Refused('no_permission');
-    return prepare(root, { state, sources }, entry);
+    return prepare(root, { state, sources }, entry, right);
   }
 
   /** Every key's list on this Mac: no key is needed, so it also works for a workspace the person left. False: keys may be left. */
@@ -488,13 +509,14 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
   const tidy = (key: string) => inTurn(async () => { if (!ending.signal.aborted) await current(rootOf(key)); });
 
   return {
-    /** One of the commands above. `key` as for folderRunner: undefined before a heartbeat, null without local work. */
-    async run(name: string, input: unknown, key: string | null | undefined): Promise<FolderCommandResult> {
+    /** One of the commands above. `key` as for folderRunner: undefined before a heartbeat, null without local work. `right`: aborted
+     *  when the key that is there now is taken away; what a command would turn on after that stays off. */
+    async run(name: string, input: unknown, key: string | null | undefined, right?: AbortSignal): Promise<FolderCommandResult> {
       if (!isExtensionCommand(name)) return { ok: false, error: 'invalid' };
       if (key === undefined || ending.signal.aborted) return { ok: false, error: 'bridge_offline' };
       if (key === null) return { ok: false, error: 'local_not_allowed' };
       try {
-        return { ok: true, output: commands[name].output.parse(await inTurn(() => command(name, input, rootOf(key)))) };
+        return { ok: true, output: commands[name].output.parse(await inTurn(() => command(name, input, rootOf(key), right))) };
       } catch (problem) {
         if (problem instanceof Refused) return { ok: false, error: problem.code };
         if (problem instanceof z.ZodError) return { ok: false, error: 'invalid' };

@@ -1,0 +1,17 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: was not made read only when the Bridge ended before the list was saved
+# expect-red: was not kept from the personal agent when the Bridge ended before the list was saved
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..4bb9d358a 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -451,8 +451,7 @@ export class FolderUse {
+       if (!record.made) {
+         const now = saved.find(folder => folder.id === record.id);
+         // One save narrows all of it. When any part is as narrow as noted, it was made, and the rest was given back later.
+-        const undone = now !== undefined && (record.revoked
+-          || ((!record.read_only || now.access === 'read_write') && (!record.staff_only || now.agents === 'staff_and_personal')));
++        const undone = now !== undefined && record.revoked;
+         if (undone) {
+           this.records.delete(record);
+           this.options.files?.removeStopping(scope, record.file);

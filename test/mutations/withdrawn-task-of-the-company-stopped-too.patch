@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: stops the local task only: one that does not work on this computer goes on to its end
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index c7e5c638f..8b4521a92 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -169,7 +169,7 @@ const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum([
+ const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
+ // Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
+ const folderUse: FolderUse = new FolderUse({
+-  stopTasks: (ids, why) => { bridge.stopTasks(ids, why); },
++  stopTasks: (ids, why) => { bridge.stopTasks(why === undefined ? ids : bridge.runningTaskIds(), why); },
+   files: new UseFiles({ boot: await bootId() }),
+   onUnfinished: now => {
+     unfinished = now;

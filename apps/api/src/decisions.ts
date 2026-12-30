@@ -255,7 +255,8 @@ export class DecisionCards {
    * 核准（可改字） on a held reply's or a held question's card. A question's text is a new Agent message to the Agents the
    * card holds and no others, each checked again now; the fixed sentence stays. The company Agents' permission is asked
    * before any lock and compared again after them. Not while a run of the owner may use Computer Use (400), not in an
-   * archived channel (409), and not for work that used files on their computer (refused: permission). The card stays.
+   * archived channel (409), not with a key in the text, as held or as edited (400 KEY_IN_TEXT), and not for work that
+   * used files on their computer (refused: permission). The card stays.
    */
   async release(tx: DbTransaction, session: DbSession, id: string, body: string) {
     const found = (await sql<{ task_id: string; ask_agent_ids: string[] | null }>`select task_id, ask_agent_ids
