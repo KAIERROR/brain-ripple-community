@@ -1,0 +1,18 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: the list of takeover cards says @Agent for a hidden Agent and keeps the name of the Agent that asks
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -460,8 +460,10 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+     const session = c.get('session');
+     // Expiry audits and locks tasks: its own transaction first (as /approvals/:id).
+     await o.run(session, (tx) => expireTakeovers(o, audit, tx, session));
+-    const items = await o.run(session, async (tx) =>
+-      toTakeovers(tx, session, o.access, await readTakeovers(tx, session)));
++    const items = await o.run(session, async (tx) => {
++      const rows = await readTakeovers(tx, session);
++      return (await toTakeovers(tx, session, o.access, rows)).map((card, at) => ({ ...card, note: rows[at]?.note ?? '' }));
++    });
+     return c.json(takeoverList.parse({ items }));
+   });
+ 

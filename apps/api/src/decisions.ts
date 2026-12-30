@@ -12,6 +12,7 @@ import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import type { z } from 'zod';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { A2aSpeechReviewReason } from './a2a-locked.ts';
+import type { AgentAccess } from './agents.ts';
 import type { Audit } from './audit-port.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import { requireDesktopProof } from './computer-use.ts';
@@ -22,6 +23,7 @@ import { localChannelRefusal } from './local-scope.ts';
 import { agentIdFormat, asData, lockTaskChannels, readTaskRow } from './orchestration.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { maskAgentCards } from './task-timeline.ts';
 import { readableLevels } from './work-claims.ts';
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -73,11 +75,25 @@ const toCard = (row: CardRow): DecisionCard => decisionCardRecord.parse({
   created_at: iso(row.created_at),
 });
 
+const optionLabelMax = 120; // the contract's (decision card option label)
+const optionDetailMax = 1000; // the contract's (decision card option detail)
+/**
+ * Every card a person gets is made here, in the words that person may read. The speech draft, the option ids and the
+ * person's own note stay as they are; so do the words for the Agent (chosenWords).
+ */
+const toCards = (tx: DbTransaction, session: DbSession, access: AgentAccess, rows: CardRow[]) =>
+  maskAgentCards(tx, session, access, rows.map(toCard), (card, hide) => ({
+    ...card, question: hide(card.question), risk: hide(card.risk),
+    options: card.options.map((option) =>
+      ({ ...option, label: hide(option.label, optionLabelMax), detail: hide(option.detail, optionDetailMax) })),
+    recommended: card.recommended && { ...card.recommended, reason: hide(card.recommended.reason) },
+  }));
+
 /** Read back under the reader's RLS: only the original asker gets a card (realtime uses this too). */
-export async function readDecisionCard(tx: DbTransaction, session: DbSession, id: string) {
-  const row = (await sql<CardRow>`select ${cardColumns} from decision_cards d
-    where d.tenant_id = ${session.tenantId} and d.id = ${id}`.execute(tx)).rows.at(0);
-  return row ? toCard(row) : null;
+export async function readDecisionCard(tx: DbTransaction, session: DbSession, access: AgentAccess, id: string) {
+  const rows = (await sql<CardRow>`select ${cardColumns} from decision_cards d
+    where d.tenant_id = ${session.tenantId} and d.id = ${id}`.execute(tx)).rows;
+  return (await toCards(tx, session, access, rows)).at(0) ?? null;
 }
 
 /** The option the card ended with (answer or the recommended one), as words for the agent. */
@@ -230,7 +246,7 @@ export class DecisionCards {
     await this.o.staffSay(tx, session, 'user', '決定：' + label + (input.note ? '\n' + input.note : ''),
       { task_id: task.id, request_id: task.request_id, ...(dmAgent && { agent_id: dmAgent }) });
     await this.resume(tx, session, task);
-    const card = await readDecisionCard(tx, session, id);
+    const card = await readDecisionCard(tx, session, this.o.access, id);
     if (!card) throw new Error('Answered decision card is not readable');
     return card;
   }
@@ -269,7 +285,7 @@ export class DecisionCards {
         row.requested_by_bridge);
     const refused = decisionCardReleaseRefusal.safeParse(result.refused);
     if (result.refused !== undefined) {
-      const card = await readDecisionCard(tx, session, id);
+      const card = await readDecisionCard(tx, session, this.o.access, id);
       if (!card) throw new Error('Held speech card is not readable');
       return decisionCardReleaseResult.parse({ card, refused: refused.success ? refused.data : 'permission' });
     }
@@ -280,7 +296,7 @@ export class DecisionCards {
     await this.o.staffSay(tx, session, 'user', '決定：' + (row.options.find((option) => option.id === 'approve')?.label ?? '核准'),
       { task_id: task.id, request_id: task.request_id });
     await this.resume(tx, session, task);
-    const card = await readDecisionCard(tx, session, id);
+    const card = await readDecisionCard(tx, session, this.o.access, id);
     if (!card) throw new Error('Released decision card is not readable');
     return decisionCardReleaseResult.parse({ card });
   }
@@ -358,7 +374,7 @@ export class DecisionCards {
     const rows = (await sql<CardRow>`select ${cardColumns} from decision_cards d where d.tenant_id = ${session.tenantId}
       and d.origin_user_id = ${session.userId} ${status ? sql`and d.status = ${status}` : sql``}
       order by d.created_at desc, d.id desc limit 100`.execute(tx)).rows;
-    return decisionCardList.parse({ items: rows.map(toCard) });
+    return decisionCardList.parse({ items: await toCards(tx, session, this.o.access, rows) });
   }
 
   /** Heartbeat: answers (and timeout results) for tasks this Bridge is running and asked on, once each. */

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: a program in a group of its own ends too, although Claude Code ended first
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -162,6 +162,6 @@
+     if (first === undefined) {
+       this.asked.set(name, now);
+       this.send(target, 'SIGTERM');
+-    } else if (now - first >= programGraceMs) this.send(target, 'SIGKILL');
++    }
+   }
+ }

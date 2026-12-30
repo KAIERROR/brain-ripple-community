@@ -1,0 +1,14 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a Codex that stops when asked has the time to finish, and the run does not wait longer than that
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..070f914344 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -284,7 +284,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+       }
+       // Codex ended and nobody asked it to stop: no signal, its number can be another program's by now. A late cancel still stops the group.
+       if (state.stopped) {
+-        await ended;
+         // Codex can go before the programs it started, and those can ignore SIGTERM.
+         if (!state.killed) terminate(true);
+         for (const timer of timers) clearTimeout(timer);

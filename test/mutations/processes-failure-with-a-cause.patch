@@ -1,0 +1,14 @@
+# test: apps/bridge/test/processes.test.ts
+# expect-red: too slow is told apart from failed, and neither repeats what it printed
+diff --git a/apps/bridge/src/processes.ts b/apps/bridge/src/processes.ts
+--- a/apps/bridge/src/processes.ts
++++ b/apps/bridge/src/processes.ts
+@@ -60,7 +60,5 @@
+   } catch (problem) {
+     if ((problem as { killed?: unknown }).killed === true) throw new ProcessesTooSlow('ps took too long');
+-    // Not its own words, and no `cause`: they are not needed, and nobody may log them.
+-    // eslint-disable-next-line preserve-caught-error
+-    throw new Error('ps failed');
++    throw new Error('ps failed', { cause: problem });
+   }
+ }

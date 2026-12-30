@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Bridge } from './agents-api.ts';
 import { liveBridges } from './agents-views.tsx';
 import { BridgeHint } from './home-board.tsx';
+
+// As in the App; what a browser shows is in no-computer.test.tsx.
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: vi.fn() }));
 
 const time = '2026-12-04T01:00:00.000Z';
 const bridge = (id: string, extra: Partial<Bridge> = {}): Bridge => ({

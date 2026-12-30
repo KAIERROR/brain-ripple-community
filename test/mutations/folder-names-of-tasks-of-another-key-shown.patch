@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a person never sees the folder names of another key
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -214,7 +214,6 @@
+     type Found = Omit<TakenAway, 'key' | 'since'> & { since?: string | undefined };
+     const found: Found[] = [...this.records].filter(record => record.key === key);
+     for (const held of this.list) {
+-      if (held.key !== key) continue;
+       for (const folder of held.folders) {
+         if (found.some(each => each.id === folder.id && each.held.has(held))) continue;
+         const { now, less } = this.gives(folder, held, key, saved);

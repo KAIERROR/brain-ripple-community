@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { DesktopFailure } from './desktop-api.ts';
 import { ExtensionLists, extensionProblem } from './extensions.tsx';
 import type { McpActions } from './extensions.tsx';
+import { changedText } from './folder-words.ts';
 import { AddFolder, FolderLog, revokedText } from './folders.tsx';
 import { createMockGrants } from './grants-api.ts';
 import { mockMe } from './mcp-switch.ts';
@@ -29,11 +30,13 @@ test('a folder the Mac could not write down: nothing is changed when giving it, 
   expect(new DesktopFailure('not_noted').message)
     .toBe('沒有更改：這台 Mac 沒辦法留下紀錄。請確認磁碟還有空間再試；還是不行，請找公司的技術人員。');
   const later = '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。';
-  expect(revokedText({ revoked: 1, stopped_task_ids: [], not_noted: true })).toBe('已撤銷。' + later);
-  expect(revokedText({ revoked: 1, stopped_task_ids: ['tsk_a', 'tsk_b'], not_noted: true }))
-    .toBe('已撤銷，並停止了 2 件正在使用的工作。已寫出的檔案不會收回。' + later);
-  expect(revokedText({ revoked: 1, stopped_task_ids: [] })).toBe('已撤銷，立即生效。');
-  expect(revokedText({ revoked: 1, stopped_task_ids: ['tsk_a'] })).toBe('已撤銷，並停止了 1 件正在使用的工作。已寫出的檔案不會收回。');
+  const alone = { inner: false };
+  const inside = { outer: '工作', inner: true };
+  for (const [tasks, near] of [[[], alone], [['tsk_a', 'tsk_b'], alone], [['tsk_a'], inside]] as const) {
+    const done = changedText('revoked', tasks.length, near);
+    expect(revokedText({ revoked: 1, stopped_task_ids: [...tasks], not_noted: true }, near)).toBe(done + later);
+    expect(revokedText({ revoked: 1, stopped_task_ids: [...tasks] }, near)).toBe(done);
+  }
 });
 
 describe('FAKE desktop (mock-desktop.ts)', () => {

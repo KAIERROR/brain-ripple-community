@@ -31,6 +31,7 @@ async function open() {
     },
     approvals: () => Promise.resolve([]),
     staffMessages: () => Promise.resolve({ items: [] }),
+    bridges: () => Promise.resolve([]),
   } as unknown as AgentsApi;
   const fail = vi.fn();
   const chat = { subscribe: () => () => undefined, resync: 0, fail } as unknown as Parameters<typeof useAgents>[1];

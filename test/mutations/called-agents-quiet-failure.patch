@@ -1,0 +1,14 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: a stop that did not go through says so, and the button can be pressed again
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..6d1e63f 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -68,7 +68,6 @@ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tas
+           );
+         })}
+       </ul>
+-      {error && <p className="error" role="alert">{error}</p>}
+     </div>
+   );
+ }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: words like 429 far before the end do not turn a failure into a used-up quota
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -25,7 +25,7 @@
+ /** The end of it is kept as it came while Claude Code runs: a key can arrive in two parts, and neither looks like one. */
+ export const keptStderrChars = 16_384;
+ /** Given to the reader of the error. As much as the SDK gives: engine.ts looks for words like 「429」 in it. */
+-const toldStderrChars = 2048;
++const toldStderrChars = 8000;
+ /** The first line after a cut may begin inside a key. It is dropped, or this much of it when it is longer. */
+ const cutLineChars = 4096;
+ /** Claude Code has ended, but a child of its own may still hold the pipe. */

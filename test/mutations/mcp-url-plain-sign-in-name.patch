@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks sign-in text without slashes in a parameter
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 58a53ea..39bf789 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -157,7 +157,7 @@ function hasCredentialShape(value: string) {
+ }
+ 
+ /** A name, a ":" and an "@" after it, as in a proxy setting without "//". An address such as "mailto:user@one.test" is none. */
+-const plainAddressSignIn = /(?<=^|[\s"'=,;|])(?:(?:mailto|acct|sips?|xmpp):|(?!(?:mailto|acct|sips?|xmpp):[^\s:@]*@))[^\s?#&=:]+:(?!\/\/)(?:[^\s?#&@]|[?#&](?![^\s?#&=@]*=))+@/i;
++const plainAddressSignIn = /(?<=^|[\s"'=,;|])(?:(?:mailto|acct|sips?|xmpp):|(?!(?:mailto|acct|sips?|xmpp):[^\s:@]*@))[^\s/?#&=:@]+:(?!\/\/)(?:[^\s?#&@]|[?#&](?![^\s?#&=@]*=))+@/i;
+ 
+ function urlFieldDelimiter(layer: string, from: number) {
+   const boundary = /[\p{L}\p{N}=:]/uy;

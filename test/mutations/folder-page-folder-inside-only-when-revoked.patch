@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: a folder inside it is authorized on its own: every change says so, and none when there is no such folder
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -39,7 +39,7 @@
+ export const changedText = (change: Change, asked: number, { outer, inner }: { outer?: string; inner: boolean }) =>
+   (outer === undefined ? words[change].done : outerText(outer))
+   + (asked > 0 ? `已要求 ${String(asked)} 件正在使用的工作停下來。已寫出的檔案不會收回。${restartText}` : restartBeforeText)
+-  + (inner ? innerFolderText : '');
++  + (inner && change === 'revoked' ? innerFolderText : '');
+ 
+ /** A folder that was revoked or narrowed, and that a task may still be using. */
+ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: made read only: a task that may write there ends, one that may only read goes on
+# expect-red: made staff only: the task of a personal Agent ends, the one of the staff Agent goes on
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -70,7 +70,7 @@
+     }
+     case 'folder_update': {
+       const { confirm = false, ...settings } = desktopCommands.folder_update.input.parse(input);
+-      return (await changed(deps, confirm, hooks => deps.store.update(settings, hooks))).result;
++      return (await changed(deps, true, hooks => deps.store.update(settings, hooks))).result;
+     }
+     case 'folder_revoke': {
+       const asked = desktopCommands.folder_revoke.input.parse(input);

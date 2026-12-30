@@ -1201,10 +1201,14 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   expect(cli).toContain('void extensions?.retryKeys()');
   // Its lists are of this pairing; unpairing knows no token, and closes the lists of all of them.
   expect(cli.match(/\bpairingMark\(stdin\.token\)/g)).toHaveLength(1);
-  expect(cli).toContain("await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null }))");
+  expect(cli).toContain("await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null, marks }))");
+  // Which servers were where the agent could write is still written down before it ends, here and at the end of the Bridge.
+  expect(cli).toMatch(/\n {2}await marks\.settled\(\);\n(?: *\/\/.*\n)* {2}process\.exit\(gone\.keys/);
+  expect(cli).toContain('pairing: startedWith, person: stdin.desktop, marks }) : undefined;');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
   expect(cli).toMatch(/localKeyNow !== before\) void extensions\?\.tidy\(localKeyNow\)/);
   expect(cli).toMatch(/await Promise\.all\(\[extensions\?\.stop\(\), commands\.leave\(\)\]\);\n\s*try \{\n\s*await \(extensions \? extensions\.forget\(key, \(\) => forgetCompany\(key\)\)/);
   const last = cli.slice(cli.lastIndexOf('await bridge.done;'));
   expect(last).toMatch(/await closeUserMcps\(\);\n(?: *\/\/.*\n)* *await extensions\?\.stop\(\);/);
+  expect(last).toContain('await marks?.settled();');
 });

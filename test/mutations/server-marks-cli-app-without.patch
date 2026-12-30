@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: has these servers, and it stops and forgets them in this order
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 1dd6a2aab..1e55b2168 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -116,7 +116,7 @@ const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(va
+ const startedWith = stdin ? pairingMark(stdin.token) : null;
+ const marks = stdin?.desktop ? serverMarks({ pairing: startedWith }) : undefined;
+ const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']),
+-  pairing: startedWith, person: stdin.desktop, marks }) : undefined;
++  pairing: startedWith, person: stdin.desktop }) : undefined;
+ const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
+ void extensions?.retryKeys().catch(notTidied);
+ const trustedOnly = values['trusted-executables'];

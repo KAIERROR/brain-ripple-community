@@ -9,6 +9,10 @@ export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permis
   'unsupported',
   // A folder that the agent could write cannot be written down, so nothing was changed.
   'not_noted',
+  // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
+  'still_stopping',
+  // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.
+  'still_stopping_not_noted',
   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
@@ -43,7 +47,8 @@ export const authorizedFolder = z.object({
   agents: folderAgents,
   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
   synced_cloud: z.boolean(),
-  status: z.enum(['ok', 'missing', 'no_permission']),
+  /** not_read: nobody looked yet. unreadable: there was no answer in time, or the look failed. */
+  status: z.enum(['ok', 'missing', 'no_permission', 'not_read', 'unreadable']),
   last_used: z.object({ agent_name: z.string().max(100), action: z.enum(['read', 'write']), at: timestamp }).nullable(),
   created_at: timestamp,
 });
@@ -79,8 +84,12 @@ export const folderUpdate = z.strictObject({
   access: z.enum(['read', 'read_write']).optional(),
   max_data_level: folderDataLevel.optional(),
   agents: folderAgents.optional(),
+  /** Sent only after `in_use`: a Bridge from before this field refuses it. Never sent = false. */
+  confirm: z.boolean().optional(),
 });
-/** Revoking takes effect at once. With running tasks using it: `in_use` unless confirm (which stops them). */
+/** Takes its settings off the list. `in_use`, unless confirm: before the save the Bridge found a task, or what one may have left,
+ *  that was not told to stop for a folder yet. `still_stopping`: it is saved, but the Bridge could not tell in time that all that has ended;
+ *  `still_stopping_not_noted` is that with `not_noted` below. */
 export const folderRevoke = z.strictObject({ id: LocalId.optional(), all: z.boolean().default(false), confirm: z.boolean().default(false) })
   .refine(input => input.all !== (input.id !== undefined), 'id or all');
 export const folderRevokeResult = z.object({
@@ -88,6 +97,22 @@ export const folderRevokeResult = z.object({
   stopped_task_ids: z.string().max(80).array(),
   /** Revoked, but it could not be written down which folders the agent could write. */
   not_noted: z.literal(true).optional(),
+});
+/** A folder that was revoked or narrowed, and that a task may still be using. One for each path on the disk. */
+export const folderStillStopping = z.object({
+  id: LocalId,
+  name: z.string().max(255),
+  /** What was taken away. With more than one, the first of these. */
+  change: z.enum(['revoked', 'staff_only', 'read_only']),
+  /** Only when revoked: the innermost authorized folder around it. Its settings count now, unless `authorized_again`. */
+  outer_name: z.string().max(255).optional(),
+  /** Another folder inside it is authorized on its own. */
+  inner_granted: z.boolean().optional(),
+  since: timestamp.optional(),
+  /** Nobody can tell any more whether everything has ended. */
+  restart_needed: z.boolean().optional(),
+  /** What was taken away has been given again. After a revoke: the folder is authorized again, with whatever settings. */
+  authorized_again: z.boolean().optional(),
 });
 /** One line of the read/write log (design 1-4, 1-5). File names only, relative to the folder; never contents. */
 export const folderLogEntry = z.object({
@@ -377,9 +402,12 @@ export const workLimits = z.strictObject({
 
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
+  /** The same folders at once, all with the status not_read: no folder is looked at. */
+  folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
   folder_pick: { input: folderPickInput, output: folderPick },
-  folder_add: { input: folderAddInput, output: authorizedFolder },
+  /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
+  folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },
   folder_update: { input: folderUpdate, output: authorizedFolder },
   folder_revoke: { input: folderRevoke, output: folderRevokeResult },
   folder_log: { input: folderLogQuery, output: z.object({ items: folderLogEntry.array() }) },

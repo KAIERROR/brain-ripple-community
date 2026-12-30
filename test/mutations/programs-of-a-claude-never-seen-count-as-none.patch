@@ -1,0 +1,24 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ps never answered: it still counts, and the folder is closed
+# expect-red: ps answered without a row for that Claude Code: that look does not count
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -49,7 +49,7 @@
+   private get left() { return this.known.size > 0 || this.groups.size > 0; }
+ 
+   /** A command was allowed, and no read since then saw this Claude Code run: nobody knows what it left behind. */
+-  get unsure() { return this.claude.gone() && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt; }
++  get unsure() { return this.claude.gone() && this.seenAt > -Infinity && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt; }
+ 
+   /** Nothing more to find or to end. Not the same as `ended`: it may still be unsure. */
+   get settled() { return this.ended || (this.readAt > this.goneAt && !this.left); }
+@@ -60,7 +60,7 @@
+   get ended() {
+     if (!this.claude.gone()) return false;
+     if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
+-    return !this.unsure && this.readAt > this.goneAt && !this.left;
++    return !this.unsure && (this.seenAt === -Infinity || this.readAt > this.goneAt) && !this.left;
+   }
+ 
+   /** Adds what one read shows. `began`: when it began. Says whether it counted. */

@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: work that waits for a first computer > in a conversation with an Agent the same sentence stands under what I sent
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 036c9abea..f7c002821 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -578,7 +578,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
+           {screen === 'A5-waiting' && (
+             <p className="notice" role="status">
+               {task.status !== 'waiting_bridge' ? '等待中：AI 額度暫時用完，恢復後會自動執行。'
+-                : waitsForFirst(agents, task, me) ? notYetText(canStop) : bridgeOfflineText}
++                : waitsForFirst(agents, task, me) ? notYetText(true) : bridgeOfflineText}
+             </p>
+           )}
+           {screen === 'A5-failed' && (

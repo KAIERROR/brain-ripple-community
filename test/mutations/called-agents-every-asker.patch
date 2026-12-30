@@ -1,0 +1,15 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: only the asker has a row and its stop button
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..b8eb79c 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -18,7 +18,7 @@ export function calledTasks(tasks: Iterable<AgentTask>, me: string): ReadonlyMap
+   const called = new Map<string, AgentTask[]>();
+   for (const task of [...tasks].sort(requestOrder)) {
+     const { entry, parent_task_id: parent } = task.handoff;
+-    if (entry?.kind === 'channel' && parent === null && isAsker(task, me)) {
++    if (entry?.kind === 'channel' && parent === null) {
+       called.set(entry.message_id, [...(called.get(entry.message_id) ?? []), task]);
+     }
+   }

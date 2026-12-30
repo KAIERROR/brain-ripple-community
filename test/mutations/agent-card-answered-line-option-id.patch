@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/decision-card-name.test.tsx
+# expect-red: the line of an answered decision card says the option and the question in the words of the card
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -41,7 +41,7 @@ export function decisionSendLabel(card: Pick<DecisionCard, 'options'>, picked: s
+ 
+ export function answeredLabel(card: Pick<DecisionCard, 'options' | 'answer'>) {
+   const option = card.options.find(item => item.id === card.answer?.option_id);
+-  return option ? `已選「${option.label}」` : '已回答';
++  return option ? `已選「${option.id}」` : '已回答';
+ }
+ 
+ // ---- Approval cards --------------------------------------------------------------------------------

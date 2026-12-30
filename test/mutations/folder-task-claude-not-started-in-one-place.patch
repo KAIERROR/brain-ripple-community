@@ -1,0 +1,22 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1,6 +1,6 @@
+ import { realpath } from 'node:fs/promises';
+ import { isAbsolute, relative, sep } from 'node:path';
+-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
++import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+ import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+ import { actionLevelRank } from '@brain-ripple/contracts/policy';
+ import type { ActionLevel } from '@brain-ripple/contracts/policy';
+@@ -939,7 +939,7 @@
+ }
+ 
+ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeEngineOptions = {}): LocalEngine {
+-  const ask = run ?? claudeQuery(options.bridgeToken);
++  const ask: ClaudeQuery = run ?? (input => query(input));
+   let install: ClaudeInstall | undefined;
+   let prompted = '';
+   const log = options.log ?? ((message: string) => { console.warn(message); });

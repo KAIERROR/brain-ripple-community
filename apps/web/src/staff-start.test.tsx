@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Agent, StaffMessage } from './agents-api.ts';
 import { StaffChat } from './agents-views.tsx';
 import { createMockAgents } from './mock-agents.ts';
@@ -13,6 +13,10 @@ const bridge = (extra: object) => ({ device_name: '假電腦', online: true, acc
 const agent = { id: 'agt_staff', kind: 'staff' as const };
 const connected: AiLink = { state: 'connected' };
 const unpaired: AiLink = { state: 'unpaired' };
+
+// A browser on a Mac: what a device that cannot run an AI shows is in no-computer.test.tsx.
+beforeEach(() => { vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 function card(steps: StartState['steps'], link = unpaired) {
   const start: StartState = { link, steps, finished: steps.every(item => item.state !== 'open'), check: vi.fn(), skip: vi.fn() };

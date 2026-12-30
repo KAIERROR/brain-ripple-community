@@ -18,6 +18,11 @@
 // already refuses a name that no test the file declares can have (checkNames). A patch may only change files that the
 // branch changes, unless main already has the same patch and the branch changes only its expect-red lines, for example
 // the name of a test that was renamed. The plan prints a header-only line with the patch name below such a patch.
+// One more exception: a later migration may replace the function a patch of main changes. The branch may then point that
+// patch at the later migration, when the header and every line it takes out or puts in stay the same (movedWith).
+// And a branch may rewrite all below the header of a patch of main, when that patch still applies on main, the header and
+// the files it changes stay the same, and the branch leaves its test file alone (changesSameFiles). The plan names both
+// kinds below the patch, and it always runs.
 // The header holds no command: the runner builds it from where the test file is, and never goes through a shell.
 //
 //   node scripts/mutation-check.mjs plan --base <commit> --from <changes or list>                check it all, split it into groups
@@ -26,7 +31,7 @@
 //   node scripts/mutation-check.mjs summary    the one result, from the PLAN, RUN, COUNT and DONE variables
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -118,18 +123,18 @@ export function kindOf(test) {
 
 // --- Checking a patch without running anything ----------------------------------------------------------------------
 
-function git(root, args, env = {}) {
+function git(root, args, env = {}, encoding = 'utf8') {
   return execFileSync('git', ['--literal-pathspecs', '-c', 'core.quotePath=true', ...args],
-    { cwd: root, encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+    { cwd: root, encoding, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 }
 
-/** `git diff --raw -z --no-renames` as [{ file, status, before, after }], the modes before and after. */
+/** `git diff --raw -z --no-renames` as [{ file, status, before, after, blob }], the modes before and after, and the blob after. */
 function rawDiff(root, args, env) {
   const fields = git(root, [...args, '--raw', '-z', '--no-renames', '--no-abbrev'], env).split('\0');
   const entries = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [before, after, , , status] = fields[i].slice(1).split(' ');
-    entries.push({ file: fields[i + 1], status, before, after });
+    const [before, after, , blob, status] = fields[i].slice(1).split(' ');
+    entries.push({ file: fields[i + 1], status, before, after, blob });
   }
   return entries;
 }
@@ -435,18 +440,23 @@ function checkSections(body) {
   if (new Set(files).size !== files.length) throw new Error('it names the same file twice');
 }
 
-/** The files git really changes when it applies the patch, tried on a copy of the index. */
-function filesChangedBy(branch, name) {
+/** The files git really changes when it applies the patch, tried on a copy of the index. `commit`: the patch and the files as they are there. */
+function filesChangedBy(branch, name, commit = 'HEAD') {
   const temp = mkdtempSync(path.join(tmpdir(), 'mutation-index-'));
   try {
     const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
-    git(branch.root, ['read-tree', 'HEAD'], env);
+    let patch = name;
+    if (commit !== 'HEAD') {
+      patch = path.join(temp, 'patch');
+      writeFileSync(patch, readBytes(branch, `${commit}:${name}`), 'latin1');
+    }
+    git(branch.root, ['read-tree', commit], env);
     try {
-      git(branch.root, ['apply', '--cached', '--whitespace=nowarn', name], env);
+      git(branch.root, ['apply', '--cached', '--whitespace=nowarn', patch], env);
     } catch (error) {
       throw new Error('it does not apply: ' + quote(String(error.stderr).trim().split('\n')[0]), { cause: error });
     }
-    return rawDiff(branch.root, ['diff-index', '--cached', 'HEAD'], env);
+    return rawDiff(branch.root, ['diff-index', '--cached', commit], env);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -470,9 +480,195 @@ function patchAtStart(branch, name) {
   }
 }
 
+/** Whether the patch of main with this name changes exactly the files that `entries` lists. No, when it does not apply there. */
+function changesSameFiles(branch, name, entries) {
+  const names = (list) => JSON.stringify(list.map(({ file }) => file));
+  try {
+    return names(filesChangedBy(branch, name, branch.from)) === names(entries);
+  } catch {
+    return false;
+  }
+}
+
+/** Throws when the "# test:" and "# expect-red:" lines of a patch are not, byte for byte, those it has on main. */
+function checkSameHeader(branch, name) {
+  const [old, now] = [branch.from, 'HEAD'].map((commit) => readBytes(branch, `${commit}:${name}`));
+  const top = (text) => text.slice(0, text.search(/^diff --git /m));
+  if (top(old) !== top(now)) throw new Error('its "# test:" and "# expect-red:" lines must stay the same');
+}
+
+// --- A patch that follows a function to a later migration ------------------------------------------------------------
+// A later migration can hold a new version of a function (CREATE OR REPLACE). A patch belongs in the last version, also
+// when the branch leaves that file alone. movedWith lets it move there when all of this holds, and refuses everything
+// it cannot read:
+//
+//   - the header is the same, byte for byte, so the patch still names the same tests;
+//   - the lines it takes out and puts in are the same, byte for byte and in the same order;
+//   - both versions of the patch change one place (hunk) in one file that is directly in apps/api/migrations/;
+//   - both places are inside the body of the same function, found by reading the SQL, never from the text after "@@";
+//   - that is the last version of the function, in the order the migrations run, and nothing drops or alters it later.
+//
+// Texts are read as latin1 here, one character for each byte, so that no two different bytes look the same.
+
+const migration = /^apps\/api\/migrations\/[^/]+\.sql$/;
+const readBytes = (branch, object) => git(branch.root, ['cat-file', 'blob', object], {}, 'latin1');
+
+/** A patch of one hunk: { file, at, header, changes, before, after, runs }. `runs` are the lines it takes out, and where. */
+function readHunk(text) {
+  const start = text.search(/^diff --git /m);
+  const [, file, at, count = '1', to, size = '1', body] = /^diff --git a\/(\S+) b\/\1\n(?:index .*\n)?--- a\/\1\n\+\+\+ b\/\1\n@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*\n([^]*)\n$/.exec(text.slice(start)) ?? [];
+  const lines = body?.split('\n') ?? [];
+  const side = (other) => lines.filter((line) => line[0] !== other).map((line) => line.slice(1));
+  const [before, after] = [side('+'), side('-')];
+  // The counts tell git where the hunk ends. It skips text after that, so there must be none.
+  const whole = lines.every((line) => /^[ +-]/.test(line)) && before.length === Number(count) && after.length === Number(size);
+  if (!migration.test(file) || !whole) throw new Error('the old and the new patch must each change one place (hunk) in one file of apps/api/migrations/');
+  const runs = [];
+  let line = Number(at);
+  for (const [i, one] of lines.entries()) {
+    if (one[0] !== ' ' && !/^[+-]/.test(lines[i - 1] ?? '')) runs.push({ line, gone: [] });
+    if (one[0] === '-') runs.at(-1).gone.push(one.slice(1));
+    if (one[0] !== '+') line += 1;
+  }
+  return { file, at: at === to ? Number(at) : NaN, header: text.slice(0, start), changes: lines.filter((line) => line[0] !== ' ').join('\n'), before, after, runs };
+}
+
+// One token of SQL. A block comment and a $$ text are only recognised by how they start; readSql finds their end.
+const sqlToken = new RegExp([
+  /(?<space>[ \t\r\n\f\v]+|--[^\r\n]*)/, /(?<comment>\/\*)/, /(?<quoted>"[^"]*(?:""[^"]*)*"(?!"))/,
+  /(?<text>'[^']*(?:''[^']*)*'(?!')|[eE]'[^'\\]*(?:(?:\\[^]|'')[^'\\]*)*'(?![ \t\r\n\f\v]*'))/,
+  /(?<unknown>['"]|[eE]'|[uU]&['"])/, /(?<word>[A-Za-z_\x80-\xff][\w$\x80-\xff]*)/,
+  /(?<body>\$(?:[A-Za-z_\x80-\xff][\w\x80-\xff]*)?\$)/, /(?<other>\d[\w.]*|[^])/,
+].map(({ source }) => source).join('|'), 'y');
+
+/** The statements of an SQL file, each a list of tokens { type, value, from, to }. A word is in lower case, as PostgreSQL reads it. */
+function readSql(source, file) {
+  const statements = [[]];
+  const fail = (at) => { throw new Error(`cannot read the SQL in ${quote(file)} at line ${String(source.slice(0, at).split('\n').length)}`); };
+  for (let i = 0; i < source.length;) {
+    sqlToken.lastIndex = i;
+    const { 0: found, groups } = sqlToken.exec(source);
+    const type = Object.keys(groups).find((name) => groups[name] !== undefined);
+    const at = i;
+    i += found.length;
+    if (type === 'unknown') fail(at);
+    if (type === 'comment') {
+      // Comments may hold comments.
+      for (let depth = 1; depth; i += 2) {
+        while (i < source.length && !['/*', '*/'].includes(source.slice(i, i + 2))) i += 1;
+        if (i >= source.length) fail(at);
+        depth += source[i] === '/' ? 1 : -1;
+      }
+    } else if (type === 'body') {
+      const end = source.indexOf(found, i);
+      if (end < 0) fail(at);
+      statements.at(-1).push({ type, value: source.slice(i, end), from: i, to: end });
+      i = end + found.length;
+    } else if (found === ';') {
+      statements.push([]);
+    } else if (type !== 'space') {
+      const value = type === 'word' ? found.replace(/[A-Z]/g, (letter) => letter.toLowerCase()) : type === 'quoted' ? found.slice(1, -1).replaceAll('""', '"') : found;
+      statements.at(-1).push({ type, value, from: at, to: i });
+    }
+  }
+  return statements.filter((tokens) => tokens.length);
+}
+
+/** The function a statement makes, or undefined: { name, plain, replaces, args, from, to }, the last two being where its $$ body is. */
+function functionOf(tokens) {
+  const words = tokens.map(({ type, value }) => (type === 'word' ? value : undefined));
+  const kind = words[1] === 'or' ? 3 : 1;
+  if (words[0] !== 'create' || !['function', 'procedure', 'aggregate'].includes(words[kind])) return undefined;
+  const is = (n, mark) => tokens[n]?.type === 'other' && tokens[n].value === mark;
+  let named = kind + 1;
+  while (is(named + 1, '.')) named += 2;
+  let close = named + 1;
+  for (let depth = 0; close < tokens.length; close += 1) {
+    depth += is(close, '(') ? 1 : is(close, ')') ? -1 : 0;
+    if (!depth) break;
+  }
+  const bodies = tokens.filter(({ type }, n) => type === 'body' && n > close && words[n - 1] === 'as');
+  const { from, to } = (bodies.length === 1 && bodies[0]) || {};
+  return {
+    name: tokens[named]?.value, plain: words[kind] === 'function' && named === kind + 1 && words[named] !== undefined, replaces: kind === 3,
+    args: JSON.stringify(tokens.slice(named + 1, close + 1).map(({ value }) => value)), from, to,
+  };
+}
+
+/** The function a hunk changes in `source`. All that it takes out must be inside the body, and there only once. */
+function functionAt(source, { file, at, before, runs }) {
+  const lines = source.split('\n');
+  const same = (all, n, some) => some.every((line, i) => line === all[n + i]);
+  if (!same(lines, at - 1, before)) throw new Error(`its lines are not in ${quote(file)} at the line it gives`);
+  const offset = (line) => lines.slice(0, line - 1).reduce((sum, { length }) => sum + length + 1, 0);
+  const places = runs.map(({ line, gone }) => [offset(line), offset(line + gone.length)]);
+  const found = readSql(source, file).map(functionOf).find((one) => one && places.every(([from, to]) => one.from <= from && to <= one.to));
+  if (!found?.replaces || !found.plain) throw new Error(`it must change the body of one CREATE OR REPLACE FUNCTION in ${quote(file)}`);
+  const body = source.slice(found.from, found.to).split('\n');
+  const once = ({ gone }) => gone.length && body.filter((_, n) => same(body, n, gone)).length === 1;
+  if (!runs.every(once)) throw new Error(`the lines it takes out must be in ${found.name} in ${quote(file)} exactly once`);
+  return found;
+}
+
+// What the statements of a migration may start with. Others can undo or redirect one above them: ROLLBACK, SET search_path.
+const sqlStarts = new Set(['alter', 'comment', 'create', 'delete', 'do', 'drop', 'grant', 'insert', 'lock', 'revoke', 'select', 'update', 'with']);
+const rowSecurity = /^set local row_security = (?:on|off)$/;
+// A text or body with SQL of its own that makes or changes functions, and the names that lead to the text of a function.
+const functionText = /\bpg_(?:proc|get_functiondef)\b/i;
+const hiddenChange = new RegExp(String.raw`\b(?:create|alter|drop)\b[^;]*\b(?:function|procedure|routine|aggregate|schema)\b|\bsearch_path\b|${functionText.source}`, 'i');
+
+/** The last version of a function in the migrations: { file, from }. Throws when it may not be the version that runs. */
+function lastVersion(branch, name) {
+  let last;
+  let changed;
+  // The order of apps/api/src/db-cli.ts, which runs them.
+  for (const file of [...branch.modes.keys()].filter((one) => migration.test(one)).sort()) {
+    if (!regular(branch.modes.get(file))) throw new Error(`${quote(file)} is not a regular file`);
+    for (const tokens of readSql(readBytes(branch, 'HEAD:' + file), file)) {
+      const [first, second] = tokens.map(({ value }) => value);
+      const starts = sqlStarts.has(first) || rowSecurity.test(tokens.map(({ value }) => value).join(' '));
+      const other = ['alter', 'drop'].includes(first) && ['schema', 'owned'].includes(second);
+      const hidden = tokens.some(({ type, value }) => (['text', 'body'].includes(type) ? hiddenChange : functionText).test(value));
+      if (!starts || other || hidden) throw new Error(`${quote(file)} has a statement this cannot judge: ${quote(tokens.slice(0, 4).map(({ value }) => value).join(' '))}`);
+      const has = (word) => tokens.some(({ type, value }) => ['word', 'quoted'].includes(type) && value === word);
+      const made = functionOf(tokens);
+      if (made?.name === name) {
+        if (!made.plain || (last && last.args !== made.args)) throw new Error(`${quote(file)} has another kind of ${name}, or one with other arguments`);
+        last = { file, ...made };
+        changed = undefined;
+      } else if (['alter', 'drop'].includes(first) && (has(name) || (first === 'drop' && has('cascade')))) {
+        if (has('rename')) throw new Error(`${quote(file)} renames ${name}, or another function to it`);
+        changed = file;
+      }
+    }
+  }
+  if (changed) throw new Error(`${quote(changed)} alters or drops ${name} after its last version`);
+  return last;
+}
+
+/** The name of the function that a patch of main follows to its last version. Throws the first condition that does not hold. */
+function movedWith(branch, name, [{ blob }]) {
+  const old = readHunk(readBytes(branch, `${branch.from}:${name}`));
+  const now = readHunk(readBytes(branch, 'HEAD:' + name));
+  if (old.header !== now.header) throw new Error('its "# test:" and "# expect-red:" lines must stay the same');
+  if (old.changes !== now.changes) throw new Error('the lines it takes out and puts in must stay the same');
+  const source = readBytes(branch, 'HEAD:' + now.file);
+  const was = functionAt(readBytes(branch, `${branch.from}:${old.file}`), old);
+  const is = functionAt(source, now);
+  if (was.name !== is.name) throw new Error(`it changed ${was.name}, and now changes ${is.name}`);
+  // git may put a hunk at another place than the line it gives, for example at the end of the file.
+  const lines = source.split('\n');
+  lines.splice(now.at - 1, now.before.length, ...now.after);
+  if (readBytes(branch, blob) !== lines.join('\n')) throw new Error('git applies it at another place than the line it gives');
+  const last = lastVersion(branch, is.name);
+  if (last.file !== now.file || last.from !== is.from) throw new Error(`the last version of ${is.name} is in ${quote(last.file)}`);
+  return is.name;
+}
+
 /**
- * One patch, checked: { name, test, expect, files, env, seconds }, and kept: true when only its header changed and it
- * changes files this branch leaves alone. Throws the first reason to refuse it.
+ * One patch, checked: { name, test, expect, files, env, seconds }, and for one that changes files this branch leaves
+ * alone also why it may: kept: true when only its header changed, rewritten: true when only its lines changed, or moved:
+ * the function it follows to a later migration (movedWith). Throws the first reason to refuse it.
  */
 export function checkPatch(branch, name, { anyFile = false } = {}) {
   if (!patchName.test(name)) throw new Error(`only lower-case *.patch files go directly in ${folder}`);
@@ -487,7 +683,9 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
   // already stood on main with these changes, so it may keep them. A patch the branch leaves alone gets no such leave.
   const start = branch.changed.has(name) ? patchAtStart(branch, name) : undefined;
   const known = anyFile || (start?.test === test && start.body === body);
-  const kept = !anyFile && entries.some(({ file }) => !branch.changed.has(file));
+  const kept = !anyFile && known && entries.some(({ file }) => !branch.changed.has(file));
+  let moved;
+  let rewritten = false;
   // test.sh writes the report a Swift test is judged by, so a patch for one may change Swift sources only. One for a Rust
   // test may change Rust sources only.
   const only = !onMacos.has(kindOf(test)?.env) ? undefined : test.endsWith('.rs') ? { kind: 'Rust', end: '.rs' } : { kind: 'Swift', end: '.swift' };
@@ -495,9 +693,22 @@ export function checkPatch(branch, name, { anyFile = false } = {}) {
     if (status !== 'M' || before !== after || !regular(after)) throw new Error(`it may only change lines of existing files; ${quote(file)} is added, deleted or of another type`);
     if (!product.test(file) || notProduct.test(file)) throw new Error(`it may only change product code, not ${quote(file)}`);
     if (only && !file.endsWith(only.end)) throw new Error(`a patch for a ${only.kind} test may only change ${only.kind} files, not ${quote(file)}`);
-    if (!known && !branch.changed.has(file)) throw new Error(`it may only change files this branch changes, not ${quote(file)}`);
+    if (known || branch.changed.has(file)) continue;
+    const refused = `it may only change files this branch changes, not ${quote(file)}`;
+    if (!start) throw new Error(refused);
+    const same = changesSameFiles(branch, name, entries);
+    try {
+      if (branch.changed.has(test)) throw new Error('this branch also changes its test file');
+      if (same) checkSameHeader(branch, name);
+      else moved = movedWith(branch, name, entries);
+      rewritten = same;
+    } catch (error) {
+      const why = same ? 'It may not have other lines than on main either'
+        : 'On main it changes other files, or does not apply. It does not follow a function to its last version either';
+      throw new Error(`${refused}. ${why}: ${error.message}`, { cause: error });
+    }
   }
-  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test), ...(kept ? { kept } : {}) };
+  return { name, test, expect, files: entries.map(({ file }) => file), ...cost(branch.root, test), ...(kept ? { kept } : {}), ...(rewritten ? { rewritten } : {}), ...(moved ? { moved } : {}) };
 }
 
 /** The lines of the list this branch brings. Each is checked after this like any other name; none is ever a command. */
@@ -886,9 +1097,11 @@ async function main([command, ...rest]) {
   if (command === 'plan') {
     for (const { group, env, seconds, items: list } of groups) {
       console.log(`group ${String(group)} (${env}): ${String(list.length)} checks, about ${String(Math.ceil(seconds / 60))} min`);
-      for (const { name, test, kept } of list) {
+      for (const { name, test, kept, rewritten, moved } of list) {
         console.log(name === test ? `  ${test}` : `  ${name} -> ${test}`);
         if (kept) console.log(`    header-only: ${name} may change files this branch leaves alone, because main has the same changes`);
+        if (rewritten) console.log(`    rewritten: ${name} has other lines than on main, for the same files and the same tests`);
+        if (moved) console.log(`    moved: ${name} makes the same change as on main, in the last version of ${moved}`);
       }
     }
     console.log(items.length ? `${String(items.length)} checks` : 'no patches');

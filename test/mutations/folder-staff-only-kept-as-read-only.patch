@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a task of the key before, when the folder is made staff only: it is listed as that
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -183,7 +183,7 @@
+       if (held.size === 0) continue;
+       this.records.add({
+         key, id: target.id, path: target.path, name: target.name, since: (this.options.now?.() ?? new Date()).toISOString(),
+-        revoked: change.revoked, read_only: change.read_only, staff_only: change.staff_only, held,
++        revoked: change.revoked, read_only: change.read_only || change.staff_only, staff_only: false, held,
+       });
+     }
+   }

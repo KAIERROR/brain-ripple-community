@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a takeover card that was just answered says @Agent for a hidden Agent
+diff --git a/apps/api/src/takeover-payment.ts b/apps/api/src/takeover-payment.ts
+--- a/apps/api/src/takeover-payment.ts
++++ b/apps/api/src/takeover-payment.ts
+@@ -133,7 +133,7 @@ export async function resolveTakeover(o: Orchestrator, audit: Audit, tx: DbTrans
+     tenantId: session.tenantId, actorId: session.userId, action: 'takeover.decided', objectId: id,
+     metadata: { task_id: card.task_id, outcome: to },
+   });
+-  return readableTakeover(tx, session, o.access, { ...card, ...(await readTakeovers(tx, session, id))[0] });
++  return toTakeover({ ...card, ...(await readTakeovers(tx, session, id))[0] });
+ }
+ 
+ /** An expired card's task, waiting for its owner (on_hold), is queued again, once per card. */

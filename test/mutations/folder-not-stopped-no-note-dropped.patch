@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: and a task that has not stopped: the answer says both
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -108,7 +108,7 @@
+     output = await run(command, input, deps);
+   } catch (problem) {
+     if (problem instanceof FolderFailure) return { ok: false, error: problem.code };
+-    if (problem instanceof StillStopping) return { ok: false, error: problem.notNoted ? 'still_stopping_not_noted' : 'still_stopping' };
++    if (problem instanceof StillStopping) return { ok: false, error: 'still_stopping' };
+     if (problem instanceof z.ZodError) return { ok: false, error: 'invalid' };
+     const code = (problem as NodeJS.ErrnoException).code;
+     if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: 'no_permission' };
