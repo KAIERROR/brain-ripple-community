@@ -1051,6 +1051,7 @@ describe('groups and the one result', () => {
     ['one patch missing', { plan: 'success', run: 'success', count: '3', done: '2,,,' }, false],
     ['one patch too many', { plan: 'success', run: 'success', count: '3', done: '2,2,,' }, false],
     ['eight groups', { plan: 'success', run: 'success', count: '8', done: '1, 1, 1, 1, 1, 1, 1, 1' }, true],
+    ['ten groups, the last one on macOS', { plan: 'success', run: 'success', macos: 'success', count: '10', done: '1,1,1,1,1,1,1,1,1,,,,,,,,,,,1' }, true],
     ['a failed run', { plan: 'success', run: 'failure', count: '3', done: '2,1,,' }, false],
     ['a cancelled run', { plan: 'success', run: 'cancelled', count: '3', done: '2,1,,' }, false],
     ['a skipped run', { plan: 'success', run: 'skipped', count: '3', done: ',,,' }, false],
