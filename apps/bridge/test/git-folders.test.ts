@@ -162,7 +162,7 @@ describe('where git data is cannot be told', () => {
   });
 
   it('a long run of line ends before the last letter is read in under a second', () => {
-    const path = '\n'.repeat(40_000) + 'x';
+    const path = '\n'.repeat(60_000) + 'x';
     const started = performance.now();
     expect(gitdirOf(`gitdir: ${path}\r\n`)?.length).toBe(path.length);
     expect(withoutLineEnd(path).length).toBe(path.length);
