@@ -6,3 +6,4 @@ export function LinedText({ text }: { text: string }) {
     <span key={index}>{index < lines.length - 1 ? line + '\n' : line}</span>
   ))}</span>;
 }
+
