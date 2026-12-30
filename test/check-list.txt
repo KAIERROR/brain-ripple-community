@@ -1,0 +1,6 @@
+test/mutations/agent-reply-phone-list-too-far-in.patch
+test/mutations/home-stop-beside-title.patch
+test/mutations/messages-limit-hint-under-outline.patch
+test/mutations/messages-phone-title-row-wraps.patch
+test/mutations/rail-running-glow-covers-label.patch
+test/mutations/tier-table-every-column-shown-narrow.patch
