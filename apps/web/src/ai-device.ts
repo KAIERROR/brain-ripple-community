@@ -51,3 +51,4 @@ export function notYetText(canStop: boolean, device = aiDevice()) {
   return `現在做不了：你還沒有接上能跑 AI 的電腦。${connectWords[device]}這件工作先留著，接上以後會自動開始${
     canStop ? '；不想做了可以按「停止」。' : '。'}`;
 }
+
