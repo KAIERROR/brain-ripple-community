@@ -83,3 +83,4 @@ export function AuditTable({ records, names }: { records: readonly AuditRecord[]
     </div>
   );
 }
+

@@ -117,3 +117,4 @@ export function previewRefusal(problem: unknown): { error: string; again: boolea
   }
   return { error: problem instanceof Error && problem.message === setupMessages[409] ? problem.message : setupErrorText(problem), again: false };
 }
+

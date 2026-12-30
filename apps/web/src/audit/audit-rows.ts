@@ -85,3 +85,4 @@ export function personChoices(
   const choices = new Map([...(chosen ? [chosen] : []), ...mentioned, ...members].map(({ id, name }) => [id, { id, name }]));
   return [...choices.values()].sort((one, other) => one.name.localeCompare(other.name, 'zh-Hant'));
 }
+
