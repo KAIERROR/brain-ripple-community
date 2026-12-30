@@ -568,8 +568,7 @@ test('對話裡的核准卡：可以允許整段對話的卡，不說每次都�
   expect(caption(approval())).toBe('這是 A3 對外動作，每次都要你核准。');
 });
 
-test.each(['conversation_tool', 'conversation_app'] as const)('整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕（%s）', async scope => {
-  const kind = scope === 'conversation_app' ? 'computer_use_step' : 'approval';
+async function neverSentUnsigned(kind: 'approval' | 'computer_use_step', scope: 'conversation_tool' | 'conversation_app') {
   const allow = () => signedByHuman('approve', { kind, id: 'apr_1', answer: 'approve', issued_at: made }, press, scope);
   tauri.desktop = false;
   await expect(allow(), 'browser').rejects.toThrow(notSignedText);
@@ -585,6 +584,14 @@ test.each(['conversation_tool', 'conversation_app'] as const)('整段對話的�
   }
   expect(asked('confirm_human_click')).toEqual([]);
   expect(asked('confirm_with_touch_id')).toEqual([]);
+}
+
+test('整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕', async () => {
+  await neverSentUnsigned('approval', 'conversation_tool');
+});
+
+test('整段對話允許一個 App 也要簽名才送：瀏覽器、不知道是誰、沒配對、App 拒絕，都不送', async () => {
+  await neverSentUnsigned('computer_use_step', 'conversation_app');
 });
 
 test('點擊在第一個 await 之前就讀好（React 處理完就清掉 currentTarget）', async () => {
