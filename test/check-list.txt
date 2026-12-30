@@ -1,0 +1,10 @@
+test/mutations/card-title-not-wrapped.patch
+test/mutations/computer-line-missing.patch
+test/mutations/computer-line-on-unmarked-work.patch
+test/mutations/full-result-cuts-off-list-marks.patch
+test/mutations/home-stop-beside-title.patch
+test/mutations/staff-start-typed-key-sent.patch
+test/mutations/task-row-failure-folded.patch
+test/mutations/task-row-left-out-note-folded.patch
+test/mutations/task-row-stop-folded.patch
+test/mutations/tier-table-row-headings-never-wrap.patch
