@@ -1,0 +1,16 @@
+test/mutations/agent-card-name-on-the-page.patch
+test/mutations/channel-members-phone-fixed-width.patch
+test/mutations/channel-members-phone-from-count.patch
+test/mutations/channel-members-web-error-not-wrapped.patch
+test/mutations/company-name-runs-out-of-the-column.patch
+test/mutations/mcp-call-answer-without-card.patch
+test/mutations/remove-work-streamed-text-stays.patch
+test/mutations/shortcut-entry-on-a-phone.patch
+test/mutations/sign-approvals-raw-error-shown.patch
+test/mutations/sign-approvals-reject-signed.patch
+test/mutations/sign-approvals-takeover-unsigned.patch
+test/mutations/sign-approvals-tool-as-step.patch
+test/mutations/sign-approvals-unpaired-blocked.patch
+test/mutations/sign-approvals-unpaired-click-late.patch
+test/mutations/sign-proof-needed-unknown-skips.patch
+test/mutations/sign-when-server-says-not-needed.patch
