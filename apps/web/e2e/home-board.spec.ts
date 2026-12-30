@@ -5,6 +5,7 @@ import { agentApiPaths, approvalList, taskRecord } from '@brain-ripple/contracts
 import type { AgentTask } from '@brain-ripple/contracts/a2a';
 
 import { rail, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const shot = async (page: Page, name: string) => { await page.screenshot({ path: test.info().outputPath(name + '.png'), fullPage: true }); };
@@ -138,6 +139,21 @@ async function oneTask(page: Page, title: string, status: AgentTask['status'] = 
   });
   return { change, cancelled, time };
 }
+
+test('the waiting column shows when work started without its last step', async ({ page }) => {
+  const title = '假資料：整理訪談';
+  const { change } = await oneTask(page, title, 'awaiting_approval');
+  await page.goto('/');
+  await signInHere(page);
+  const now = Date.now();
+  await change({ started_at: new Date(now - 12 * 60_000).toISOString(), last_step_at: new Date(now - 3 * 60_000).toISOString() });
+  await page.reload();
+  const card = column(page, '等待中').getByRole('article', { name: '工作：' + title });
+  await expect(card.getByText(/^開始了 (12|13) 分鐘$/)).toBeVisible(slow);
+  await expect(card.getByText(/^上次回報步驟/)).toHaveCount(0);
+  await card.scrollIntoViewIfNeeded();
+  await picture(page, 'task-times-home-waiting', [card]);
+});
 
 test('work that may control my computer shows up by itself, in sight on a phone whichever column is picked', async ({ page }) => {
   const title = '假資料：填活動報名表';
