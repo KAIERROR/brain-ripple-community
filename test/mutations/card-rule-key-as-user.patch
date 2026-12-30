@@ -1,0 +1,17 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a key that stands for the user of an address
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 343e563384..f42a2f1ced 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -382,9 +382,8 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+     if (!plainKey.test(key)) fits = false;
+     if (key.startsWith('-')) fits = false; // an option of the command, not a key
+     hostAt ??= hostReader(text);
+-    if (hostAt(from)) fits = false;
+     if (standsAt(afterAt, text, from)) fits = false;
+-    if (standsAt(beforeColonOrAt, text, to)) fits = false;
++    if (text[to] === '@') fits = false;
+   });
+   // eslint-disable-next-line no-control-regex -- exactly what a browser drops from an address, and the space.
+   if (options.url && count > 0 && /[\x00-\x20\x7f-\x9f]/.test(text)) fits = false;

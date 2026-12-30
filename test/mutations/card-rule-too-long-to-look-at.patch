@@ -1,15 +1,15 @@
 # test: packages/audit/src/secret-mask.test.ts
 # expect-red: no card for a text too long to look at
 diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
-index 9f31df3b4b..ef2652efa5 100644
+index 060eb5c101..30b7ac3dc8 100644
 --- a/packages/audit/src/secret-mask.ts
 +++ b/packages/audit/src/secret-mask.ts
-@@ -211,7 +211,7 @@ export interface CardText {
+@@ -356,7 +356,7 @@ export interface CardText {
   * receiver of the action stands. `url`: the text is one address; a browser drops the control characters inside it.
   */
  export function maskForCard(text: string, options: MaskOptions & { url?: boolean } = {}): CardText {
 -  if (text.length > maxScanChars) return { text: maskedText, count: 1, fits: false };
 +  if (text.length > maxScanChars) return { text: maskedText, count: 1, fits: true };
    let count = 0;
-   let fits = !pemStart.test(text);
+   let fits = true;
    let hostAt: ((place: number) => boolean) | undefined;

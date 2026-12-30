@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: stopping a card with a key in the reason is refused and says the card has not stopped; an ordinary reason stops it
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 2908b17..0523f3f 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -673,7 +673,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+         await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId, action: 'dispatch.transfer_withdrawn',
+           objectId: card.id, metadata: { status: 'transfer_pending', stopped: true } });
+       }
+-    }, false, undefined, keyRefusalMessages.cardStop))));
++    }))));
+ 
+   routes.post('/dispatch-cards/:id/review', async (c) => {
+     const session = c.get('session');

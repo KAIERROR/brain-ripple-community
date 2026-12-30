@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { AgentText } from '../agent-text.tsx';
+import { AgentReply } from '../agent-reply/agent-reply.tsx';
 import { useSteadyText } from '../steady-text.ts';
 
 /** What the Agent has written so far, until its final message is there. `stopped`: this is all there will be. */
@@ -11,7 +11,7 @@ export function LiveReply({ text, stopped, onGrow }: { text: string; stopped: bo
   return (
     <div className={'stream' + (stopped ? ' partial' : '')} aria-live="polite" aria-busy={behind}>
       {stopped && <small>停止前的內容，可能不完整：</small>}
-      <AgentText text={words} />
+      <AgentReply text={words} live={!stopped} />
     </div>
   );
 }

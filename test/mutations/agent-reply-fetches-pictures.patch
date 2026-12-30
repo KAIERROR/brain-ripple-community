@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a picture is never fetched, and its words and its address are shown instead
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -81,7 +81,7 @@ function ReplyPicture({ node }: PartProps) {
+   const label = read(node, 'label');
+   return (
+     <span className="reply-picture">
+-      <strong>外部圖片沒有載入</strong>
++      <img src={address} alt={label} />
+       {label && <span>{label}</span>}
+       <bdi className="reply-address" dir="ltr">{address}</bdi>
+       <CopyButton name="複製網址" text={address} />

@@ -1,0 +1,18 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a step on a card that is another person's to take gets the same 403 with a key in the text as without
+# expect-red: a step that the card is not ready for or is past gets the same 409 with a key in the text as without
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..b8f0176 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -349,9 +349,9 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+   };
+ 
+   const submit = async (tx: DbTransaction, session: DbSession, card: CardRow, actor: CardActor, summary: string) => {
++    actor.refuseKeys?.();
+     requireExecutor(card, actor);
+     requireStatus(card, 'in_progress');
+-    actor.refuseKeys?.();
+     await asActor(tx, session, actor, () => setStatus(tx, card, 'submitted'));
+     if (await statusNow(tx, card) === 'done') {
+       await event(tx, session, card, 'self_completed', { actor: actor.party, note: summary, words: actor });

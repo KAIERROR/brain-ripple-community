@@ -1,0 +1,15 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: a key right after a line break written as an escape: cut at every position into two pieces, it is masked whole
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -307,8 +307,7 @@
+   }
+   start = Math.min(start, Math.max(0, text.length - exactHold(exact)));
+   // Not inside an escape such as `\n` or `\u000a`: a key right after one is found only while the escape is whole.
+-  const cut = /\\(?:u[0-9A-Fa-f]{0,4}|x[0-9A-Fa-f]{0,2}|[nrt])?$/.exec(text.slice(Math.max(0, start - 6), start));
+-  return cut ? start - cut[0].length : start;
++  return start;
+ }
+ 
+ export function streamHoldStart(text: string, exact: readonly string[] = []): number {

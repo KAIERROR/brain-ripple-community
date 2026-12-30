@@ -1,0 +1,15 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: a private key longer than the hold, cut one character before the end of its last line: the sentence after it is sent
+# expect-red: a PuTTY key file longer than the hold, cut inside its checksum: the sentence after it is sent
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -332,7 +332,7 @@
+ }
+ 
+ /** What to keep of the end of a private key that is too long to hold: enough to recognise its last line when it is cut. */
+-const keyTail = 64;
++const keyTail = 30;
+ 
+ /**
+  * What a stream keeps of `held` when it is longer than the hold: for a private key without its end yet, the marker of its

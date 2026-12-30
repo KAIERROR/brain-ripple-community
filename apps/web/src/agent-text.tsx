@@ -3,10 +3,13 @@ import type { ReactNode } from 'react';
 import { safeLink } from './agent-mentions.ts';
 import { OutsideLink } from './outside-link.tsx';
 
-/** What is not plain text: a mention, a link, a page of the knowledge base, a file in Drive. */
-export const tokens = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)|https:\/\/[^\s<>"'）)\]]+|\[\[kb:([A-Za-z0-9_-]{1,64})(?:#([^\]\n|]{1,200}))?\|([^\]\n]{1,200})\]\]|\[\[drive:([A-Za-z0-9_-]{1,200})\|([^\]\n]{1,200})\]\]/g;
+/** A mention, a page of the knowledge base, a file in Drive. */
+export const marks = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)|\[\[kb:([A-Za-z0-9_-]{1,64})(?:#([^\]\n|]{1,200}))?\|([^\]\n]{1,200})\]\]|\[\[drive:([A-Za-z0-9_-]{1,200})\|([^\]\n]{1,200})\]\]/;
+/** What is not plain text: those, and a link. */
+export const tokens = new RegExp(marks.source + String.raw`|https:\/\/[^\s<>"'）)\]]+`, 'g');
 
-export function AgentText({ text, me, className = 'body' }: { text: string; me?: string; className?: string }) {
+/** The words, with what is not plain text drawn as what it is. */
+export function agentPieces(text: string, me?: string): ReactNode[] {
   const parts: ReactNode[] = [];
   let last = 0;
   for (const match of text.matchAll(tokens)) {
@@ -31,5 +34,9 @@ export function AgentText({ text, me, className = 'body' }: { text: string; me?:
     last = match.index + token.length;
   }
   if (last < text.length) parts.push(text.slice(last));
-  return <p className={className}>{parts}</p>;
+  return parts;
+}
+
+export function AgentText({ text, me, className = 'body' }: { text: string; me?: string | undefined; className?: string }) {
+  return <p className={className}>{agentPieces(text, me)}</p>;
 }

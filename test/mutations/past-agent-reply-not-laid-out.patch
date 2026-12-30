@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/past-agent-dm.test.tsx
+# expect-red: in an older conversation the reply is laid out, and what the person typed stays as typed
+diff --git a/apps/web/src/agent-thread/past-agent-dm.tsx b/apps/web/src/agent-thread/past-agent-dm.tsx
+--- a/apps/web/src/agent-thread/past-agent-dm.tsx
++++ b/apps/web/src/agent-thread/past-agent-dm.tsx
+@@ -75,7 +75,7 @@
+               <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
+             </div>
+             {item.approval_id ? <CardMessage text={item.body} />
+-              : item.role === 'user' ? <AgentText text={item.body} /> : <AgentReply text={item.body} />}
++              : <AgentText text={item.body} />}
+             {item.attachments && item.attachments.length > 0 && (
+               <ul className="dm-sent-files" aria-label="這則的附檔">
+                 {item.attachments.map(file => (

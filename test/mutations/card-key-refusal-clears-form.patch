@@ -1,0 +1,13 @@
+# test: apps/web/src/dispatch-key-refused.test.tsx
+# expect-red: what was written to send work back stays in the form when it is refused for a key: it can be changed and sent again
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -166,6 +166,7 @@
+       } else {
+         const missing = failure instanceof ApiFailure && failure.status === 404;
+         const keyRefused = keyRefusal(failure);
++        if (keyRefused !== undefined) clearForm();
+         setError(keyRefused ?? (missing ? '找不到這項工作。' : '操作沒有成功。'));
+         if (!missing && keyRefused === undefined) setFailed(command);
+       }
