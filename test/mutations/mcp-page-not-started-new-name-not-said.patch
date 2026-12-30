@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -16,7 +16,7 @@
+ 
+ // The server is known by its name: under the old one it stays off, wherever it is.
+ const takenBackText = '撤銷授權不會解開。';
+-const newNameText = '然後在你的 Claude 設定指到新位置、換新名稱、刪掉舊的那筆，再回這一頁打開。只換位置、不換新名稱，還是會被擋。';
++const newNameText = '然後在你的 Claude 設定指到新位置、換新名稱、刪掉舊的那筆，再回這一頁打開。';
+ const newPlaceText = '請從原來的來源重新安裝（自己寫的，拿一份確認沒被改過的），放到從沒給過 Agent 的資料夾，不要把舊的那份搬過去。'
+   + newNameText + '如果指到的只是資料，改指到從沒給過 Agent 的資料夾，一樣要換新名稱。';
+ 

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-lock.test.ts
+# expect-red: it is each of them that counts
+diff --git a/apps/bridge/src/launch-lock.ts b/apps/bridge/src/launch-lock.ts
+--- a/apps/bridge/src/launch-lock.ts
++++ b/apps/bridge/src/launch-lock.ts
+@@ -27,7 +27,7 @@ export function serverStarts() {
+     /** Undefined: there is no process. */
+     started: (group: number | undefined) => { one.group = group; },
+     /** Counts only when nothing of the server is left, or it never started. Else it is looked at again before a folder is given. */
+-    ended: () => { if (one.group === undefined || isGone(one)) going.delete(one); },
++    ended: () => { if (one.group === undefined || isGone(one)) going.clear(); },
+   };
+ }
+ export type StartLock = ReturnType<typeof serverStarts>;

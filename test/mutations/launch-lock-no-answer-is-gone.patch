@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: keeps folders from being given for as long as the system does not say that nothing of it is left
+diff --git a/apps/bridge/src/launch-lock.ts b/apps/bridge/src/launch-lock.ts
+--- a/apps/bridge/src/launch-lock.ts
++++ b/apps/bridge/src/launch-lock.ts
+@@ -15,7 +15,7 @@
+     process.kill(-group, 0);
+     return false;
+   } catch (problem) {
+-    return (problem as NodeJS.ErrnoException).code === 'ESRCH';
++    return problem instanceof Error;
+   }
+ }
+ 

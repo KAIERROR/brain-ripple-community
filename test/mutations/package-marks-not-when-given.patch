@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: are marked as they were when the folder was given, also when the link leads elsewhere by then
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -287,7 +287,6 @@
+       const { current } = readFolderLists(scopes, pairing ?? '');
+       const [writeDown, markPackages] = await Promise.all([look(servers, [folder], notes.reach(current)), packages.beforeGiving(folder)]);
+       return row => {
+-        markPackages(row.id);
+         const missed = writeDown(() => row).filter(({ whole }) => !whole);
+         for (const server of [...incomplete, ...missed.map(one => one.server)]) markUnsure(server);
+         // Looked at once more, before the first run with the folder if there is time.

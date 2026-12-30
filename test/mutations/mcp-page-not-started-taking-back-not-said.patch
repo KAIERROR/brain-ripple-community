@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -51,7 +51,7 @@
+     return (
+       <>
+         <small className="warning">{why.reason === 'used_before' ? '這個名稱的 MCP 用過 Agent 以前可以改的東西，內容可能已經被改過。' : couldWhere(why)}</small>
+-        <small>{takenBackText + newPlaceText}</small>
++        <small>{newPlaceText}</small>
+       </>
+     );
+   }

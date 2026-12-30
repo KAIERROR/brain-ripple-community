@@ -1,8 +1,8 @@
 // Writes down which folders the agent may write. The list of folders forgets one when it is taken back, but what the
 // agent left in it is still there. The notes are outside the folders of the companies, so unpairing keeps them, and in
 // the Bridge's own folder, which no command of the agent can read or write.
-import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -11,6 +11,22 @@ import { readSmall, saveSmall } from './small-files.ts';
 
 /** Where the notes are in the Bridge's own folder. */
 export const notesFolder = (dataRoot: string) => join(dataRoot, 'folder-notes');
+
+/** An MCP server of the user as its settings name it: which file, and the name there. */
+export interface ServerName { source: string; name: string }
+/** The mark of a server that was once where the agent could write (server-marks.ts). */
+export const serverMark = (dir: string, { source, name }: ServerName) =>
+  join(dir, `server_${createHash('sha256').update(JSON.stringify([source, name])).digest('base64url')}.json`);
+/** Whatever is in it: a damaged mark is one too. Throws when nobody can look. */
+export function hasServerMark(dir: string, server: ServerName) {
+  try {
+    lstatSync(serverMark(dir, server));
+    return true;
+  } catch (problem) {
+    if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw problem;
+  }
+}
 
 /** A folder in a list: its id there, new each time a folder is added, and its real path. */
 export interface FolderRow { id: string; path: string }
@@ -29,13 +45,19 @@ const noteFile = z.object({
   since: z.iso.datetime(),
 });
 type Note = z.output<typeof noteFile> & { name: string };
+const anyNote = z.object({ kind: z.string() });
 
 const noteName = /^note_[A-Za-z0-9_-]{16}\.json$/;
 const newName = () => `note_${randomBytes(12).toString('base64url')}.json`;
 
 /** What this run of the Bridge wrote. An earlier version may have run before it, and that one writes no notes. */
-export interface Run { notes: Set<string>; rows: Set<string> }
-export const newRun = (): Run => ({ notes: new Set(), rows: new Set() });
+export interface Run {
+  notes: Set<string>;
+  rows: Set<string>;
+  /** Taken back while no note could be written. Only this run knows of them. */
+  unwritten: Map<string, FolderRow>;
+}
+export const newRun = (): Run => ({ notes: new Set(), rows: new Set(), unwritten: new Map() });
 /** One for the whole Bridge: each command makes its own folderNotes. */
 const thisRun = newRun();
 
@@ -56,7 +78,13 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
       return [];
     }
   }
-  function all(): Note[] {
+  /** For the check of a start. One that says nothing could be of any folder, so this throws, also when another Bridge just
+   *  wrote a new one in its place: that one is not in the names that were read. */
+  function readForStart(name: string): Note[] {
+    const saved: unknown = JSON.parse(readSmall(join(dir, name)) ?? '');
+    return anyNote.parse(saved).kind === 'folder' ? [{ ...noteFile.parse(saved), name }] : [];
+  }
+  function all(readOne = read): Note[] {
     let names: string[];
     try {
       names = readdirSync(dir);
@@ -64,7 +92,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
       if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw problem;
     }
-    return names.filter(name => noteName.test(name)).flatMap(read);
+    return names.filter(name => noteName.test(name)).flatMap(name => readOne(name));
   }
 
   /** Gives the name of the note. */
@@ -111,8 +139,11 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
     current: (rows: readonly (FolderRow & { numbers: FolderNumbers })[]) => complete(rows, row =>
       all().some(note => run.notes.has(note.name) && isOf(row)(note) && sameNumbers(note.numbers, row.numbers)), row => row.numbers),
     /** Before a folder is taken back, which goes on also when this gives false: there is no note then. */
-    takenBack: (row: FolderRow) => complete([row], () =>
-      all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0,
+    takenBack(row: FolderRow) {
+      const noted = complete([row], () => all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0;
+      if (!noted) run.unwritten.set(keyOf(row), { id: row.id, path: row.path });
+      return noted;
+    },
     /** For the folders in a list of an earlier pairing. */
     old: (rows: readonly FolderRow[], eachRun: boolean) => complete(rows, row => hasOldNote(row, eachRun), () => null),
     /** Only looks. Without a note, a folder in an old list counts as one that can be written now. */
@@ -126,6 +157,11 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
     /** Every folder with a note that it could be written, also one that was taken back since. */
     everGiven: () => all().filter(note => note.access === 'read_write')
       .map(({ folder_id, path, numbers, name }) => ({ id: folder_id, path, numbers, note: name })),
+    /** The same for the check of a start, with what this run could not write down. Throws when a note cannot be read. */
+    onceGiven: (): (FolderRow & { numbers: FolderNumbers })[] => [
+      ...all(readForStart).filter(note => note.access === 'read_write').map(({ folder_id, path, numbers }) => ({ id: folder_id, path, numbers })),
+      ...[...run.unwritten.values()].map(row => ({ ...row, numbers: null })),
+    ],
     /** These folders for checkLaunch, by their path and by every number they had: one that was moved is still found. */
     reach(rows: readonly FolderRow[]): WritableFolder[] {
       let notes: Note[] = [];

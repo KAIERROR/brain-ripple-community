@@ -5,6 +5,7 @@ import { mcpCommandHasCode, mcpServerKey, mcpTargetNorm, type McpServerSpec } fr
 import { z } from 'zod';
 
 import { spawnPath } from './exec.ts';
+import type { ServerName } from './folder-notes.ts';
 import { whyNotStarted, type LaunchGuard } from './launch-guard.ts';
 import type { UserMcpEntry, UserMcpLaunch } from './user-mcp-connect.ts';
 import type { AcceptedMcpServer, NotStarted } from './user-mcp.ts';
@@ -122,7 +123,7 @@ export interface UserMcpSetting {
   /** Fixed for as long as the entry is in the user's list, and no other entry's. */
   id: string;
   accepted: AcceptedMcpServer;
-  address: { transport: 'stdio'; argv: readonly string[]; cwd: string } | { transport: 'http'; url: string };
+  address: { transport: 'stdio'; argv: readonly string[]; cwd: string; from?: ServerName | undefined } | { transport: 'http'; url: string };
   /** The user gave it environment variables or headers. It is not started without them. */
   has_keys: boolean;
 }

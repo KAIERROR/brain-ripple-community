@@ -37,6 +37,7 @@ const desktopFailureText: Record<string, string> = {
   invalid: '設定內容不正確。',
   unsupported: '這個版本還不支援。',
   not_noted: '沒有更改：這台 Mac 沒辦法留下紀錄。請確認磁碟還有空間再試；還是不行，請找公司的技術人員。',
+  mcp_running: '沒有更改：這台 Mac 上有 MCP 正在執行，現在不能讓 Agent 改資料夾。請等用到它的工作結束再試。',
   // Turning on an own MCP server (mcp-switch.ts).
   off_waiting: '伺服器還沒有收到上次的關掉，現在不能打開。',
   too_many_tools: '這個 MCP 的工具太多，沒辦法一次列給你看，所以不能打開。',

@@ -604,6 +604,28 @@ describe('the user\'s limits file', () => {
     for (const folders of during) expect(folders).toEqual(expect.arrayContaining([scopePaths({ key: 'tnt_a:usr_held' }, place).cwd, given]));
   });
 
+  it('a local run holds the folders it may write before it waits for anything else, and frees them when it cannot go on', async () => {
+    const place = { ...roots, dataRoot: join(dir, 'held-early') };
+    const given = join(await realpath(dir), 'given-early');
+    await mkdir(given);
+    const { root, cwd } = scopePaths({ key: 'tnt_a:usr_early' }, place);
+    await giveFolder(root, given, pairing);
+    const during: (readonly string[])[] = [];
+    const state = { closed: false };
+    const run = executeWithEngines([engineWith([])], new Map(), {
+      scopeOf: scopeFor('tnt_a:usr_early'), pairing, roots: place,
+      authorizedFolders: () => { during.push(foldersInUse()); return Promise.resolve(state.closed ? [cwd] : []); },
+      limits: () => { during.push(foldersInUse()); return Promise.reject(new Error('no limits')); },
+    });
+    await expect(run(task(), tools())).rejects.toThrow('no limits');
+    expect(foldersInUse()).toEqual([]);
+    state.closed = true;
+    expect(await run(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    expect(foldersInUse()).toEqual([]);
+    expect(during).toHaveLength(3);
+    for (const folders of during) expect(folders).toEqual(expect.arrayContaining([cwd, given]));
+  });
+
   it('a local run reads the limits with the folders it may write', async () => {
     const asked: (readonly string[])[] = [];
     const run = executeWithEngines([engineWith([])], new Map(), {
