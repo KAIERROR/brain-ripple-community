@@ -1,0 +1,10 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/agent-reply-phone-list-too-far-in.patch
+test/mutations/allow-tool-staff-card-sends-once.patch
+test/mutations/allow-tool-staff-drops-scope.patch
+test/mutations/allow-tool-staff-page-drops-scope.patch
+test/mutations/home-count-on-agents.patch
+test/mutations/promote-form-buttons-over-title.patch
+test/mutations/shortcut-entry-on-a-phone.patch
+test/mutations/sign-approvals-staff-approval-unsigned.patch
+test/mutations/sign-approvals-staff-drops-proof.patch
