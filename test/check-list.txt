@@ -1,0 +1,12 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/agent-reply-phone-list-too-far-in.patch
+test/mutations/dispatch-local-content-redispatch-sends.patch
+test/mutations/lined-text-rows-not-further-in.patch
+test/mutations/memory-check-add-unchecked.patch
+test/mutations/memory-check-confirm-not-cleaned.patch
+test/mutations/memory-check-confirm-unchecked.patch
+test/mutations/memory-check-edit-unchecked.patch
+test/mutations/memory-check-task-checked-before-cleaning.patch
+test/mutations/memory-check-task-measured-before-cleaning.patch
+test/mutations/memory-check-task-unchecked.patch
+test/mutations/promote-form-buttons-over-title.patch
