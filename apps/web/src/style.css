@@ -1029,6 +1029,7 @@ fieldset.setting-row > legend { float: left; margin-right: auto; padding: 0; }
 @media (max-width: 640px) {
   .dispatch-form { position: fixed; inset: 0; z-index: 20; background: var(--c-surface); overflow: auto; align-content: start; padding: 20px 16px 80px; }
   .dispatch-form .form-actions { position: fixed; bottom: 0; left: 0; right: 0; background: var(--c-surface); padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }
+  .dispatch-form [role="alert"] .form-actions { position: static; padding: 0; }
 }
 .dispatch-summary { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a private key with an exact value in it is counted under both codes
+# expect-red: a private key right after a token is masked with it, with or without a space between them
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..fb2f04541a 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -79,7 +79,6 @@ function maskString(text: string, exact: readonly { code: MaskRule; value: strin
+   for (const range of mergeSecretRanges(findSecrets(text, exact).ranges)) {
+     result += text.slice(from, range.from) + maskedText;
+     add(range.code, range);
+-    if (range.withKey) add('pem');
+     from = range.to;
+   }
+   return result + text.slice(from);

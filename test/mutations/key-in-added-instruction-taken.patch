@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: an instruction added to a task is refused with a key in it, before anything is stored; an ordinary one is taken
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 1aebb96..c986ddc 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -583,7 +583,6 @@ export class AgentDm {
+     const task = await readTaskRow(tx, session, taskId, true);
+     if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+     if (isFinal(task.status)) throw new ApiError('CONFLICT');
+-    this.o.refuseSecret(body, keyRefusalMessages.sent);
+     const restart = task.status === 'running' && task.runtime === 'bridge' && task.engine === 'codex';
+     const delivery = restart ? 'restart' as const : 'live' as const;
+     if (restart) {

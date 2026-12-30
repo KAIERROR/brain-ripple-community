@@ -19,12 +19,12 @@ import { dmMaxRaise, dmReply } from '@brain-ripple/contracts/dm';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { AgentMessageLock } from '@brain-ripple/contracts/chat';
-import { channelArchivedStep, messageFilesForAgent } from '@brain-ripple/contracts/chat';
+import { channelArchivedStep, keyRefusalMessages, messageFilesForAgent } from '@brain-ripple/contracts/chat';
 import { askRefusal, askRefusalReason } from './a2a-asking.ts';
 import { approvedA2aSpeech } from './a2a-speech.ts';
 import type { AgentAccess } from './agents.ts';
 import type { ExtractorRegistry } from './extractors.ts';
-import { StreamTails, credentialFree, maskForCard, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
+import { StreamTails, credentialFree, holdsSecret, maskForCard, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
 import type { MaskOptions, MaskResult } from '@brain-ripple/audit';
 import {
   auditQuestion, citationFooter, citedNumbers, kbContextText, kbNoHitNotice, kbNotice, knowledgeOutcome, maxKbLevel,
@@ -506,6 +506,15 @@ export class Orchestrator {
   /** Whether a card may show this text, masked as maskEngineOutput masks it. */
   fitsCard(text: string, options: Omit<Parameters<typeof maskForCard>[1] & object, 'serverSecrets'> = {}) {
     return maskForCard(text, { ...options, serverSecrets: this.serverSecrets }).fits;
+  }
+
+  holdsSecret(text: string) {
+    return holdsSecret(text, { serverSecrets: this.serverSecrets });
+  }
+
+  /** Text a person sends that an Agent will read. `message`: one of keyRefusalMessages, what did not happen. */
+  refuseSecret(text: string, message: string) {
+    if (this.holdsSecret(text)) throw new ApiError('KEY_IN_TEXT', message);
   }
 
   exactSecrets(bridgeToken?: string) {
@@ -1526,6 +1535,8 @@ export class Orchestrator {
       await this.releaseAudit(tx, session, messageId, refused, edited);
       return refused;
     }
+    // The text as it is posted: taking a name out of it can put the two halves of a key together.
+    this.refuseSecret(speech.body, keyRefusalMessages.sent);
     let result: A2aReleaseResult;
     await sql`savepoint a2a_held_release`.execute(tx);
     try {
@@ -1692,6 +1703,8 @@ export class Orchestrator {
     let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason | 'already_asked' }
       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
     if (speech?.body && !limited && askRefused === null) {
+      // The text as it is posted, as for a held reply.
+      this.refuseSecret(speech.body, keyRefusalMessages.sent);
       await sql`savepoint a2a_release`.execute(tx);
       try {
         result = (await sql<{ result: typeof result }>`select br_release_agent_ask(${cardId}, ${speech.body},

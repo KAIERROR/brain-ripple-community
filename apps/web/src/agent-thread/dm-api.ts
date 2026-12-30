@@ -1,5 +1,6 @@
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { staffMessageListQuery } from '@brain-ripple/contracts/a2a';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import {
   attachmentRecord, dmApiPaths, dmLimits, dmPastAgentList, dmRefusalMessages, dmSend, dmSendResult, dmThreadPage, levelRaiseDecision,
   levelRaiseList, levelRaiseRecord, taskStreamPage, taskStreamQuery,
@@ -44,7 +45,7 @@ const id = (value: string) => encodeURIComponent(value);
 
 /** apps/api dm.ts dmSkillRefusal (not in the contract; if it changes there, a skill refusal reads as dmMessages). */
 const skillRefusal = '這個技能不是你的，或還沒有安裝在這個 Agent 上。';
-const knownRefusals: ReadonlySet<string> = new Set([...Object.values(dmRefusalMessages), skillRefusal]);
+const knownRefusals: ReadonlySet<string> = new Set([...Object.values(dmRefusalMessages), keyRefusalMessages.sent, skillRefusal]);
 
 /**
  * A 400 on a send says why (dmRefusalMessages: the level, the 「進階」 limit, an attachment; or the skill). Only those

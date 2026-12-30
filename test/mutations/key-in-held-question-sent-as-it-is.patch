@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-asks.integration.ts
+# expect-red: a held question that holds a key already is not sent as it is either; its owner may still drop it
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1696,7 +1696,7 @@
+       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
+     if (speech?.body && !limited && askRefused === null) {
+       // The text as it is posted, as for a held reply.
+-      this.refuseSecret(speech.body, keyRefusalMessages.sent);
++      if (edited) this.refuseSecret(speech.body, keyRefusalMessages.sent);
+       await sql`savepoint a2a_release`.execute(tx);
+       try {
+         result = (await sql<{ result: typeof result }>`select br_release_agent_ask(${cardId}, ${speech.body},

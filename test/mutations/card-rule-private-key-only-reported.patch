@@ -1,24 +1,25 @@
 # test: packages/audit/src/secret-mask.test.ts
 # expect-red: no card for a text with a private key, also right behind another key
 diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
-index 9f31df3b4b..37c7820185 100644
+index 060eb5c101..b3e65696e9 100644
 --- a/packages/audit/src/secret-mask.ts
 +++ b/packages/audit/src/secret-mask.ts
-@@ -213,7 +213,7 @@ export interface CardText {
- export function maskForCard(text: string, options: MaskOptions & { url?: boolean } = {}): CardText {
-   if (text.length > maxScanChars) return { text: maskedText, count: 1, fits: false };
-   let count = 0;
--  let fits = !pemStart.test(text);
-+  let fits = true;
-   let hostAt: ((place: number) => boolean) | undefined;
+@@ -363,7 +363,8 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
    const shown = maskString(text, exactOf(options), (code, piece) => {
-     count += 1;
-@@ -224,7 +224,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
-       if (!plainPassword.test(hidden)) fits = false;
+     if (piece) count += 1;
+     // A private key, also one inside another piece (told without a piece), or an exact value.
+-    if (!piece || code === 'pem' || isExact(code)) { fits = false; return; }
++    if (!piece) return;
++    if (code === 'pem' || isExact(code)) { fits = false; return; }
+     const { from, to } = piece;
+     const hidden = text.slice(from, to);
+     if (code === 'url_password') {
+@@ -371,7 +372,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
        return;
      }
--    if (code === 'pem') return; // looked for above, also where another key swallowed its first line
-+    if (code === 'pem') { fits = false; return; } // looked for above, also where another key swallowed its first line
      const key = code === 'bearer' || code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
-     if (!plainKey.test(key)) fits = false;
+-    if (!plainKey.test(key)) fits = false;
++    if (!plainKey.test(key.split(' ')[0] ?? '')) fits = false;
      if (key.startsWith('-')) fits = false; // an option of the command, not a key
+     hostAt ??= hostReader(text);
+     if (hostAt(from)) fits = false;
