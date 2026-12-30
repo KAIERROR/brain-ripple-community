@@ -613,6 +613,7 @@ GRANT EXECUTE ON FUNCTION br_a2a_merge_recheck(text), br_post_agent_reply(text, 
   br_ask_summary(text) TO brain_ripple_app;
 GRANT EXECUTE ON FUNCTION br_a2a_group_tenants() TO brain_ripple_sync;
 
+
 -- The held reply a decision card is about. A card names one only for the task that wrote it, while it is still locked.
 ALTER TABLE decision_cards ADD COLUMN held_message_id text
   CHECK (held_message_id IS NULL OR held_message_id ~ '^msg_[0-9a-f-]{36}$');
