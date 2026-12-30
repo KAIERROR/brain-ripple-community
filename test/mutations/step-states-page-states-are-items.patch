@@ -1,0 +1,14 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: states are no items of the page: they fill no place in it and do not say that there is more
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..7a4066c8b 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -527,7 +527,6 @@ export class AgentDm {
+     if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+     const rows = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
+       where tenant_id = ${session.tenantId} and task_id = ${taskId} and seq > ${query.after}
+-        and not (${isStateRow})
+       order by seq limit ${query.limit + 1}`.execute(tx)).rows;
+     const page = rows.slice(0, query.limit);
+     // A state is part of its step, not an item: the latest of each step on this page, wherever its own seq lies.

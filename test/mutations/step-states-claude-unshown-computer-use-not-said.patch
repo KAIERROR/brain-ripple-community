@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a Computer Use step the service makes no card of is too_long as well
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 88a96aa..4fe21cb 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -214,7 +214,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
+   if (!ok) {
+     if (takenOver()) return await refusedAfterTakeover(input, cu);
+     if (held.takenOver) return { allow: false, reason: takenOverText, code: 'taken_over' };
+-    if (held.tooLong) return { allow: false, reason: stepNotShownText, code: 'too_long' };
++    if (held.tooLong) return { allow: false, reason: stepNotShownText, code: 'not_allowed' };
+     onReject();
+     return { allow: false, reason: 'The approver rejected this step.', code: held.rejected ? 'rejected' : 'not_allowed' };
+   }

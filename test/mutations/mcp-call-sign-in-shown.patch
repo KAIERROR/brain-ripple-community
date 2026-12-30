@@ -1,18 +1,14 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
-# expect-red: shows no key and no query of an address, and is still for exactly what is sent
+# expect-red: shows ordinary URL values, masks credentials and binds the exact call
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index eca49db921..6b56b0e005 100644
+index f3745b9..f1858d7 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -109,10 +109,7 @@ function shownText(text: string, hidden: Hidden) {
-   return text.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, address => {
-     const [, start = '', rest = ''] = /^(https?:\/\/)([\s\S]*)$/i.exec(address) ?? [];
-     const path = /[/?#]/.exec(rest)?.index ?? rest.length;
--    const host = rest.slice(0, path).replace(/^(.*)@/, (_all, signIn: string) => {
--      if (!plainSignIn.test(signIn)) hidden.host = true;
--      return hide(hidden, signIn) + '@';
--    });
-+    const host = rest.slice(0, path);
-     return start + host + rest.slice(path).replace(/([?&#])([^=&#]*)(=?)([^&#]*)/g,
-       (all, sign: string, name: string, equals: string, value: string) =>
-         (equals ? sign + name + '=' + hide(hidden, value) : sign === '#' || !name ? all : sign + hide(hidden, name)));
+@@ -223,7 +223,6 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
+       if (!plainSignIn.test(signIn)) hidden.host = true;
+       if (depth > 0 && urlLayersMatch(signIn, layer => !plainSignIn.test(layer)
+         || (layer.includes('%') && decodeUrlPart(layer) === undefined), true)) hidden.host = true;
+-      ranges.push({ from: match.index + start, to: match.index + start + signInEnd });
+     }
+     if (depth > 0) {
+       const host = decodeUrlPart(authority.slice(signInEnd + 1));

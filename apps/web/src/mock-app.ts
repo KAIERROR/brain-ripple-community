@@ -37,7 +37,7 @@ export function mockAppProps() {
     return found;
   };
   return {
-    chatApi: (user: User) => conversations(user).live(createMockChat(user)),
+    chatApi: (user: User) => conversations(user).live(createMockChat(user, workspace(user).called)),
     dispatchApi: createMockDispatch,
     agentsApi: (user: User) => workspace(user).agents,
     s5aApi: (user: User) => workspace(user).s5a,

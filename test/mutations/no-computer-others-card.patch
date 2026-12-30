@@ -1,0 +1,16 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: work that waits for a first computer > somebody else's card keeps its words: my computers say nothing about theirs
+# expect-red: work that waits for a first computer > a conversation keeps its words for a computer that is off, a list not read, another asker and a used-up quota
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..a9efbec6a 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -321,7 +321,7 @@ function myId(agents: AgentsState) {
+ 
+ /** This work is mine and I have no computer that could take it: never paired one, or revoked them all. */
+ export const waitsForFirst = (agents: Pick<AgentsState, 'bridges'>, task: AgentTask, me: string) =>
+-  noComputer(agents.bridges) && isAsker(task, me);
++  noComputer(agents.bridges);
+ 
+ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState; requestId: string; tasks: readonly AgentTask[] }) {
+   const { busy, error, run } = useRun(agents);

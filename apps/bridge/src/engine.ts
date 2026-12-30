@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
@@ -312,8 +313,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     const asks = askRun(task, tools);
     const attemptTools: typeof tools = {
       ...tools,
-      requestAction: async (request, ...told) => {
-        const ok = await tools.requestAction(request, ...told);
+      requestAction: async (request, takenOver, tooLong, card) => {
+        const ok = await tools.requestAction(request, takenOver, tooLong, card);
         if (ok && request.level === 'A3') done.approvedA3 = true;
         return ok;
       },
@@ -426,7 +427,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           } }),
         };
       }
-      const cwd = paths ? paths.cwd : await makeTempFolder('task');
+      // A run gets the real path of its task folder.
+      const cwd = paths ? await realpath(paths.cwd) : await makeTempFolder('task', await realpath(tmpdir()));
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       try {
         for (const file of files.values()) {

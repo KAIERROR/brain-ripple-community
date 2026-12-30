@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: the catch-up page has the latest state on the step itself, and a step without one stays as it was
+diff --git a/packages/contracts/src/dm.ts b/packages/contracts/src/dm.ts
+index c49f55229..d46a41910 100644
+--- a/packages/contracts/src/dm.ts
++++ b/packages/contracts/src/dm.ts
+@@ -215,7 +215,7 @@ export const taskStreamEvent = z.discriminatedUnion('type', [
+   z.object({
+     type: z.literal('step'), seq: z.number().int().positive(), label: z.string().max(200), at: timestamp,
+     // The latest state is part of the step. Absent: a Bridge that does not report it.
+-    step_id: StepId.optional(), state: stepState.optional(), reason: stepReason.optional(),
++    step_id: StepId.optional(), state: stepState, reason: stepReason.optional(),
+     waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(), state_at: timestamp.optional(),
+     /** seq of the latest state: a client that already has the step takes the state with the larger one. */
+     state_seq: z.number().int().positive().optional(),

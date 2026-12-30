@@ -3,12 +3,17 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -309,7 +309,7 @@
+@@ -309,11 +309,10 @@
     *  it to give less: that is saved also when the right goes meanwhile. */
    async function change<T extends Partial<FolderChange> & { saved: Stored[]; gives: boolean }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
      const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
 -    if (hooks.check) await hooks.check(whole(look()));
+-    let now: T;
++    const now = look();
 +    if (hooks.check) await hooks.check(whole(now));
-     let now: T;
      try {
        if (hooks.saving) await hooks.saving();
+-      now = look();
+       if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+       note(now);
+       save(now.saved);

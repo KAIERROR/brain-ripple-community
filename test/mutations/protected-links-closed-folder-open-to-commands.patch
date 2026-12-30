@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: commands get the same: a closed folder is not writable, a place and the folder of its link stay as they are
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -253,7 +253,7 @@ export async function insideTaskFolder(cwd: string, value: string) {
+ 
+ /** The authorized folders as this run's commands get them: one that is closed for this run is read only. */
+ const commandFolders = (folders: NonNullable<LocalRun['folders']>, links: LinkCheck | undefined): StoredFolder[] =>
+-  folders.list.map(folder => links?.closed.includes(folder.path) ? { ...folder, access: 'read' } : folder);
++  folders.list.map(folder => folder);
+ const localWritable = async ({ local, links }: Run) => local?.folders ? writableFolders(commandFolders(local.folders, links), local.folders.agent) : [];
+ /** What a command may not write in the folders it may write to. */
+ const localReadOnly = async ({ local, links }: Run) => [

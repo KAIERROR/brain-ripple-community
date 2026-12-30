@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: work that waits for a first computer > my work in any other state keeps its words
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..76b205015 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -151,7 +151,7 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
+ 
+ /** The state of a task. `unpaired`: it is my own and I have no computer connected (waitsForFirst). */
+ export const taskStatusName = (task: Pick<AgentTask, 'status'>, unpaired: boolean) =>
+-  unpaired && task.status === 'waiting_bridge' ? notYetStatus : taskStatusNames[task.status];
++  unpaired ? notYetStatus : taskStatusNames[task.status];
+ 
+ export const bridgeOfflineText = '等待中：你的電腦沒有連線，連上後會繼續。工作照常等待，不會取消。';
+ 

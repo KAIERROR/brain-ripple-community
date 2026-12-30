@@ -89,4 +89,39 @@ describe('the label over the words a step types', () => {
   test('要打的字的標籤：沒有字數又有遮，也要寫幾處', () => {
     expect(label('甲[已遮蔽]乙')).toBe('要打的字（有 1 處沒有顯示，可能只看得到開頭）');
   });
+
+  test('要打的字的標籤：結尾有換行就寫可能會直接送出或執行', () => {
+    const said = '結尾有換行，可能會直接送出或執行）';
+    expect(['ls\n', 'ls\r\n', 'ls\r', '\n'].map(text => label(text, text.length)))
+      .toEqual([3, 4, 3, 1].map(length => `要打的字（共 ${String(length)} 字，${said}`));
+    // Spaces after the line break do not show either.
+    expect(['ls\n ', 'ls\n\t\u3000'].map(text => label(text, text.length))).toEqual([`要打的字（共 4 字，${said}`, `要打的字（共 5 字，${said}`]);
+    expect(label('ls\n')).toBe('要打的字（可能只看得到開頭，' + said);
+    expect(label('用 [已遮蔽]\n', 30)).toBe('要打的字（共 30 字，有 1 處沒有顯示，' + said);
+    // The words themselves stay as they were sent.
+    expect(typedText(typing('ls\n', 3))?.text).toBe('ls\n');
+  });
+
+  test('要打的字的標籤：換行不在結尾就不提', () => {
+    expect(['一\n二', '\n一', '一\r\n二 ', '一\n二…'].map(text => label(text, text.length)))
+      .toEqual([3, 2, 5, 4].map(length => `要打的字（共 ${String(length)} 字）`));
+  });
+
+  test('要打的字的標籤：結尾被遮、全文確定都在就不說開頭', () => {
+    expect(label('設定檔：[已遮蔽]', 44)).toBe('要打的字（共 44 字，有 1 處沒有顯示）');
+    expect(label('甲[已遮蔽]丙…', 80)).toBe('要打的字（共 80 字，有 1 處沒有顯示）');
+    // More characters than an older card can hold.
+    expect(label('字'.repeat(76) + '[已遮蔽]', 120)).toBe('要打的字（共 120 字，有 1 處沒有顯示）');
+  });
+
+  test('要打的字的標籤：結尾被遮、可能是切過的舊卡就照樣說開頭', () => {
+    const maybe = '有 1 處沒有顯示，可能只看得到開頭）';
+    // One character over what an older Bridge sent whole.
+    expect(label('設定檔：[已遮蔽]', 81)).toBe('要打的字（共 81 字，' + maybe);
+    // 80 characters, or 79 when half a character went too: the older service may have cut a short text that masking made longer.
+    expect(label('字'.repeat(75) + '[已遮蔽]', 78)).toBe('要打的字（共 78 字，' + maybe);
+    expect(label('字'.repeat(74) + '[已遮蔽]', 78)).toBe('要打的字（共 78 字，' + maybe);
+    expect(label('字'.repeat(75) + '[已遮蔽]', 120)).toBe('要打的字（共 120 字，' + maybe);
+    expect(label('設定檔：[已遮蔽]')).toBe('要打的字（' + maybe);
+  });
 });

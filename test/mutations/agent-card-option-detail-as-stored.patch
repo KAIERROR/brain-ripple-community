@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a decision card says @Agent for a hidden Agent in every field its Agent wrote, and keeps every other character
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -85,7 +85,7 @@ const toCards = (tx: DbTransaction, session: DbSession, access: AgentAccess, row
+   maskAgentCards(tx, session, access, rows.map(toCard), (card, hide) => ({
+     ...card, question: hide(card.question), risk: hide(card.risk),
+     options: card.options.map((option) =>
+-      ({ ...option, label: hide(option.label, optionLabelMax), detail: hide(option.detail, optionDetailMax) })),
++      ({ ...option, label: hide(option.label, optionLabelMax), detail: option.detail })),
+     recommended: card.recommended && { ...card.recommended, reason: hide(card.recommended.reason) },
+   }));
+ 

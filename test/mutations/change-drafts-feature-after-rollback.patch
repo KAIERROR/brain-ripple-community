@@ -1,13 +1,14 @@
 # test: apps/bridge-mock/test/bridge.test.ts
 # expect-red: a service rolled back to before the change drafts refuses their feature once
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a8cb4fbab..063d75e64 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -418,7 +418,6 @@
+@@ -439,7 +439,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
          // After an API rollback, a legacy server can reject the extension. Renegotiate on the next heartbeat.
          if (error instanceof HttpError && error.status === 400) {
            serverAcceptsCapabilities = false;
 -          serverHasChangeDrafts = false;
+           serverTakesStepStates = false;
          }
          // Any other answer (503, connection error, …) never stops the Bridge: keep the tasks and retry.
-         wait = Math.min(heartbeatMs, retryDelay(failures));

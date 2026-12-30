@@ -9,7 +9,8 @@ import {
 import { levelRaiseRecord } from './dm.ts';
 import { TaskId } from './ids.ts';
 import { agentStatus } from './agents.ts';
-import { AgentId, ChannelId, MessageId, PromotionId, UserId } from './ids.ts';
+import { StepId, stepReason, stepState, stepWaitingFor } from './bridge.ts';
+import { AgentId, ApprovalId, ChannelId, MessageId, PromotionId, UserId } from './ids.ts';
 import { promotionStatus } from './promotions.ts';
 import { agentConversationRecord } from './sidebar.ts';
 
@@ -38,7 +39,16 @@ export const serverEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('approval.requested'), approval: approvalRecord }),
   z.object({ type: z.literal('approval.decided'), approval: approvalRecord }),
   z.object({ type: z.literal('agent.status'), agent_id: AgentId, status: agentStatus }),
-  z.object({ type: z.literal('task.step'), task_id: TaskId, seq: z.number().int().positive(), label: z.string().max(200) }),
+  z.object({
+    type: z.literal('task.step'), task_id: TaskId, seq: z.number().int().positive(), label: z.string().max(200),
+    step_id: StepId.optional(),
+  }),
+  // How a step went on. seq: the same number as state_seq of the catch-up page (dm.ts taskStreamEvent).
+  z.object({
+    type: z.literal('task.step_state'), task_id: TaskId, seq: z.number().int().positive(), step_id: StepId, state: stepState,
+    reason: stepReason.optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
+    at: z.iso.datetime({ offset: true }),
+  }),
   z.object({ type: z.literal('task.text_delta'), task_id: TaskId, seq: z.number().int().positive(), text: z.string().max(20000) }),
   // A3 card for a DM task, the same card as approval.requested (which is still sent); the thread embeds it.
   z.object({ type: z.literal('task.approval_requested'), task_id: TaskId, approval: approvalRecord }),

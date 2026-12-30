@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import type * as Fs from 'node:fs/promises';
-import { chmod, lstat, lutimes, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lstat, lutimes, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -71,7 +71,7 @@ let refuse = '';
 let pathWithGh = '';
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'bridge-temp-folders-'));
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'bridge-temp-folders-')));
   vault = join(dir, 'vault');
   clones = join(dir, 'clones');
   refuse = join(dir, 'refuse');

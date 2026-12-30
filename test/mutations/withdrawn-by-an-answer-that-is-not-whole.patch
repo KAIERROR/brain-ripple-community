@@ -1,10 +1,9 @@
 # test: apps/bridge/test/local-withdrawn-service.test.ts
 # expect-red: an answer without what it has to hold: the task goes on to its end, and the folder stays
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index 965ca274f..eeebca39d 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -396,7 +396,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -414,7 +414,7 @@
        ...(desktopKeyMismatch && { desktop_key_mismatch: true }),
        ...(features?.length && { features }),
      });
@@ -12,4 +11,4 @@ index 965ca274f..eeebca39d 100644
 +    const answer = await required(request(bridgePaths.heartbeat, body, heartbeatResponse.partial()) as Promise<z.infer<typeof heartbeatResponse>>);
      serverAcceptsCapabilities = answer.device_capability_protocol === 1;
      serverHasChangeDrafts = answer.change_draft_protocol === 1;
-     options.onHeartbeat?.(answer);
+     serverTakesStepStates = answer.step_state_protocol === 1;

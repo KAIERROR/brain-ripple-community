@@ -48,7 +48,7 @@ interface Setup {
   limits?: RunLimits;
   /** In place of the SDK. */
   ask?: ClaudeQuery;
-  /** While the engine asks for the sandbox: just before Claude Code would start. */
+  /** While the engine asks for the sandbox, before it looks at the links. */
   before?: () => void;
   onInstruction?: Input['tools']['onInstruction'];
   /** With notes on the disk, written like this. */
@@ -112,6 +112,8 @@ describe('at a result, before the input of Claude Code ends', () => {
           tell('work-two');
           await sleep(1000);
         }
+        // Time enough for Claude Code to end, had its input ended too early.
+        if (looks === 2) await sleep(700);
         return readProcesses();
       },
     });
@@ -151,6 +153,16 @@ it('a task that its time limit stopped is followed until its Claude Code is gone
 
 describe('a task that was stopped', () => {
   it('starts no Claude Code when that came just before', async () => {
+    const ask = vi.fn<ClaudeQuery>();
+    const box: { over?: AbortController } = {};
+    // Later than the check after the look at the links: only the last one, right before Claude Code, is left.
+    const { over, result } = await start({}, { ask, onInstruction: () => { box.over?.abort(); return () => undefined; } });
+    box.over = over;
+    await expect(result).rejects.toThrow();
+    expect(ask).not.toHaveBeenCalled();
+  }, limitMs);
+
+  it('starts none when that came while the engine asked for the sandbox', async () => {
     const ask = vi.fn<ClaudeQuery>();
     const box: { over?: AbortController } = {};
     const { over, result } = await start({}, { ask, before: () => { box.over?.abort(); } });
@@ -235,7 +247,7 @@ describe('what is about to start is noted on the disk first', () => {
     } as unknown as Input, 'Bash', { command: 'make' });
     expect(await bash(() => Promise.resolve(true))).toEqual({ allow: true, reason: '' });
     expect(await bash(() => Promise.resolve(false)))
-      .toEqual({ allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.' });
-    expect(await bash(() => { over.abort(); return Promise.resolve(true); })).toEqual({ allow: false, reason: 'This task was stopped.' });
+      .toEqual({ allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' });
+    expect(await bash(() => { over.abort(); return Promise.resolve(true); })).toEqual({ allow: false, reason: 'This task was stopped.', code: 'not_allowed' });
   }, limitMs);
 });
