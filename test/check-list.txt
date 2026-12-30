@@ -1,0 +1,5 @@
+test/mutations/level-raise-reaction-decides.patch
+test/mutations/limited-next-message-thread.patch
+test/mutations/mcp-call-kept-yes-changed-tool.patch
+test/mutations/mcp-tool-mac-in-the-push.patch
+test/mutations/task-choice-skill-missing-in-answer.patch
