@@ -1,0 +1,15 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: each task state has its one word, and a task of another message or a sub-task has no row
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..cbe19ea 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -18,7 +18,7 @@ export function calledTasks(tasks: Iterable<AgentTask>, me: string): ReadonlyMap
+   const called = new Map<string, AgentTask[]>();
+   for (const task of [...tasks].sort(requestOrder)) {
+     const { entry, parent_task_id: parent } = task.handoff;
+-    if (entry?.kind === 'channel' && parent === null && isAsker(task, me)) {
++    if (entry?.kind === 'channel' && isAsker(task, me)) {
+       called.set(entry.message_id, [...(called.get(entry.message_id) ?? []), task]);
+     }
+   }

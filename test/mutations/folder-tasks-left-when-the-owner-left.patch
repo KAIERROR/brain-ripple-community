@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: its owner left the workspace: what a task left behind is told to end before their data is deleted
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -196,7 +196,6 @@
+       cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
+     },
+   } }),
+-  beforeEnd: (left, limitMs) => folderUse.end(left, limitMs),
+   onNotMember: async key => {
+     // A command that already started may still write in the folder: it ends first, then everything is deleted.
+     // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: shows nested URLs with their ordinary spelling and masked credentials
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 4711309..b86381e 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -154,7 +154,7 @@ function urlValueMasks(raw: string, hidden: Hidden, depth: number, conceal: bool
+   const view = webAddressStart.test(raw) ? raw : decoded ?? raw;
+   const addresses = [...view.matchAll(webAddress)];
+   if (addresses.length > 0 && depth >= maxNestedAddresses) return whole;
+-  const nested = addressMasks(addresses, hidden, depth + 1);
++  const nested: TextRange[] = [];
+   if (conceal || decoded === undefined) return whole;
+   const remaining = applyMasks(view, nested, () => '[secret]');
+   const decodedRemaining = view === raw && decoded !== raw ? decodeUrlPart(remaining) : remaining;

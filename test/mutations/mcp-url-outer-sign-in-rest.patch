@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks sign-in text that continues after a separator in an address
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 5d1ed1d..e4c6ef6 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -298,7 +298,7 @@ function addressMasks(addresses: readonly RegExpExecArray[], hidden: Hidden, dep
+     const authority = rest.slice(0, path);
+     const signInEnd = authority.lastIndexOf('@');
+     const pathFrom = match.index + start + path;
+-    let signInTo = isOpenSignIn(authority) ? pathFrom + (/^.*?(?:@|%40)/is.exec(match.input.slice(pathFrom))?.[0].length ?? 0) : 0;
++    let signInTo = 0;
+     if (signInEnd >= 0) {
+       const signIn = authority.slice(0, signInEnd);
+       if (!plainSignIn.test(signIn)) hidden.host = true;

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: a no may say that the approval lapsed on its way, and an answer without it is as good as before
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index e38877470..5cdd9d761 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -94,7 +94,7 @@ export const heartbeatResponse = z.object({
+     reason: z.enum(['takeover', 'mcp_stopped']).optional(),
+     // Only with a reject. The person did approve it, but by the time it was handed over it was past its time or its
+     // approver may no longer approve: a no as before, but not the person's. A Bridge that does not know this ignores it.
+-    delivery_refused: z.literal(true).optional(),
++    delivery_refused: z.literal(true),
+   }).array(),
+   takeover_waiting: z.boolean().optional(),
+   level_raises: z.object({

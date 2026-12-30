@@ -1,0 +1,16 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a state never leaves before its step, however long sending takes
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..15a7286f4 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -47,8 +47,7 @@ export class StepStates {
+     const step = key ? this.#steps.get(key) : undefined;
+     if (!step || ended.has(step.last.state) || JSON.stringify(step.last) === JSON.stringify(change)) return;
+     step.last = change;
+-    this.#next(async () => {
+-      await step.sent;
++    Promise.resolve().then(async () => {
+       await this.#emit([{ type: 'step_state', step_id: step.id, ...change }]);
+     }).catch(() => { this.#log('[bridge] a step state was not sent'); });
+   }

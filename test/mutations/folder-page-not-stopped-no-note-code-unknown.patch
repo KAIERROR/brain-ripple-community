@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a task has not stopped and there is no note of the folder: it says that too, whatever the list says next
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -95,7 +95,7 @@
+     } catch (problem) {
+       const code = problem instanceof DesktopFailure ? problem.code : '';
+       if (code === 'in_use') setConfirm(target);
+-      else if (code === 'still_stopping' || code === 'still_stopping_not_noted') {
++      else if (code === 'still_stopping') {
+         const notNoted = code === 'still_stopping_not_noted' && { not_noted: true as const };
+         // It is revoked, so the list is read again. When that fails, the text of the code is shown.
+         setConfirm(undefined);

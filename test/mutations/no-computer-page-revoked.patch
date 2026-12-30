@@ -1,0 +1,15 @@
+# test: apps/web/e2e/no-computer.spec.ts
+# expect-red: connecting a computer, and revoking it: the card follows when she comes back to the window
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..40853672d 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1012,7 +1012,7 @@ export function liveBridges(bridges: readonly Bridge[]): Bridge[] {
+ }
+ 
+ /** No computer at all. One that is only off, or a list not read yet, is not that. */
+-export const noComputer = (bridges: readonly Bridge[] | undefined) => bridges !== undefined && liveBridges(bridges).length === 0;
++export const noComputer = (bridges: readonly Bridge[] | undefined) => bridges !== undefined && bridges.length === 0;
+ 
+ export function sortBridges(bridges: readonly Bridge[]): Bridge[] {
+   return [...liveBridges(bridges), ...bridges.filter(item => item.revoked_at)];

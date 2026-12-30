@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/agent-thread/past-agent-dm.tsx b/apps/web/src/agent-thread/past-agent-dm.tsx
 --- a/apps/web/src/agent-thread/past-agent-dm.tsx
 +++ b/apps/web/src/agent-thread/past-agent-dm.tsx
-@@ -73,7 +73,7 @@
+@@ -74,7 +74,7 @@
                <strong>{item.role === 'user' ? '我' : pastAgentLabel}</strong>
                <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
              </div>
--            {item.approval_id ? <CardMessage text={item.body} /> : <AgentText text={item.body} />}
-+            {item.approval_id ? <AgentText text={item.body} /> : <AgentText text={item.body} />}
+-            {item.approval_id ? <CardMessage text={item.body} />
++            {item.approval_id ? <AgentText text={item.body} />
+               : item.role === 'user' ? <AgentText text={item.body} /> : <AgentReply text={item.body} />}
              {item.attachments && item.attachments.length > 0 && (
                <ul className="dm-sent-files" aria-label="這則的附檔">
-                 {item.attachments.map(file => (

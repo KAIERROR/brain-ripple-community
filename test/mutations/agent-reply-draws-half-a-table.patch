@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: while it is written, half a table is text and code has no copy button until it ends
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -167,7 +167,7 @@ export function replyMarks({ live = false }: { live?: boolean } = {}) {
+     };
+     const table = (part: Part) => {
+       // Finished once an empty line follows it.
+-      if (live && !/^[ \t]*\n[ \t]*\n/.test(reply.slice(part.position?.end.offset ?? 0))) return [paragraph(lines(written(part)))];
++      if (!live && !/^[ \t]*\n[ \t]*\n/.test(reply.slice(part.position?.end.offset ?? 0))) return [paragraph(lines(written(part)))];
+       const rows = part.children ?? [];
+       const sheet = rows.map(row => (row.children ?? []).map(cell => sheetCell(words(cell))).join('\t')).join('\n');
+       return [{ ...part, children: inside(part), data: { hProperties: { sheet, rows: rows.length - 1 } } }];

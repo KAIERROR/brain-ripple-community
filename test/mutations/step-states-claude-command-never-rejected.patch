@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a command: a plain no is rejected, a card that ended without an answer is not
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -447,7 +447,7 @@
+   // The time of the yes: a card may wait for hours.
+   if (ok && toolName === 'Bash') input.local?.use?.allowed();
+   return ok ? { allow: true, reason: '' }
+-    : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
++    : { allow: false, reason: 'The approver rejected this action.', code: 'not_allowed' };
+ }
+ 
+ // Claude Code approves some calls on its own (e.g. read-only shell commands) without asking canUseTool,

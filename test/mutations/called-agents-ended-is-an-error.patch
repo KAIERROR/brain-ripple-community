@@ -1,0 +1,15 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: stopping work that has just ended reads that task again and shows how it ended, not an error
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..ed3b528 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -43,7 +43,7 @@ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tas
+     try {
+       await cancelOne(agents.api, task.id, agents.remember, human);
+     } catch (problem) {
+-      if (!(problem instanceof ApiFailure && problem.status === 409)) throw problem;
++      if (!(problem instanceof ApiFailure && problem.status === 410)) throw problem;
+       // It ended before the press arrived: say how, not that the press failed.
+       agents.remember(await agents.api.task(task.id));
+     }

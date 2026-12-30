@@ -1,4 +1,5 @@
-import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
+import { finalTaskStatuses, hiddenAgentId } from '@brain-ripple/contracts/a2a';
+import type { Message } from '@brain-ripple/contracts/chat';
 import { levelRaiseAbilities } from '@brain-ripple/contracts/dm';
 import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import { tierCapabilities } from '@brain-ripple/contracts/members';
@@ -12,6 +13,7 @@ import type { DmApi } from './agent-thread/dm-api.ts';
 import { ApiFailure } from './api.ts';
 import { agentCreateProblem, reactionRefused } from './agents-api.ts';
 import { createMockA2a } from './mock-a2a.ts';
+import { mockFormattedReply } from './mock-formatted-reply.ts';
 import { createMockMemory } from './mock-memory.ts';
 import { createMockS5a, mockCallDetail } from './mock-s5a.ts';
 import type { MockS5a } from './mock-s5a.ts';
@@ -40,7 +42,7 @@ export interface MockAgentOptions {
   streakDays?: number;
 }
 
-export function createMockAgents(me: { id: string; name: string }, options: MockAgentOptions = {}): AgentsApi & { s5a: MockS5a } {
+export function createMockAgents(me: { id: string; name: string }, options: MockAgentOptions = {}): AgentsApi & { s5a: MockS5a; called: (message: Message) => void } {
   const stepMs = options.stepMs ?? 600;
   const stamp = now();
   const agent = (kind: Agent['kind'], name: string, summary: string, extra: Partial<AgentDetail> = {}): AgentDetail => ({
@@ -204,7 +206,40 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     if (done) say(`${target.name} 完成了：${done.result ?? ''}`, taskId);
   }
 
+  /** FAKE: the work of five Agents called in one channel message, each in another state; two are ones the asker may not see. */
+  function called(message: Message) {
+    const requestId = next('req');
+    const named = (name: string) => agents.find(item => item.name === name)?.id ?? hiddenAgentId;
+    const each: Pick<AgentTask, 'agent_id' | 'hidden' | 'status' | 'taken_over_by'>[] = [
+      { agent_id: named('寫作助理'), status: 'running' },
+      { agent_id: named('研究助理'), status: 'waiting_quota' },
+      { agent_id: hiddenAgentId, hidden: true, status: 'queued' },
+      { agent_id: hiddenAgentId, hidden: true, status: 'awaiting_approval' },
+      { agent_id: named('產品經理'), status: 'cancelled', taken_over_by: 'usr_mock_bob' },
+    ];
+    for (const state of each) {
+      const stampNow = now();
+      const task: AgentTask = {
+        id: next('tsk'), tenant_id: tenant, request_id: requestId, summary: null, result: null,
+        error_kind: null, error_message: null, run_record_id: null, created_at: stampNow, updated_at: stampNow,
+        executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
+        handoff: {
+          version: 1, id: next('hnd'), tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: state.agent_id,
+          chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: state.agent_id }],
+          entry: { kind: 'channel', channel_id: message.channel_id, topic: message.topic, message_id: message.id },
+          action_level: 'A1', data_level: 'internal', parent_task_id: null, request_id: requestId, created_at: stampNow,
+          task: { title: message.body, instructions: message.body, expected_output: '' },
+          context: { message_ids: [message.id], source_ids: [] },
+        },
+        ...state,
+      };
+      tasks.push(task);
+      emit({ type: 'task.updated', task });
+    }
+  }
+
   return {
+    called,
     me: () => {
       const core = tierCapabilities.core;
       return Promise.resolve({ tenant_role: options.role ?? 'admin', tier: 'core' as const, permissions: {
@@ -268,7 +303,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
       const mentioned = agentMentionIds(input.body).filter(id => id !== agents[0]?.id);
       if (!mentioned.length) {
         // The 幕僚's own answer comes one step later, as from the fake engine (see `later`).
-        setTimeout(() => { say('收到。（假資料：幕僚用假引擎自己回答，A0）', null, null, requestId); }, stepMs);
+        const reply = input.body.includes('[排版]') ? mockFormattedReply : '收到。（假資料：幕僚用假引擎自己回答，A0）';
+        setTimeout(() => { say(reply, null, null, requestId); }, stepMs);
         return Promise.resolve({ message, task: null, tasks: [] });
       }
       const created: AgentTask[] = [];
@@ -312,6 +348,13 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
           update(task.id, { status: 'running', started_at: new Date(started - (slow ? 12 * 60_000 : 0)).toISOString(),
             last_step_at: slow ? new Date(started - 3 * 60_000).toISOString() : null,
             ...(slow && { progress: '整理資料（假資料）' }) });
+          if (input.body.includes('[排版暫停]')) {
+            // A bridge can return a saved draft while the task is on hold.
+            later(task.id, 1, () => {
+              update(task.id, { status: 'on_hold', summary: '已保留草稿（假資料）', result: mockFormattedReply });
+            });
+            return;
+          }
           if (input.body.includes('[A3]')) {
             const approval: Approval = {
               id: next('apr'), tenant_id: tenant, task_id: task.id, agent_id: target.id, origin_user_id: me.id,

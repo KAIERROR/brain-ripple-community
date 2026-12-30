@@ -12,6 +12,7 @@ import { codexEngine } from './codex.ts';
 import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './computer-use.ts';
 import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
+import { FolderUse } from './folder-use.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
 import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';
@@ -20,6 +21,8 @@ import { helperLink } from './helper-link.ts';
 import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
 import { ForgetIncomplete, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
+import { noteProcessesReadable } from './ps-check.ts';
+import { serverMarks } from './server-marks.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
@@ -75,10 +78,12 @@ if (positionals[0] === 'api-key') {
   process.exit(0);
 }
 if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
-  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null }));
+  const marks = serverMarks({ pairing: null });
+  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null, marks }));
   console.log(gone.keys ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
   console.log(gone.lists ? '選過的資料夾清單也清掉了（資料夾和裡面的檔案都還在），之後要再選一次。'
     : '選過的資料夾清單沒有刪掉，桌面 App 可能還會用。要停掉，請在桌面 App 按「中斷配對」。');
+  await marks.settled();
   // The desktop app reads this as "the keys are gone"; a list that stays authorizes nothing after the next pairing.
   process.exit(gone.keys ? 0 : 1);
 }
@@ -111,8 +116,10 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
+const startedWith = stdin ? pairingMark(stdin.token) : null;
+const marks = stdin?.desktop ? serverMarks({ pairing: startedWith }) : undefined;
 const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']),
-  pairing: pairingMark(stdin.token), person: stdin.desktop }) : undefined;
+  pairing: startedWith, person: stdin.desktop, marks }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -123,6 +130,7 @@ const codex = trustedOnly
   ? (codexBin && codexCdhash ? [codexEngine(codexBin, { ...detect, requireSignature: true, cdhash: codexCdhash })] : [])
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+  bridgeToken: () => token,
   requireSignature: trustedOnly,
   ...(apiKey && { apiKey }),
   computerUse: {
@@ -161,8 +169,10 @@ void noteCurrentFolders(pairing);
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
 let localKeyNow: string | null | undefined;
-const runFolder = folderRunner(() => localKeyNow, pairing);
-const commands = memberGate((command, input) => !isExtensionCommand(command) ? runFolder(command, input)
+// Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
+const folderUse: FolderUse = new FolderUse({ stopTasks: ids => { bridge.stopTasks(ids); } });
+const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse, marks);
+const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
   : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
 const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
@@ -174,6 +184,7 @@ const bridge = startBridge({
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
     pairing,
+    use: folderUse,
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
@@ -202,6 +213,7 @@ const bridge = startBridge({
       cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
     },
   } }),
+  beforeEnd: (left, limitMs) => folderUse.end(left, limitMs),
   onNotMember: async key => {
     // A command that already started may still write in the folder: it ends first, then everything is deleted.
     // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.
@@ -215,6 +227,7 @@ const bridge = startBridge({
   },
 });
 status(0);
+if (desktop) noteProcessesReadable(trustedOnly);
 if (stdin?.channel && stdinLines) {
   void serveDesktop(stdinLines, {
     run: commands.run,
@@ -261,6 +274,7 @@ try {
   await extensions?.stop();
   knowledge.abort();
   await kbSync;
+  await marks?.settled();
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
   if (stdinLines) process.stdin.destroy();
 }

@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：結尾被遮、全文確定都在就不說開頭
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 6fd3eab73d..6a237bee78 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -298,7 +298,7 @@ export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText |
+   if (!typed) return null;
+   const { text } = typed;
+   const length = approval.computer_use?.text_length;
+-  const whole = length !== undefined && surelyWhole(text, length);
++  const whole = length !== undefined && length === text.length;
+   const label = whole ? typed.label.replace('，可能只看得到開頭', '') : typed.label;
+   return { label: breakAtEnd.test(text) ? label.replace(/）$/, '，結尾有換行，可能會直接送出或執行）') : label, text };
+ }

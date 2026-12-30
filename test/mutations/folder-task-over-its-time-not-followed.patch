@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: a task that its time limit stopped is followed until its Claude Code is gone
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -992,7 +992,6 @@
+       const abort = () => { abortController.abort(); };
+       signal.addEventListener('abort', abort, { once: true });
+       // Every stop, also one that comes from here: the time limit, or an MCP server from outside.
+-      abortController.signal.addEventListener('abort', () => { local?.use?.aborted(); }, { once: true });
+       let text = '';
+       let model = input.model || claudeModelDefault;
+       let tokens = 0;

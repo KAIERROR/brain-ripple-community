@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: sub/.claude: the place is not written either, and what lies next to it is
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -53,7 +53,7 @@ export async function walkPath(from: string, value: string): Promise<Walk> {
+ }
+ 
+ /** `path` is `root` or lies in it, in any case: a Mac's disk does not tell cases apart. */
+-const within = (root: string, path: string) => inside(root.toLowerCase(), path.toLowerCase());
++const within = (root: string, path: string) => inside(root, path);
+ /** The smallest of `roots` that holds `path`. */
+ const smallest = <R extends { path: string }>(roots: readonly R[], path: string) =>
+   roots.filter(root => within(root.path, path)).reduce<R | undefined>((best, root) =>

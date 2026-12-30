@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：結尾有換行就寫可能會直接送出或執行
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 6fd3eab73d..1607f86cff 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -300,7 +300,7 @@ export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText |
+   const length = approval.computer_use?.text_length;
+   const whole = length !== undefined && surelyWhole(text, length);
+   const label = whole ? typed.label.replace('，可能只看得到開頭', '') : typed.label;
+-  return { label: breakAtEnd.test(text) ? label.replace(/）$/, '，結尾有換行，可能會直接送出或執行）') : label, text };
++  return { label, text };
+ }
+ 
+ // ---- allowing an App for the whole conversation -----------------------------------------------------------------

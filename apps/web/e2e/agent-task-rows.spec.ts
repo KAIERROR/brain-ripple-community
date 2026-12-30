@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { expectFormattedReply } from './formatted-reply.ts';
 import { category, openAgent, openWork, sidebar, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 
@@ -178,5 +179,47 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await page.getByRole('button', { name: /^Agent 設定/ }).click();
     await expect(page.getByRole('heading', { name: '它正在處理我的事' })).toBeVisible();
     await checkTiming('settings');
+  });
+
+  test(`the staff reply is formatted and the person's input stays as typed (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    const typed = '## [排版] 核對清單';
+    await ask(page, [], typed);
+    const conversation = page.getByRole('list', { name: '幕僚對話' });
+    const user = conversation.locator('.staff-user').last();
+    await expect(user).toContainText(typed);
+    await expect(user.getByRole('heading')).toHaveCount(0);
+    const reply = conversation.locator('.staff-staff .agent-reply').last();
+    await expect(reply.getByRole('heading', { name: '整理結果（假資料）' })).toBeVisible(slow);
+    await expectFormattedReply(reply);
+    await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await picture(page, `staff-reply-${size === 'desktop' ? 'wide' : 'narrow'}`, [user, reply]);
+  });
+
+  test(`a saved full result is formatted on the work card in the staff chat and on Home (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    await ask(page, ['寫作助理'], '[排版暫停] 整理清單');
+
+    for (const where of ['staff', 'home'] as const) {
+      if (where === 'home') {
+        await category(page, '首頁');
+        if (size === 'phone') {
+          await page.getByRole('navigation', { name: '首頁的三欄' }).getByRole('button', { name: /^等待中/ }).click();
+        }
+      }
+      const card = page.getByRole('article', { name: /^工作：.*\[排版暫停\] 整理清單/ });
+      await expect(card.locator('.task-summary')).toHaveText('已保留草稿（假資料）', slow);
+      await card.locator('.work-row > summary').click();
+      const full = card.locator('details.task-full-result');
+      const summary = full.getByText('看完整結果', { exact: true });
+      await expect(full).not.toHaveAttribute('open');
+      await summary.click();
+      const result = full.locator('.task-result');
+      await expectFormattedReply(result);
+      await full.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+      await picture(page, `work-card-${where}-full-result-${size === 'desktop' ? 'wide' : 'narrow'}`, [summary, result]);
+    }
   });
 }

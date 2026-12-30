@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: opened more than a minute after the stop began: it asks for a restart of the Mac at once, never of the App
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -44,7 +44,7 @@
+ /** A folder that was revoked or narrowed, and that a task may still be using. */
+ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
+   const { late, use } = words[item.change];
+-  const since = item.since === undefined ? item.seenAt : Date.parse(item.since);
++  const since = item.seenAt;
+   const first = item.authorized_again ? '' : `${item.outer_name === undefined ? `「${item.name}」${late}` : outerText(item.outer_name)}但`;
+   const using = `可能還在${use}${item.authorized_again ? `「${item.name}」` : '這個資料夾'}。`;
+   const inner = item.inner_granted ? innerFolderText : '';

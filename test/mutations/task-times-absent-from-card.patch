@@ -14,7 +14,7 @@ diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
 @@ -181,7 +180,7 @@
        <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
          {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
-         <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
+         <span className="task-status" data-status={task.status}>{taskStatusName(task, unpaired)}</span>
 -      </>} time={<TaskTimes task={task} />} note={step && <><span className="muted">目前進度：</span>{step}</>}>
 +      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
          <dl>

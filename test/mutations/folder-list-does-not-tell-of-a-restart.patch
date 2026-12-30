@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: Claude Code broke off after a command: nobody knows what is left, so the answer is not that all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -241,7 +241,7 @@
+         ...(change === 'revoked' && outer && { outer_name: outer.name }),
+         ...(saved.some(folder => folder.path !== path && inside(path, folder.path)) && { inner_granted: true }),
+         ...(since !== undefined && { since }),
+-        ...(all.some(each => [...each.held].some(held => held.returned && held.claudes.some(claude => claude.unsure))) && { restart_needed: true }),
++        ...(all.some(each => [...each.held].some(held => held.returned && held.claudes.some(claude => claude.unsure))) && {}),
+         ...(again && { authorized_again: true }),
+       };
+     });

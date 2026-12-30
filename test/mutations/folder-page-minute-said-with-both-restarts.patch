@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: a minute after the stop began, it asks for a restart
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -51,7 +51,7 @@
+   // Other tasks that use the folder may still be asked to stop. The page cannot tell, so this text does not say whether they are.
+   if (item.restart_needed) return `${first}無法確認之前的工作是否停下來了，${using}${restartNowText}${inner}`;
+   return `${first}${item.authorized_again ? '之前的工作還沒停下來' : '還有工作沒有停下來'}，現在${using}這一頁開著時會自己重新檢查。`
+-    + (now - since >= restartAfterMs ? restartNowText : restartText) + inner;
++    + (now - since >= restartAfterMs ? restartText + restartNowText : restartText) + inner;
+ }
+ 
+ /** What was in the list of those above and is not any more. */

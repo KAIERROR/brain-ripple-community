@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: preserves ordinary URL spelling and counts only masked values
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 4711309..6a0cadf 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -114,7 +114,7 @@ const maxNestedAddresses = 3;
+ interface TextRange { from: number; to: number }
+
+ function decodeUrlPart(raw: string) {
+-  try { return decodeURIComponent(raw); } catch { return undefined; }
++  return raw;
+ }
+
+ function isUrlSecretName(name: string) {

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/processes.test.ts
+# expect-red: a read with a start time that cannot be read does not count as whole
+diff --git a/apps/bridge/src/processes.ts b/apps/bridge/src/processes.ts
+--- a/apps/bridge/src/processes.ts
++++ b/apps/bridge/src/processes.ts
+@@ -44,7 +44,6 @@
+     }
+     const since = startTime.test(started) ? started.trim().replace(/\s+/g, ' ') : '';
+     // Without it, nobody can tell this program from another one that gets its number later.
+-    if (since === '') whole = false;
+     rows.set(Number(pid), { pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), uid: Number(uid), started: since });
+   }
+   return { rows, whole };
