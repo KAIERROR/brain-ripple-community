@@ -1,0 +1,14 @@
+# test: apps/api/test/task-timeline.integration.ts
+# expect-red: a decision card does not name the Agent it is from when the asker cannot use that Agent now
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -202,7 +202,7 @@ export async function maskAgentCards<T extends { agent_id: string }>(tx: DbTrans
+   const read = cards.map((card) => {
+     const texts: string[] = [];
+     change(card, (text) => { texts.push(text); return text; });
+-    return { card, ids: agentIdsIn(texts).add(card.agent_id) };
++    return { card, ids: agentIdsIn(texts) };
+   });
+   const all = [...new Set(read.flatMap(({ ids }) => [...ids]))];
+   const visible = await access.visibleIds(tx, session, all);

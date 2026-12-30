@@ -1,0 +1,15 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link by way of /tmp/claude/x
+# expect-red: a link by way of /private/tmp/claude-501/x
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -218,7 +218,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     }
+     const { steps, end, there } = await walkPath(dir, basename(path));
+     const passed = [path, ...steps.map(step => step.path), ...(end === null ? [] : [end])];
+-    if (passed.some(writableOutside)) {
++    if (passed.every(writableOutside)) {
+       throw new NoRun(here.root === task ? texts.taskOutside(here.at) : texts.outside(here.root.folder?.name ?? '', here.at));
+     }
+     if (passed.some(each => otherSpelling.test(each))) {

@@ -38,6 +38,20 @@ describe('desktop settings contract', () => {
     expect(Object.keys(folderLogEntry.parse({ at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: null, action: 'read', file: 'a', warning: null, reason: null, text: '內容' }))).not.toContain('text');
   });
 
+  test('a folder that a task may still use says what was taken away; an answer without it stays valid', () => {
+    const list = desktopCommands.folders_list.output;
+    expect(list.parse({ items: [] })).toEqual({ items: [] });
+    const one = { id: 'fld_abcd', name: '報告', change: 'revoked' };
+    const all = { ...one, outer_name: '專案', inner_granted: true, since: at, restart_needed: true, authorized_again: true };
+    expect(list.parse({ items: [], stopping: [one, all] }).stopping).toEqual([one, all]);
+    expect(list.safeParse({ items: [], stopping: [{ id: 'fld_abcd', name: '報告' }] }).success).toBe(false);
+    // Where the folder is stays out of it.
+    expect(list.parse({ items: [], stopping: [{ ...one, path: '/Users/me/報告' }] }).stopping).toEqual([one]);
+    expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read' })).toEqual({ id: 'fld_abcd', access: 'read' });
+    expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read', confirm: true }).confirm).toBe(true);
+    for (const code of ['still_stopping', 'still_stopping_not_noted']) expect(desktopError.parse(code)).toBe(code);
+  });
+
   test('MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id', () => {
     const server = localMcpServer.parse({
       id: 'mcp_notion', name: 'notion', transport: 'http', target: 'https://mcp.notion.com/mcp', has_headers: true, enabled: false,
@@ -125,6 +139,18 @@ describe('desktop settings contract', () => {
     // The app takes the click off before it asks the Bridge, which refuses one.
     expect(folderAdd.safeParse({ ...add, click }).success).toBe(false);
     expect(desktopCommands.folder_add.input).toBe(folderAddInput);
+  });
+
+  test('a folder can come without a status: nobody looked yet, or it could not be read', () => {
+    const folder = { id: 'fld_abcd', name: 'notes', path: '/Volumes/work/notes', access: 'read', max_data_level: 'public', agents: 'staff',
+      synced_cloud: false, last_used: null, created_at: '2026-01-02T03:04:05.000Z' };
+    for (const status of ['ok', 'missing', 'no_permission', 'not_read', 'unreadable']) {
+      for (const command of ['folders_saved', 'folders_list'] as const) {
+        expect(desktopCommands[command].output.parse({ items: [{ ...folder, status }] }).items).toEqual([{ ...folder, status }]);
+      }
+    }
+    expect(desktopCommands.folders_saved.output.safeParse({ items: [folder] }).success).toBe(false);
+    expect(desktopCommands.folders_saved.input.safeParse({ path: '/Volumes/work' }).success).toBe(false);
   });
 
   test('the Bridge\'s settings copy: signed text, its own prefix, this Bridge only', () => {

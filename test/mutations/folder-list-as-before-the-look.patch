@@ -1,0 +1,20 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: comes with the folders as they are after the look, not as they were before
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..33c079cbd 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -282,10 +282,11 @@ export function folderStore(options: FolderStoreOptions) {
+   return {
+     file,
+     async list() {
+-      const statuses = new Map(await Promise.all(load().map(async ({ id, path }) => [id, await statusOf(path, options.disk)] as const)));
++      const before = load();
++      const statuses = new Map(await Promise.all(before.map(async ({ id, path }) => [id, await statusOf(path, options.disk)] as const)));
+       // Read again: what was taken back or changed in the meantime is not shown as it was before.
+       const row = shown();
+-      return load().map(folder => row(folder, statuses.get(folder.id)));
++      return before.map(folder => row(folder, statuses.get(folder.id)));
+     },
+     /** The same rows without a status: it answers also while a folder does not. */
+     saved: () => atOnce(() => {

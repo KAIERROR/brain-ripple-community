@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: it is stopped, and the line says that it took too long
+diff --git a/apps/bridge/src/processes.ts b/apps/bridge/src/processes.ts
+--- a/apps/bridge/src/processes.ts
++++ b/apps/bridge/src/processes.ts
+@@ -54,7 +54,7 @@
+   try {
+     const { stdout } = await execPath(bin, ['-A', ...columns], {
+       // The same words and the same clock every time: a start time is only compared, never shown.
+-      env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: processesTimeoutMs, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024,
++      env: { LC_ALL: 'C', TZ: 'UTC' }, maxBuffer: 8 * 1024 * 1024,
+     });
+     return parseProcesses(stdout);
+   } catch (problem) {

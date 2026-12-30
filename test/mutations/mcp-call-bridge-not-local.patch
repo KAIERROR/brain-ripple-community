@@ -1,15 +1,15 @@
 # test: apps/bridge/test/user-mcp-gate.test.ts
 # expect-red: is not asked, and nothing is called, for a tool the person did not accept or a task that is not local
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
-index 135c7f6c99..4228c31187 100644
+index 2170ab0..5a5ba6f 100644
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -138,7 +138,7 @@ export const userMcpNotShownText = 'This call cannot be shown in full on an appr
- export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean | undefined, toolName: string, toolInput: unknown,
-   requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void, tooLong?: () => void) => Promise<boolean>,
-   onReject: () => void) {
+@@ -155,7 +155,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+   requestAction: (event: Extract<BridgeEvent, { type: 'action_request' }>, takenOver?: () => void, tooLong?: () => void,
+     card?: ActionCard) => Promise<boolean>,
+   onReject: () => void): Promise<ToolDecision> {
 -  const found = local === true && mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
 +  const found = mcps ? findUserMcpTool(mcps.servers, toolName) : undefined;
-   if (!found || !mcps) return { allow: false, reason: userMcpUnknownText };
+   if (!found || !mcps) return { allow: false, reason: userMcpUnknownText, code: 'not_allowed' };
    const { server_key, tool, schema_hash } = found;
    // As for Computer Use: a call that came, waited or was allowed while a person took over waits for the end, then is refused.

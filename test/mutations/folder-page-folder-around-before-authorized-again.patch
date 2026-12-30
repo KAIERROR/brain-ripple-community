@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: authorized again: that comes before the folder around it, and it still says what the task may be doing
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -45,7 +45,7 @@
+ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
+   const { late, use } = words[item.change];
+   const since = item.since === undefined ? item.seenAt : Date.parse(item.since);
+-  const first = item.authorized_again ? '' : `${item.outer_name === undefined ? `「${item.name}」${late}` : outerText(item.outer_name)}但`;
++  const first = item.authorized_again && item.outer_name === undefined ? '' : `${item.outer_name === undefined ? `「${item.name}」${late}` : outerText(item.outer_name)}但`;
+   const using = `可能還在${use}${item.authorized_again ? `「${item.name}」` : '這個資料夾'}。`;
+   const inner = item.inner_granted ? innerFolderText : '';
+   // Other tasks that use the folder may still be asked to stop. The page cannot tell, so this text does not say whether they are.

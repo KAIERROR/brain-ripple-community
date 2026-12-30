@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: shows addresses with single quotes as written or makes no card
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 3960351..536b31a 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -329,5 +329,5 @@ const wholeAddress = /^https?:\/\/(?!\S*https?:\/\/|\S*'&)[^\s"'<>/?#]+[/?#][^\s
+ function hasUnclearQuote({ 0: address, index, input }: RegExpExecArray, depth: number) {
+   const afterHost = address.slice(address.indexOf('://') + 3).replace(/^[^/?#]*/, '');
+-  if (afterHost.includes("'") && (depth > 0 || /[?&#@]/.test(address) || noApostrophe.test(afterHost))) return true;
++  if (afterHost.includes("'") && (/[?&#@]/.test(address) || noApostrophe.test(afterHost))) return true;
+   const behind = input.slice(index + address.length);
+   const wrapped = input.charAt(index - 1) === "'";

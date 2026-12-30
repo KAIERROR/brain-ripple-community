@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -288,7 +288,6 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
+@@ -320,7 +320,6 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
        // K-4: never a credential location, nor a path this run is denied.
        if (await isCredentialPath(target, undefined, denied)) return false;
-       if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+       if (writeTools.has(toolName) && await mayNotWrite(value, target, await realpath(cwd))) return false;
 -      if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
        if (await holdsClosed()) return false;
        continue;

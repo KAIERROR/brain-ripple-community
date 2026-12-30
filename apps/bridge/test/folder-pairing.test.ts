@@ -148,8 +148,8 @@ describe('the mark of a pairing', () => {
 
   it('a whole Bridge keeps the folders for the same token and has none with another one', async () => {
     const { home, temp, notes, root } = await machine('whole');
-    const added = await appBridge(home, temp, first, [{ command: 'folder_add', input: { path: notes } }, { command: 'folders_list', input: {} }]);
-    expect(added.replies, added.stderr).toMatchObject([{ ok: true, output: { path: notes } }, { ok: true, output: { items: [{ path: notes }] } }]);
+    const added = await appBridge(home, temp, first, [{ command: 'folder_add', input: { path: notes } }]);
+    expect(added.replies, added.stderr).toMatchObject([{ ok: true, output: { path: notes } }]);
     expect(added.code).toBe(0);
     const text = await readFile(join(root, 'folders.json'), 'utf8');
     expect(text).not.toContain(first);
@@ -193,7 +193,7 @@ describe('the mark of a pairing', () => {
     expect(cli.match(/\bpairingMark\((?:stdin\.)?token\)/g)).toHaveLength(2);
     expect(cli.match(/\bpairingMark\(/g)).toHaveLength(2);
     expect(lines).toContain('const pairing = pairingMark(token);');
-    expect(lines).toContain('const runFolder = folderRunner(() => localKeyNow, pairing);');
+    expect(lines).toContain('const runFolder = folderRunner(() => localKeyNow, pairing, {}, {}, folderUse, marks);');
     expect(cli).toMatch(/execute: executeWithEngines\(engines, order, \{\n\s*scopeOf: localScopeOf,\n\s*pairing,\n/);
     // Deleting the keys first and the lists after it would leave the lists when the keychain waits too long.
     expect(cli).not.toContain('forgetAll(');
@@ -346,7 +346,8 @@ describe('what the agent can write now is written down', () => {
     const held = diskInTime(() => new AbortController().signal, { ...realDisk, lstat: async (path) => { await slow; return realDisk.lstat(path); } }).lstat('/');
     try {
       const late = new Promise(resolve => setTimeout(resolve, 2000, 'too late'));
-      expect(await Promise.race([run('folders_list', {}), late])).toMatchObject({ ok: true });
+      // folders_list looks at the folders itself. This one only reads the list, so all that could hold it is the note.
+      expect(await Promise.race([run('folders_saved', {}), late])).toMatchObject({ ok: true });
       expect(existsSync(notesFolder(dataRoot))).toBe(false);
     } finally {
       answers();

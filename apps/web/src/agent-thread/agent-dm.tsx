@@ -8,8 +8,9 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { ActionLimitField } from '../action-limit.tsx';
 import { AgentText } from '../agent-text.tsx';
+import { notYetText } from '../ai-device.ts';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
-import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
+import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusName, waitsForFirst } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
 import {
   allowAppMac, approvalNotice, canDecideApproval, currentMessages, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval,
@@ -240,6 +241,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const currentId = current?.id;
   const currentStatus = current?.status;
+  // Earlier work is read after its message and says above the last words how it went: they stay in view.
+  const turnsRead = asked.filter(item => item.task_id && tasks.has(item.task_id)).length;
+  useEffect(() => { follow(); }, [follow, turnsRead]);
   useEffect(() => {
     let active = true;
     dm.limits(agent.id).then(found => { if (active) setLimits(found); }, () => { /* the history read reports it */ });
@@ -468,7 +472,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     setError('');
     if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
-      current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
+      current, busy, statusName: current ? taskStatusName(current, waitsForFirst(agents, current, me)) : '', limits: effective, data: data || autoData,
     });
     if (outcome.kind === 'stop') { draftStore.set(draftKey, ''); await stop(); return; }
     if (outcome.kind === 'hint') {
@@ -672,7 +676,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         )}
         {!historyError && shown.map(item => (
           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
-            extra={{ ...read.seen.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+             canStop={busy && item.task_id === currentId}
+             extra={{ ...read.seen.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={(said, task) => { void again(said, task, true); }}
             onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />
@@ -797,7 +802,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+  /** The composer's 「停止」 is there and stops this turn. */
+  canStop?: boolean;
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[];
   /** `current`: the message is in the DM's current conversation (card-rules currentMessages). */
@@ -882,7 +889,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           )}
           {screen === 'A5-waiting' && (
             <p className="notice" role="status">
-              {task.status === 'waiting_bridge' ? bridgeOfflineText : '等待中：AI 額度暫時用完，恢復後會自動執行。'}
+              {task.status !== 'waiting_bridge' ? '等待中：AI 額度暫時用完，恢復後會自動執行。'
+                : waitsForFirst(agents, task, me) ? notYetText(canStop) : bridgeOfflineText}
             </p>
           )}
           {screen === 'A5-failed' && (

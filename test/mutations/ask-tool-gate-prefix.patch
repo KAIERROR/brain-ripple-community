@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -318,7 +318,7 @@
- 
- async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+@@ -399,7 +399,7 @@
+ async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
+   if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
    // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
 -  if (toolName === askToolId) {
 +  if (toolName.startsWith(askToolId)) {
-     if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
-     return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid };
+     if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+     return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid, code: 'not_allowed' };
    }

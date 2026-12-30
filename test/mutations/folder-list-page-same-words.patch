@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: each folder says what is known of it and can be taken back, also without a status
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+index 185269b21..bde10e85e 100644
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -16,7 +16,7 @@ const agentWords: Record<Folder['agents'], string> = { staff: '只給幕僚', st
+ const actionWords: Record<LogEntry['action'], string> = { read: '讀取', create: '新增', overwrite: '覆寫（已留舊版）', delete: '刪除', blocked: '擋下' };
+ const movedToTrash = (entry: LogEntry) => entry.action === 'delete' && entry.reason === folderTrashReason;
+ const actionText = (entry: LogEntry) => movedToTrash(entry) ? '刪除（已移到垃圾桶）' : actionWords[entry.action];
+-const statusWords: Record<Folder['status'], string> = { ok: '', missing: '資料夾不見了', no_permission: 'macOS 不給讀取', not_read: '還沒讀到狀態', unreadable: '讀不到狀態' };
++const statusWords: Record<Folder['status'], string> = { ok: '', missing: '資料夾不見了', no_permission: 'macOS 不給讀取', not_read: '還沒讀到狀態', unreadable: '還沒讀到狀態' };
+ export const noStatusText = '現在讀不到資料夾的狀態，不知道還有沒有工作在用。清單上的資料夾照樣可以撤銷。';
+ const time = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+ const said = (problem: unknown) => problem instanceof Error ? problem.message : '沒有完成，請再試一次。';

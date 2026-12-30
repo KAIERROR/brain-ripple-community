@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: other links, node_modules, a git folder, and a name with a pattern in it
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -163,7 +163,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   for (const folder of list) {
+     if (notUsable.includes(folder.path) || otherSpelling.test(folder.path)) continue;
+     try {
+-      if (await realpath(folder.path) === folder.path) roots.push({ path: folder.path, folder });
++      if (await realpath(folder.path) === folder.path && !pattern.test(folder.path)) roots.push({ path: folder.path, folder });
+     } catch { /* gone: not looked at, so not written to when it comes back */ }
+   }
+   const writableOutside = (path: string) => !smallest(roots, path) && temporary.test(path);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a call whose card would hide the real host of an address is too_long, with no card
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 2170ab0..b042c72 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -178,7 +178,7 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
+     if (JSON.stringify(toolInput ?? {}).length > approvalDetailMax) return { allow: false, reason: userMcpTooLongText, code: 'too_long' };
+     const hidden: Hidden = { values: 0, characters: 0 };
+     const args = shown(toolInput ?? {}, hidden);
+-    if (hidden.host) return { allow: false, reason: userMcpNotShownText, code: 'too_long' };
++    if (hidden.host) return { allow: false, reason: userMcpNotShownText, code: 'not_allowed' };
+     args_json = JSON.stringify(args);
+     detail = JSON.stringify({ server: mcps.names.get(server_key) ?? server_key.slice(0, 8), tool, hidden: hiddenLine(hidden), args });
+   } catch {

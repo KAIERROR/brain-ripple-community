@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: other links, node_modules, a git folder, and a name with a pattern in it
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -288,7 +288,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+           if (now() >= deadline) return false; // one folder can hold many
+           if (held) await link(path, held);
+           else if (name === '.git' && root) await link(path, { root, at: relative(root.path, path) }, gitNames);
+-        } else if (entry.isDirectory() && name !== 'node_modules' && !(inGit && name === 'objects')) {
++        } else if (entry.isDirectory() && name !== 'node_modules') {
+           queue.push({ dir: path, from: held });
+         }
+       }

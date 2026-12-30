@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: a task uses the folder: it asks first, then says that the task was asked to stop
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -25,7 +25,7 @@
+ 
+ /** The question before a change that tasks are in the way of. No name: all folders. */
+ export const askText = (change: Change, name?: string) =>
+-  `有工作，或之前的工作留下的程式，正在使用${name === undefined ? '這些資料夾' : `「${name}」`}。${words[change].asks}，已寫出的檔案不會收回。${restartText}`;
++  `有工作，或之前的工作留下的程式，正在使用${name === undefined ? '這些資料夾' : `「${name}」`}。${words[change].asks}，已寫出的檔案不會收回。`;
+ 
+ /** The authorized folder closest around this one, and whether others are authorized inside it. */
+ export function around(id: string | undefined, folders: readonly Folder[]): { outer?: string; inner: boolean } {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a place in another folder, through a second link: that folder too
+# expect-red: a place in another folder, to nothing yet: that folder too
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -179,7 +179,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   }
+   /** Closes every folder that one of `passed` lies in. */
+   function closeOnTheWay(passed: readonly string[], kind: Unsure, link: Place) {
+-    const touched = new Set(passed.map(path => smallest(roots, path)).filter(root => root !== undefined));
++    const touched = new Set(passed.map(() => link.root));
+     if (link.root === task) throw new NoRun(texts.taskLink(link.at));
+     // The task folder is not an authorized folder either.
+     if (touched.has(task)) throw new NoRun(texts.outside(link.root.folder?.name ?? '', link.at));

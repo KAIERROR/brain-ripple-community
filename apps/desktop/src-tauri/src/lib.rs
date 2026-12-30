@@ -1398,6 +1398,7 @@ pub fn run() {
             bridge_connect,
             bridge_disconnect,
             folders::folders_list,
+            folders::folders_saved,
             folders::folder_pick,
             folders::folder_add,
             folders::folder_update,

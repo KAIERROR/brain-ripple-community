@@ -1,0 +1,32 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: nothing of what ps printed when it fails
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -17,7 +17,7 @@
+     + (minutes < 0 ? '-' : '+') + two(Math.floor(Math.abs(minutes) / 60)) + ':' + two(Math.abs(minutes) % 60);
+ }
+ 
+-async function told(bin: string | undefined): Promise<Told> {
++async function told(bin: string | undefined): Promise<string> {
+   try {
+     const { rows, whole } = await readProcesses(bin);
+     const own = rows.get(process.pid);
+@@ -26,7 +26,7 @@
+     if (!rows.get(process.ppid)?.started) return '讀不到（沒有 App 那一列，或對不上）';
+     return whole ? '讀得到' : '讀不到（有看不懂的列）';
+   } catch (problem) {
+-    return problem instanceof ProcessesTooSlow ? '讀不到（逾時）' : '讀不到（執行失敗）';
++    return problem instanceof ProcessesTooSlow ? '讀不到（逾時）' : '讀不到（執行失敗） ' + String(problem);
+   }
+ }
+ 
+@@ -35,7 +35,7 @@
+ export function noteProcessesReadable(packaged: boolean, tests: { home?: string; bin?: string; done?: () => void } = {}): void {
+   const root = bridgeDataRoot(tests.home ?? homedir());
+   const file = join(root, 'ps-check.txt');
+-  async function write(text: Told) {
++  async function write(text: string) {
+     await mkdir(root, { recursive: true, mode: 0o700 });
+     const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+     try {

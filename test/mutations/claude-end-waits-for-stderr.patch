@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: a child of Claude Code that still holds its stderr does not keep that waiting
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -81,7 +81,7 @@
+       (child.stderr as unknown as Socket).unref();
+       events.emit('exit', code, by);
+     };
+-    const timer = setTimeout(tell, stderrWaitMs);
++    const timer = undefined;
+     if (child.stderr.closed) tell();
+     else child.stderr.once('close', tell);
+   });

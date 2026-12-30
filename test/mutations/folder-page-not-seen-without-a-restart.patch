@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: nothing says that everything has ended or that it works at once, and everything says what makes sure of it
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -56,7 +56,7 @@
+ 
+ /** What was in the list of those above and is not any more. */
+ export const notSeenText = (item: Pick<Stopping, 'name' | 'inner_granted'>) =>
+-  `目前找不到之前的工作還在使用「${item.name}」。${restartBeforeText}${item.inner_granted ? innerFolderText : ''}`;
++  `目前找不到之前的工作還在使用「${item.name}」。${item.inner_granted ? innerFolderText : ''}`;
+ 
+ /** A folder that was added. With `outer_wider` a sentence on a restart follows, and with `in_use` one on the running tasks. */
+ export const addedText = (outerWider: DesktopOutput<'folder_add'>['outer_wider']) => '已授權。'

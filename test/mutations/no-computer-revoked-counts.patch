@@ -1,0 +1,16 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: no computer means a list that was read and has none left; off or not read is not that
+# expect-red: work that waits for a first computer > my own card says that it cannot be done yet, how to change that, and that it stays
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..40853672d 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1012,7 +1012,7 @@ export function liveBridges(bridges: readonly Bridge[]): Bridge[] {
+ }
+ 
+ /** No computer at all. One that is only off, or a list not read yet, is not that. */
+-export const noComputer = (bridges: readonly Bridge[] | undefined) => bridges !== undefined && liveBridges(bridges).length === 0;
++export const noComputer = (bridges: readonly Bridge[] | undefined) => bridges !== undefined && bridges.length === 0;
+ 
+ export function sortBridges(bridges: readonly Bridge[]): Bridge[] {
+   return [...liveBridges(bridges), ...bridges.filter(item => item.revoked_at)];

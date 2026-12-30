@@ -1,0 +1,16 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: read again after a folder was taken back: the new rows come at once, and no earlier answer brings it back
+# expect-red: a late answer with the rows of before is not shown either, nor a late failure
+# expect-red: nothing is shown any more after the page has gone
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -30,7 +30,7 @@
+         if (reading === mine) reading = 0;
+         then?.(stopping);
+       };
+-      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine === round) show(list, stopping); };
++      const tell = (list: FolderList, stopping?: Stopping[]) => { if (mine <= round) show(list, stopping); };
+       let saved: Folder[] | undefined;
+       let savedFailed = false;
+       let looked: 'waiting' | 'here' | 'failed' = 'waiting';

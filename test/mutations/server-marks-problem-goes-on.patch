@@ -1,0 +1,15 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: it is taken back all the same
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+index d46a0318f..3f66f15b1 100644
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -224,7 +224,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+         const those = taken;
+         taken = [];
+         await all(those);
+-      }).catch(() => undefined);
++      });
+       last = work;
+       next = work;
+       return work;

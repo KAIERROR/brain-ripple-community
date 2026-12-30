@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 
+import type { FolderRun } from './folder-use.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
 
 export interface LocalScope {
@@ -76,6 +77,8 @@ export interface LocalRun {
     /** Records each access to an authorized folder (folder_log). Throws when it cannot: the gate then refuses. */
     log?: ((note: FolderLogNote) => Promise<void>) | undefined;
   } | undefined;
+  /** Hears what this run starts and when it ends, so that a folder can be taken from it. Unset: it has no folder. */
+  use?: FolderRun | undefined;
 }
 
 const sessionId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
