@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a place where any command can write: no run
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -319,7 +319,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   async function follow(file: string, value: string, from: Place) {
+     const { steps, end, there } = await walkWritten(dirname(file), value);
+     const passed = [...steps.map(step => step.path), ...(end === null ? [file] : [end])];
+-    const moves = passed.some(writableOutside);
++    const moves = false;
+     if (moves || passed.some(path => otherSpelling.test(path))) {
+       const say = moves ? texts.gitMoves : texts.gitUnsure;
+       throw new NoRun(from.root === task ? texts.taskGit(from.at) : say(from.root.folder?.name ?? '', from.at));

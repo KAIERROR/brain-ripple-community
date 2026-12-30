@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a link in the way of a submodule
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -359,7 +359,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       const at = join(modules, name);
+       const { steps, end, there } = await walkWritten(dir, 'modules' + sep + name);
+       if (there && end !== null && end !== modules && within(modules, end) && !steps.some(step => step.link) && await holdsRepository(at)) continue;
+-      const linked = steps.some(step => step.link);
++      const linked = false;
+       if (linked) closeOnTheWay([modules], 'git', { root, at: relative(root.path, modules) });
+       else closeOnTheWay([modules], kind, { root, at: relative(root.path, dir) || 'HEAD' }, name);
+       return;

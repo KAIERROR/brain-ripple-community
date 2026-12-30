@@ -415,6 +415,19 @@ describe('K-1: workspace B cannot reach workspace A', () => {
     expect(seen).toHaveLength(0);
   });
 
+  it('a working folder with a .git that is a link to nothing is refused', async () => {
+    const [plain, linked] = [join(dir, 'plain'), join(dir, 'linked')];
+    for (const folder of [plain, linked]) await mkdir(folder);
+    await symlink('nowhere', join(linked, '.git'));
+    const seen: Record<string, unknown>[] = [];
+    const runIn = (folder: string) => executeWithEngines([engineWith(seen)], new Map(), {
+      scopeOf: scopeFor('tnt_a:usr_git'), pairing, roots: { ...roots, workRoot: join(folder, 'conversations') } })(task(), tools());
+    await runIn(plain);
+    expect(seen).toHaveLength(1);
+    expect(await runIn(linked)).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    expect(seen).toHaveLength(1);
+  });
+
   const keyA = 'tnt_a:usr_1';
   const keyB = 'tnt_b:usr_1';
 

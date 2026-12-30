@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -282,7 +282,8 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -406,7 +406,8 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
      if (!await look(task)) throw new NoRun(texts.taskUnfinished);
      for (const root of roots.slice(1)) {
        if (await look(root)) continue;
@@ -12,4 +12,4 @@ diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-link
 +      close(root, '', 'not checked');
        break;
      }
-   } catch (problem) {
+     for (const { dir, list: file, from } of configs) await submodules(dir, file, from, 'old submodule');

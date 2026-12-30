@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -279,7 +279,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
-   }
+@@ -403,7 +403,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
  
    try {
+     if (await lstat(join(task.path, 'HEAD')).then(() => true, () => false)) throw new NoRun(texts.taskHead);
 -    if (!await look(task)) throw new NoRun(texts.taskUnfinished);
 +    await look(task);
      for (const root of roots.slice(1)) {

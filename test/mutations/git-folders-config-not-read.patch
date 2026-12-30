@@ -1,0 +1,13 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: only the config names one that is not whole: the folder is read only, and the sentence is another
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -409,7 +409,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       closeAll(texts.unfinished, 'not checked');
+       break;
+     }
+-    for (const { dir, list: file, from } of configs) await submodules(dir, file, from, 'old submodule');
+   } catch (problem) {
+     if (!(problem instanceof NoRun)) throw problem;
+     return { places: [], git: [], pins: [], closed: list.map(folder => folder.path), notices: [], notes: [], refusal: problem.message };
