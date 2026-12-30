@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: keeps folders from being given to the agent from before its check until it has ended
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -106,7 +106,6 @@ class ChildTransport implements Transport {
+         await endGroup(this.child.pid);
+         groups.delete(this.child.pid);
+       }
+-      this.lock.ended();
+     })();
+   }
+ }

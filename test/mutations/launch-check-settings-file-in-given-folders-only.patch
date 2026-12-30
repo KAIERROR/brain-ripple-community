@@ -1,13 +1,12 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: by a settings file in a folder that every command of the agent can write
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index cacd1ba2a..566b45db4 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -93,7 +93,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
- 
+@@ -105,7 +105,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
    // The walk stops at a folder that the agent can write. The file behind it may be missing: the agent could make it.
-   for (const dir of homes) for (const file of packageSettings) {
+   const packageHomes = [...homes].filter(dir => ownPackages || dir !== user.dir);
+   for (const dir of packageHomes) for (const file of packageSettings) {
 -    const walked = await walk(dir + '/' + file, inAny(folders), disk);
 +    const walked = await walk(dir + '/' + file, inAny(given.map(({ folder }) => folder)), disk);
      if (walked.end === 'stopped') return writable({ kind: 'package_settings', name: '~/' + file }, folderAt(folders, walked.place));

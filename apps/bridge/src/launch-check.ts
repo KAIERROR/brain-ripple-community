@@ -25,6 +25,9 @@ export interface Reach {
   given: readonly WritableFolder[];
   /** What the sandbox lets every command write. */
   always: readonly WritableFolder[];
+  /** What the agent could write before. What it left there still counts, but not for the package places in the home
+   *  folder: those have marks of their own (package-marks.ts), or deleting them would not help. */
+  before?: readonly WritableFolder[];
 }
 export interface User extends Home {
   /** The temporary folder. */
@@ -36,6 +39,11 @@ export type Checked =
   /** `part` says where the settings lead into `folder`. It has no text of the settings, which can be a key. `earlier`:
    *  only an earlier pairing gave that folder, so no list shows it now. */
   | { ok: false; reason: 'writable'; part: Part; folder: WritableFolder; earlier?: boolean }
+  /** The agent cannot write in `folder` any more, but could. */
+  | { ok: false; reason: 'was_writable'; part: Part; folder: WritableFolder }
+  /** `was_used`: this server has a mark. `packages`: the package place `name`, such as ~/.npm, has one. */
+  | { ok: false; reason: 'was_used' }
+  | { ok: false; reason: 'packages'; name: string }
   /** `lists_unreadable` is about every server, `unreadable` about this one. `not_found` is only given when all the rest
    *  is in order. */
   | { ok: false; reason: 'lists_unreadable' | 'unreadable' | 'not_found' };
@@ -44,11 +52,14 @@ export type Checked =
 const foldersMs = 1000;
 const serverMs = 2000;
 // In the home folder: npm, uv and pnpm run packages from here. Which server uses them is not guessed.
-const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pnpm/store'];
+export const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pnpm/store'];
 // Also there: these say where npm and uv get packages from. Many people have them as a link to a folder of their own.
-const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
+export const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
 
-async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk): Promise<Checked> {
+/** `others`: more folders that must not be in the PATH. `ownPackages`: false leaves out the package places in the user's
+ *  own home folder. */
+async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk,
+  others: readonly Located[] = [], ownPackages = true): Promise<Checked> {
   const located = [...given, ...always];
   const folders = located.map(({ folder }) => folder);
   const shared = [...sharedFolders, user.dir, user.tmp];
@@ -56,7 +67,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
   const writable = ({ kind, name }: Part, folder: WritableFolder): Checked => ({ ok: false, reason: 'writable', part: { kind, name }, folder });
 
   const [name = '', ...args] = launch.argv;
-  const path = await safePath(launch.path, folders, disk);
+  const path = await safePath(launch.path, [...folders, ...others.map(({ folder }) => folder)], disk);
   const found = await findProgram(name, path, disk);
   const started: Programs = found === null ? { writable: null, programs: [], args: [] } : await programsOf(found, path, folders, disk);
   if (started.writable) return writable({ kind: started.interpreter ? 'interpreter' : 'program', name: '' }, started.writable);
@@ -92,7 +103,8 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
   }
 
   // The walk stops at a folder that the agent can write. The file behind it may be missing: the agent could make it.
-  for (const dir of homes) for (const file of packageSettings) {
+  const packageHomes = [...homes].filter(dir => ownPackages || dir !== user.dir);
+  for (const dir of packageHomes) for (const file of packageSettings) {
     const walked = await walk(dir + '/' + file, inAny(folders), disk);
     if (walked.end === 'stopped') return writable({ kind: 'package_settings', name: '~/' + file }, folderAt(folders, walked.place));
   }
@@ -100,13 +112,27 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
   // Only what people gave: every sandbox may write to ~/.npm/_logs, and that must not stop every server.
   const loadsGiven = await projectCheck(given, shared, disk);
   const givenFolders = given.map(({ folder }) => folder);
-  for (const dir of homes) for (const cache of packageCaches) {
+  for (const dir of packageHomes) for (const cache of packageCaches) {
     const folder = await usedFolder(dir + '/' + cache, givenFolders, loadsGiven);
     if (folder) return writable({ kind: 'package_cache', name: '~/' + cache }, folder);
   }
 
   const [program] = started.programs;
   return program ? { ok: true, program, path: path.join(delimiter) } : { ok: false, reason: 'not_found' };
+}
+
+/** The same for what the agent could write before. A program that is only there is named: it is not missing. */
+async function checkBefore(launch: Launch, before: readonly Located[], now: readonly Located[], user: User, disk: Disk): Promise<Checked> {
+  const checked = await check(launch, before, [], user, disk, now, false);
+  if (checked.ok) return checked;
+  if (checked.reason === 'writable') return { ok: false, reason: 'was_writable', part: checked.part, folder: checked.folder };
+  if (checked.reason !== 'not_found') return checked;
+  const path = await safePath(launch.path, now.map(({ folder }) => folder), disk);
+  const found = await findProgram(launch.argv[0] ?? '', path, disk);
+  const folders = before.map(({ folder }) => folder);
+  const walked = found === null ? null : await walk(found, inAny(folders), disk);
+  return walked?.end === 'stopped'
+    ? { ok: false, reason: 'was_writable', part: { kind: 'program', name: '' }, folder: folderAt(folders, walked.place) } : checked;
 }
 
 /** Says whether a server may start. It starts nothing and changes nothing. The answer holds for this moment only: check
@@ -116,9 +142,11 @@ export async function checkLaunch(launch: Launch, reach: Reach, user: User, disk
   let until = AbortSignal.timeout(foldersMs);
   const inTime = readOnce(diskInTime(() => until, disk));
   try {
-    const [given, always] = await Promise.all([locate(reach.given, inTime), locate(reach.always, inTime)]);
+    const [given, always, before] = await Promise.all([locate(reach.given, inTime), locate(reach.always, inTime), locate(reach.before ?? [], inTime)]);
     until = AbortSignal.timeout(serverMs);
-    return await check(launch, given, always, user, inTime);
+    const checked = await check(launch, given, always, user, inTime);
+    if (before.length === 0 || (!checked.ok && checked.reason !== 'not_found')) return checked;
+    return await checkBefore(launch, before, [...given, ...always], user, inTime);
   } catch (problem) {
     if (problem instanceof CannotWalk) return { ok: false, reason: 'unreadable' };
     throw problem;

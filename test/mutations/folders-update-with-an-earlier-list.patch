@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -259,6 +259,7 @@
+@@ -260,6 +260,7 @@
    saved?: (change: FolderChange) => void;
  }
  
@@ -11,7 +11,7 @@ diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
  /** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). It is read,
   *  changed and saved without a pause, so no change is lost, and without Node's threads for files: a disk that went away
   *  can hold all of them, and a folder must still be taken back then. */
-@@ -274,7 +275,9 @@
+@@ -275,7 +276,9 @@
      // A damaged list authorizes nothing (and is not silently replaced: the next save would drop the person's folders).
      const saved = fileSchema.parse(JSON.parse(text));
      // Only then the pairing: the list of another one is empty here, and the next save replaces it.
@@ -22,7 +22,7 @@ diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
    }
    function save(folders: Stored[]) {
      mkdirSync(options.root, { recursive: true, mode: 0o700 });
-@@ -375,6 +378,7 @@
+@@ -385,6 +388,7 @@
          if (!oldListNoted()) throw new FolderFailure('not_noted');
          if (numbers) giveToWrite(added, numbers, markServers);
        }, hooks);
@@ -30,8 +30,8 @@ diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
        return shown()(folder);
      },
      async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
-@@ -389,7 +393,7 @@
-       const markServers = before && numbers ? await options.marks?.beforeGiving({ path: before.path, numbers }) : undefined;
+@@ -399,7 +403,7 @@
+       const markServers = before && numbers ? await marksFor(before.path, numbers) : undefined;
        const { current: narrowed, next, read_only: onlyRead } = await change(() => {
          if (!stillAsked()) throw new FolderFailure('refused');
 -        const folders = load();

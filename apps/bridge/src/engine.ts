@@ -18,9 +18,9 @@ import type { DispatchRun } from './dispatch-tools.ts';
 import { noteCurrentFolders } from './folder-lists.ts';
 import { NotAllowed, NotNoted } from './folder-use.ts';
 import type { Arrival, FolderRun, FolderUse } from './folder-use.ts';
-import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
+import { folderLog, folderStore, pruneVersions, writableBy, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
-import { holdFolders } from './folders-in-use.ts';
+import { whileHolding } from './folders-in-use.ts';
 import { githubContext, runGh } from './github.ts';
 import type { RunGh } from './github.ts';
 import { withdrawnText } from './local-rights.ts';
@@ -240,7 +240,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
   const now = options.now ?? Date.now;
   // The main model of an agent with fallback models that failed recently (key agent/engine/model): when, and why.
   const failedAt = new Map<string, { at: number; reason: FallbackReason; model: string }>();
-  const execute = async (claimed: Task, tools: Tools, uses: FolderRun[]): ReturnType<BridgeExecution> => {
+  const execute = async (claimed: Task, tools: Tools, uses: FolderRun[], hold: (folders: readonly string[]) => void): ReturnType<BridgeExecution> => {
     if (claimed.staff_plan) {
       return options.staffPlan ? options.staffPlan(claimed, tools) : {
         status: 'failed', text: failureMessages.unsupported, summary: '', error_kind: 'unsupported',
@@ -354,7 +354,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       lastAttempt = { engine: engine.id, model_used: model, account: account.account };
       const paths = scope && scopePaths(scope, localSetup?.roots);
       let local: LocalRun | undefined;
-      let mayWrite: readonly string[] = [];
       if (scope && paths) {
         const attempt = lastAttempt;
         const notHere = (why: string): Awaited<ReturnType<BridgeExecution>> => {
@@ -398,6 +397,9 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           if (problem instanceof NotNoted) return notHere(notNoted);
           throw problem;
         }
+        // Before anything else is waited for: from here on this run can write there, also when a person takes a folder
+        // back. writableFolders() only leaves some of these out.
+        hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
         const problem = await privateFolderProblem(paths.cwd,
           [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
         if (problem) return notHere('local working folder ' + problem);
@@ -405,7 +407,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
         const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
-        mayWrite = writable;
         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
         try {
           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
@@ -429,7 +430,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       // A run gets the real path of its task folder.
       const cwd = paths ? await realpath(paths.cwd) : await makeTempFolder('task', await realpath(tmpdir()));
       const denied = await otherScopeFolders(scope, localSetup?.roots);
-      const release = holdFolders(mayWrite);
       try {
         for (const file of files.values()) {
           const path = join(cwd, file.name);
@@ -481,7 +481,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           if (back && (!retryAt || back < retryAt)) retryAt = back;
         }
       } finally {
-        release();
         local?.use?.returned();
         // A command may have put another folder at the path of a given one.
         if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
@@ -503,13 +502,13 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
     return { status: 'failed', text: failureMessages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
       engine: 'mock', model_used: '', error_kind: 'auth' };
   };
-  return async (claimed, tools) => {
+  return (claimed, tools) => whileHolding<Awaited<ReturnType<BridgeExecution>>>(async hold => {
     const uses: FolderRun[] = [];
     try {
-      return await execute(claimed, tools, uses);
+      return await execute(claimed, tools, uses, hold);
     } finally {
       // Also a run that was put on the list and ended before its engine was asked.
       for (const use of uses) use.returned();
     }
-  };
+  });
 }

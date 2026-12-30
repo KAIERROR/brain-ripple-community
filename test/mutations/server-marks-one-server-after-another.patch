@@ -1,11 +1,10 @@
 # test: apps/bridge/test/server-marks.test.ts
 # expect-red: taking a folder back has its answer at once, and the other servers get their marks
 diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
-index 0e1ccc88d9..a9e7abebb0 100644
 --- a/apps/bridge/src/server-marks.ts
 +++ b/apps/bridge/src/server-marks.ts
-@@ -172,7 +172,8 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
-     const located = await locate(folders.map(({ path, numbers }) => ({ path, ...numbers })), inTime);
+@@ -220,7 +220,8 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+     const located = await locate(folders.map(({ path, numbers }) => ({ path, ...numbers })), around.disk);
      until = AbortSignal.timeout(serversMs);
      // At the same time: one on a disk that does not answer must not use up the time of the others.
 -    const found = await Promise.all(servers.map(async source => {
@@ -14,10 +13,10 @@ index 0e1ccc88d9..a9e7abebb0 100644
        const written = source.launch();
        if (written?.address.transport !== 'stdio') return [];
        const { env } = written.keys;
-@@ -180,7 +181,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
-       const launch = { argv: written.address.argv, env, path: pathOf(env), cwd: join(scopes, 'any', 'mcp') };
-       const parts = await partsIn(launch, located, now, user, inTime);
-       return [{ server: markOf(source.source, source.name), parts }];
+@@ -229,7 +230,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+       const own = noticing(inTime);
+       const parts = await partsIn(launch, located, now, user, own.disk);
+       return [{ server: { source: source.source, name: source.name }, parts, whole: around.isWhole() && own.isWhole() }];
 -    }));
 +    })());
      return (rowOf: (folder: Folder) => { id: string; note: string | null }) => {

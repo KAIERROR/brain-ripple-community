@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: the PATH has neither the folder of before nor the one that the agent can write now
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -123,7 +123,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+ 
+ /** The same for what the agent could write before. A program that is only there is named: it is not missing. */
+ async function checkBefore(launch: Launch, before: readonly Located[], now: readonly Located[], user: User, disk: Disk): Promise<Checked> {
+-  const checked = await check(launch, before, [], user, disk, now, false);
++  const checked = await check(launch, before, [], user, disk, [], false);
+   if (checked.ok) return checked;
+   if (checked.reason === 'writable') return { ok: false, reason: 'was_writable', part: checked.part, folder: checked.folder };
+   if (checked.reason !== 'not_found') return checked;

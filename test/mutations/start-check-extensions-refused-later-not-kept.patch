@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -401,7 +401,6 @@
-       if (await notStarted(root, { address, keys: copy.keys })) {
+@@ -404,7 +404,6 @@
+       if (await notStarted(root, nameOf(entry), { address, keys: copy.keys })) {
          await turnOff(root, now.state, entry);
          mustStillHave(right);
 -        refused.add(id);

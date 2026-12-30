@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: that cannot be looked at count when a folder is given, and later are no answer
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -188,7 +188,6 @@
+       const still = await reached(now);
+       const found = [...still.places, ...await linked(unmarked(), ever)].filter(place => unmarked().includes(place));
+       if (found.length > 0) add([], found);
+-      if (still.unseen.some(place => unmarked().includes(place))) throw new CannotWalk('a package place cannot be looked at');
+       for (const place of marked()) {
+         const path = still.places.includes(place) ? null : await goneFrom(place);
+         if (path === null || !noneGiven()) continue;

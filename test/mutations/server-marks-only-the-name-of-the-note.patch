@@ -2,10 +2,9 @@
 # expect-red: is also for a big folder that has the given one in it, and still says which one after two starts
 # expect-red: when the folder is given, before the answer
 diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
-index d46a0318f..6ddea66a6 100644
 --- a/apps/bridge/src/server-marks.ts
 +++ b/apps/bridge/src/server-marks.ts
-@@ -189,7 +189,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+@@ -235,7 +235,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
          write(server, folders.flatMap((folder, index) => (parts[index] ?? []).map((part): SeenPlace => {
            const { id, note } = rowOf(folder);
            const { numbers } = folder;
@@ -13,4 +12,4 @@ index d46a0318f..6ddea66a6 100644
 +          return { ...part, folder_id: id, numbers: null, note };
          })));
        }
-     };
+       return found.flat().filter(({ parts }) => parts.every(inOne => inOne.length === 0));

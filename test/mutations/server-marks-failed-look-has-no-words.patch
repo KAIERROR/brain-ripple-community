@@ -1,0 +1,14 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: no folder is given to write, and nothing says that it was
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -267,7 +267,7 @@
+     try {
+       return await options.marks?.beforeGiving({ path, numbers });
+     } catch {
+-      throw new FolderFailure('not_noted');
++      throw new FolderFailure('refused');
+     }
+   }
+   /** No note, no folder to write. The same for the marks of the servers that are in it, and while such a server runs. */

@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-notes.test.ts
 # expect-red: is written without looking at the folder when this run wrote none
 diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
-index 85198ffd7..8ce12ef2f 100644
 --- a/apps/bridge/src/folder-notes.ts
 +++ b/apps/bridge/src/folder-notes.ts
-@@ -110,7 +110,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+@@ -140,7 +140,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
        all().some(note => run.notes.has(note.name) && isOf(row)(note) && sameNumbers(note.numbers, row.numbers)), row => row.numbers),
      /** Before a folder is taken back, which goes on also when this gives false: there is no note then. */
-     takenBack: (row: FolderRow) => complete([row], () =>
--      all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0,
-+      all().some(note => isOf(row)(note)), () => null).length === 0,
-     /** For the folders in a list of an earlier pairing. */
-     old: (rows: readonly FolderRow[], eachRun: boolean) => complete(rows, row => hasOldNote(row, eachRun), () => null),
-     /** Only looks. Without a note, a folder in an old list counts as one that can be written now. */
+     takenBack(row: FolderRow) {
+-      const noted = complete([row], () => all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0;
++      const noted = complete([row], () => all().some(note => isOf(row)(note)), () => null).length === 0;
+       if (!noted) run.unwritten.set(keyOf(row), { id: row.id, path: row.path });
+       return noted;
+     },

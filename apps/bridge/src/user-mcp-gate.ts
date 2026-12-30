@@ -5,6 +5,7 @@ import { mcpAction, mcpArgsHash, type McpTool } from '@brain-ripple/contracts/mc
 import { cutText } from '@brain-ripple/contracts/text';
 import type { ActionCard } from '@brain-ripple/bridge-mock/transport';
 import { approvalDetailMax } from './engine.ts';
+import type { ServerName } from './folder-notes.ts';
 import type { LaunchGuard } from './launch-guard.ts';
 import type { ToolDecision } from './step-states.ts';
 import { notBackText, type Takeover } from './takeover.ts';
@@ -14,7 +15,7 @@ import { findUserMcpTool, userMcpTakenOverText, type NotStarted, type UserMcpRea
 
 export interface NamedMcpSetting extends Omit<UserMcpSetting, 'address'> {
   name: string;
-  address: { transport: 'stdio'; argv: readonly string[] } | { transport: 'http'; url: string };
+  address: { transport: 'stdio'; argv: readonly string[]; from?: ServerName | undefined } | { transport: 'http'; url: string };
   accepted_id?: string | undefined;
 }
 export interface UserMcpSetup {
@@ -66,6 +67,7 @@ const whyNot: Record<Exclude<WhyNot, NotStarted>, string> = {
 /** What the asker is told of one server. `name` is in its quotation marks. */
 function notUsed(name: string, reason: WhyNot) {
   if (reason === 'agent_can_change') return 'MCP' + name + '這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。';
+  if (reason === 'agent_could_change') return 'MCP' + name + '這次沒有啟動：和 Agent 以前可以改的東西有關。到這台 Mac 的設定看原因和處理方法。';
   if (reason === 'cannot_check') return 'MCP' + name + '這次沒有啟動。到這台 Mac 的設定看原因。';
   return 'MCP ' + name + '這次沒有用到：' + whyNot[reason];
 }
@@ -91,7 +93,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
   const isChanged = (server: UserMcpRun['servers'][number]) => server.changes.added.length + server.changes.changed.length > 0;
   // Not one that was not started: whether it may start, the settings page looks for itself, and that can change at any time.
   for (const { server_key, reason } of [...failed, ...run.failed]) {
-    if (reason !== 'agent_can_change' && reason !== 'cannot_check') setup.seen?.(idOf(server_key), 'error', []);
+    if (reason !== 'agent_can_change' && reason !== 'agent_could_change' && reason !== 'cannot_check') setup.seen?.(idOf(server_key), 'error', []);
   }
   for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';

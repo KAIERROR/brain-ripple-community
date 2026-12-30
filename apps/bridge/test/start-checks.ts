@@ -1,7 +1,8 @@
 // For the tests of servers that start, and of the folders that stop them.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { folderNotes, notesFolder, type FolderRow } from '../src/folder-notes.ts';
 import { checkLaunch } from '../src/launch-check.ts';
 import { pathOf, thisUser, type LaunchGuard } from '../src/launch-guard.ts';
 
@@ -17,4 +18,10 @@ export async function giveFolder(root: string, path: string, pairing: string) {
     last_used: null, created_at: '2026-01-01T00:00:00.000Z',
   }] }), { mode: 0o600 });
   return file;
+}
+
+/** Takes the folder of giveFolder() back, as the Bridge does it: first the note, then the list. `list`: the file of it. */
+export async function takeBack(dataRoot: string, row: FolderRow, list: string) {
+  folderNotes(notesFolder(dataRoot)).takenBack(row);
+  await rm(list);
 }

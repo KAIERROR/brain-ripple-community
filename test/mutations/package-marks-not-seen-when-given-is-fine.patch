@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: that cannot be looked at count when a folder is given, and later are no answer
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -164,7 +164,7 @@
+     /** Before a folder is given to write. The result writes the marks down, and throws when that fails. */
+     async beforeGiving(folder: { path: string; numbers: FolderNumbers }): Promise<(id: string) => void> {
+       const { places, unseen } = await reached(waysTo([{ id: '', ...folder }]));
+-      return id => { add([id], [...places, ...unseen]); };
++      return id => { add([id], unseen.length > 0 ? [] : places); };
+     },
+     /** The places that still have a mark. `ever`: every folder that the agent could write, now or before. `now`: what it
+      *  or a run that goes on can write now, without what every sandbox may write. `noneGiven`: no folder was given since

@@ -1,13 +1,13 @@
 # test: apps/bridge/test/local-scope.test.ts
 # expect-red: a local run holds the folders it may write until it ends, also when it fails
-diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
---- a/apps/bridge/src/engine.ts
-+++ b/apps/bridge/src/engine.ts
-@@ -433,7 +433,6 @@
-           if (back && (!retryAt || back < retryAt)) retryAt = back;
-         }
-       } finally {
--        release();
-         local?.use?.returned();
-         // A command may have put another folder at the path of a given one.
-         if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
+diff --git a/apps/bridge/src/folders-in-use.ts b/apps/bridge/src/folders-in-use.ts
+--- a/apps/bridge/src/folders-in-use.ts
++++ b/apps/bridge/src/folders-in-use.ts
+@@ -24,6 +24,6 @@
+   try {
+     return await run(folders => { releases.push(holdFolders(folders)); });
+   } finally {
+-    for (const release of releases) release();
++    releases.length = 0;
+   }
+ }
