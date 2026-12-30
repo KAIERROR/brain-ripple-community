@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -23,7 +23,7 @@
+ /** What comes after the place is gone: `name` is one of packageCaches or packageSettings (launch-check.ts). */
+ function afterRemoval(name: string) {
+   if (name.endsWith('rc') || name.endsWith('.toml')) return '裡面如果有登入金鑰，也會一起刪掉，之後要重新登入。要重新建一個的話，只寫你自己認得的網址。';
+-  return name === '~/.local/share/uv/tools' ? '用 uv 裝過的工具也會一起移除，要用的請重新安裝。' : '之後它會自己重新下載。';
++  return name === '~/.local/share/uv' ? '用 uv 裝過的工具也會一起移除，要用的請重新安裝。' : '之後它會自己重新下載。';
+ }
+ const downloadsText = (name: string) =>
+   '清單上如果還有包住它的資料夾，請先撤銷。等正在跑的工作都結束，再把它整個刪掉，不要改名或搬走。刪掉後馬上重新打開這一頁，這台 Mac 看到它不在了才算數。' + afterRemoval(name);

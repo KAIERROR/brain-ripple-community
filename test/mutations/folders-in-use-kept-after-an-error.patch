@@ -1,0 +1,18 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a local run holds the folders it may write before it waits for anything else, and frees them when it cannot go on
+diff --git a/apps/bridge/src/folders-in-use.ts b/apps/bridge/src/folders-in-use.ts
+--- a/apps/bridge/src/folders-in-use.ts
++++ b/apps/bridge/src/folders-in-use.ts
+@@ -21,9 +21,7 @@
+ /** For all of a run, also when it tries one engine after another: what it holds is let go when it ends, however that is. */
+ export async function whileHolding<T>(run: (hold: (folders: readonly string[]) => void) => Promise<T>): Promise<T> {
+   const releases: (() => void)[] = [];
+-  try {
+-    return await run(folders => { releases.push(holdFolders(folders)); });
+-  } finally {
+-    for (const release of releases) release();
+-  }
++  const result = await run(folders => { releases.push(holdFolders(folders)); });
++  for (const release of releases) release();
++  return result;
+ }

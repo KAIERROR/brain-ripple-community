@@ -3,19 +3,19 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -434,7 +434,6 @@
+@@ -479,7 +479,6 @@
+           if (back && (!retryAt || back < retryAt)) retryAt = back;
          }
        } finally {
-         release();
 -        local?.use?.returned();
          // A command may have put another folder at the path of a given one.
          if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
          // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
-@@ -461,7 +460,6 @@
-       return await execute(claimed, tools, uses);
+@@ -506,7 +505,6 @@
+       return await execute(claimed, tools, uses, hold);
      } finally {
        // Also a run that was put on the list and ended before its engine was asked.
 -      for (const use of uses) use.returned();
      }
-   };
+   });
  }

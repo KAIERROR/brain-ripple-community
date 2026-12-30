@@ -1,14 +1,14 @@
 # test: apps/bridge/test/launch-guard.test.ts
 # expect-red: is stopped by a folder of a run until every run with it has ended
 diff --git a/apps/bridge/src/folders-in-use.ts b/apps/bridge/src/folders-in-use.ts
-index 6023b27c3..41ff8730b 100644
 --- a/apps/bridge/src/folders-in-use.ts
 +++ b/apps/bridge/src/folders-in-use.ts
-@@ -6,6 +6,6 @@ const held = new Set<readonly string[]>();
- export function holdFolders(folders: readonly string[]) {
+@@ -8,7 +8,7 @@ export function holdFolders(folders: readonly string[]) {
    const own = [...folders];
    held.add(own);
+   if (own.length > 0) started += 1;
 -  return () => { held.delete(own); };
 +  return () => undefined;
  }
  export const foldersInUse = (): readonly string[] => [...held].flat();
+ /** Says later whether no run that can write went on at any time since now. */

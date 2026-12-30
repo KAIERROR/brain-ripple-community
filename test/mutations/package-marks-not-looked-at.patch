@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: stop every server until the Bridge sees that the place is empty, and not when it is there again later
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -101,7 +101,7 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       if (!checked.ok && checked.reason !== 'not_found') return checked;
+       if (hasServerMark(dir, from)) return { ok: false, reason: 'was_used' };
+       const [name] = former.marked;
+-      return name === undefined ? checked : { ok: false, reason: 'packages', name: '~/' + name };
++      return name !== '' ? checked : { ok: false, reason: 'packages', name: '~/' + name };
+     } catch {
+       // Nobody could look, so nobody knows. The problem can quote a path or a key: dropped.
+       return { ok: false, reason: 'unreadable' };

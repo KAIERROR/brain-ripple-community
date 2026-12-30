@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: nor when such a run had begun before the folder was given
+diff --git a/apps/bridge/src/folders-in-use.ts b/apps/bridge/src/folders-in-use.ts
+--- a/apps/bridge/src/folders-in-use.ts
++++ b/apps/bridge/src/folders-in-use.ts
+@@ -15,7 +15,7 @@
+ export function noRunSince() {
+   const before = started;
+   const quiet = foldersInUse().length === 0;
+-  return () => quiet && started === before;
++  return () => (quiet || !quiet) && started === before;
+ }
+ 
+ /** For all of a run, also when it tries one engine after another: what it holds is let go when it ends, however that is. */

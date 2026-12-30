@@ -1,15 +1,14 @@
 # test: apps/web/src/this-mac/this-mac.test.tsx
 # expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
 diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
-index 9cf24e327..b81ae0ceb 100644
 --- a/apps/web/src/this-mac/mcp-not-started.tsx
 +++ b/apps/web/src/this-mac/mcp-not-started.tsx
-@@ -8,7 +8,7 @@ const partText: Record<Exclude<CanChange['part'], 'package_settings'>, (name: st
+@@ -9,7 +9,7 @@
  };
  /** Which part of the server it is, and the folder. The settings of the downloads are named in what to do. */
  const whereText = ({ part, name, folder }: CanChange) =>
 -  (part === 'package_settings' ? '' : partText[part](name) + '在 ') + 'Agent 可以改的資料夾：' + folder;
 +  (part === 'package_settings' ? '' : partText[part](name) + '在 ') + 'Agent 可以改的資料夾' + folder.slice(folder.length);
  
- function whatToDo({ part, name, earlier }: CanChange) {
-   // First: this folder is in no list, so nothing else the person does on this page can take it back.
+ const couldWhere = ({ part, name, folder }: CouldChange) =>
+   (part === 'package_settings' ? `下載設定（${name}）` : partText[part](name)) + '在 Agent 以前可以改的資料夾：' + folder;

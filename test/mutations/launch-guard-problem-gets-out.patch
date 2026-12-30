@@ -1,13 +1,12 @@
 # test: apps/bridge/test/launch-guard.test.ts
 # expect-red: does not start when the check itself fails, and the problem goes nowhere
 diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
-index 5b05fb08a..b276c569d 100644
 --- a/apps/bridge/src/launch-guard.ts
 +++ b/apps/bridge/src/launch-guard.ts
-@@ -73,7 +73,8 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
-       const always = await alwaysWritable(user, workBase(roots));
-       const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always }, user);
-       return !checked.ok && checked.reason === 'writable' ? { ...checked, earlier: earlier.includes(checked.folder) } : checked;
+@@ -102,7 +102,8 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       if (hasServerMark(dir, from)) return { ok: false, reason: 'was_used' };
+       const [name] = former.marked;
+       return name === undefined ? checked : { ok: false, reason: 'packages', name: '~/' + name };
 -    } catch {
 +    } catch (problem) {
 +      if (problem instanceof Error) throw problem;

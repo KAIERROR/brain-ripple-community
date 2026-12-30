@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: what is only in the PATH is passed over, and a program that is nowhere else is named
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -126,7 +126,7 @@ async function checkBefore(launch: Launch, before: readonly Located[], now: read
+   const checked = await check(launch, before, [], user, disk, now, false);
+   if (checked.ok) return checked;
+   if (checked.reason === 'writable') return { ok: false, reason: 'was_writable', part: checked.part, folder: checked.folder };
+-  if (checked.reason !== 'not_found') return checked;
++  if (checked.reason === 'not_found' || !checked.ok) return checked;
+   const path = await safePath(launch.path, now.map(({ folder }) => folder), disk);
+   const found = await findProgram(launch.argv[0] ?? '', path, disk);
+   const folders = before.map(({ folder }) => folder);

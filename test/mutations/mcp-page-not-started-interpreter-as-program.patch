@@ -1,11 +1,10 @@
 # test: apps/web/src/this-mac/this-mac.test.tsx
 # expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
 diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
-index 9cf24e327..f2d539c53 100644
 --- a/apps/web/src/this-mac/mcp-not-started.tsx
 +++ b/apps/web/src/this-mac/mcp-not-started.tsx
-@@ -3,7 +3,7 @@ import type { McpNotStarted } from '@brain-ripple/contracts/desktop';
- type CanChange = Extract<McpNotStarted, { reason: 'agent_can_change' }>;
+@@ -4,7 +4,7 @@ type CanChange = Extract<McpNotStarted, { reason: 'agent_can_change' }>;
+ type CouldChange = Extract<McpNotStarted, { reason: 'agent_could_change' }>;
  
  const partText: Record<Exclude<CanChange['part'], 'package_settings'>, (name: string) => string> = {
 -  program: () => '它的程式', interpreter: () => '執行它的程式', working_folder: () => '啟動時的工作資料夾',

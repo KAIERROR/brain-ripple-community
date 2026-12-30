@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: nor when one is given while a server is checked
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -86,7 +86,7 @@
+   }
+   return async ({ from, ...launch }) => {
+     try {
+-      const noneGiven = noneGivenSince();
++      const noneGiven = () => true;
+       const { current, old, unreadable } = readFolderLists(join(dataRoot, 'scopes'), pairing ?? '');
+       if (unreadable) return { ok: false, reason: 'lists_unreadable' };
+       const earlier = notes.reach(old.filter(row => !notes.isOldNoted(row, row.eachRun)));

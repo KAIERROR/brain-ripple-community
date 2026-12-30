@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-lock.test.ts
+# expect-red: a check can tell that a folder was given since it began
+diff --git a/apps/bridge/src/launch-lock.ts b/apps/bridge/src/launch-lock.ts
+--- a/apps/bridge/src/launch-lock.ts
++++ b/apps/bridge/src/launch-lock.ts
+@@ -37,7 +37,6 @@ export type StartLock = ReturnType<typeof serverStarts>;
+ export function mayGive() {
+   for (const one of going) if (isGone(one)) going.delete(one);
+   if (going.size > 0) return false;
+-  given += 1;
+   return true;
+ }
+ 

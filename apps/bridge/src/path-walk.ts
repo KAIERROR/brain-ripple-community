@@ -62,8 +62,9 @@ export function readOnce(disk: Disk): Disk {
 export interface Place { path: string; dev: bigint; ino: bigint }
 export type Walked =
   | { end: 'found'; path: string; stats: PlaceStats }
-  /** There is nothing at the path. `nearest` is the last place that does exist. */
-  | { end: 'missing'; nearest: string }
+  /** There is nothing at the path. `nearest` is the last place that does exist. `path`: where it would be, as far as the
+   *  links are there. */
+  | { end: 'missing'; nearest: string; path: string }
   | { end: 'stopped'; place: Place };
 
 /** The walk did not get to an end: a place that cannot be read, or links that go round in a circle. */
@@ -97,10 +98,11 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk: 
   let stats = root;
   for (let name = names.pop(); name !== undefined; name = names.pop()) {
     if (name === '' || name === '.') continue;
-    if (!stats.isDirectory()) return { end: 'missing', nearest: here };
     const next = join(here, name);
+    const missing = { end: 'missing' as const, nearest: here, path: join(next, ...names.toReversed()) };
+    if (!stats.isDirectory()) return missing;
     const found = await look(next);
-    if (found === null) return { end: 'missing', nearest: here };
+    if (found === null) return missing;
     const place = { path: next, dev: found.dev, ino: found.ino };
     if (stop(place)) return { end: 'stopped', place };
     if (!found.isSymbolicLink()) {
