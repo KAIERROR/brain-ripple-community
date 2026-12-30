@@ -1,0 +1,12 @@
+test/mutations/change-drafts-web-cancel-drawn-first.patch
+test/mutations/dispatch-try-again-under-send.patch
+test/mutations/memory-jump-page-not-wired.patch
+test/mutations/memory-line-not-wired.patch
+test/mutations/memory-page-says-zero.patch
+test/mutations/memory-reads-others.patch
+test/mutations/memory-reads-staff.patch
+test/mutations/no-computer-pair-not-told.patch
+test/mutations/no-computer-revoke-not-told.patch
+test/mutations/rail-hover-covers-current-page.patch
+test/mutations/shown-text-staff-chat-card-as-markdown.patch
+test/mutations/takeover-button-only-on-hover.patch
