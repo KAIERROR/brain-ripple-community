@@ -1,0 +1,11 @@
+test/mutations/agent-speech-draft-other-person.patch
+test/mutations/card-title-not-wrapped.patch
+test/mutations/card-words-draft-not-marked.patch
+test/mutations/change-drafts-exit-memory.patch
+test/mutations/channel-members-phone-fixed-width.patch
+test/mutations/channel-members-phone-from-count.patch
+test/mutations/channel-members-web-error-not-wrapped.patch
+test/mutations/company-name-runs-out-of-the-column.patch
+test/mutations/decision-card-limited-notice-web-hidden.patch
+test/mutations/dispatch-local-content-refusal-unsaid.patch
+test/mutations/rail-hover-covers-current-page.patch
