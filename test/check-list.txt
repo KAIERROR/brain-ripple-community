@@ -1,0 +1,13 @@
+test/mutations/agent-reply-half-written-stretches-chat.patch
+test/mutations/company-name-runs-out-of-the-column.patch
+test/mutations/conversation-phone-page-scrolls.patch
+test/mutations/no-computer-any-state.patch
+test/mutations/no-computer-card-stop-assumed.patch
+test/mutations/no-computer-list-not-read.patch
+test/mutations/no-computer-off-counts.patch
+test/mutations/no-computer-others-card.patch
+test/mutations/no-computer-revoked-counts.patch
+test/mutations/no-computer-settings-closed-with-computer.patch
+test/mutations/no-computer-settings-form-elsewhere.patch
+test/mutations/no-computer-settings-sign-in-elsewhere.patch
+test/mutations/tier-table-every-column-shown-narrow.patch
