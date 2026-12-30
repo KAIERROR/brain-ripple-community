@@ -17,3 +17,4 @@ export function foldersSection(usable: readonly string[], writable: readonly str
   return ['<local_folders>', foldersNotice, usable.map(path => line(path, writable.includes(path) ? '可讀寫' : '唯讀')).join('\n'),
     '</local_folders>'].join('\n\n');
 }
+
