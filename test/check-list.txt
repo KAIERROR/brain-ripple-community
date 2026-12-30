@@ -1,0 +1,5 @@
+test/mutations/home-count-on-agents.patch
+test/mutations/mcp-card-args-unchecked.patch
+test/mutations/mcp-card-kb-swapped-before-stored.patch
+test/mutations/mcp-card-named-unchecked.patch
+test/mutations/task-computer-use-everyone.patch
