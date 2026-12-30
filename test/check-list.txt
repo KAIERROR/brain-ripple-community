@@ -1,0 +1,13 @@
+test/mutations/claude-folder-list-asked-by-a-file.patch
+test/mutations/claude-folder-list-hidden-characters.patch
+test/mutations/claude-folder-list-name-as-text.patch
+test/mutations/claude-folder-list-other-line-breaks.patch
+test/mutations/claude-folder-list-paths-in-answers.patch
+test/mutations/claude-folder-list-read-only-not-marked.patch
+test/mutations/claude-folder-list-tag-in-a-name.patch
+test/mutations/claude-folder-list-without-folders.patch
+test/mutations/engine-limits-without-writable-folders.patch
+test/mutations/folders-nested-protected-files-writable.patch
+test/mutations/protected-names-file-tools-case-only.patch
+test/mutations/start-check-engine-run-holds-for-ever.patch
+test/mutations/start-check-engine-run-holds-nothing.patch
