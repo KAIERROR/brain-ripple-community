@@ -1,0 +1,9 @@
+test/mutations/allow-tool-follows-server.patch
+test/mutations/channel-header-squeezes-name.patch
+test/mutations/folder-page-not-stopped-code-unknown.patch
+test/mutations/mcp-change-content-not-signed.patch
+test/mutations/mcp-change-tool-twice.patch
+test/mutations/sign-approvals-refusal-not-shown.patch
+test/mutations/sign-approvals-touch-id-falls-back.patch
+test/mutations/sign-step-follows-server.patch
+test/mutations/withdrawn-contract-drops-it.patch
