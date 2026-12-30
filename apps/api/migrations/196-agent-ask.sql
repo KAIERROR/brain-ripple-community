@@ -371,6 +371,7 @@ BEGIN
   RETURN v_result;
 END $$;
 
+
 -- ---- A reply in a channel whose switch is off --------------------------------------------------------------------
 -- Whether this reply task of the caller answers a question that waits for it, in a chain a person started in that
 -- channel. The caller gives its task only: the question comes from the server's target row, the rule is 195's. The API
