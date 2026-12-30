@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: says why a folder is read only, writes it down, and starts
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1124,7 +1124,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+         for (;;) {
+           const sdkOptions = await claudeOptions({
+             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
+-            toolsUsed, steps, links, computerUse, userMcps, userTexts: userTexts?.text,
++            toolsUsed, steps, computerUse, userMcps, userTexts: userTexts?.text,
+             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
+             ...(local && { local: { ...local, resume } }),
+           }, abortController, () => { approval.rejected = true; });

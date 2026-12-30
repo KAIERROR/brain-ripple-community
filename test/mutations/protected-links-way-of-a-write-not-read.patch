@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a write is refused by the names on its way, in any spelling
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -318,7 +318,7 @@ export async function writeRefusal({ written, target, folder, roots, started, ch
+   if (check?.closed.some(path => path === folder || path === before)) return closedThisRun;
+   if (check?.places.some(path => within(path, target))) return 'protected metadata';
+   const folders = roots.map(path => ({ path }));
+-  for (const { path, link } of (await walkPath(sep, written)).steps) {
++  for (const { path, link } of (await walkPath(sep, written)).steps.slice(0, 0)) {
+     // Names count from the folder on, so a folder may itself lie in one with a protected name.
+     if (!link && roots.some(root => within(path, root) && within(root, target))) continue;
+     const root = smallest(folders, path);
