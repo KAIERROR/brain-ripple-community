@@ -153,3 +153,4 @@ export function CompanyInvitations({ company, core }: { company: CompanyCards; c
     ))}
   </>;
 }
+

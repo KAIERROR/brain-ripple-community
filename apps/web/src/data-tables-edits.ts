@@ -43,6 +43,7 @@ export function cellSaver(api: Pick<DataTablesApi, 'updateRow'>, tableId: string
   };
 }
 
+
 /** Rows read while a save was on its way may be older than the ones already shown. */
 export const newestRows = (read: readonly Row[], shown: readonly Row[]) =>
   read.map(row => shown.find(other => other.id === row.id && other.version > row.version) ?? row);
