@@ -165,6 +165,7 @@ export const changeDraftApplied = z.strictObject({
 /** A name as the card and the agent get it: one line, without invisible or direction-changing characters. */
 export const changeDraftName = (name: string) => memoryCleanText(name).replace(/\s+/gu, ' ').trim();
 
+
 const publicMail = new Set([
   'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'yahoo.com.tw',
   'icloud.com', 'me.com', 'mac.com', 'proton.me', 'protonmail.com', 'qq.com', '163.com', '126.com', 'gmx.com',

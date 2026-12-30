@@ -385,6 +385,7 @@ CREATE FUNCTION br_a2a_reply_started(p_task_id text) RETURNS boolean
       AND br_a2a_speak_started(t.tenant_id, t.message_id))
 $$;
 
+
 REVOKE ALL ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
   br_release_agent_ask(text, text, integer, text[]), br_a2a_reply_started(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_link_agent_message(text, text), br_post_agent_ask(text, text, text, text[], text[]),
