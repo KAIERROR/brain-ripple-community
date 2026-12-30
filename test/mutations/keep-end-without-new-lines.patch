@@ -1,0 +1,15 @@
+# test: apps/web/src/keep-end.test.tsx
+# expect-red: a change of the work that adds no line moves nobody, also not someone a few lines above the end
+diff --git a/apps/web/src/keep-end.ts b/apps/web/src/keep-end.ts
+index d6631ca7f8..37b0a6aa84 100644
+--- a/apps/web/src/keep-end.ts
++++ b/apps/web/src/keep-end.ts
+@@ -20,7 +20,7 @@ export class KeepEnd extends Component<{ list: RefObject<HTMLElement | null>; ro
+   }
+   override componentDidUpdate(_props: unknown, _state: unknown, height: number | null) {
+     const list = this.props.list.current;
+-    if (list && height !== null && list.scrollHeight > height) list.scrollTop = list.scrollHeight;
++    if (list && height !== null) list.scrollTop = list.scrollHeight;
+   }
+   override render() { return null; }
+ }

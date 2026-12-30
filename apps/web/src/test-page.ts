@@ -166,6 +166,20 @@ export function openPage(hash: string) {
       form.send(event, true);
       form.send(event, false);
     },
+    /** The list with this name. No page here has a layout: `content` says how high the list is each time, and `height` how much of it shows. */
+    layOut(name: string, content: (list: { textContent: string }) => number, height: number) {
+      const found = root.all(node => node.nodeName === 'OL' && node.getAttribute('aria-label') === name);
+      const [list] = found;
+      if (!list || found.length > 1) throw new Error(`${String(found.length)} lists named ${name}`);
+      let top = 0;
+      Object.defineProperties(list, {
+        scrollHeight: { get: () => content(list) },
+        clientHeight: { get: () => height },
+        // As in a browser: never past the end.
+        scrollTop: { get: () => top, set: (to: number) => { top = Math.max(0, Math.min(to, content(list) - height)); } },
+      });
+      return list as unknown as Element;
+    },
     /** Goes to another address in the app (#/…), as following a link does. */
     go(next: string) {
       window.location.hash = next;
