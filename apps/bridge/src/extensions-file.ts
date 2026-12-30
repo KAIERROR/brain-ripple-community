@@ -152,3 +152,4 @@ export async function saveExtensions(root: string, state: ExtensionsState, pairi
   }
   await rename(temporary, fileOf(root));
 }
+
