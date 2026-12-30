@@ -173,6 +173,7 @@ export function makeFilter(column: Pick<Column, 'id' | 'kind'>, op: string, valu
   return null;
 }
 
+
 /** What a settings form showed as it opened: the table's level then (`seen`), the level its choice started at, and the choices. */
 export interface OpenedLevel { seen: DataLevel; level: DataLevel; levels: DataLevel[] }
 export function openedLevel(viewer: Viewer, seen: DataLevel): OpenedLevel {

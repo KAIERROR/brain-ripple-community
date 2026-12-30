@@ -51,3 +51,4 @@ export function ShortcutList({ open, onOpen }: { open: boolean; onOpen: (open: b
     </Modal>
   );
 }
+

@@ -53,3 +53,4 @@ export function useAuditRecords(api: AuditRecordsApi, search: AuditSearch): Audi
     restart: () => { void client.resetQueries({ queryKey, exact: true }); },
   };
 }
+
