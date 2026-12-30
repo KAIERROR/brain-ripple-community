@@ -38,6 +38,7 @@ import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, f
 import { CardMessage, PlainDetail } from './cards/plain-detail.tsx';
 import { TaskSteps } from './cards/task-progress.tsx';
 import { WorkRow } from './cards/work-row.tsx';
+import { TaskTimes } from './cards/task-times.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
@@ -188,7 +189,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
       <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
         {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
         <span className="task-status" data-status={task.status}>{taskStatusName(task, unpaired)}</span>
-      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
+      </>} time={<TaskTimes task={task} />} note={step && <><span className="muted">目前進度：</span>{step}</>}>
         <dl>
           <div><dt>來源</dt><dd>{entry}</dd></div>
           <div><dt>執行者</dt><dd>{where}</dd></div>

@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: omits the time row while work is queued
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -3,7 +3,7 @@
+ import { useNow } from './use-now.ts';
+
+ const visibleTimes: Record<TaskStatus, 'both' | 'start' | 'none'> = {
+-  queued: 'none',
++  queued: 'both',
+   running: 'both',
+   waiting_bridge: 'both',
+   waiting_quota: 'both',
