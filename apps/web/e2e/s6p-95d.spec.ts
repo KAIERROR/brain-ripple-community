@@ -256,7 +256,8 @@ test('頻道（全部主題）：主題改名後清單第一次讀不到，自�
 
 test('搜尋結果頁：主題改名後的重新搜尋連試四次都失敗：錯誤那一行有「重新載入」，按下去結果換成新的，錯誤消失', async ({ browser }) => {
   test.slow(); // the three waits between the tries are 7 s
-  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
+  // `pair`: a rename in a channel of another test would start the four tries again.
+  const { alice, bob } = await pair(browser);
   const channel = await room(alice, bob);
   const tag = tagged();
   const word = '年度回顧' + tag;
