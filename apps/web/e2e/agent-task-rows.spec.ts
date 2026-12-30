@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import { expectFormattedReply } from './formatted-reply.ts';
-import { category, sidebar, signInHere } from './nav.ts';
+import { category, openAgent, openWork, sidebar, signInHere } from './nav.ts';
 import { picture } from './picture.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -123,6 +123,62 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await expect(card.getByText('失敗：假引擎失敗（假資料）。')).toBeVisible(slow);
     await fits(page);
     await shot(page, '6-failed');
+  });
+
+  test(`a running task shows its start and last step across work views (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openStaff(page);
+    await ask(page, ['寫作助理'], '[慢] 整理本週進度');
+
+    const checkTiming = async (place: string) => {
+      await page.setViewportSize(viewport);
+      const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
+      if (await close.isVisible()) await close.click();
+      const card = page.getByRole('article', { name: /^工作：.*整理本週進度$/ });
+      const row = card.locator('.task-times');
+      await expect(row).toBeVisible(slow);
+      const started = row.getByText(/^開始了 (12|13) 分鐘$/);
+      const step = row.getByText(/^上次回報步驟 (3|4) 分鐘前$/);
+      await expect(started).toBeVisible();
+      await expect(step).toBeVisible();
+      if (size === 'phone') {
+        expect((await started.boundingBox())?.y).toBeLessThan((await step.boundingBox())?.y ?? NaN);
+      } else {
+        const style = await card.evaluate(element => {
+          const timing = element.querySelector('.task-times');
+          const meta = element.querySelector('.work-row-meta');
+          const title = element.querySelector('.work-row-title');
+          if (!timing || !meta || !title) {
+            throw new Error('The work card is missing its timing, status, or title row');
+          }
+          const [timingStyle, metaStyle] = [getComputedStyle(timing), getComputedStyle(meta)];
+          return {
+            below: timing.getBoundingClientRect().top >= Math.max(meta.getBoundingClientRect().bottom, title.getBoundingClientRect().bottom),
+            sameSize: timingStyle.fontSize === metaStyle.fontSize,
+            sameColor: timingStyle.color === metaStyle.color,
+          };
+        });
+        expect(style).toEqual({ below: true, sameSize: true, sameColor: true });
+      }
+      await card.scrollIntoViewIfNeeded();
+      await picture(page, `task-times-${place}-${size}`, [card]);
+      await page.setViewportSize({ width: 1280, height: 800 });
+    };
+
+    await checkTiming('staff');
+    await category(page, '首頁');
+    if (size === 'phone') {
+      await page.setViewportSize(viewport);
+      await page.getByRole('navigation', { name: '首頁的三欄' }).getByRole('button', { name: /^進行中/ }).click();
+    }
+    await checkTiming('home');
+    await openWork(page);
+    await sidebar(page).getByRole('button', { name: '我在等的' }).click();
+    await checkTiming('waiting');
+    await openAgent(page, '寫作助理');
+    await page.getByRole('button', { name: /^Agent 設定/ }).click();
+    await expect(page.getByRole('heading', { name: '它正在處理我的事' })).toBeVisible();
+    await checkTiming('settings');
   });
 
   test(`the staff reply is formatted and the person's input stays as typed (${size})`, async ({ page }) => {
