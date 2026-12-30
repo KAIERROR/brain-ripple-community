@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link inside a protected folder counts, also a file
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -206,7 +206,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+         if (root === task) throw new NoRun(texts.taskReserved(at));
+         closeAll(texts.reserved(root.folder?.name ?? '', at), 'reserved name in use');
+       }
+-      if (!pattern.test(pin)) pins.add(pin);
++      if (!pattern.test(pin) && inProtectedMetadata(dir, path)) pins.add(pin);
+     }
+     const { steps, end, there } = await walkPath(dir, basename(path));
+     const passed = [path, ...steps.map(step => step.path), ...(end === null ? [] : [end])];

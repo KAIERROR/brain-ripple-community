@@ -104,12 +104,16 @@ function inAppSessionStore(path: string, home: string) {
   });
 }
 
+/** A name that nothing in a person's folders has. A command may not write it, and so it may not move or remove the
+ *  folder that would hold it: protected-links.ts names it next to each link that must stay where it is. */
+export const reservedName = '.brain-ripple-reserved';
+
 /** Agent and VCS metadata inside a writable folder stays read-only, at any depth: a command must not plant a git
  *  hook or change the agent's own settings for the next run. It also covers the files other tools run or load from a
  *  folder: MCP server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky),
  *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
 export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
-  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
+  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules', reservedName];
 
 /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
  *  Linux, and the toolchains people install in their home folder. Everything else is closed to reading. */

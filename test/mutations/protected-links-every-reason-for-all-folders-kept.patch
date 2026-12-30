@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: two reserved names in use: one reason to read
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -182,7 +182,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   }
+   let allClosed = false;
+   function closeAll(notice: string, reason: string) {
+-    if (allClosed) return; // one reason is enough to read
+     allClosed = true;
+     if (list.some(folder => writes(folder) && !notUsable.includes(folder.path))) notices.add(notice);
+     for (const root of roots) close(root, '', reason);

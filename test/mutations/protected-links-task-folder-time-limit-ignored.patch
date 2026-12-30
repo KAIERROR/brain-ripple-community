@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: the task folder was not looked at to its end
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -279,7 +279,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   }
+ 
+   try {
+-    if (!await look(task)) throw new NoRun(texts.taskUnfinished);
++    await look(task);
+     for (const root of roots.slice(1)) {
+       if (await look(root)) continue;
+       closeAll(texts.unfinished, 'not checked');
