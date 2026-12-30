@@ -344,7 +344,7 @@ export async function privateFolderProblem(cwd: string, authorized: readonly str
   const real = await realpath(cwd);
   for (let current = real; ; current = dirname(current)) {
     try {
-      await stat(join(current, '.git'));
+      await lstat(join(current, '.git')); // a link that leads nowhere counts too
       return 'inside a git repository';
     } catch { /* keep looking */ }
     if (dirname(current) === current) break;

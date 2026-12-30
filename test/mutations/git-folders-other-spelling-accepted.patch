@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a place in another spelling: no run, and the sentence is another
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -305,7 +305,7 @@
+     const { steps, end, there } = await walkPath(dirname(file), value);
+     const passed = [...steps.map(step => step.path), ...(end === null ? [file] : [end])];
+     const moves = passed.some(writableOutside);
+-    if (moves || passed.some(path => otherSpelling.test(path))) {
++    if (moves) {
+       const say = moves ? texts.gitMoves : texts.gitUnsure;
+       throw new NoRun(from.root === task ? texts.taskGit(from.at) : say(from.root.folder?.name ?? '', from.at));
+     }

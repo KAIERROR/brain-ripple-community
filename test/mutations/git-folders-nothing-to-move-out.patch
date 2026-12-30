@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a file at the top of the folder: there is nothing to move out
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -113,7 +113,7 @@
+   closed: (kind: Unsure, folder: string, at: string) => kind === 'submodule' || kind === 'old submodule'
+     ? sentence((name, submodule) => `資料夾「${name}」這次只能看，不能改：git 子模組 \`${submodule}\` ${why[kind]}`
+       + (kind === 'submodule' ? '' : forgetIn(at)), folder, at)
+-    : kind === 'git' && at.endsWith('/.git')
++    : kind === 'git'
+       ? sentence((name, file, holder) => `資料夾「${name}」這次只能看，不能改：\`${file}\` 指到的 git 資料位置沒辦法確認。`
+         + `改成直接指到真的位置，或把 \`${holder}\` 移到這個資料夾外面，就能改了。`, folder, at, dirname(at))
+       : sentence((name, link) => `資料夾「${name}」這次只能看，不能改：裡面的 \`${link}\` ${why[kind]}`, folder, at),

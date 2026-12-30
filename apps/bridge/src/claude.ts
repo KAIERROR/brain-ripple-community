@@ -262,7 +262,7 @@ const localWritable = async ({ local, links }: Run) => local?.folders ? writable
 /** What a command may not write in the folders it may write to. */
 const localReadOnly = async ({ local, links }: Run) => [
   ...(local?.folders ? await closedInsideWritable(commandFolders(local.folders, links), local.folders.agent) : []),
-  ...(links ? [...links.places, ...links.pins] : []),
+  ...(links ? [...links.places, ...links.git, ...links.pins] : []),
 ];
 async function usableFolders(folders: NonNullable<LocalRun['folders']>) {
   const out: string[] = [];

@@ -1,0 +1,22 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: more than one run can name: the folders are read only
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -382,7 +382,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       const holds = (name: string) => entries.some(entry => plainName(entry.name) === name);
+       const inGit = plainName(basename(dir)) === '.git' || (holds('head') && await holdsRepository(dir));
+       if (inGit && root) await repository(dir, { root, at: relative(root.path, dir) || 'HEAD' });
+-      if (gitFolders.size > gitFoldersMax) return false;
+       for (const entry of entries) {
+         const path = join(dir, entry.name);
+         const name = plainName(entry.name);
+@@ -398,7 +397,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+         }
+       }
+     }
+-    return gitFolders.size <= gitFoldersMax;
++    return true;
+   }
+ 
+   try {

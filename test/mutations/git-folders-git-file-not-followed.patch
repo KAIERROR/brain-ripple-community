@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: where a .git file leads, also in another folder, and the file itself
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -354,7 +354,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     if (!isFolder) {
+       keep(path);
+       const value = gitdirOf(await read(path, from) ?? '');
+-      data = value === null ? null : await follow(path, value, from);
++      data = value === null ? null : path;
+     }
+     if (data !== null) await submodules(data, join(dirname(path), '.gitmodules'), from, 'submodule');
+   }

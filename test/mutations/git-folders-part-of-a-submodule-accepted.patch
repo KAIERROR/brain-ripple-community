@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: one is there in part: the folder is read only
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -332,7 +332,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     for (const name of submoduleNames(await read(list, from) ?? '')) {
+       const at = join(modules, name);
+       const { steps, end, there } = await walkPath(dir, 'modules' + sep + name);
+-      if (there && end !== null && end !== modules && within(modules, end) && !steps.some(step => step.link) && await holdsRepository(at)) continue;
++      if (there && end !== null && end !== modules && within(modules, end) && !steps.some(step => step.link)) continue;
+       const linked = steps.some(step => step.link);
+       if (linked) closeOnTheWay([modules], 'git', { root, at: relative(root.path, modules) });
+       else closeOnTheWay([modules], kind, { root, at: relative(root.path, dir) || 'HEAD' }, name);
