@@ -301,3 +301,4 @@ export function NewTable({ api, viewer, channels, onCreated, onCancel }: {
       <button type="button" onClick={onCancel}>取消</button></div>
   </form>;
 }
+
