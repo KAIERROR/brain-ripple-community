@@ -165,3 +165,4 @@ export const httpChatApi: ChatApi = {
     return connectRealtime({ url: `${scheme}//${window.location.host}/api/realtime`, ...handlers });
   },
 };
+

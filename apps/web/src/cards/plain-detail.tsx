@@ -64,3 +64,4 @@ export function CardMessage({ text }: { text: string }) {
     </p>
   );
 }
+

@@ -31,3 +31,4 @@ export function takenOverFrom(asker: string) {
 export function takenOverBy(taker: string, channel?: string) {
   return channel ? takenOverNoticeText(taker, channel) : takenOverNoticeText(taker, '').replace('在 # ', '');
 }
+
