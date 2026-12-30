@@ -113,8 +113,10 @@ export async function openWork(page: Page) {
   await sidebar(page).getByRole('button', { name: '我負責的工作項' }).click();
 }
 
-/** Pictures of a question at both widths. The phone is taller than a real one, so the bar at the bottom covers nothing. */
-export async function questionAtBothWidths(page: Page, question: Locator, testInfo: TestInfo, name: string) {
+/** Pictures of a question at both widths. The phone is taller than a real one, so the bar at the bottom covers nothing.
+ * `take` saves one of them; pass `picture` of picture.ts to check first that nothing lies over the question. */
+export async function questionAtBothWidths(page: Page, question: Locator, testInfo: TestInfo, name: string,
+  take: (file: string) => Promise<unknown> = file => page.screenshot({ path: testInfo.outputPath(file + '.png') })) {
   const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
   for (const [size, file] of [[desktop, name], [{ width: 390, height: 1300 }, name + '-phone']] as const) {
     await page.setViewportSize(size);
@@ -126,7 +128,7 @@ export async function questionAtBothWidths(page: Page, question: Locator, testIn
     await expect(question).toBeInViewport({ ratio: 1 });
     // In view is not enough, something may lie over it: a trial click only checks that the button would get the click.
     await question.getByRole('button').first().click({ trial: true });
-    await page.screenshot({ path: testInfo.outputPath(file + '.png') });
+    await take(file);
   }
   await page.setViewportSize(desktop);
 }
