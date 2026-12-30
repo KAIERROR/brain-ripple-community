@@ -38,3 +38,4 @@ export function AllowTool({ card, disabled, onPress }: {
     </div>
   );
 }
+
