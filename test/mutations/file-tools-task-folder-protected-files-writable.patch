@@ -1,14 +1,13 @@
 # test: apps/bridge/test/local-scope.test.ts
 # expect-red: Write and Edit keep the protected files of the task folder read-only, at any depth
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index dcf6b8dd5..dcc9a64a3 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -287,7 +287,6 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
+@@ -319,7 +319,6 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
      if (await insideTaskFolder(cwd, target)) {
        // K-4: never a credential location, nor a path this run is denied.
        if (await isCredentialPath(target, undefined, denied)) return false;
--      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+-      if (writeTools.has(toolName) && await mayNotWrite(value, target, await realpath(cwd))) return false;
        if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
        if (await holdsClosed()) return false;
        continue;

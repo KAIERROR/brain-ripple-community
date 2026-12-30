@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { permissionHook } from '../src/claude.ts';
 import type { FolderLogNote } from '../src/folders.ts';
+import { inGitData } from '../src/git-data.ts';
 import { sessionStore, unlimited } from '../src/local-scope.ts';
 
 type Run = Parameters<typeof permissionHook>[0];
@@ -109,6 +110,8 @@ describe('file tools and git data', () => {
       await symlink(join(base, place, 'plain'), join(base, place, 'app', '.git'));
       await expectAll(place, ['app/.git/a.md'], 'deny');
       await expectAll(place, ['plain/a.md'], 'allow');
+      // A file tool also reads the names on its way (protected-links.ts), so this rule is asked by itself too.
+      expect(await inGitData(join(base, place), join(base, place, 'app/.git/a.md'), join(base, place, 'plain/a.md'))).toBe(true);
     }
   });
 
