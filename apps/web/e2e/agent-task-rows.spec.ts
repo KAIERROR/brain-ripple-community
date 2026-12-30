@@ -134,6 +134,12 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await page.setViewportSize(viewport);
       const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
       if (await close.isVisible()) await close.click();
+      if (place === 'settings') {
+        await expect(page.getByRole('region', { name: '模型設定', exact: true })).toBeVisible();
+        const exchanges = page.getByRole('region', { name: '和別人的 Agent 往來', exact: true });
+        await expect(exchanges.getByText('我所有 Agent 合計', { exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: /則待你確認$/ })).toBeVisible();
+      }
       const card = page.getByRole('article', { name: /^工作：.*整理本週進度$/ });
       const row = card.locator('.task-times');
       await expect(row).toBeVisible(slow);
@@ -160,7 +166,11 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
         });
         expect(style).toEqual({ below: true, sameSize: true, sameColor: true });
       }
-      await card.scrollIntoViewIfNeeded();
+      if (place === 'settings') {
+        await card.evaluate(element => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); });
+      } else {
+        await card.scrollIntoViewIfNeeded();
+      }
       await picture(page, `task-times-${place}-${size}`, [card]);
       await page.setViewportSize({ width: 1280, height: 800 });
     };
