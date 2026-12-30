@@ -23,3 +23,4 @@ export async function inGitData(root: string, written: string, real: string) {
     if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
   }
 }
+

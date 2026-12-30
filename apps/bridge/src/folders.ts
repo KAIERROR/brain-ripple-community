@@ -663,3 +663,4 @@ export function folderLog(root: string, keep = folderLogKeep) {
   };
 }
 export type FolderLog = ReturnType<typeof folderLog>;
+
