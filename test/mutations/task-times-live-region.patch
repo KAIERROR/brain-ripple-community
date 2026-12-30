@@ -1,0 +1,13 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: the time row is ordinary text
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -40,6 +40,6 @@
+ function TaskTimeLine({ started, lastStep, showStep }: { started: number; lastStep: number; showStep: boolean }) {
+   const now = useNow(60_000);
+-  return <span className="work-row-note task-times">
++  return <span className="work-row-note task-times" role="status">
+     <span>開始了 {duration(started, now)}</span>
+     {showStep && <>
+       <span className="task-times-separator">・</span>

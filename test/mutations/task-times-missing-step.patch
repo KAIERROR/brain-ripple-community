@@ -1,0 +1,13 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: says there is no step record when its time is missing
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -33,6 +33,6 @@
+   const visibility = visibleTimes[task.status];
+   const started = task.started_at == null ? NaN : Date.parse(task.started_at);
+   if (visibility === 'none' || !Number.isFinite(started)) return null;
+-  const lastStep = visibility === 'both' && task.last_step_at != null ? Date.parse(task.last_step_at) : NaN;
++  const lastStep = visibility === 'both' && task.last_step_at != null ? Date.parse(task.last_step_at) : Date.now();
+   return <TaskTimeLine started={started} lastStep={lastStep} showStep={visibility === 'both'} />;
+ }
