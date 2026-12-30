@@ -22,3 +22,4 @@ export function OutsideLink({ href, label, className }: { href: string; label: s
     {!plain && <bdi className="link-site" dir="ltr">（{hostname}）</bdi>}
   </>;
 }
+

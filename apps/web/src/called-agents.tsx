@@ -72,3 +72,4 @@ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tas
     </div>
   );
 }
+

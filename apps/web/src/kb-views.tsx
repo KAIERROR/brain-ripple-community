@@ -483,3 +483,4 @@ export function KnowledgeDoc({ api, id, anchor, onOpen }: {
     </article>
   );
 }
+

@@ -65,3 +65,4 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList, stopp
     stop() { round += 1; },
   };
 }
+
