@@ -1,0 +1,27 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a private key right after a token is masked with it, with or without a space between them
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -137,9 +137,9 @@
+   const copies = visible.text === text ? [same] : [same, visible];
+   const ranges: SecretRange[] = [];
+   for (const copy of copies) for (const entry of exact) findExact(copy, entry, ranges);
++  for (const copy of copies) findShapes(copy, ranges);
+   for (const copy of copies) findPrivateKeys(copy, text, ranges);
+   for (const copy of copies) {
+-    findShapes(copy, ranges);
+     // Some rules look at the character in front of a key: right after an exact value, that is not part of a longer word.
+     const blanked = blankExact(copy.text, exact);
+     if (blanked !== copy.text) findShapes({ text: blanked, at: copy.at }, ranges);
+@@ -184,8 +184,10 @@
+   const pattern = credentialPattern(pemRules, 'g');
+   // The end found last serves every marker of its kind in front of it. null: none from here to the end of the text.
+   const ends = new Map<RegExp, { from: number; to: number } | null>();
++  const tokens = ranges.filter((range) => !range.key);
+   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+     const from = at(match.index);
++    if (tokens.some((token) => token.from < from && from < token.to)) continue;
+     const markerEnd = at(match.index + match[0].length - 1) + 1;
+     const first = match[0];
+     const pemEnd = keyEnds.find(([begin]) => first.startsWith(begin))?.[1];

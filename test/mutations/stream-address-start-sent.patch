@@ -1,0 +1,14 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: an address with a password after a user in other letters than ASCII is kept whole until the password can be masked
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -318,7 +318,7 @@
+   // secret with spaces) that starts before it and ends after it, or that reaches the end and may go on, is kept whole.
+   for (let moved = true; moved;) {
+     moved = false;
+-    for (const { matchFrom, matchTo } of ranges) {
++    for (const { from: matchFrom, to: matchTo } of ranges) {
+       if (matchFrom < start && (start < matchTo || matchTo === text.length)) {
+         start = matchFrom;
+         moved = true;

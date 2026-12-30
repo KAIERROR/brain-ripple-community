@@ -1,0 +1,23 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a PEM private key goes on past the last lines of the other kinds, to its own
+# expect-red: a PGP private key goes on past the last lines of the other kinds, to its own
+# expect-red: a SSH2 private key goes on past the last lines of the other kinds, to its own
+# expect-red: a PuTTY private key goes on past the last lines of the other kinds, to its own
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -27,10 +27,10 @@
+ const pemRules = maskRules.filter(rule => rule.code === 'pem');
+ const shapeRules = maskRules.filter(rule => rule.code !== 'pem');
+ const keyEnds: readonly (readonly [begin: string, end: RegExp])[] = [
+-  ['-----BEGIN PGP', /-----END PGP PRIVATE KEY BLOCK-----/g],
+-  ['-----BEGIN', /-----END [A-Z ]*PRIVATE KEY-----/g],
+-  ['---- BEGIN', /---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----/g],
+-  ['PuTTY', /Private-(?:MAC|Hash): [0-9a-f]{40,64}/g],
++  ['-----BEGIN PGP', /-----END (?:[A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|Private-(?:MAC|Hash): [0-9a-f]{40,64}/g],
++  ['-----BEGIN', /-----END (?:[A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|Private-(?:MAC|Hash): [0-9a-f]{40,64}/g],
++  ['---- BEGIN', /-----END (?:[A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|Private-(?:MAC|Hash): [0-9a-f]{40,64}/g],
++  ['PuTTY', /-----END (?:[A-Z ]*PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|Private-(?:MAC|Hash): [0-9a-f]{40,64}/g],
+ ];
+ 
+ /** Exact values shorter than this are not masked (they would hit ordinary words). */

@@ -1,0 +1,15 @@
+# test: scripts/key-shapes.test.mjs
+# expect-red: the boxes refuse the same key shapes that the server masks
+# expect-red: a key is recognised inside a sentence, ordinary text is not
+diff --git a/apps/web/src/composer/key-shapes.ts b/apps/web/src/composer/key-shapes.ts
+--- a/apps/web/src/composer/key-shapes.ts
++++ b/apps/web/src/composer/key-shapes.ts
+@@ -14,7 +14,7 @@
+   String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))whsec_[A-Za-z0-9]{24,}`,
+   String.raw`xox[baprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}`,
+   String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`,
+-  String.raw`-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]{1,2}:`,
++  String.raw`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----`,
+   String.raw`ya29\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,}`,
+   String.raw`(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s:/@]{1,256}:[^\s@/]{8,}@`,
+   String.raw`lk_[0-9a-f]{32}`,

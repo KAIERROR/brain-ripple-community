@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a reason on a card with a key in it is refused and leaves the card as it was; an ordinary one goes through
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..5ec0294 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -329,7 +329,6 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+     requireExecutor(card, actor);
+     if (card.status === 'transfer_pending') throw new ApiError('TRANSFER_PENDING');
+     requireStatus(card, 'pending', 'in_progress');
+-    actor.refuseKeys?.();
+     if (card.transfer_count >= 3) throw new ApiError('TRANSFER_CAP');
+     if (card.handler_ids.includes(partyKey(input.to))) throw new ApiError('HANDLED_BEFORE');
+     if (!(answers.holds ?? await targetMayHold(tx, session, card, input.to))) throw new ApiError('TARGET_CANNOT_READ');
