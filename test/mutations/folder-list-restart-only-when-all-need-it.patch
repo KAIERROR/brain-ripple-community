@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: only a restart helps for one of the tasks: it says so
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..00efcabb4 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -241,7 +241,7 @@
+@@ -533,7 +533,7 @@ export class FolderUse {
          ...(change === 'revoked' && outer && { outer_name: outer.name }),
          ...(saved.some(folder => folder.path !== path && inside(path, folder.path)) && { inner_granted: true }),
          ...(since !== undefined && { since }),
--        ...(all.some(each => [...each.held].some(held => held.returned && held.claudes.some(claude => claude.unsure))) && { restart_needed: true }),
-+        ...(all.every(each => [...each.held].every(held => held.returned && held.claudes.some(claude => claude.unsure))) && { restart_needed: true }),
+-        ...((missing || unknown.length > 0) && { restart_needed: true }),
++        ...((missing || (holders.length > 0 && holders.every(held => unknown.includes(held)))) && { restart_needed: true }),
+         // Nothing here can be stopped any more, so the App must not say that it will be.
+         ...((missing || unknown.length > 0) && holders.every(held => !held.mine && unknown.includes(held)) && { not_ended_cleanly: true }),
          ...(again && { authorized_again: true }),
-       };
-     });

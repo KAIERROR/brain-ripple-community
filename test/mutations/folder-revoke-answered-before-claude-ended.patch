@@ -1,14 +1,15 @@
 # test: apps/bridge/test/folder-stop.test.ts
 # expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..dbacca3a3 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -288,7 +288,7 @@
+@@ -613,7 +613,7 @@ export class FolderUse {
    }
  
    private check(held: Held) {
--    if (!held.returned || !held.claudes.every(claude => claude.ended) || !this.list.delete(held)) return;
-+    if (!held.returned || !this.list.delete(held)) return;
-     for (const record of this.records) if (record.held.delete(held) && record.held.size === 0) this.records.delete(record);
-     held.end();
+-    if (!held.returned || held.theirs || held.lost || !held.claudes.every(claude => claude.ended) || !this.list.has(held)) return;
++    if (!held.returned || held.theirs || held.lost || !this.list.has(held)) return;
+     this.over(held);
+     this.forget(held);
    }

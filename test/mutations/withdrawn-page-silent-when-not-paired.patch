@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the home page says that local work may still be running, also when this Mac is not paired any more
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index c0ad7a7e2..e773c0624 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -228,7 +228,7 @@ export function BuiltInBridgeStatus() {
+   return (
+     <>
+       <DesktopMismatchNotice ready={ready} />
+-      {bridge && <p role="status">{builtInBridgeText(bridge)}</p>}
++      {bridge && bridge.phase !== 'not_paired' && <p role="status">{builtInBridgeText(bridge)}</p>}
+       <KeysLeft bridge={bridge} />
+     </>
+   );

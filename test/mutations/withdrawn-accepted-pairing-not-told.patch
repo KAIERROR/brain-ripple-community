@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: that the service took the pairing, with the first heartbeat it answers and not before
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index c7e5c638f..bedf7b7d8 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -214,7 +214,6 @@ const bridge = startBridge({
+   onHeartbeat: answer => {
+     if (!accepted) {
+       accepted = true;
+-      void tellApp({ ...nowSaid(), pairing_rejected: false });
+     }
+     rights.heard(answer);
+     // while a 「請你接手」 card of this person waits, nothing here uses the screen (takeover.ts).

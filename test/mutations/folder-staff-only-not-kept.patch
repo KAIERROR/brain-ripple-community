@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -177,7 +177,7 @@
-   }
- 
-   private remember(key: string, change: FolderChange) {
--    if (!change.narrower) return;
-+    if (!change.revoked && !change.read_only) return;
+@@ -494,7 +494,7 @@
+     const taken: TakenAway[] = [];
+     // Another command took the folder away after `check`, and has its own record of it.
+     for (const { id, file } of prepared) if (!change.targets.some(target => target.id === id)) this.options.files?.removeStopping(scope, file);
+-    if (!change.narrower) return taken;
++    if (!change.revoked && !change.read_only) return taken;
      for (const target of change.targets) {
-       const held = new Set([...this.list].filter(each => this.meets(each, key, target, change)));
-       if (held.size === 0) continue;
+       const held = new Set([...this.list].filter(each => this.meets(each, scope, target, change)));
+       const before = prepared.find(record => record.id === target.id);

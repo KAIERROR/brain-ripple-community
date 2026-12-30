@@ -12,4 +12,4 @@ diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
 +import { forgetScope as forgetCompany } from './local-scope.ts';
  import { forgetUnpaired, pairingMark } from './folders.ts';
  import { helperLink } from './helper-link.ts';
- import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
+ import { leaveWorkspace } from './leaving.ts';

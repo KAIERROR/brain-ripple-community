@@ -1,0 +1,13 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: no local task ever ran here: nothing is unfinished
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -297,7 +297,6 @@
+       : '你已不是這個工作區的成員。這台電腦上你在這個工作區的工作階段和資料夾已刪除，Bridge 停止接工作。');
+     process.exitCode = 3;
+   } else {
+-    if (error instanceof HttpError && error.status === 401) await tellApp({ ...nowSaid(), running: 0, pairing_rejected: true });
+     console.error('Brain Bridge 已離線。請檢查配對狀態。');
+     process.exitCode = 1;
+   }

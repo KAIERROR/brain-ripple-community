@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: local work that may still be running is told in every phase, and no phase says then that this computer is connected or connecting
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index c0ad7a7e2..96ec179ce 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -56,7 +56,7 @@ const connecting: readonly BuiltInBridge['phase'][] = ['not_paired', 'starting',
+ 
+ export const builtInBridgeText = (status: BuiltInBridge) => {
+   if (!status.work_may_run) return phaseText(status);
+-  return connecting.includes(status.phase) ? workMayRunText : phaseText(status) + workMayRunText;
++  return workMayRunText;
+ };
+ 
+ export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_left

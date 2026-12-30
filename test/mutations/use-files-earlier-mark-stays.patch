@@ -1,0 +1,16 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: is the only one whose files count, and the older ones are deleted (read)
+# expect-red: is the only one whose files count, and the older ones are deleted (readNow)
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..a95174674 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -194,7 +194,7 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+   else for (const name of marks.found) {
+     const [ours, ofBoot] = markName.exec(name) ?? [];
+     if (ours === undefined || boot === undefined) continue;
+-    if (ofBoot !== boot) all.old.push(join(root, 'left', ofBoot ?? name));
++    if (ofBoot !== boot) continue;
+     else if (name === boot) all.left = true;
+   }
+   return all;

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: keeps the last note of a run, not the one that took longest
+# expect-red: never brings back the file of a run that has ended
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..f82f6e2f2 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -266,7 +266,7 @@ export class UseFiles {
+   /** In the order of the calls: a slow earlier write never lands on a later one, or after the delete. */
+   private inTurn(id: string, work: () => Promise<void>) {
+     this.touched.add(id);
+-    const done = (this.turns.get(id) ?? Promise.resolve()).then(work);
++    const done = work();
+     const turn = done.catch(() => undefined).finally(() => { if (this.turns.get(id) === turn) this.turns.delete(id); });
+     this.turns.set(id, turn);
+     return done;

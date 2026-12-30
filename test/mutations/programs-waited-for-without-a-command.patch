@@ -1,13 +1,14 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: it failed at once and no command was allowed: nothing is waited for, even without ps
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..c2cf8ec3d 100644
 --- a/apps/bridge/src/programs.ts
 +++ b/apps/bridge/src/programs.ts
-@@ -59,7 +59,6 @@
+@@ -133,7 +133,6 @@ export class Programs {
  
    get ended() {
      if (!this.claude.gone()) return false;
--    if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
+-    if (!this.former && this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
      return !this.unsure && this.readAt > this.goneAt && !this.left;
    }
  

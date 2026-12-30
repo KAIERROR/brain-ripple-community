@@ -1,0 +1,15 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: does not start when the person has another key meanwhile
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 74a2cdb79..26059eb72 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -370,7 +370,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         }
+         // Looked at and made in one step: whoever leaves the workspace meanwhile has these folders deleted, and a task
+         // that waited must not bring them back.
+-        const arrival = localSetup?.arriving?.(scope.key, tools.signal);
++        const arrival = undefined as Arrival | undefined;
+         while (arrival && !arrival.may()) if (!await arrival.wait()) return notAllowed();
+         tools.signal.throwIfAborted();
+         mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });

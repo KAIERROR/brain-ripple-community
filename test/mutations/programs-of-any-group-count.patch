@@ -1,13 +1,14 @@
 # test: apps/bridge/test/folder-stop.test.ts
 # expect-red: a program in the group of the Bridge ends alone: the Bridge and another task go on
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..52168d0d2 100644
 --- a/apps/bridge/src/programs.ts
 +++ b/apps/bridge/src/programs.ts
-@@ -105,7 +105,7 @@
+@@ -180,7 +180,7 @@ export class Programs {
      // A member that is new counts only with proof: in this same read, one of ours is in the group.
      for (let before = -1; before < ours.size;) {
        before = ours.size;
--      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid) this.groups.add(pid);
+-      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && this.mayBeGroup(pid)) this.groups.add(pid);
 +      for (const pid of ours) this.groups.add(rows.get(pid)?.pgid ?? pid);
        for (const group of this.groups) {
          const all = members.get(group) ?? [];

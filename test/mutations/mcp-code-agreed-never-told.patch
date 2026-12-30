@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -363,7 +363,7 @@
+@@ -380,7 +380,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
        throw new Refused('refused');
      }
      prepared.delete(id);
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 +    if (entry && now.blocked.some(isFrom(entry))) throw new Refused('refused');
      if (entry) await turnOff(root, now.state, entry);
      else if (copy) await write(root, toTell(now.state, [copy], person));
-     throw new Refused('refused');
+     mustStillHave(right);

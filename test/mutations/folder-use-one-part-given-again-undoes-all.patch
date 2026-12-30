@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is still shown when only one part of what was taken away was given again
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..f34968414 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -452,7 +452,7 @@ export class FolderUse {
+         const now = saved.find(folder => folder.id === record.id);
+         // One save narrows all of it. When any part is as narrow as noted, it was made, and the rest was given back later.
+         const undone = now !== undefined && (record.revoked
+-          || ((!record.read_only || now.access === 'read_write') && (!record.staff_only || now.agents === 'staff_and_personal')));
++          || ((!record.read_only || now.access === 'read_write') || (!record.staff_only || now.agents === 'staff_and_personal')));
+         if (undone) {
+           this.records.delete(record);
+           this.options.files?.removeStopping(scope, record.file);

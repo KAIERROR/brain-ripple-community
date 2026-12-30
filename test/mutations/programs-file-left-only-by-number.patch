@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a later program with the same number is not what the task left, and gets no signal
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..c20ac4b4c 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -164,7 +164,7 @@ export class Programs {
+     };
+     for (const [pid, started] of this.known) {
+       const row = rows.get(pid);
+-      if (row?.started === started) add(row);
++      if (row) add(row);
+     }
+     const claude = this.claudeIn(rows);
+     if (claude) {

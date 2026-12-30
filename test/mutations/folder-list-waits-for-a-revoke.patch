@@ -3,11 +3,13 @@
 diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
 --- a/apps/bridge/src/desktop-channel.ts
 +++ b/apps/bridge/src/desktop-channel.ts
-@@ -237,6 +237,6 @@
-  *  finds each answer by its id. */
- export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: DesktopChannel) {
-   for (let next = await lines.next(); !next.done; next = await lines.next()) {
--    void answer(askedIn(next.value), channel).catch(() => undefined);
-+    await answer(askedIn(next.value), channel);
-   }
- }
+@@ -350,6 +350,6 @@
+     // The next line is read only after this: `needs` reads one small file at most, and the lines begin in their order.
+     if (waiting && asked && !waiting.isReady() && await waiting.needs(asked.command, asked.input) && !person.left) {
+       putAside({ id: line.id, request: asked }, readAt, waiting);
+-    } else begin(line, readAt);
+-  }
+-}
++    } else await answer(line, channel, readAt);
++  }
++}

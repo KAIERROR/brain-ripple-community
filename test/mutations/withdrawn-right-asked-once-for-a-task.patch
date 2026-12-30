@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: does not begin when the key goes while its folders are read
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..be41f3703 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -304,8 +304,8 @@ export class FolderUse {
+    *  narrowed, the change finds the task there, or the task gets the new folders. The same with the right to use local
+    *  work: throws NotAllowed without it. */
+   async start(task: FolderTask, load: () => Promise<StoredFolder[]>, arrival?: Arrival): Promise<{ folders: StoredFolder[]; run: FolderRun }> {
++    while (arrival && !arrival.may()) if (!await arrival.wait()) throw new NotAllowed();
+     for (;;) {
+-      while (arrival && !arrival.may()) if (!await arrival.wait()) throw new NotAllowed();
+       const { version } = this;
+       const folders = await load();
+       await this.options.foldersRead?.();

@@ -1,9 +1,10 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: a member that no longer has a parent here counts from the read that shows the leader
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..07398f7b0 100644
 --- a/apps/bridge/src/programs.ts
 +++ b/apps/bridge/src/programs.ts
-@@ -97,18 +97,19 @@
+@@ -172,18 +172,19 @@ export class Programs {
        for (const child of children.get(claude.pid) ?? []) add(child);
      }
  
@@ -18,7 +19,7 @@ diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
 -      before = ours.size;
 +    for (let size = -1; size < ours.size;) {
 +      size = ours.size;
-       for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid) this.groups.add(pid);
+       for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && this.mayBeGroup(pid)) this.groups.add(pid);
        for (const group of this.groups) {
          const all = members.get(group) ?? [];
 -        if (all.some(row => ours.has(row.pid))) for (const row of all) add(row);

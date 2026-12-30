@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -386,9 +386,8 @@
-           narrower: read_only || staff_only, read_only, staff_only, current, next: changed,
+@@ -403,9 +403,8 @@
+           narrower: read_only || staff_only, read_only, staff_only, gives, current, next: changed,
          };
        }, ({ current, next: changed, read_only }) => {
 -        if (numbers) giveToWrite(changed, numbers, markServers);

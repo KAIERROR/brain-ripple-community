@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: some work has not ended: it says that it may go on, and after a minute it asks for a restart
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+index e4b7b598b..0c466104b 100644
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -71,7 +71,7 @@ export function withdrawnText({ withdrawn, given_back }: LocalWorkWithdrawn, see
+   if (withdrawn === 'stopped') return `${withdrawnFirst}，本機工作已經停止。已寫出的檔案不會收回。${restartText}`;
+   if (withdrawn === 'restart_needed') return `${given_back ? '' : `${withdrawnFirst}。`}沒辦法確認之前的本機工作都停了，${restartOnlyText}`;
+   return (given_back ? '之前的本機工作還沒停下來' : `${withdrawnFirst}，但還有本機工作沒有停下來`) + '，現在可能還在讀寫。我們會繼續停止它。'
+-    + (now - seenAt >= restartAfterMs ? restartOnlyText : '');
++    + (now - seenAt > restartAfterMs ? restartOnlyText : '');
+ }
+ 
+ /** What was in the list of those above and is not any more. */

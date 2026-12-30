@@ -1,10 +1,9 @@
 # test: apps/bridge/test/local-scope.test.ts
 # expect-red: a local run reads the limits with the folders it may write
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
-index a6994a4e1..688937d5a 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -350,7 +350,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+@@ -405,7 +405,7 @@
          // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
          const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
          mayWrite = writable;

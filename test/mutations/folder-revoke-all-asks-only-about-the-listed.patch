@@ -1,15 +1,16 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: a list that changed without a command: revoking all folders asks about the one that is gone too
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..ac2e0317e 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -164,8 +164,7 @@
-   private using(key: string, change: FolderChange): Using {
-     const found = new Set<Held>();
+@@ -400,8 +400,7 @@ export class FolderUse {
+     // Nobody knows which folder these are about, so each of them counts.
+     if (takes(change) && (this.unreadable || this.left)) found.sure = false;
      for (const held of this.list) {
--      if (change.targets.some(target => this.meets(held, key, target, change))
--        || (change.all && held.key === key && held.folders.some(folder => this.gives(folder, held, key, change.saved).less))) found.add(held);
-+      if (change.targets.some(target => this.meets(held, key, target, change))) found.add(held);
+-      if (change.targets.some(target => this.meets(held, scope, target, change))
+-        || (change.all && held.scope === scope && held.folders.some(folder => this.gives(folder, held, scope, change.saved).less))) found.add(held);
++      if (change.targets.some(target => this.meets(held, scope, target, change))) found.add(held);
      }
      for (const record of this.records) {
-       if (record.key !== key || !(change.all || change.ids.includes(record.id))) continue;
+       if (record.scope !== scope || !(change.all || change.ids.includes(record.id))) continue;

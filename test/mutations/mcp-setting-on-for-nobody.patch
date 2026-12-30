@@ -1,11 +1,10 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: without an identity nothing is read or started
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index de4821ebf..a330470a9 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -269,7 +269,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
-   async function prepare(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] }, entry: McpEntry) {
+@@ -320,7 +320,6 @@
+   async function prepare(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] }, entry: McpEntry, right: AbortSignal | undefined) {
      prepared.delete(entry.id);
      refused.delete(entry.id);
 -    if (!person) throw new Refused('not_paired');

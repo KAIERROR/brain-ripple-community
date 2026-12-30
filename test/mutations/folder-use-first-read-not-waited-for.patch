@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a folder is taken away at once, and what an earlier task may still do is known
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..3c68901eb 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -355,7 +355,6 @@ export class FolderUse {
+     let prepared: TakenAway[] = [];
+     return {
+       check: async change => {
+-        this.reread();
+         this.compare(scope, [...change.saved.filter(folder => !change.targets.some(target => target.id === folder.id)), ...change.targets]);
+         await this.lookAgain(this.using(scope, change));
+         const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;

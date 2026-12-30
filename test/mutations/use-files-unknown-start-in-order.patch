@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: does not start when nobody can tell which start of the Mac this is, and then no folder counts as free
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..e9e9a4ddd 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -149,7 +149,7 @@ interface Everything extends UseRead { old: string[] }
+ /** One order for both ways of reading: the files first and the mark last. Whoever leaves writes the mark before the
+  *  files are deleted, so a file that was missing here has its mark by the time that is read. */
+ function* everything(root: string, boot: string | undefined): Generator<Ask, Everything, Answer> {
+-  const all: Everything = { running: [], stopping: [], unreadable: boot === undefined, left: false, usable: boot !== undefined, old: [] };
++  const all: Everything = { running: [], stopping: [], unreadable: false, left: false, usable: boot !== undefined, old: [] };
+   const scopes = yield { list: join(root, 'scopes') };
+   if (!('found' in scopes) && !scopes.missing) {
+     all.unreadable = true;

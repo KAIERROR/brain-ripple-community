@@ -2,14 +2,15 @@
 # expect-red: a ps that fails changes nothing for the task
 # expect-red: a ps that does not answer is stopped, and the task ends as it would have
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..62921f717 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -276,7 +276,7 @@
+@@ -586,7 +586,7 @@ export class FolderUse {
    /** One ps for all of them. For each Claude Code, what it shows is noted before anything is sent. */
    private async look(all: readonly Held[], before?: (claude: Programs) => void) {
      const began = performance.now();
 -    const read = await (this.options.read ?? readProcesses)().catch(() => undefined);
 +    const read = await (this.options.read ?? readProcesses)();
-     for (const held of all) {
-       for (const claude of held.claudes) {
-         before?.(claude);
+     const self = read && rowFor(read, process.pid)?.row;
+     if (self) this.self = { started: self.started, pgid: self.pgid };
+     const ended = all.filter(held => held.theirs && bridgeEnded(held.bridge, read));
