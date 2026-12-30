@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -215,7 +215,7 @@
+@@ -346,7 +346,7 @@
          await saveExtensions(root, named, pairing);
          await store.save(entry.id, entry.server_key, written.keys);
        }
--      tools = await toolsNow(root, entry, written.address, has_keys);
-+      tools = await toolsNow(root, entry, written.address, has_keys) ?? [];
+-      tools = await toolsNow(root, entry, written.address, has_keys, right);
++      tools = await toolsNow(root, entry, written.address, has_keys, right) ?? [];
      } catch {
        // A keychain that refused, keys it cannot hold, or a file that cannot be written. The problem is dropped.
      }

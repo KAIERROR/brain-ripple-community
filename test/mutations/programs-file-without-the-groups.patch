@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a group whose first program is gone still counts as a whole, with what joined it later
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..f075412ba 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -102,7 +102,7 @@ export class Programs {
+     const groups = [...this.groups];
+     if (this.former) return { ...this.former.kept, programs, groups };
+     return {
+-      state: 'open', pid: this.claude.pid, ...(this.claudeStarted && { started: this.claudeStarted }), programs, groups,
++      state: 'open', pid: this.claude.pid, ...(this.claudeStarted && { started: this.claudeStarted }), programs, groups: [],
+       allowed: this.mayRun || this.allowedAt > -Infinity,
+       whole: this.claude.gone() && this.readAt > this.goneAt && !this.unsure,
+     };

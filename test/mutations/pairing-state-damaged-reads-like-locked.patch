@@ -1,10 +1,11 @@
 # test: apps/web/src/desktop-settings.test.tsx
 # expect-red: a locked keychain and a damaged token read differently
 diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index c0ad7a7e2..05edd312e 100644
 --- a/apps/web/src/desktop-settings.tsx
 +++ b/apps/web/src/desktop-settings.tsx
-@@ -38,7 +38,7 @@
- export const builtInBridgeText = (status: BuiltInBridge) => ({
+@@ -39,7 +39,7 @@ export type BuiltInBridge = z.infer<typeof bridgeStatus>;
+ const phaseText = (status: BuiltInBridge) => ({
    not_paired: '這台電腦還沒有連線。',
    keychain_unreadable: '讀不到鑰匙圈，這台電腦還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
 -  token_damaged: '這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新連接。',

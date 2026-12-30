@@ -2,6 +2,7 @@
 // program whose parent ended between two reads may be missed; the App says that a restart of the Mac is the sure way.
 import type { StartedClaude } from './claude-process.ts';
 import type { ProcessesRead, ProcessRow, Processes } from './processes.ts';
+import type { ClaudeKept } from './use-files.ts';
 
 /** At least this long from the first request to end until the program is made to. */
 export const programGraceMs = 2000;
@@ -13,6 +14,43 @@ export const sendSignal: SendSignal = (target, signal) => {
     process.kill(target, signal);
   } catch { /* It ended by itself, or belongs to somebody else: the next read tells. */ }
 };
+
+/** A Claude Code of a Bridge that has ended, known only from its file: ps alone tells whether it still runs. */
+class LeftClaude implements StartedClaude {
+  private readonly number: number | undefined;
+  private readonly started: string | undefined;
+  private readonly send: SendSignal;
+  private over: boolean;
+  /** A program has its number, and nobody can tell whether it is this one. */
+  unclear = false;
+
+  constructor(kept: ClaudeKept, send: SendSignal) {
+    this.number = kept.pid;
+    this.started = kept.started;
+    this.send = send;
+    this.over = kept.pid === undefined;
+  }
+
+  /** 0 when it is gone: the number may belong to another program by now. */
+  get pid() { return this.over ? 0 : this.number ?? 0; }
+  readonly gone = () => this.over;
+  readonly onGone = () => { /* Only a read can tell: see `Programs.note`. */ };
+  readonly kill = (signal: NodeJS.Signals) => { if (!this.over && !this.unclear && this.number !== undefined) this.send(this.number, signal); };
+
+  row(rows: Processes) {
+    const row = this.over || this.number === undefined ? undefined : rows.get(this.number);
+    return row && !this.unclear ? row : undefined;
+  }
+
+  /** Says whether this read is the first one without it. */
+  look(rows: Processes) {
+    if (this.over || this.number === undefined) return false;
+    const row = rows.get(this.number);
+    this.unclear = row !== undefined && this.started === undefined;
+    this.over = !row || (!this.unclear && row.started !== this.started);
+    return this.over;
+  }
+}
 
 export class Programs {
   readonly claude: StartedClaude;
@@ -36,11 +74,43 @@ export class Programs {
   /** The Bridge itself ends, and nothing is left to wait for. */
   last = false;
   private lastLook = -Infinity;
+  /** A command is about to be allowed: noted on the disk before the yes is given. */
+  mayRun = false;
+  /** What the file of an earlier Bridge says, and the group which that Bridge was in. */
+  private former: { claude: LeftClaude; kept: ClaudeKept; bridgeGroup: number | undefined } | undefined;
 
   constructor(claude: StartedClaude, send: SendSignal = sendSignal) {
     this.claude = claude;
     this.send = send;
     claude.onGone(() => { this.goneAt = performance.now(); });
+  }
+
+  /** From the file of a Bridge that has ended. Nothing is known about it until the first read that counts. */
+  static left(kept: ClaudeKept, bridgeGroup: number | undefined, send: SendSignal = sendSignal) {
+    const claude = new LeftClaude(kept, send);
+    const programs = new Programs(claude, send);
+    programs.former = { claude, kept, bridgeGroup };
+    if (claude.gone()) programs.goneAt = 0;
+    for (const { pid, started } of kept.programs) programs.known.set(pid, started);
+    for (const group of kept.groups) if (programs.mayBeGroup(group)) programs.groups.add(group);
+    return programs;
+  }
+
+  /** What a later Bridge has to know. */
+  kept(): ClaudeKept {
+    const programs = [...this.known].map(([pid, started]) => ({ pid, started }));
+    const groups = [...this.groups];
+    if (this.former) return { ...this.former.kept, programs, groups };
+    return {
+      state: 'open', pid: this.claude.pid, ...(this.claudeStarted && { started: this.claudeStarted }), programs, groups,
+      allowed: this.mayRun || this.allowedAt > -Infinity,
+      whole: this.claude.gone() && this.readAt > this.goneAt && !this.unsure,
+    };
+  }
+
+  /** Never the group of the Bridge that started it: other programs of the person may be in there. */
+  private mayBeGroup(group: number) {
+    return !this.former || (this.former.bridgeGroup !== undefined && this.former.bridgeGroup !== group);
   }
 
   /** A command was allowed. The time of the yes, not of the question: what it starts can only come after this. */
@@ -49,7 +119,11 @@ export class Programs {
   private get left() { return this.known.size > 0 || this.groups.size > 0; }
 
   /** A command was allowed, and no read since then saw this Claude Code run: nobody knows what it left behind. */
-  get unsure() { return this.claude.gone() && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt; }
+  get unsure() {
+    // Its Bridge ended before the last look, or before it could note which program it had started.
+    if (this.former) return this.former.claude.unclear || this.former.kept.state === 'opening' || (this.former.kept.allowed && !this.former.kept.whole);
+    return this.claude.gone() && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt;
+  }
 
   /** Nothing more to find or to end. Not the same as `ended`: it may still be unsure. */
   get settled() { return this.ended || (this.readAt > this.goneAt && !this.left); }
@@ -59,7 +133,7 @@ export class Programs {
 
   get ended() {
     if (!this.claude.gone()) return false;
-    if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
+    if (!this.former && this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
     return !this.unsure && this.readAt > this.goneAt && !this.left;
   }
 
@@ -71,6 +145,7 @@ export class Programs {
     if (!read?.whole || !bridge || began <= this.readAt) return false;
     this.readAt = began;
     const { rows } = read;
+    if (this.former?.claude.look(rows)) this.goneAt = began - 1;
     const children = new Map<number, ProcessRow[]>();
     const members = new Map<number, ProcessRow[]>();
     for (const row of rows.values()) {
@@ -105,7 +180,7 @@ export class Programs {
     // A member that is new counts only with proof: in this same read, one of ours is in the group.
     for (let before = -1; before < ours.size;) {
       before = ours.size;
-      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid) this.groups.add(pid);
+      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && this.mayBeGroup(pid)) this.groups.add(pid);
       for (const group of this.groups) {
         const all = members.get(group) ?? [];
         if (all.some(row => ours.has(row.pid))) for (const row of all) add(row);
@@ -118,6 +193,7 @@ export class Programs {
 
   /** The row of this Claude Code itself, and not of a program that got its number later. */
   private claudeIn(rows: Processes) {
+    if (this.former) return this.former.claude.row(rows);
     const row = rows.get(this.claude.pid);
     if (row?.ppid !== process.pid) return undefined;
     if (this.claudeStarted === undefined && !this.claude.gone()) this.claudeStarted = row.started;
@@ -136,7 +212,10 @@ export class Programs {
    */
   stop(read: ProcessesRead | undefined) {
     const now = performance.now();
-    if (!this.claude.gone() && (this.direct || this.last)) {
+    const user = process.getuid?.();
+    // One that this Bridge did not start may be gone without a word: never a signal on what an earlier read showed.
+    const there = !this.former || (read !== undefined && this.claudeIn(read.rows)?.uid === user);
+    if (!this.claude.gone() && (this.direct || this.last) && there) {
       if (this.claudeAsked === undefined) {
         this.claudeAsked = now;
         this.claude.kill('SIGTERM');
@@ -144,7 +223,6 @@ export class Programs {
     }
     if (!read || (!this.claude.gone() && !this.last)) return;
     const { rows } = read;
-    const user = process.getuid?.();
     const inGroup = new Set<number>();
     for (const group of this.groups) {
       const all = [...rows.values()].filter(row => row.pgid === group);

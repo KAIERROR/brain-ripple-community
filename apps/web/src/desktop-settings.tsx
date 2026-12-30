@@ -32,10 +32,11 @@ export const bridgeStatus = z.object({
   phase: z.enum(['not_paired', 'keychain_unreadable', 'token_damaged', 'no_node', 'starting', 'running', 'restarting', 'stopped', 'member_left', 'member_left_data_kept']),
   running: z.number().int().nonnegative(),
   keys_left: z.boolean().optional(),
+  work_may_run: z.boolean().optional(),
 });
 export type BuiltInBridge = z.infer<typeof bridgeStatus>;
 
-export const builtInBridgeText = (status: BuiltInBridge) => ({
+const phaseText = (status: BuiltInBridge) => ({
   not_paired: '這台電腦還沒有連線。',
   keychain_unreadable: '讀不到鑰匙圈，這台電腦還沒連線。請先解鎖鑰匙圈，大約半分鐘內會自動再試。',
   token_damaged: '這台 Mac 存的配對權杖壞了，這台電腦沒辦法連線。請從選單「Brain Ripple → 伺服器與桌面設定…」按「清除權杖」，再重新連接。',
@@ -47,6 +48,16 @@ export const builtInBridgeText = (status: BuiltInBridge) => ({
   member_left_data_kept: '你已離開這個工作區，這台電腦停止接工作。有本機工作資料沒刪掉，下次開啟 App 會再試一次（中斷配對或變更伺服器之後就不會再自動刪除）。',
   running: status.running ? `這台電腦已連線，${String(status.running)} 件工作進行中。` : '這台電腦已連線。',
 })[status.phase];
+
+/** The server refuses this Mac's pairing, and work from before may still be running (bridge.rs). */
+export const workMayRunText = '這台電腦的連線已停止。之前的本機工作可能還在讀寫檔案。請把這台 Mac 重新開機，才能確定停了。';
+/** What these say of the connection is not so then: the pairing has no more use. */
+const connecting: readonly BuiltInBridge['phase'][] = ['not_paired', 'starting', 'running', 'restarting', 'stopped'];
+
+export const builtInBridgeText = (status: BuiltInBridge) => {
+  if (!status.work_may_run) return phaseText(status);
+  return connecting.includes(status.phase) ? workMayRunText : phaseText(status) + workMayRunText;
+};
 
 export const KeysLeft = ({ bridge }: { bridge: BuiltInBridge | undefined }) => bridge?.keys_left
   ? <p className="warning" role="status">金鑰還沒刪掉：Brain Ripple 替擴充工具保管的金鑰可能還留在你的電腦上。下次開啟 Brain Ripple 時會自動再刪一次。</p>

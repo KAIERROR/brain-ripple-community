@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the folder is not made wider
+# expect-red: with another key, the folder is not made wider
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index 249720591..27b555814 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -87,7 +87,7 @@ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDe
+     }
+     case 'folder_update': {
+       const { confirm = false, ...settings } = desktopCommands.folder_update.input.parse(input);
+-      return (await changed(deps, confirm, hooks => deps.store.update(settings, { ...hooks, allowed: deps.allowed }))).result;
++      return (await changed(deps, confirm, hooks => deps.store.update(settings, hooks))).result;
+     }
+     case 'folder_revoke': {
+       const asked = desktopCommands.folder_revoke.input.parse(input);

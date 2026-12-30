@@ -1,10 +1,9 @@
 # test: apps/bridge/test/extensions.test.ts
 # expect-red: is kept until it was told, also over a start, and until then the same server is not turned on again
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
-index de4821ebf..cf1294efc 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -271,7 +271,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+@@ -322,7 +322,6 @@
      refused.delete(entry.id);
      if (!person) throw new Refused('not_paired');
      // The last off goes first: sent after this, it would turn off what the person is about to turn on.

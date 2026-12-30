@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: before the Claude Code of the task may start, and once when all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..5d962b4a5 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -698,7 +698,6 @@ export class FolderUse {
+       else this.write(record);
+     }
+     held.end();
+-    this.tell();
+   }
+ 
+   /** Its file says nothing any more. When it cannot be deleted, the next Bridge finds out the same. */

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: before the Claude Code of the task may start, and once when all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..3ab0d9473 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -348,7 +348,6 @@ export class FolderUse {
+           throw new NotNoted();
+         }
+         // The App knows of this task before anything of it runs, also when this Bridge is killed right after.
+-        await this.telling;
+       },
+       started: claude => {
+         held.opening = false;

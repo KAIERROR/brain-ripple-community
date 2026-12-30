@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: the mark is there before their data is deleted, so that it stays when the Bridge ends in between
+diff --git a/apps/bridge/src/leaving.ts b/apps/bridge/src/leaving.ts
+index 2d92ff051..22830e738 100644
+--- a/apps/bridge/src/leaving.ts
++++ b/apps/bridge/src/leaving.ts
+@@ -13,8 +13,7 @@ export interface LeavingDeps {
+ export async function leaveWorkspace(key: string, { use, commands, extensions, forget }: LeavingDeps) {
+   // What stays when a task was not seen to end; then its files go with the rest, with nothing in between.
+   const forgetFiles = () => {
+-    use.leaving(key);
+-    return forget(key);
++    return forget(key).then(() => { use.leaving(key); });
+   };
+   // A command that already started may still write in the folder: it ends first, then everything is deleted.
+   // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.

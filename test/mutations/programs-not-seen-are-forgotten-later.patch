@@ -1,12 +1,13 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: ps failed at the result and answers now, without that Claude Code: it still counts
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..30eb613c3 100644
 --- a/apps/bridge/src/programs.ts
 +++ b/apps/bridge/src/programs.ts
-@@ -60,7 +60,7 @@
+@@ -134,7 +134,7 @@ export class Programs {
    get ended() {
      if (!this.claude.gone()) return false;
-     if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
+     if (!this.former && this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
 -    return !this.unsure && this.readAt > this.goneAt && !this.left;
 +    return this.readAt > this.goneAt && !this.left;
    }

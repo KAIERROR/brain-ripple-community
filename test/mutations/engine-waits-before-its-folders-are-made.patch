@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a task that has just seen that it may start brings nothing back
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -377,7 +377,7 @@
+         // that waited must not bring them back.
+         const arrival = localSetup?.arriving?.(scope.key, tools.signal);
+         while (arrival && !arrival.may()) if (!await arrival.wait()) return notAllowed();
+-        tools.signal.throwIfAborted();
++        await new Promise(resolve => { setTimeout(resolve, 500); });
+         mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
+         mkdirSync(paths.root, { recursive: true, mode: 0o700 });
+         const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });

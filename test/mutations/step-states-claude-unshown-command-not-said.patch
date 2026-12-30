@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 +  if (answer.tooLong) return { allow: false, reason: notShownText, code: 'not_allowed' };
    if (!ok) onReject();
    // The time of the yes: a card may wait for hours.
-   if (ok && toolName === 'Bash') input.local?.use?.allowed();
+   if (ok && toolName === 'Bash' && input.local?.use) {

@@ -1,14 +1,14 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: the folder was given again meanwhile: a new task is not mistaken for the old one
 diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 01895d59b..d153b38ab 100644
 --- a/apps/bridge/src/folder-use.ts
 +++ b/apps/bridge/src/folder-use.ts
-@@ -289,7 +289,7 @@
- 
-   private check(held: Held) {
-     if (!held.returned || !held.claudes.every(claude => claude.ended) || !this.list.delete(held)) return;
--    for (const record of this.records) if (record.held.delete(held) && record.held.size === 0) this.records.delete(record);
-+    for (const record of this.records) if (record.held.delete(held) && ![...this.list].some(each => each.folders.some(folder => folder.path === record.path))) this.records.delete(record);
-     held.end();
-   }
- 
+@@ -539,6 +539,7 @@ export class FolderUse {
+   /** Nothing is left of it. Before it was compared with the list of its key, nobody knows whether it says the truth. */
+   private tidy(record: TakenAway) {
+     if (!record.made || record.held.size > 0 || record.missing.length > 0) return;
++    if ([...this.list].some(each => each.folders.some(folder => folder.path === record.path))) return;
+     this.records.delete(record);
+     this.options.files?.removeStopping(record.scope, record.file);
+     this.tell();

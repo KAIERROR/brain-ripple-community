@@ -80,6 +80,7 @@ const collapsedText: Partial<Record<BuiltInBridge['phase'], string>> = {
 export function notchLine(view: NotchView, bridge: BuiltInBridge | undefined, repairNeeded = false) {
   const running = bridge?.running ?? 0;
   if (view.content === 'count_only') return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';
+  if (bridge?.work_may_run) return view.expanded ? builtInBridgeText(bridge) : '本機工作可能沒停，請重新開機';
   if (bridge && bridge.phase !== 'running') return (view.expanded ? undefined : collapsedText[bridge.phase]) ?? builtInBridgeText(bridge);
   if (repairNeeded && !running) return desktopKeyRepairText;
   return running ? `${String(running)} 件工作進行中` : 'Brain Ripple';

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is noted too when the task came while the list was being saved
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..2d4523105 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -368,7 +368,7 @@ export class FolderUse {
+       saved: change => {
+         if (change.narrower) this.version += 1;
+         const using = this.using(scope, change);
+-        const taken = this.taken(scope, change, prepared);
++        const taken = prepared.length === 0 ? [] : this.taken(scope, change, prepared);
+         for (const record of taken) this.records.add(record);
+         if ([...prepared, ...taken].some(record => !record.written)) using.sure = false;
+         this.stop(using);

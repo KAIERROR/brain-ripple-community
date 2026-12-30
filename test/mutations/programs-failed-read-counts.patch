@@ -1,12 +1,13 @@
 # test: apps/bridge/test/folder-use.test.ts
 # expect-red: ps fails or is too slow while a task is stopped: the answer is not that all has ended
 diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..00dea2ebb 100644
 --- a/apps/bridge/src/programs.ts
 +++ b/apps/bridge/src/programs.ts
-@@ -60,7 +60,7 @@
+@@ -134,7 +134,7 @@ export class Programs {
    get ended() {
      if (!this.claude.gone()) return false;
-     if (this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
+     if (!this.former && this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
 -    return !this.unsure && this.readAt > this.goneAt && !this.left;
 +    return !this.unsure && this.lastLook > this.goneAt && !this.left;
    }

@@ -1,12 +1,12 @@
 import { folderRefusalText, folderTrashReason } from '@brain-ripple/contracts/desktop';
-import type { DesktopOutput } from '@brain-ripple/contracts/desktop';
+import type { DesktopOutput, LocalWorkWithdrawn } from '@brain-ripple/contracts/desktop';
 import { useEffect, useState } from 'react';
 
 import { startPolling } from '../hooks/core.ts';
 import type { DesktopApi, DomClick } from './desktop-api.ts';
 import { clickOf, DesktopFailure } from './desktop-api.ts';
 import { folderReader, type Folder, type FolderList } from './folder-list.ts';
-import { addedText, around, askText, changedText, notNotedText, notSeenText, stoppingText } from './folder-words.ts';
+import { addedText, around, askText, changedText, noEffectText, notNotedText, notSeenText, stoppingText, withdrawnText } from './folder-words.ts';
 import type { Stopping } from './folder-words.ts';
 
 type Picked = NonNullable<DesktopOutput<'folder_pick'>['picked']>;
@@ -32,17 +32,20 @@ interface Listed extends FolderList {
   stopping: (Stopping & { seenAt: number })[];
   /** What was in `stopping` before this page's last action or since, and is not any more. */
   gone: Stopping[];
-  /** When `stopping` was read. */
+  /** What became of the local work of a person who may not use it, and since when this page has seen that. */
+  right: LocalWorkWithdrawn & { seenAt: number };
+  /** When `stopping` and `right` were read. */
   readAt: number;
 }
 
 /** Until it is known again which tasks have not stopped, the page keeps what it says about them. */
-function nextList(old: Listed, list: FolderList, stopping: Stopping[] | undefined, readAt: number): Listed {
-  if (!stopping) return { ...list, stopping: old.stopping, gone: old.gone, readAt: old.readAt };
+function nextList(old: Listed, list: FolderList, stopping: Stopping[] | undefined, now: LocalWorkWithdrawn, readAt: number): Listed {
+  if (!stopping) return { ...list, stopping: old.stopping, gone: old.gone, right: old.right, readAt: old.readAt };
   const seen = stopping.map(item => ({ ...item, seenAt: old.stopping.find(each => each.id === item.id)?.seenAt ?? readAt }));
   // One folder on the disk can go on under a newer id: with the same name still there, nothing is said yet.
   const gone = [...old.gone, ...old.stopping].filter(item => !seen.some(each => each.id === item.id || each.name === item.name));
-  return { ...list, stopping: seen, gone, readAt };
+  const right = { ...now, seenAt: old.right.withdrawn === now.withdrawn ? old.right.seenAt : readAt };
+  return { ...list, stopping: seen, gone, right, readAt };
 }
 
 /** Without `not_noted` it says nothing about it: an older Bridge does not send it. */
@@ -52,10 +55,10 @@ export function revokedText({ stopped_task_ids, not_noted }: DesktopOutput<'fold
 }
 
 export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
-  const [list, setList] = useState<Listed>({ stopping: [], gone: [], readAt: 0 });
-  const [reader] = useState(() => folderReader(desktop, (next, stopping) => {
+  const [list, setList] = useState<Listed>({ stopping: [], gone: [], right: { seenAt: 0 }, readAt: 0 });
+  const [reader] = useState(() => folderReader(desktop, (next, stopping, right = {}) => {
     const readAt = Date.now();
-    setList(old => nextList(old, next, stopping, readAt));
+    setList(old => nextList(old, next, stopping, right, readAt));
   }));
   const [picked, setPicked] = useState<Picked>();
   const [log, setLog] = useState<{ folder: Folder | undefined; items: LogEntry[] }>();
@@ -72,7 +75,8 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
     return () => { reader.stop(); };
   }, [reader]);
 
-  const waiting = list.stopping.length > 0;
+  const waiting = list.stopping.length > 0 || list.right.withdrawn !== undefined;
+  const withdrawn = withdrawnText(list.right, list.right.seenAt, list.readAt);
   // A read that fails here keeps what is on the page: the tasks may still be using the folder.
   useEffect(() => waiting ? startPolling(() => { reader.look(); }, stoppingEveryMs) : undefined, [waiting, reader]);
 
@@ -117,6 +121,8 @@ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {
       {refused && <p className="error" role="alert">{refused}</p>}
       {list.noStatus && <p className="error" role="alert">{noStatusText}</p>}
       {saidNow.length > 0 && <div className="muted" role="status">{saidNow.map(text => <p key={text}>{text}</p>)}</div>}
+      {withdrawn && <p className="notice" role="alert">{withdrawn}</p>}
+      {withdrawn && !list.right.given_back && <p className="muted">{noEffectText}</p>}
       {list.stopping.map(item => <p key={item.id} className="notice" role="alert">{stoppingText(item, list.readAt)}</p>)}
       {folders?.length === 0 && (
         <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。</p>

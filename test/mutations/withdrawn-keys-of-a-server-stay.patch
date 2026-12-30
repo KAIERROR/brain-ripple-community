@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, a server that the person accepted stays off, and its keys go
+# expect-red: with another key, a server that the person accepted stays off, and its keys go
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -417,7 +417,8 @@
+         await saveExtensions(root, state, pairing, () => { mustStillHave(right); });
+         seen.set(id, { status: 'ok', tools: copy.tools });
+         return state;
+-      } catch {
++      } catch (problem) {
++        if (problem instanceof Refused) throw problem;
+         // As in prepare. It stays off, its keys go, and the server is told below.
+       }
+       await turnOff(root, copy.has_keys ? named : now.state, entry);

@@ -3,12 +3,12 @@
 diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
 --- a/apps/web/src/this-mac/folder-list.ts
 +++ b/apps/web/src/this-mac/folder-list.ts
-@@ -60,7 +60,7 @@
-     look() {
+@@ -62,7 +62,7 @@
        if (reading !== 0) return;
        const mine = ++round;
--      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine === round) show({ folders: items }, stopping); }, () => undefined);
-+      desktop.call('folders_list', {}).then(({ items, stopping = [] }) => { if (mine <= round) show({ folders: items }, stopping); }, () => undefined);
+       desktop.call('folders_list', {}).then(({ items, stopping = [], ...right }) => {
+-        if (mine === round) show({ folders: items }, stopping, right);
++        if (mine <= round) show({ folders: items }, stopping, right);
+       }, () => undefined);
      },
      stop() { round += 1; },
-   };

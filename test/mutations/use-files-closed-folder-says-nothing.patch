@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a folder of files that cannot be read may be about any folder
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..08266d22d 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -162,7 +162,6 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+       const folder = join(root, 'scopes', scope, kind);
+       const names = yield { list: folder };
+       if (!('found' in names)) {
+-        if (!names.missing) all.unreadable = true;
+         continue;
+       }
+       for (const name of names.found) {
