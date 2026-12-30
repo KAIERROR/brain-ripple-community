@@ -127,3 +127,4 @@ export interface DispatchApi {
   ownAgent?(party: DispatchParty): boolean;
   act(card: DispatchCardDetail, command: DispatchCommand): Promise<DispatchCardDetail>;
 }
+
