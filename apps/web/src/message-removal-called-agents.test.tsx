@@ -23,6 +23,7 @@ const rows = /寫作助理執行中停止研究助理等額度停止一位你看
 async function openChannel(called: Message, items: Message[]) {
   const page = openPage('#/');
   const { createRoot } = await import('react-dom/client');
+  const { flushSync } = await import('react-dom');
   const { Conversation } = await import('./conversation.tsx');
   const api = createMockChat(me);
   const [channel] = await api.channels();
@@ -41,10 +42,17 @@ async function openChannel(called: Message, items: Message[]) {
     tasks: new Map((await mock.tasks()).map(task => [task.id, task])),
   };
   const root = createRoot(page.root);
-  // Archived, so that there is no message box, which needs a real browser.
-  root.render(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name} onTopic={vi.fn()}
-    agents={agents} closed="這個頻道已封存。" />);
-  return { page, root };
+  const onTopic = vi.fn();
+  /** Draws the channel; again after a change of a task, which makes another map of the tasks. */
+  const draw = () => {
+    // Archived, so that there is no message box, which needs a real browser.
+    flushSync(() => {
+      root.render(<Conversation api={api} chat={chat} kind="channel" id={channel.id} title={channel.name} onTopic={onTopic}
+        agents={{ ...agents, tasks: new Map(agents.tasks) }} closed="這個頻道已封存。" />);
+    });
+  };
+  draw();
+  return { page, root, draw };
 }
 
 test("a channel has the rows under one's own message, and none under what an Agent wrote", async () => {
@@ -69,6 +77,25 @@ test('a removed message keeps the rows of its work, without the words it had', a
   const { page, root } = await openChannel(written, [{ ...written, body: '', deleted_at: '2026-12-01T01:05:00.000Z', deleted_by: 'admin' }]);
   try {
     await vi.waitFor(() => { expect(page.root.textContent).toContain(messageRemovedLabel); });
+    expect(page.root.textContent).toMatch(rows);
+    expect(page.shown()).not.toContain(written.body);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('a change of the work of a removed message brings back none of its words and leaves the reader where they are', async () => {
+  const { page, root, draw } = await openChannel(written, [{ ...written, body: '', deleted_at: '2026-12-01T01:05:00.000Z', deleted_by: 'admin' }]);
+  try {
+    await vi.waitFor(() => { expect(page.root.textContent).toContain(messageRemovedLabel); });
+    let content = 1000;
+    const list = page.layOut('訊息', () => content, 400);
+    draw();
+    content = 1600; // the window became narrower
+    list.scrollTop = 550;
+    draw();
+    expect(list.scrollTop).toBe(550);
+    expect(page.root.textContent).toContain(messageRemovedLabel);
     expect(page.root.textContent).toMatch(rows);
     expect(page.shown()).not.toContain(written.body);
   } finally {

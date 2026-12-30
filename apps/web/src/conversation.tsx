@@ -37,6 +37,7 @@ import { AgentAskStatus, AgentMessageMeta, AgentMessageText, AgentReplyTo, agent
 import type { AgentMessageFields } from './agent-messages.tsx';
 import { calledTasks, CalledAgents } from './called-agents.tsx';
 import type { CalledAgentsState } from './called-agents.tsx';
+import { KeepEnd, nearBottom } from './keep-end.ts';
 import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
@@ -607,15 +608,6 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     }
   }, [lines, dividerIndex, focus]);
 
-  // Rows come after their message, or go: someone reading the newest line keeps seeing the end of the list.
-  const listHeight = useRef(0);
-  useLayoutEffect(() => {
-    const element = list.current;
-    const before = listHeight.current;
-    if (element && before > 0 && element.scrollHeight > before && nearBottom(element, before)) element.scrollTop = element.scrollHeight;
-  }, [called]);
-  useLayoutEffect(() => { listHeight.current = list.current?.scrollHeight ?? 0; });
-
   const editingId = editing?.id;
   useEffect(() => {
     if (editingId) list.current?.querySelector('form.edit')?.scrollIntoView({ block: 'nearest' });
@@ -891,6 +883,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
               }} onClose={() => { setRemoved(undefined); }} />
           )}
           {promoted && <PromoteResult answer={promoted} onClose={() => { setPromoted(undefined); }} />}
+          <KeepEnd list={list} rows={called} />
           <ol className="messages" ref={list} aria-label="訊息" aria-busy={loading}
             onScroll={event => { if (event.currentTarget.scrollTop < 60) void loadOlder(); }}>
             {hasMore && <li className="older"><button disabled={olderLoading} onClick={() => { void loadOlder(); }}>
@@ -1024,10 +1017,6 @@ const membersFreshMs = 30_000;
 function cachedMembers(key: string) {
   const entry = memberCache.get(key);
   return entry && Date.now() - entry.at < membersFreshMs ? entry.ids : undefined;
-}
-
-function nearBottom(element: HTMLElement | null, height = element?.scrollHeight ?? 0) {
-  return !element || height - element.scrollTop - element.clientHeight < 120;
 }
 
 export function peerLeft(dmMembers: readonly string[], me: string, members: readonly { id: string }[], dm?: object) {
