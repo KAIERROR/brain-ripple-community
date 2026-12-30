@@ -1,0 +1,12 @@
+test/mutations/allow-tool-approve-allows-all.patch
+test/mutations/allow-tool-dm-api-drops-scope.patch
+test/mutations/allow-tool-home-card-sends-once.patch
+test/mutations/mcp-allow-tool-with-a-no.patch
+test/mutations/mcp-grant-older-server.patch
+test/mutations/sign-approvals-decision-unsigned.patch
+test/mutations/sign-approvals-dm-raise-drops-proof.patch
+test/mutations/sign-approvals-home-approval-unsigned.patch
+test/mutations/sign-approvals-reject-signed.patch
+test/mutations/sign-approvals-takeover-unsigned.patch
+test/mutations/typed-text-too-long-ends-the-run.patch
+test/mutations/typed-text-too-long-is-a-refusal.patch
