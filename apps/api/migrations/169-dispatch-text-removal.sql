@@ -560,3 +560,4 @@ BEGIN
     PERFORM br_clear_task_copies(v_task.tenant_id, v_task.id, br_lock_task_copies(v_task.tenant_id, v_task.id));
   END LOOP;
 END $$;
+
