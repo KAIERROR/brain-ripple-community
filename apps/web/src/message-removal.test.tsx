@@ -185,6 +185,19 @@ test('an Agent message removed by 核心圈 shows only the tombstone: not its te
   }
 });
 
+test('an Agent result in a channel is laid out, and once removed by 核心圈 shows only the tombstone', async () => {
+  const { fromChannel, SummaryText } = await import('./conversation.tsx');
+  const line = fromChannel(messageRecord.parse({
+    id: 'msg_8', channel_id: 'chn_1', topic: 't', body: '**結論**：報價 NT$1（假）', author_id: 'usr_bob', mentions: [],
+    created_at: at, edited_at: null, kind: 'agent_summary',
+  }));
+  const shown = (row: typeof line) => renderToStaticMarkup(<SummaryText line={row} me="usr_alice" />);
+  expect(shown(line)).toMatch(/<strong[^>]*>結論<\/strong>：報價 NT\$1（假）/);
+  expect(shown(line)).not.toContain('**');
+  // The text can still be on the page's own copy of the line when the removal arrives.
+  expect(shown({ ...line, deleted_at: at, deleted_by: 'admin' })).toBe(`<p class="removed">${messageRemovedLabel}</p>`);
+});
+
 test('a removed Agent message without its Agent fields is still marked as an Agent message', async () => {
   const { fromChannel, isAgentLine, isRemovedAgentLine } = await import('./conversation.tsx');
   const row = fromChannel(messageRecord.parse({

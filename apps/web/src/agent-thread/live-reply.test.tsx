@@ -105,6 +105,20 @@ test('a stopped reply shows all there is at once', () => {
   expect(busy()).toBe('false');
 });
 
+test('what is there is laid out, and half a table is text until an empty line ends it or the reply was stopped', () => {
+  const table = '| 甲 | 乙 |\n| --- | --- |\n| 1 | 2 |';
+  const tables = () => reply().all(node => node.tagName === 'TABLE').length;
+  reduceMotion(true);
+  draw('**好**\n\n' + table);
+  expect(reply().all(node => node.tagName === 'STRONG').map(node => node.textContent)).toEqual(['好']);
+  expect(tables()).toBe(0);
+  expect(words()).toContain('| 1 | 2 |');
+  draw('**好**\n\n' + table + '\n\n後面');
+  expect(tables()).toBe(1);
+  draw('**好**\n\n' + table, true);
+  expect(tables()).toBe(1);
+});
+
 test('opened in the middle of a long reply, what was already written is there at once', () => {
   const long = '字'.repeat(300);
   draw(long);

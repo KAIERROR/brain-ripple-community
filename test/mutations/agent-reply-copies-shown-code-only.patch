@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply-press.test.tsx
+# expect-red: 「複製」copies all of the code, also the lines that are not shown
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -49,7 +49,7 @@ function ReplyCode({ node }: PartProps) {
+     <div className="reply-code">
+       <div className="reply-bar">
+         <span>{read(node, 'language') || '程式碼'}</span>
+-        {node?.properties?.['open'] === true ? <small>產生中…</small> : <CopyButton name="複製" text={text} />}
++        {node?.properties?.['open'] === true ? <small>產生中…</small> : <CopyButton name="複製" text={lines.slice(0, 16).join('\n')} />}
+       </div>
+       <pre tabIndex={0} role="region" aria-label="程式碼，可左右捲動"><code>{long && !all ? lines.slice(0, 16).join('\n') : text}</code></pre>
+       {long && <MoreButton all={all} more={`展開全部（共 ${String(lines.length)} 行）`} onClick={() => { setAll(!all); }} />}
