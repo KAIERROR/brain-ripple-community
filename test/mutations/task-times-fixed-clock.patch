@@ -1,0 +1,22 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: refreshes the elapsed time each minute without a new task
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -1,6 +1,6 @@
+ import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
+
+-import { useNow } from './use-now.ts';
++import { useState } from 'react';
+
+ const visibleTimes: Record<TaskStatus, 'both' | 'start' | 'none'> = {
+   queued: 'none',
+@@ -38,7 +38,7 @@
+ }
+
+ function TaskTimeLine({ started, lastStep, showStep }: { started: number; lastStep: number; showStep: boolean }) {
+-  const now = useNow(60_000);
++  const [now] = useState(() => Date.now());
+   return <span className="work-row-note task-times">
+     <span>開始了 {duration(started, now)}</span>
+     {showStep && <>
