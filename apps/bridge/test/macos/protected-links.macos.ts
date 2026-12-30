@@ -1,5 +1,6 @@
 // Links with protected names in the real macOS sandbox: what a command can still change. Every command runs twice, each
 // time on new folders: without the list of links, where it works, and with it. Made-up files in temporary folders.
+// The same for the folders git keeps its data in, and that git works there.
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -149,5 +150,73 @@ describe('on a Mac: the real sandbox and links with protected names', () => {
       expect(stdout).toContain('done');
       expect(await same(mine, before), attempt).toBe(true);
     }
+  });
+});
+
+describe('on a Mac: the real sandbox and the folders git keeps its data in', () => {
+  it('a command cannot replace git data or say where its settings and hooks are, and changes what lies next to them', async () => {
+    const steps = {
+      'the first submodule': 'mkdir -p sub/.git/modules/lib/hooks',
+      'a remote in a file': 'mkdir store/remotes && echo new > store/remotes/origin',
+      'the settings of a folder with any name': 'echo new > store/config',
+      'the settings in another case': 'echo new > store/CONFIG',
+      'the place a .git file leads to': 'mkdir data/hooks',
+      'the .git file': 'echo new > tree/.git',
+      'another folder for the .git file': 'rm tree/.git && mv prepared tree/.git',
+      'another folder for .git': 'mv sub/.git sub/old && mv prepared2 sub/.git',
+      'the folder around .git': 'mv sub p/sub',
+      'the folder with any name': 'mv store p/store',
+    };
+    const free = { 'the other files of git': 'echo new > sub/.git/other && echo new > store/other && echo new > data/other', 'a file next to .git': 'echo new > tree/x' };
+    const a: Items = ['sub/.git/HEAD', 'store/HEAD', 'store/config', 'store/objects/', 'store/refs/', 'data/HEAD', { 'tree/.git': 'gitdir: ../data' },
+      'prepared/hooks/', 'prepared2/hooks/', 'p/'];
+    for (const name of ['a', '[WIP] app']) {
+      expect(await working({ a }, { ...free, ...steps }, name), name).toEqual({ without: [...Object.keys(free), ...Object.keys(steps)], with: Object.keys(free) });
+      await rm(dir, { recursive: true });
+    }
+    // These names are closed in every .git, also one that was made after the look.
+    const names = { 'commondir': 'echo new > sub/.git/commondir', 'commondir in another case': 'echo new > sub/.git/CommonDir',
+      'config.worktree': 'echo new > sub/.git/config.worktree', 'remotes': 'mkdir sub/.git/remotes', 'branches': 'mkdir sub/.git/branches' };
+    const next = { 'another name': 'echo new > sub/.git/common && mkdir sub/.git/remote' };
+    expect(await working({ a: ['sub/.git/HEAD'] }, { ...names, ...next })).toEqual({ without: Object.keys(next), with: Object.keys(next) });
+  });
+
+  it.each([
+    // The rules for the names in .git close these without the list as well.
+    ['a folder', 'mkdir ../cwd/.git', true],
+    ['a folder in another case', 'mkdir ../cwd/.GIT', true],
+    ['a file', 'echo new > ../cwd/.git', true],
+    ['a folder from elsewhere', 'mv prepared ../cwd/.git', true],
+    ['HEAD', 'echo new > ../cwd/HEAD', false],
+    ['HEAD in another case', 'echo new > ../cwd/head', false],
+  ])('the top of the task folder, %s: a command cannot make it there', async (_, command, already) => {
+    const steps = { 'it': command, 'nothing is there': 'test ! -e ../cwd/.git && test ! -e ../cwd/HEAD',
+      'the same below': `mkdir ../cwd/sub && ${command.replace('../cwd', '../cwd/sub')}` };
+    const kept = ['nothing is there', 'the same below'];
+    expect(await working({ a: ['prepared/hooks/'] }, steps)).toEqual({ without: already ? kept : ['it', 'the same below'], with: kept });
+  });
+
+  it('a commit and a new branch work in a repository, one below it, a submodule and a work tree', async () => {
+    const [cwd, a, source] = [join(dir, 'cwd'), join(dir, 'a'), join(dir, 'source')];
+    await mkdir(cwd);
+    const person = '-c user.name=Test -c user.email=test@example.com';
+    const own = 'export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1';
+    const git = `git ${person} -c protocol.file.allow=always`;
+    await fill(source, 'x');
+    await fill(a, 'x', 'sub/x');
+    const first = (folder: string) => `cd '${folder}' && git init --quiet && git add x && ${git} commit --quiet -m first`;
+    await promisify(execFile)('/bin/bash', ['-ec', [own, first(source), first(join(a, 'sub')), first(a),
+      `${git} submodule --quiet add --name vendor/lib '${source}' lib`, `${git} commit --quiet -m second`,
+      `git worktree add --quiet -b tree '${join(a, 'tree')}'`].join('\n')]);
+    const list = [entry(a)];
+    const links = await checkLinks({ cwd, folders: { list, agent: 'staff' } });
+    expect(links).toMatchObject({ closed: [], notices: [] });
+    expect(links.refusal).toBeUndefined();
+    const places = ['.', 'sub', 'lib', 'tree'];
+    const work = places.map((place, index) => `( cd '${join(a, place)}' && echo new > new && git add new && git ${person} commit --quiet -m third`
+      + ` && git switch --quiet -c topic${String(index)} && git log -1 --format='%s in ${place} on %D' )`);
+    const stdout = await inSandbox(runIn(dir, list, links), [own, ...work].join('; '));
+    expect(stdout.trim().split('\n').map(line => line.split(',')[0]))
+      .toEqual(places.map((place, index) => `third in ${place} on HEAD -> topic${String(index)}`));
   });
 });

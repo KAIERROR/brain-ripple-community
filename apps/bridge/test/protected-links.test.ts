@@ -182,7 +182,7 @@ describe('a protected name that leads anywhere else: the folder is read only for
   it.each([
     ['a second link', '.claude', through, ['config/claude/', ['link2', 'config/claude'], ['.claude', 'link2']]],
     ['a link in the middle of the way', '.claude', through, ['config/claude/', ['cfg', 'config'], ['.claude', 'cfg/claude']]],
-    ['.git itself is a link', 'sub/.git/hooks', through, ['sub/gitdata/hooks/', ['sub/.git', 'gitdata']]],
+    ['.git itself is a link', 'sub/.git', unclear, ['sub/gitdata/hooks/', ['sub/.git', 'gitdata']]],
     ['nothing there yet', 'sub/.claude', missing, ['config/', ['sub/.claude', '../config/none']]],
     ['nothing there yet, nor the folder around it', '.claude', missing, [['.claude', 'none/deep/claude']]],
     ['a pattern in the place', '.claude', unclear, ['con[f]ig/claude/', ['.claude', 'con[f]ig/claude']]],
@@ -210,7 +210,7 @@ describe('a protected name that leads anywhere else: the folder is read only for
     const links = await lookAt([entry(a)]);
     expect(links.closed).toEqual([a]);
     // The sentence leaves out what nobody can see.
-    expect(links.notices).toEqual([`資料夾「a」這次只能看，不能改：裡面的 \`.git/hooks\` ${through}`]);
+    expect(links.notices).toEqual([`資料夾「a」這次只能看，不能改：裡面的 \`.git\` ${unclear}`]);
   });
 
   it('the way goes by its own folder: nothing is closed', async () => {
@@ -316,7 +316,7 @@ describe('ordinary folders are left alone', () => {
       ['node_modules/x/.claude', 'nowhere'], ['.git/objects/.claude', 'nowhere'], ['.claude-notes', 'nowhere']);
     const list = [entry(a), entry(wip)];
     const links = await lookAt(list);
-    expect(links).toEqual({ places: [], pins: [], closed: [], notices: [], notes: [] });
+    expect({ ...links, git: [] }).toEqual({ places: [], git: [], pins: [], closed: [], notices: [], notes: [] });
     for (const file of [join(wip, 'src/x'), join(a, 'docs/x')]) expect(await writing(file, list, links), file).toBe('allow');
   });
 

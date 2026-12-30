@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -285,7 +285,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
-       const inGit = plainName(basename(dir)) === '.git';
+@@ -385,7 +385,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       if (gitFolders.size > gitFoldersMax) return false;
        for (const entry of entries) {
          const path = join(dir, entry.name);
 -        const name = plainName(entry.name);
 +        const name = entry.name.toLowerCase();
-         const held = from ?? (root && inProtectedMetadata(root.path, path) ? { root, at: relative(root.path, path) } : null);
-         if (entry.isSymbolicLink()) {
-           if (now() >= deadline) return false; // one folder can hold many
+         const held = from ?? (root && (inProtectedMetadata(root.path, path) || (inGit && gitNames.includes(name)))
+           ? { root, at: relative(root.path, path) } : null);
+         if (name === '.git' && root && !entry.isSymbolicLink()) await dotGit(path, entry.isDirectory(), { root, at: relative(root.path, path) });

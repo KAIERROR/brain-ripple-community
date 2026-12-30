@@ -12,6 +12,7 @@ on:
       - apps/bridge/src/claude.ts
       - apps/bridge/src/engine.ts
       - apps/bridge/src/folders.ts
+      - apps/bridge/src/git-data.ts
       - apps/bridge/src/local-scope.ts
       - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
@@ -34,6 +35,7 @@ on:
       - apps/bridge/src/claude.ts
       - apps/bridge/src/engine.ts
       - apps/bridge/src/folders.ts
+      - apps/bridge/src/git-data.ts
       - apps/bridge/src/local-scope.ts
       - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
@@ -117,6 +119,14 @@ jobs:
             'a folder kept in the other spelling is read only',
             'a folder with a pattern in its name and no link: a command changes its files',
             'a command cannot move, replace or remove its own task folder',
+            'a command cannot replace git data or say where its settings and hooks are, and changes what lies next to them',
+            'the top of the task folder, a folder: a command cannot make it there',
+            'the top of the task folder, a folder in another case: a command cannot make it there',
+            'the top of the task folder, a file: a command cannot make it there',
+            'the top of the task folder, a folder from elsewhere: a command cannot make it there',
+            'the top of the task folder, HEAD: a command cannot make it there',
+            'the top of the task folder, HEAD in another case: a command cannot make it there',
+            'a commit and a new branch work in a repository, one below it, a submodule and a work tree',
           ];
           // Needs a real keychain, which this job does not use.
           const maySkip = '`env` in a sandboxed command shows no key; the keychain file cannot be read';

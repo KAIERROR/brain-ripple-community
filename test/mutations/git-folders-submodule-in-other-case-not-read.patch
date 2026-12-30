@@ -1,0 +1,12 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: one is there in part: the folder is read only
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -43,5 +43,5 @@ export const gitdirOf = (text: string) => /^gitdir: ([^]+?)[\r\n]*$/.exec(text)?
+ 
+ /** The names of the submodules in a `.gitmodules` or `config` file, also of one that is not cloned yet. */
+ export const submoduleNames = (text: string) => [...new Set(text.split('\n').filter(line => !/^\s*[#;]/.test(line)).flatMap(line =>
+-  [...line.matchAll(/\[\s*submodule(?:\s+"((?:[^"\\]|\\.)*)"\s*|\.([\w.-]+))\]/gi)]
++  [...line.matchAll(/\[\s*submodule(?:\s+"((?:[^"\\]|\\.)*)"\s*|\.([\w.-]+))\]/g)]
+     .map(([, quoted, dotted]) => quoted?.replace(/\\(.)/g, '$1') ?? dotted ?? '')))];

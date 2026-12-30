@@ -1,0 +1,13 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: none cloned yet: only the folder for them is listed
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -324,7 +324,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     const modules = join(dir, 'modules');
+     const found = await lstat(modules).catch((problem: unknown) => (problem as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined);
+     if (found === null) {
+-      keep(modules);
+       return;
+     }
+     const root = smallest(roots, dir);
