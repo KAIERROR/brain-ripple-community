@@ -20,7 +20,7 @@ import type { z } from 'zod';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
 import type { MemoryApi } from './agent-thread/memory-api.ts';
-import { ApiFailure, approveRefusals, request } from './api.ts';
+import { ApiFailure, approveRefusals, request, toolNotAllowed } from './api.ts';
 import type { SignedScope } from './human-press.ts';
 import { httpRemoveWork } from './work-removal-api.ts';
 import type { RemoveWork } from './work-removal-api.ts';
@@ -178,6 +178,7 @@ export const httpAgentsApi: AgentsApi = {
     return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, via, scope, desktop_proof: proof }),
       'POST', {
         ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。',
+        ...toolNotAllowed(scope),
         ...(via === 'reaction' && { 400: reactionRefused }),
       }, approveRefusals));
   },

@@ -1,11 +1,11 @@
 # test: apps/web/src/agent-thread/live-reply.test.tsx
 # expect-red: one who went up only a little is not taken to the end, neither by the first words of a reply nor by more
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 3e16c3ed04..f12e76327f 100644
+index f8cc851149..d4b2474cfe 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -596,7 +596,7 @@
-             extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+@@ -675,7 +675,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+             extra={{ ...read.seen.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
              onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
              onRetry={(said, task) => { void again(said, task, true); }}
 -            onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />

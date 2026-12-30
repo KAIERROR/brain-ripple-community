@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: a line separator after the part that the card shows is found
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index e0105291e..3ac4b230b 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -247,7 +247,7 @@ export interface CuaContext {
+ }
+ 
+ /** No line break and no other control character in the whole text: each could press something where it is typed. */
+-export const plainText = (typed: string) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(typed);
++export const plainText = (typed: string) => !/[\p{Cc}\p{Zp}]/u.test(typed);
+ 
+ const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+ const refused = (reason: string): CuaStep => ({ kind: 'refused', reason });

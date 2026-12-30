@@ -2,18 +2,19 @@
 # expect-red: open App settings show pairing trouble on the next three-second read
 # expect-red: the open server Computer Use tab shows pairing trouble on the next three-second read
 diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index 23ecff4833..f44b1f6ec7 100644
 --- a/apps/web/src/this-mac/computer-use.tsx
 +++ b/apps/web/src/this-mac/computer-use.tsx
-@@ -2,7 +2,7 @@
+@@ -2,7 +2,7 @@ import { computerUseUnsupportedText } from '@brain-ripple/contracts/desktop';
  import type { DesktopInput, DesktopOutput } from '@brain-ripple/contracts/desktop';
  import { useState } from 'react';
  
 -import { useLoad, usePolling } from '../hooks/use-resource.ts';
 +import { useLoad, useResource } from '../hooks/use-resource.ts';
+ import { tierName } from '../tier-names.ts';
  import type { DesktopApi } from './desktop-api.ts';
  import { clickOf } from './desktop-api.ts';
- import { type Grant, type GrantsApi, revokeThenReload } from './grants-api.ts';
-@@ -51,7 +51,7 @@
+@@ -52,7 +52,7 @@ export function MacPermissions({ settings, onOpen, sub: Sub = 'h4' }: {
  export const grantsOnServerText = '「這次對話都允許」的清單在這個 App 裡的伺服器網頁，「設定 › 這台 Mac › 讓 AI 操作電腦」，要收回請到那裡。';
  
  export function usePairingRepair(desktop: DesktopApi) {

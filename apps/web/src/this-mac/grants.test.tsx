@@ -1,6 +1,8 @@
+import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { rememberTierNames } from '../tier-names.ts';
 import { GrantList } from './computer-use.tsx';
 import { type Grant, type GrantsApi, grantMessages, revokeThenReload, serverGrants } from './grants-api.ts';
 
@@ -102,6 +104,20 @@ describe('GrantList', () => {
     expect(html).toContain('擴充工具代號 a1a1a1a1。');
     expect(html).toContain('擴充工具代號 b2b2b2b2。');
     expect(html.match(/>收回</g)).toHaveLength(3);
+  });
+
+  test('each grant says where it counts, how long, that stopping one task does not end it, and what does', () => {
+    const says = '只在當初按允許的那段對話有效，最多 24 小時。停掉單一件工作不會收回。要收回：按「收回」，或回到那段對話，開新對話並送出第一則訊息。管理員緊急停止時，按「停我的」只收回自己的，按「停全公司」收回全公司的。</small>';
+    expect(render([grant('cug_a', 'Safari'), mcpGrant('cug_m', 'search_docs')]).split(says)).toHaveLength(3);
+  });
+
+  test('each grant names the core tier the way this workspace calls it', () => {
+    rememberTierNames({ tier_labels: { ...defaultTierLabels, core: '核心小組' }, hidden_tiers: [], admin_user_id: null });
+    try {
+      expect(render([grant('cug_a', 'Safari')])).toContain('核心小組緊急停止時，按「停我的」只收回自己的，');
+    } finally {
+      rememberTierNames(undefined);
+    }
   });
 
   test('the list says that a takeover does not end what is allowed, and an empty list does not', () => {

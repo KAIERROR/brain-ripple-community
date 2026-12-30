@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: the card is gone before the app answers: the late answer is not kept
+diff --git a/apps/web/src/cards/allow-app.tsx b/apps/web/src/cards/allow-app.tsx
+index f03481e06..0e6a85603 100644
+--- a/apps/web/src/cards/allow-app.tsx
++++ b/apps/web/src/cards/allow-app.tsx
+@@ -25,7 +25,7 @@ export function AllowApp({ cardId, mac, disabled, onPress }: {
+   useEffect(() => {
+     if (mac === null) return undefined;
+     let active = true;
+-    void openedOnThisMac(mac).then(yes => { if (active) setHere(yes ? mac : undefined); });
++    void openedOnThisMac(mac).then(yes => { setHere(yes ? mac : undefined); });
+     return () => { active = false; };
+   }, [mac]);
+   if (mac === null || here !== mac) return null;

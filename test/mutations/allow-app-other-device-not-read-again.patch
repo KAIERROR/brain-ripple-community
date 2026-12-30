@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: a message from another device: no step card may be allowed for the whole conversation until the history says it started none
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 6e91dd1608..8fa26543f5 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -206,7 +206,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   // My newest message came from another device or tab, and realtime does not say whether it started a new conversation:
+   // read the history again. An answer that comes late still counts; without one, no card offers more than this one time.
+   const newestMine = shown.filter(item => item.role === 'user').at(-1)?.id;
+-  const unread = historyRead && !sending && newestMine !== undefined && !read.seen.has(newestMine);
++  const unread = !historyRead && !sending && newestMine !== undefined && !read.seen.has(newestMine);
+   useEffect(() => {
+     if (unread) dm.thread(agent.id).then(page => {
+       for (const item of page.items) addStaff(item);
