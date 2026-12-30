@@ -1,0 +1,6 @@
+test/mutations/task-steps-first-page-only.patch
+test/mutations/task-steps-given-twice.patch
+test/mutations/task-steps-no-later-number-goes-on.patch
+test/mutations/task-steps-part-shown-as-all.patch
+test/mutations/task-steps-read-on-unwanted.patch
+test/mutations/task-steps-turned-back.patch
