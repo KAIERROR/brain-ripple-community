@@ -139,3 +139,4 @@ export function connectRealtime(options: RealtimeOptions): () => void {
     socket = undefined;
   };
 }
+

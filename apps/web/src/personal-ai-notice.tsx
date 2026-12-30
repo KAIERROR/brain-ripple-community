@@ -62,3 +62,4 @@ export function ChannelThreadNotice({ text, agents, ownStaff }: {
     </p>
   );
 }
+

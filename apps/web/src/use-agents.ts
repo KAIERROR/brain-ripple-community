@@ -257,3 +257,4 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
 }
 
 export type AgentsState = ReturnType<typeof useAgents>;
+
