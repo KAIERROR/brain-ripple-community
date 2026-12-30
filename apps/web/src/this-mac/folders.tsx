@@ -265,3 +265,4 @@ export function FolderLog({ folder, items, onClose }: { folder: Folder | undefin
     </section>
   );
 }
+
