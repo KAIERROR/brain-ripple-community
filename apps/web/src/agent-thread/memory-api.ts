@@ -74,3 +74,4 @@ export const httpMemoryApi: MemoryApi = {
   },
   async reject(memoryId) { await call(memoryApiPaths.reject(id(memoryId)), 'POST'); },
 };
+

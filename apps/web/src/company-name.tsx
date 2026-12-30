@@ -10,3 +10,4 @@ export function CompanyName() {
   const name = useContext(WorkspaceNamesContext).company?.trim() ?? '';
   return <div className="org">{name === '' ? defaultCompanyName : name}</div>;
 }
+

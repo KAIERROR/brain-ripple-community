@@ -107,3 +107,4 @@ export function DownloadPage({ mac }: { mac: boolean }) {
     </main>
   );
 }
+

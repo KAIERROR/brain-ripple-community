@@ -163,3 +163,4 @@ export function NotchSurface() {
     onCollapse={() => { void notchCollapse().then(setView, () => undefined); }}
     onOpenApp={() => { void notchOpenApp(); }} />;
 }
+
