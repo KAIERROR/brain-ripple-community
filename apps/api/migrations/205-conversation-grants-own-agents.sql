@@ -152,3 +152,4 @@ REVOKE ALL ON FUNCTION br_make_computer_use_grant(text), br_use_computer_use_gra
   br_use_mcp_grant(text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_make_computer_use_grant(text), br_use_computer_use_grant(text, text), br_make_mcp_grant(text),
   br_use_mcp_grant(text, text, text, text, text) TO brain_ripple_app;
+
