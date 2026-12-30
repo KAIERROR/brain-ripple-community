@@ -51,7 +51,7 @@ const minute = 60_000;
 export const sources = {
   changes: { groups: 4, longest: 30 * 60, enough: 0, most: Infinity },
   list: { groups: 8, longest: 8 * 60, enough: 8 * 60, most: 12 * 60 },
-  all: { groups: 8, longest: 40 * 60, enough: 0, most: 60 * 60 },
+  all: { groups: 10, longest: 40 * 60, enough: 0, most: 60 * 60 },
 };
 
 // Product code lives here; notProduct takes tests, scripts and settings back out.

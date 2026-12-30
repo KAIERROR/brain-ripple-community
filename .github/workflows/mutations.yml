@@ -76,6 +76,8 @@ jobs:
       done_6: ${{ steps.run.outputs.done_6 }}
       done_7: ${{ steps.run.outputs.done_7 }}
       done_8: ${{ steps.run.outputs.done_8 }}
+      done_9: ${{ steps.run.outputs.done_9 }}
+      done_10: ${{ steps.run.outputs.done_10 }}
     env:
       # The runner makes this database and its roles anew for every run.
       E2E_DATABASE: 127.0.0.1:15433/mutation_run
@@ -168,6 +170,8 @@ jobs:
       done_6: ${{ steps.run.outputs.done_6 }}
       done_7: ${{ steps.run.outputs.done_7 }}
       done_8: ${{ steps.run.outputs.done_8 }}
+      done_9: ${{ steps.run.outputs.done_9 }}
+      done_10: ${{ steps.run.outputs.done_10 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: "${{ inputs.listed && '0' || '2' }}" }
@@ -208,6 +212,8 @@ jobs:
             ${{ needs.run.outputs.done_6 }},
             ${{ needs.run.outputs.done_7 }},
             ${{ needs.run.outputs.done_8 }},
+            ${{ needs.run.outputs.done_9 }},
+            ${{ needs.run.outputs.done_10 }},
             ${{ needs.macos.outputs.done_1 }},
             ${{ needs.macos.outputs.done_2 }},
             ${{ needs.macos.outputs.done_3 }},
@@ -215,5 +221,7 @@ jobs:
             ${{ needs.macos.outputs.done_5 }},
             ${{ needs.macos.outputs.done_6 }},
             ${{ needs.macos.outputs.done_7 }},
-            ${{ needs.macos.outputs.done_8 }}
+            ${{ needs.macos.outputs.done_8 }},
+            ${{ needs.macos.outputs.done_9 }},
+            ${{ needs.macos.outputs.done_10 }}
         run: node scripts/mutation-check.mjs summary
