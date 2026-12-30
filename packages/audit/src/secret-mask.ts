@@ -123,8 +123,8 @@ function visibleText(text: string): VisibleText {
     }
     index += char.length;
   }
-  positions.push(text.length);
-  return { text: visible, at: (position) => positions[position] };
+  // The position after the last character is not in the list: it is the end of the text that was given.
+  return { text: visible, at: (position) => positions.at(position) ?? text.length };
 }
 
 /**

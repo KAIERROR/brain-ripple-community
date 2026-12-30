@@ -3,11 +3,12 @@
 diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
 --- a/packages/audit/src/secret-mask.ts
 +++ b/packages/audit/src/secret-mask.ts
-@@ -121,7 +121,6 @@
-     }
+@@ -124,7 +124,7 @@
      index += char.length;
    }
--  positions.push(text.length);
-   return { text: visible, at: (position) => positions[position] };
+   // The position after the last character is not in the list: it is the end of the text that was given.
+-  return { text: visible, at: (position) => positions.at(position) ?? text.length };
++  return { text: visible, at: (position) => positions.at(position) ?? text.length - 1 };
  }
  
+ /**
