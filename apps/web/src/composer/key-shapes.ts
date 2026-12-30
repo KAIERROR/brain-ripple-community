@@ -59,3 +59,4 @@ export function looksLikeKey(text: string) {
 }
 export const keyPastedText = '這段文字像是金鑰或密碼，沒有貼上。不要把金鑰放進對話：對話會留下紀錄，也會送給 AI。';
 export const keyNotSentText = '這段文字裡有像金鑰或密碼的字，沒有送出。請先刪掉那一段。';
+

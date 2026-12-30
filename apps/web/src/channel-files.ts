@@ -38,3 +38,4 @@ export const httpChannelFiles: ChannelFilesApi = {
   },
   fileUrl: (channelId, fileId) => channelFilePaths.file(id(channelId), id(fileId)),
 };
+

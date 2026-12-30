@@ -165,3 +165,4 @@ function whyNotSigned(problem: unknown) {
   if (!(problem instanceof DesktopFailure) || problem.code === 'refused' || problem.code === 'invalid') return notSignedText;
   return problem.code === 'not_mouse' ? touchIdFailedText : problem.message;
 }
+
