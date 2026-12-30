@@ -4,12 +4,12 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -179,7 +179,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+@@ -225,7 +225,7 @@
    }
-   /** Closes every folder that one of `passed` lies in. */
-   function closeOnTheWay(passed: readonly string[], kind: Unsure, link: Place) {
+   /** Closes every folder that one of `passed` lies in. `named`: what the person reads instead of the place. */
+   function closeOnTheWay(passed: readonly string[], kind: Unsure, link: Place, named = link.at) {
 -    const touched = new Set(passed.map(path => smallest(roots, path)).filter(root => root !== undefined));
 +    const touched = new Set(passed.map(() => link.root));
-     if (link.root === task) throw new NoRun(texts.taskLink(link.at));
-     // The task folder is not an authorized folder either.
-     if (touched.has(task)) throw new NoRun(texts.outside(link.root.folder?.name ?? '', link.at));
+     const ofGit = kind === 'git' || kind === 'submodule' || kind === 'old submodule';
+     if (link.root === task) {
+       if (kind === 'submodule') throw new NoRun(texts.taskSubmodule(named));

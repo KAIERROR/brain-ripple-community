@@ -301,7 +301,8 @@ describe('toolchain settings stay closed while the toolchains still run', () => 
 });
 
 describe('protected files below a writable folder', () => {
-  const names = ['.git/hooks', '.git/config', '.claude', '.codex', '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules'];
+  const names = ['.git/hooks', '.git/config', '.claude', '.codex', '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules',
+    '.git/commondir', '.git/config.worktree', '.git/remotes', '.git/branches'];
 
   it('commands cannot write protected files in a folder below a writable one', async () => {
     const denyWrite = (await settings()).filesystem?.denyWrite ?? [];

@@ -3,10 +3,10 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -243,7 +243,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
-     if (end === null || pattern.test(end) || pattern.test(dir)) closeOnTheWay([...passed, ...inPattern, from.root.path], 'unclear', label);
+@@ -267,7 +267,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
      else if (!there) closeOnTheWay(passed, 'missing', label);
-     else if (more || children.length > 0) closeOnTheWay(passed, 'through', label);
+     else if (children.length > 0) closeOnTheWay(passed, 'unclear', here); // also straight to a place: it can be replaced
+     else if (more) closeOnTheWay(passed, 'through', label);
 -    else if (around) closeOnTheWay(passed, 'around', label);
      if (!there) return;
      for (const each of ends) {

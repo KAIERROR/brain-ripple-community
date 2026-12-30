@@ -111,9 +111,11 @@ export const reservedName = '.brain-ripple-reserved';
 /** Agent and VCS metadata inside a writable folder stays read-only, at any depth: a command must not plant a git
  *  hook or change the agent's own settings for the next run. It also covers the files other tools run or load from a
  *  folder: MCP server settings (.mcp.json), editor tasks and settings (.vscode), git hooks kept in the folder (.husky),
- *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules). */
+ *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules).
+ *  The other names in .git say where git finds its settings and hooks, or what a remote is. */
 export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
-  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules', reservedName];
+  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules', reservedName,
+  '.git/commondir', '.git/config.worktree', '.git/remotes', '.git/branches'];
 
 /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
  *  Linux, and the toolchains people install in their home folder. Everything else is closed to reading. */
