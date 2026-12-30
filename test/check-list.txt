@@ -1,0 +1,2 @@
+test/mutations/folders-nested-protected-files-writable.patch
+test/mutations/protected-names-file-tools-case-only.patch
