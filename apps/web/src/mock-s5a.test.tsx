@@ -105,6 +105,19 @@ describe('Agent DM states (A1–A9)', () => {
     expect((await api.task(other.task.id)).status).toBe('cancelled');
   });
 
+  test('A4 a step in an App: the card names the App, the step and the Mac, and approving it finishes the work', async () => {
+    const { api, until } = setup();
+    const sent = await api.send(own, { body: '[操作App] 存檔' });
+    await until(sent.task.id, task => task.status === 'awaiting_approval');
+    const found = (await api.approvals()).items.find(item => item.task_id === sent.task.id);
+    if (!found) throw new Error('no card');
+    expect(approvalRecord.parse(found)).toMatchObject({
+      kind: 'computer_use', action: 'computer_use.click', bridge_id: 'brg_mock_mac', computer_use: { app: { name: '文字編輯' }, act: 'click' },
+    });
+    await api.decideApproval(found.id, 'approve');
+    expect((await until(sent.task.id, task => task.status === 'succeeded')).result).toBe('已操作（假資料）。');
+  });
+
   test('the delayed finish after an approval is the fake engine\'s time, not a patch: a stop pressed meanwhile stays', async () => {
     // stepMs > 0 so the stop lands between the approval and the delayed finish().
     const api = createMockS5a(me, { stepMs: 30 });

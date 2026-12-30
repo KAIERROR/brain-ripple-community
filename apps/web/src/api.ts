@@ -87,6 +87,11 @@ export async function refusalMessages(response: Response, messages?: Readonly<Re
   return said === undefined ? messages : { ...messages, 400: said };
 }
 
+/** Allowing a tool for the conversation, when the server says 400 with no reason: it could not make the grant, so it undid the
+ *  whole answer (computer-use.ts makeMcpGrant). Nothing was done and the card still waits. */
+export const toolNotAllowed = (scope: string | undefined) => scope === 'conversation_tool'
+  ? { 400: '沒有允許成功，這一步還沒做。這張卡還在等你，請改按卡片上的其他按鈕。' } : undefined;
+
 export class RateLimited extends ApiFailure {
   readonly retryAt: number;
   /** `read`: a read that was still limited after its retries (wording for reading, not sending). */

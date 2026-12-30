@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: the DM's current conversation is found from the server's marks and the person's own messages
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index b75aa4d04..dba2e55e9 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -254,7 +254,7 @@ export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
+ export function currentMessages(
+   shown: readonly { id: string; role: string }[], extras: ReadonlyMap<string, { context_start?: boolean | undefined }>,
+ ): ReadonlySet<string> {
+-  const asked = shown.filter(item => item.role === 'user').map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
++  const asked = shown.map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
+   return new Set(asked.filter((item, at) => asked.slice(at).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
+     .map(item => item.id));
+ }
