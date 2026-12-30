@@ -1,0 +1,14 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: an App that was allowed still asks for opening an App
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index c35482e5b..9bebfd007 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -242,6 +242,7 @@ export const asksEachTime = (step: Pick<ComputerUseRequest, 'fill'>) => step.fil
+  *  every time: a click, a key, an address or an app to open. A new act has to be added here to go without a card. */
+ export function goesWithoutAsking(step: Pick<ComputerUseRequest, 'act' | 'fill' | 'text_plain' | 'text_field'>) {
+   switch (step.act) {
++    case 'launch':
+     case 'read':
+     case 'scroll':
+       return true;

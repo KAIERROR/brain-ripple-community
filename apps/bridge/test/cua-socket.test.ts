@@ -65,6 +65,7 @@ describe('the app\'s cua-driver socket', () => {
     await proxy.instance.connect(toProxy);
     const claude = new Client({ name: 'claude-code', version: '0' });
     await claude.connect(toClaude);
+    expect(claude.getInstructions()).toContain('先用 get_window_state 讀那個視窗並帶 tree_format "both"');
     expect((await claude.listTools()).tools.map(tool => tool.name)).toEqual(['click']);
     expect(await claude.callTool({ name: 'click', arguments: { x: 3 } })).toMatchObject({ content: [{ type: 'text', text: 'clicked:3' }] });
     await claude.close();

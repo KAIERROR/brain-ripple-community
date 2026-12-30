@@ -1,7 +1,7 @@
 # test: apps/bridge/test/agent-browser-tools.test.ts
 # expect-red: sends 4,000 characters to type whole
 diff --git a/apps/bridge/src/agent-browser-tools.ts b/apps/bridge/src/agent-browser-tools.ts
-index dc2c4eacdd..ad438da2a7 100644
+index 14723b65f7..e6fa4dc737 100644
 --- a/apps/bridge/src/agent-browser-tools.ts
 +++ b/apps/bridge/src/agent-browser-tools.ts
 @@ -106,7 +106,7 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
@@ -10,6 +10,6 @@ index dc2c4eacdd..ad438da2a7 100644
        app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200),
 -      text_preview: text === undefined ? null : cutForSending(text, approvalDetailMax),
 +      text_preview: text === undefined ? null : cutForSending(text, 80),
-       ...(text !== undefined && { text_length: text.length }),
+       ...(text !== undefined && { text_length: text.length, text_plain: plainText(text),
+         text_field: context.browser.takesText(fields.tab_id ?? '', fields.ref ?? '') }),
        ...(fill && { fill }),
-     },

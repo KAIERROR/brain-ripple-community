@@ -47,7 +47,7 @@ test('開卡的那台 Mac：出現按鈕，旁邊說清楚 24 小時內都不再
   const [button, note] = (await shown('brg_1'))?.props.children ?? [];
   expect(button?.props.children).toBe('這次對話、這個工具都允許');
   expect(note?.props.children).toBe(allowToolNote);
-  expect(allowToolNote).toBe('24 小時內，這段對話用這個工具時不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。');
+  expect(allowToolNote).toBe('24 小時內，這位 Agent 在這段對話裡用這個工具時，不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或回到交辦這件工作的那段對話，開新對話並送出第一則訊息。');
   expect(render('brg_1', true)?.props.children[0].props.disabled).toBe(true);
 });
 

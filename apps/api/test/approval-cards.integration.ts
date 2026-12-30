@@ -97,7 +97,7 @@ const settings: ComputerUseSettings = { apps: [],
 void test('a text to type of more than 80 characters goes whole from the Bridge to the card', async (t) => {
   assert.ok(fixture.typed.length > 80);
   // The step as the Bridge itself makes it of the tool call, so a text cut there is seen here.
-  const browser = { gone: false, address: () => 'https://docs.test/', allows: () => true } as unknown as AgentBrowserContext['browser'];
+  const browser = { gone: false, address: () => 'https://docs.test/', allows: () => true, takesText: () => true } as unknown as AgentBrowserContext['browser'];
   const step = agentBrowserStep('type_text', { tab_id: 'T1', ref: 'p1n1', text: fixture.typed },
     { browser, settings, blockedHosts: [], sandboxed: true });
   assert.ok(step.kind === 'step', JSON.stringify(step));

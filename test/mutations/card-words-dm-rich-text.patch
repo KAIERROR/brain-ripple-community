@@ -1,7 +1,7 @@
 # test: apps/web/src/agent-thread/agent-dm.test.tsx
 # expect-red: a card in the Agent DM shows its detail exactly as written: no link, no name in place of a token, spaces and lines kept
 diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
-index bc6c8f8291..962a037467 100644
+index 2af47b8263..60c1299fc9 100644
 --- a/apps/web/src/agent-thread/inline-decision.tsx
 +++ b/apps/web/src/agent-thread/inline-decision.tsx
 @@ -7,6 +7,7 @@
@@ -9,10 +9,10 @@ index bc6c8f8291..962a037467 100644
  import { Fragment, useState } from 'react';
  
 +import { AgentText } from '../agent-text.tsx';
+ import { AllowApp } from '../cards/allow-app.tsx';
  import { AllowTool } from '../cards/allow-tool.tsx';
  import type { AllowToolCard } from '../cards/allow-tool.tsx';
- import type { TypedText } from '../cards/card-rules.ts';
-@@ -83,7 +84,7 @@ export function InlineDecision({ kind, card, title, caption, detail, typed, rows
+@@ -86,7 +87,7 @@ export function InlineDecision({ kind, card, title, caption, detail, typed, rows
        <p className="caption">{caption}</p>
        {detail && detailLabel && <p className="muted detail-label">{detailLabel}：</p>}
        {rows ? <p className="detail">{rows.map(row => <Fragment key={row.label}>{row.label}：<bdi>{row.value}</bdi>{'\n'}</Fragment>)}</p>
