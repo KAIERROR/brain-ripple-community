@@ -1,0 +1,16 @@
+test/mutations/agent-reply-half-written-stretches-chat.patch
+test/mutations/dispatch-local-content-reclaim-sends.patch
+test/mutations/full-result-cuts-off-list-marks.patch
+test/mutations/held-question-agent-id-shown.patch
+test/mutations/held-question-always-rewrite.patch
+test/mutations/held-question-blank-sent.patch
+test/mutations/held-question-buttons-for-anyone.patch
+test/mutations/held-question-double-press.patch
+test/mutations/held-question-draft-to-anyone.patch
+test/mutations/held-question-reason-without-words.patch
+test/mutations/held-question-sent-before-app-answer.patch
+test/mutations/held-question-without-approve.patch
+test/mutations/held-question-without-asked-agents.patch
+test/mutations/held-question-without-draft.patch
+test/mutations/home-stop-beside-title.patch
+test/mutations/tier-table-row-headings-never-wrap.patch
