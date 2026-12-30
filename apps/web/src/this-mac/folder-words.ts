@@ -63,3 +63,4 @@ export const notSeenText = (item: Pick<Stopping, 'name' | 'inner_granted'>) =>
 /** A folder that was added. With `outer_wider` a sentence on a restart follows, and with `in_use` one on the running tasks. */
 export const addedText = (outerWider: DesktopOutput<'folder_add'>['outer_wider']) => '已授權。'
   + (outerWider === 'in_use' ? '正在跑的工作還是照原來的設定，新的設定從下一件工作開始。' : '') + (outerWider ? restartBeforeText : '');
+

@@ -67,3 +67,4 @@ export function claimableCount(claimWork: boolean | undefined, work: readonly Pi
 export function waitingRaises(raises: ReadonlyMap<string, readonly LevelRaise[]>, open: readonly Pick<AgentTask, 'id'>[], me: string) {
   return open.flatMap(task => raises.get(task.id) ?? []).filter(raise => canDecideRaise(raise, me));
 }
+

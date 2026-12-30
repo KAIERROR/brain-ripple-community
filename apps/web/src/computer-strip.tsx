@@ -31,3 +31,4 @@ export function ComputerStrip({ agents }: { agents: AgentsState }) {
     </section>
   );
 }
+
