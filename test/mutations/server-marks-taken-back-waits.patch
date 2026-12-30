@@ -1,0 +1,13 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: taking a folder back has its answer at once, and the other servers get their marks
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -396,6 +396,7 @@
+     /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
+     async revoke(input: { id?: string | undefined; all?: boolean }, hooks: FolderHooks = {}) {
+       ask(input.all ? undefined : input.id);
++      await options.marks?.refresh();
+       let noted = true as boolean;
+       const { targets } = await change(() => {
+         const folders = load();

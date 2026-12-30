@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a Codex that ends by itself is never sent a signal, whether it answered or failed
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..d002347454 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -283,7 +283,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+         child.stdout.destroy();
+       }
+       // Codex ended and nobody asked it to stop: no signal, its number can be another program's by now. A late cancel still stops the group.
+-      if (state.stopped) {
++      if (state.stopped || state.closed) {
+         await ended;
+         // Codex can go before the programs it started, and those can ignore SIGTERM.
+         if (!state.killed) terminate(true);

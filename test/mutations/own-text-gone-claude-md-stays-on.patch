@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -222,7 +222,7 @@
-     const texts = await readTexts(textFiles());
+@@ -233,7 +233,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      if (!sources) return { state: saved, sources, blocked, texts };
+     void marks?.refresh();
      const state = { ...unsee(saved, matched(saved, sources, blocked, person)),
 -      claude_md: !texts.claude_md.ok && texts.claude_md.reason === 'missing' ? null : saved.claude_md,
 +      claude_md: saved.claude_md,

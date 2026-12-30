@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: it asks only when somebody would have to stop who was not told yet
+# expect-red: another folder of a task that is already being stopped: its own change is saved all the same
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -132,7 +132,7 @@
+     return {
+       check: async change => {
+         await this.lookAgain(this.using(key, change));
+-        if (!confirm && [...this.using(key, change)].some(held => !held.stopping)) throw new FolderFailure('in_use');
++        if (!confirm && this.using(key, change).size > 0) throw new FolderFailure('in_use');
+       },
+       saving: this.options.saving,
+       // Nothing is waited for in here: no task can come in between.

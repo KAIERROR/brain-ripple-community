@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a key that is whole only once a name is taken out of the approved answer is not posted either
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1528,7 +1528,7 @@
+       return refused;
+     }
+     // The text as it is posted: taking a name out of it can put the two halves of a key together.
+-    this.refuseSecret(speech.body, keyRefusalMessages.sent);
++    this.refuseSecret(body, keyRefusalMessages.sent);
+     let result: A2aReleaseResult;
+     await sql`savepoint a2a_held_release`.execute(tx);
+     try {

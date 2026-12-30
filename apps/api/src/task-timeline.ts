@@ -197,6 +197,39 @@ export async function maskApprovals(tx: DbTransaction, session: DbSession, acces
       decided_by: approval.decided_by === null || approval.decided_by === session.userId ? approval.decided_by : hiddenUserId });
 }
 
+type HideWords = (text: string, max?: number) => string;
+
+/**
+ * Decision and takeover cards for their reader. `change` names once the fields an Agent wrote for the card, each with the
+ * contract's limit where it has one; every other field stays as it is. Each card is read by itself, as an approval card is,
+ * and one that @Agent makes too long says ◇ instead in all its fields.
+ */
+export async function maskAgentCards<T extends { agent_id: string }>(tx: DbTransaction, session: DbSession, access: AgentAccess,
+  cards: T[], change: (card: T, hide: HideWords) => T) {
+  const read = cards.map((card) => {
+    const texts: string[] = [];
+    change(card, (text) => { texts.push(text); return text; });
+    return { card, ids: agentIdsIn(texts).add(card.agent_id) };
+  });
+  const all = [...new Set(read.flatMap(({ ids }) => [...ids]))];
+  const visible = await access.visibleIds(tx, session, all);
+  const hidden = await access.hiddenAgents(tx, all, visible);
+  return read.map(({ card, ids }) => {
+    const own = only(hidden, ids);
+    const words = (mark?: string) => {
+      const long: string[] = [];
+      const shown = change(card, (text, max = Infinity) => {
+        const next = hideAgentsOnly(text, visible, own, mark);
+        if (next.length > max) long.push(next);
+        return next;
+      });
+      return { shown, fits: long.length === 0 };
+    };
+    const { shown, fits } = words();
+    return fits ? shown : words('◇').shown;
+  });
+}
+
 /** A message about a card (`approval_id`: the one that asks, and later ones) is read as the card is; any other as before. */
 export async function maskStaffMessages<T extends { body: string; approval_id?: string | null | undefined }>(tx: DbTransaction,
   session: DbSession, access: AgentAccess, messages: T[], also: readonly string[] = []) {

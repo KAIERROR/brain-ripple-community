@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a cancel ends the run although its output is still held
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..29c06da5bc 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -224,8 +224,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+         state.killed = true;
+         terminate(true);
+         // A program that left the group can hold the other end open; the loop below would then never end.
+-        child.stdout.destroy();
+-        lines.close();
+       }, stopKillMs).unref(), setTimeout(giveUp, stopGiveUpMs).unref());
+     };
+     signal.addEventListener('abort', abort, { once: true });

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: other commands are answered while a revoke waits for that end
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -47,7 +47,7 @@
+ async function listed({ store, use, key = '' }: FolderCommandDeps) {
+   const stopping = await use?.stillStopping(key, await store.load());
+   // The list last: what was taken away while `stopping` was asked is not shown as authorized.
+-  return { items: await store.list(), ...(stopping?.length && { stopping }) };
++  return { items: await store.list(), ...(stopping?.length === -1 && { stopping }) };
+ }
+ 
+ async function run(command: FolderCommand, input: unknown, deps: FolderCommandDeps): Promise<unknown> {

@@ -127,14 +127,14 @@ describe('a folder that is taken back', () => {
     const [one, two] = [await add('one', 'read_write'), await add('two', 'read_write')];
     takenBack.mockReturnValue(false);
     expect(await store().update({ id: one.id, access: 'read' })).toMatchObject({ access: 'read' });
-    expect(await store().revoke({ id: two.id })).toEqual({ revoked: 1, stopped_task_ids: [], not_noted: true });
+    expect(await store().revoke({ id: two.id })).toEqual({ revoked: 1, not_noted: true });
     expect(await access()).toEqual(['read']);
   });
 
   it('says that one of them was not written down, also when the last one was', async () => {
     const [one] = [await add('one', 'read_write'), await add('two', 'read_write')];
     takenBack.mockImplementation(({ id }) => id !== one.id);
-    expect(await store().revoke({ all: true })).toEqual({ revoked: 2, stopped_task_ids: [], not_noted: true });
+    expect(await store().revoke({ all: true })).toEqual({ revoked: 2, not_noted: true });
     expect(await store().load()).toEqual([]);
   });
 
@@ -155,18 +155,20 @@ describe('a folder that is taken back', () => {
     const { id } = await add('one', 'read_write');
     await rm(join(home, 'one'), { recursive: true });
     await store().update({ id, agents: 'staff' });
-    expect(await store().update({ id, access: 'read' })).toMatchObject({ access: 'read', status: 'missing' });
+    expect(await store().update({ id, access: 'read' })).toMatchObject({ access: 'read', status: 'not_read' });
   });
 
   it('does not wait for the threads that Node has for files', async () => {
     const { id } = await add('one', 'read_write');
+    const waitsFor = (work: Promise<unknown>) => Promise.race([work, new Promise(resolve => setTimeout(resolve, 2000, 'too late'))]);
     const pipes = Array.from({ length: Number(process.env['UV_THREADPOOL_SIZE'] ?? 4) }, (_, index) => join(home, `pipe-${String(index)}`));
     execFileSync('mkfifo', pipes);
     // Each of these holds one thread until the other end is opened.
     const held = pipes.map(pipe => open(pipe, 'r'));
     try {
-      const late = new Promise(resolve => setTimeout(resolve, 2000, 'too late'));
-      expect(await Promise.race([store().revoke({ id }), late])).toEqual({ revoked: 1, stopped_task_ids: [] });
+      expect(await waitsFor(store().saved())).toMatchObject([{ id, access: 'read_write' }]);
+      expect(await waitsFor(store().update({ id, access: 'read' }))).toMatchObject({ id, access: 'read' });
+      expect(await waitsFor(store().revoke({ id }))).toEqual({ revoked: 1 });
     } finally {
       const ends = pipes.map(pipe => openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK));
       for (const file of await Promise.all(held)) await file.close();
@@ -217,8 +219,8 @@ describe('a list of an earlier pairing that a change replaces', () => {
   it('is taken back as a whole also when it cannot be written down, and that is said', async () => {
     const { row } = await leftList(1);
     old.mockReturnValue([row]);
-    expect(await store().revoke({ all: true })).toEqual({ revoked: 0, stopped_task_ids: [], not_noted: true });
+    expect(await store().revoke({ all: true })).toEqual({ revoked: 0, not_noted: true });
     expect(JSON.parse(await readFile(file(), 'utf8'))).toEqual({ version: 2, pairing, folders: [] });
-    expect(await store().revoke({ all: true })).toEqual({ revoked: 0, stopped_task_ids: [] });
+    expect(await store().revoke({ all: true })).toEqual({ revoked: 0 });
   });
 });

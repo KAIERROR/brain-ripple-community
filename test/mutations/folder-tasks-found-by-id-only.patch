@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: the same folder counts whatever its id is: added again, or by the next key
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -156,7 +156,7 @@
+   }
+ 
+   private meets(held: Held, key: string, target: StoredFolder, change: FolderChange) {
+-    return held.folders.some(folder => (folder.id === target.id || (change.narrower && overlaps(folder.path, target.path)))
++    return held.folders.some(folder => folder.id === target.id
+       && this.gives(folder, held, key, change.saved).less);
+   }
+ 

@@ -8,10 +8,10 @@ index 27f6775e7b..74c7cbdca8 100644
      // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
      persistSession: Boolean(local),
      ...(local?.resume && { resume: local.resume }),
--    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
 -      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
 +    systemPrompt: [input.task.local === true && input.userTexts, agentInstructionsOf(input.task),
-+      input.task.local === true && foldersSection(usable, await localWritable(local))].filter(Boolean).join('\n\n'),
++      input.task.local === true && foldersSection(usable, await localWritable(input))].filter(Boolean).join('\n\n'),
    };
  }
  

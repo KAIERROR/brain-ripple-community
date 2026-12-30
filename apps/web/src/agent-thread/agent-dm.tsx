@@ -7,9 +7,11 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { ActionLimitField } from '../action-limit.tsx';
+import { AgentReply } from '../agent-reply/agent-reply.tsx';
 import { AgentText } from '../agent-text.tsx';
+import { notYetText } from '../ai-device.ts';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
-import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
+import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusName, waitsForFirst } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
 import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval, typedText } from '../cards/card-rules.ts';
 import { CardMessage } from '../cards/plain-detail.tsx';
@@ -224,6 +226,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const currentId = current?.id;
   const currentStatus = current?.status;
+  // Earlier work is read after its message and says above the last words how it went: they stay in view.
+  const turnsRead = asked.filter(item => item.task_id && tasks.has(item.task_id)).length;
+  useEffect(() => { follow(); }, [follow, turnsRead]);
   useEffect(() => {
     let active = true;
     dm.limits(agent.id).then(found => { if (active) setLimits(found); }, () => { /* the history read reports it */ });
@@ -452,7 +457,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     setError('');
     if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
-      current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
+      current, busy, statusName: current ? taskStatusName(current, waitsForFirst(agents, current, me)) : '', limits: effective, data: data || autoData,
     });
     if (outcome.kind === 'stop') { draftStore.set(draftKey, ''); await stop(); return; }
     if (outcome.kind === 'hint') {
@@ -656,6 +661,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         )}
         {!historyError && shown.map(item => (
           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
+            canStop={busy && item.task_id === currentId}
             extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={(said, task) => { void again(said, task, true); }}
@@ -781,7 +787,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+  /** The composer's 「停止」 is there and stops this turn. */
+  canStop?: boolean;
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[]; extra: Pick<DmThreadMessage, 'attachments' | 'context_start'> | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
@@ -796,7 +804,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
         <div className="meta"><AgentAvatar agent={agent} /><strong>{agent.name}</strong><time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time></div>
         {/* A card's message first: its words are the Agent's, and may end like a reply that was cut. */}
         {item.approval_id ? <CardMessage text={item.body} />
-          : cut ? <CutReply body={item.body} task={cut} /> : <AgentText text={item.body} />}
+          : cut ? <CutReply body={item.body} task={cut} /> : <AgentReply text={item.body} />}
       </li>
     );
   }
@@ -863,7 +871,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           )}
           {screen === 'A5-waiting' && (
             <p className="notice" role="status">
-              {task.status === 'waiting_bridge' ? bridgeOfflineText : '等待中：AI 額度暫時用完，恢復後會自動執行。'}
+              {task.status !== 'waiting_bridge' ? '等待中：AI 額度暫時用完，恢復後會自動執行。'
+                : waitsForFirst(agents, task, me) ? notYetText(canStop) : bridgeOfflineText}
             </p>
           )}
           {screen === 'A5-failed' && (
@@ -892,7 +901,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
 export function CutReply({ body, task }: { body: string; task: AgentTask }) {
   return (
     <>
-      <AgentText text={body.slice(0, -dmCutNotice.length)} />
+      <AgentReply text={body.slice(0, -dmCutNotice.length)} />
       <p className="dm-cut-notice muted">
         ……內容過長，完整結果請看<button type="button" className="link"
           onClick={event => { openFullResult(event.currentTarget, task.id); }}>工作</button>。

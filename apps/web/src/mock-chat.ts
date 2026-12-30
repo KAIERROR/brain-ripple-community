@@ -28,7 +28,7 @@ function attempt<T>(work: () => T): Promise<T> {
   try { return Promise.resolve(work()); } catch (problem) { return Promise.reject(problem instanceof Error ? problem : new Error(String(problem))); }
 }
 
-export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
+export function createMockChat(me: Pick<Member, 'id' | 'name'>, callAgents?: (message: Message) => void): ChatApi {
   const members: Member[] = [
     { id: me.id, name: me.name, image: null },
     { id: 'usr_mock_alice', name: 'Alice', image: null },
@@ -281,6 +281,7 @@ export function createMockChat(me: Pick<Member, 'id' | 'name'>): ChatApi {
       const guestJoined = { agent_auto_speak: false, agent_auto_speak_blocked: true };
       if (body.includes('[訪客加入]')) emit({ type: 'channel.joined', channel: changeAutoSpeak(found, guestJoined) });
       if (body.includes('[設定儲存失敗]')) nextSaveFails = true;
+      if (body.includes('[叫 5 個 Agent]')) callAgents?.(message);
       // FAKE: a slow answer for the paused Agents, until the second message lets it through.
       if (body.includes('[暫停清單讀取中]')) heldPauses = new Promise(resolve => { releasePauses = resolve; });
       if (body.includes('[暫停清單讀完]')) releasePauses?.();

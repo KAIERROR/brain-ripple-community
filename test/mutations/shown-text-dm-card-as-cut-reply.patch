@@ -3,14 +3,14 @@
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -503,8 +503,8 @@
+@@ -727,8 +727,8 @@
        <li className="message staff-staff" data-id={item.id}>
          <div className="meta"><AgentAvatar agent={agent} /><strong>{agent.name}</strong><time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time></div>
          {/* A card's message first: its words are the Agent's, and may end like a reply that was cut. */}
 -        {item.approval_id ? <CardMessage text={item.body} />
--          : cut ? <CutReply body={item.body} task={cut} /> : <AgentText text={item.body} />}
+-          : cut ? <CutReply body={item.body} task={cut} /> : <AgentReply text={item.body} />}
 +        {cut ? <CutReply body={item.body} task={cut} />
-+          : item.approval_id ? <CardMessage text={item.body} /> : <AgentText text={item.body} />}
++          : item.approval_id ? <CardMessage text={item.body} /> : <AgentReply text={item.body} />}
        </li>
      );
    }

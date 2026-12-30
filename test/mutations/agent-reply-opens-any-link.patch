@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: only an https link to a site on the list opens, and any other shows its address as text
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -92,7 +92,7 @@ function ReplyPicture({ node }: PartProps) {
+ function ReplyLink({ node }: PartProps) {
+   const address = read(node, 'address');
+   const label = read(node, 'label');
+-  const href = safeLink(address);
++  const href = address;
+   if (href && label === address) return <a href={href} target="_blank" rel="noopener noreferrer nofollow">{address}</a>;
+   if (href) return <OutsideLink href={href} label={label} />;
+   return label === address ? address : <>{label}<bdi className="reply-address" dir="ltr">（{address}）</bdi></>;

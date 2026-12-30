@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import { after, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
-import { audit } from '@brain-ripple/audit';
+import { audit, maskedText } from '@brain-ripple/audit';
 import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import { bridgeTask, dispatchTargetsMax, dispatchTargetSummaryMax, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { memoryBridgeSaveResult } from '@brain-ripple/contracts/memory';
@@ -514,6 +514,26 @@ void test('a claim names the parent work for its note only while the asker is in
     // The task is still theirs to run.
     assert.equal((await f.claim(who, id)).dispatch_parent, undefined, who + ': ' + tier);
   }
+});
+
+// Made up here, in pieces, so that no scanner takes them for real keys.
+void test('a card an Agent sends with a key in it is stored without the key, also when a character nobody sees is inside it', async () => {
+  const f = await fixture(['boss']);
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const id = await f.task(lead, 'boss');
+  await f.claim('boss', id);
+  const [head, tail] = ['AKIA' + 'ABCD'.repeat(2), 'ABCD'.repeat(2)];
+  const family = '👨\u200d👩\u200d👧';
+  const stored = async (key: string) => {
+    const sent = await f.sendCard('boss', id, worker, { title: '部署 ' + key + ' 名單', reason: '用 ' + key + ' 登入 ' + family,
+      expected_output: '附上 ' + key + ' 的結果' });
+    return (await sql<{ title: string; reason: string; expected_output: string }>`select w.title, c.reason, c.expected_output
+      from dispatch_cards c join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+      where c.tenant_id = ${f.tenantId} and c.id = ${sent}`.execute(admin)).rows[0];
+  };
+  const masked = { title: `部署 ${maskedText} 名單`, reason: `用 ${maskedText} 登入 ${family}`, expected_output: `附上 ${maskedText} 的結果` };
+  assert.deepEqual(await stored(head + '\u200b' + tail), masked);
+  assert.deepEqual(await stored(head + tail), masked);
 });
 
 void test('one whole round by the real runner: sent, accepted, handed in, sent back, handed in again, accepted', async () => {

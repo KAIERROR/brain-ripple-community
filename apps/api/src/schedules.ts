@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { sql } from 'kysely';
 import type { TaskStatus } from '@brain-ripple/contracts/a2a';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { actionLevelRank, useAllows } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import {
@@ -288,6 +289,7 @@ export class ScheduleService {
     const id = 'sch_' + randomUUID();
     const row = await withSession(this.db, session, async (tx) => {
       const { company } = await this.checkAgent(tx, session, input.agent_id, input.action_level);
+      for (const text of [input.title, input.instructions]) this.o.refuseSecret(text, keyRefusalMessages.schedule);
       if (actionLevelRank[input.action_level] > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into schedules (id, tenant_id, owner_id, agent_id, company, title, instructions, trigger, completion,
           action_level, data_level, enabled, event_cursor)
@@ -330,6 +332,11 @@ export class ScheduleService {
       }
       const actionLevel = input.action_level ?? before.action_level;
       await this.checkAgent(tx, session, before.agent_id, actionLevel);
+      // Only words that change: whatever its stored words hold, a schedule can be turned off or moved to another time.
+      for (const key of ['title', 'instructions'] as const) {
+        const text = input[key];
+        if (text !== undefined && text !== before[key]) this.o.refuseSecret(text, keyRefusalMessages.schedule);
+      }
       const harmless = (Object.keys(input) as (keyof typeof input)[]).every((key) => input[key] === undefined || key === 'title'
         || (key === 'enabled' && input.enabled === false)
         || (key === 'action_level' && actionLevelRank[actionLevel] <= actionLevelRank[before.action_level]));

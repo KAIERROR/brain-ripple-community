@@ -27,6 +27,7 @@
     "allow-bridge-connect",
     "allow-bridge-disconnect",
     "allow-folders-list",
+    "allow-folders-saved",
     "allow-folder-pick",
     "allow-folder-add",
     "allow-folder-update",

@@ -1,0 +1,15 @@
+# test: apps/web/e2e/card-key-refused.spec.ts
+# expect-red: work sent back with a key in the words stays handed in: the card says so and keeps the words, and sends them once the key is gone
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+index 9f0f1f9fcb..62b42e7bb5 100644
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -165,7 +165,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+         await onReload();
+       } else {
+         const missing = failure instanceof ApiFailure && failure.status === 404;
+-        const keyRefused = keyRefusal(failure);
++        const keyRefused = undefined;
+         setError(keyRefused ?? (missing ? '找不到這項工作。' : '操作沒有成功。'));
+         if (!missing && keyRefused === undefined) setFailed(command);
+       }

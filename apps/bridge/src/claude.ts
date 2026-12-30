@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -41,6 +41,7 @@ import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
+import { claudeQuery, type ClaudeQuery } from './claude-process.ts';
 import type { FallbackReason, StepWaitingFor } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
@@ -48,12 +49,14 @@ import {
   ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
-import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
+import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { foldersSection } from './folder-texts.ts';
 import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import { checkLinks, writeRefusal } from './protected-links.ts';
+import type { LinkCheck } from './protected-links.ts';
 import type { UserTextsRun } from './user-texts.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
@@ -81,6 +84,12 @@ export async function commandGitEnv(read = globalGitValue): Promise<Record<strin
   const email = await read('user.email');
   return { GIT_CONFIG_GLOBAL: '/dev/null', ...(email && { EMAIL: email }) };
 }
+
+/** On macOS, Claude Code gets the real path of /tmp for runs with commands. It makes the commands' $TMPDIR in a folder of
+ *  its own there. */
+const commandTempEnv = (): Record<string, string> =>
+  process.platform === 'darwin' ? { CLAUDE_CODE_TMPDIR: '/private/tmp' } : {};
+
 export const claudeModelDefault = 'sonnet';
 
 const authShape = z.object({
@@ -145,6 +154,8 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   userMcps?: UserMcps | undefined;
   userTexts?: string | undefined;
   steps?: StepStates | undefined;
+  /** Where the links with protected names lead, found once when the run starts. */
+  links?: LinkCheck | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -244,8 +255,15 @@ export async function insideTaskFolder(cwd: string, value: string) {
   }
 }
 
-const localWritable = async (local: Run['local']) => local?.folders ? writableFolders(local.folders.list, local.folders.agent) : [];
-const localReadOnly = async (local: Run['local']) => local?.folders ? closedInsideWritable(local.folders.list, local.folders.agent) : [];
+/** The authorized folders as this run's commands get them: one that is closed for this run is read only. */
+const commandFolders = (folders: NonNullable<LocalRun['folders']>, links: LinkCheck | undefined): StoredFolder[] =>
+  folders.list.map(folder => links?.closed.includes(folder.path) ? { ...folder, access: 'read' } : folder);
+const localWritable = async ({ local, links }: Run) => local?.folders ? writableFolders(commandFolders(local.folders, links), local.folders.agent) : [];
+/** What a command may not write in the folders it may write to. */
+const localReadOnly = async ({ local, links }: Run) => [
+  ...(local?.folders ? await closedInsideWritable(commandFolders(local.folders, links), local.folders.agent) : []),
+  ...(links ? [...links.places, ...links.pins] : []),
+];
 async function usableFolders(folders: NonNullable<LocalRun['folders']>) {
   const out: string[] = [];
   for (const folder of folders.list) {
@@ -272,7 +290,7 @@ const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
 const searchTools = new Set(['Glob', 'Grep']);
 
 async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders'],
-  denied: readonly string[] = []) {
+  denied: readonly string[] = [], links?: LinkCheck) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
   const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
@@ -284,6 +302,10 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (pattern === undefined) continue;
     if (typeof pattern !== 'string' || isAbsolute(pattern) || pattern.startsWith('~') || hasParent(pattern)) return false;
   }
+  const mayNotWrite = async (value: string, target: string, folder: string) => writeRefusal({
+    written: pathFrom(cwd, value), target, folder, check: links, started: folders?.list.map(each => each.path) ?? [],
+    roots: [await realpath(cwd), ...(folders ? await foldersNow(folders) : []).map(each => each.path)],
+  });
   for (const value of paths as string[]) {
     if (value.startsWith('~')) return false;
     // The real path, walked as the system walks it (`link/..` included); one that cannot be resolved is refused.
@@ -298,7 +320,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (await insideTaskFolder(cwd, target)) {
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
-      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+      if (writeTools.has(toolName) && await mayNotWrite(value, target, await realpath(cwd))) return false;
       if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
@@ -330,7 +352,8 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       continue;
     }
     if (folder.access !== 'read_write') return refuse('read only folder');
-    if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    const refusal = await mayNotWrite(value, target, folder.path);
+    if (refusal) return refuse(refusal);
     if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
@@ -396,6 +419,7 @@ async function decided(input: Run, toolName: string, toolInput: unknown, onRejec
 }
 
 async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
+  if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
   if (toolName === askToolId) {
     if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
@@ -427,7 +451,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
   if (toolName === 'WebSearch') return { allow: true, reason: '' };
   if (!externalTools.includes(toolName)) {
-    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied, input.links)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'
@@ -442,6 +466,8 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
     undefined, () => { answer.tooLong = true; }, { rejected: () => { answer.rejected = true; } });
   if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
   if (!ok) onReject();
+  // The time of the yes: a card may wait for hours.
+  if (ok && toolName === 'Bash') input.local?.use?.allowed();
   return ok ? { allow: true, reason: '' }
     : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
 }
@@ -817,6 +843,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const { local } = input;
   const limits = local?.limits ?? companyLimits;
   const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
+    ...(commands && input.sandbox && commandTempEnv()),
     ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;
@@ -850,7 +877,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Flag settings: only the helper command, never the key itself.
     ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
     ...(commands && input.sandbox && { sandbox: await sandboxSettings({
-      writable: [input.cwd, ...await localWritable(local)], readable: usable, readOnly: await localReadOnly(local),
+      writable: [input.cwd, ...await localWritable(input)], readable: usable, readOnly: await localReadOnly(input),
       closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
       probe: input.sandbox, denied: input.denied,
     }) }),
@@ -858,7 +885,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
     // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
-    additionalDirectories: await localWritable(local),
+    additionalDirectories: await localWritable(input),
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
@@ -880,7 +907,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
       input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
@@ -975,6 +1002,8 @@ export interface ClaudeEngineOptions {
   userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
+  /** Masked in what is told of the stderr of Claude Code. Asked when Claude Code failed, not before. */
+  bridgeToken?: () => string | undefined;
 }
 
 export async function computerUseFor(local: boolean | undefined, setup: ClaudeEngineOptions['computerUse']): Promise<ComputerUseRun | undefined> {
@@ -998,7 +1027,8 @@ function computerUseEnded(cu: ComputerUseRun, taskId: string) {
   cu.report(computerUseLine(false, null, null));
 }
 
-export function claudeEngine(bin = 'claude', run: typeof query = query, options: ClaudeEngineOptions = {}): LocalEngine {
+export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeEngineOptions = {}): LocalEngine {
+  const ask = run ?? claudeQuery(options.bridgeToken);
   let install: ClaudeInstall | undefined;
   let prompted = '';
   const log = options.log ?? ((message: string) => { console.warn(message); });
@@ -1050,6 +1080,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       signal.throwIfAborted();
       const abort = () => { abortController.abort(); };
       signal.addEventListener('abort', abort, { once: true });
+      // Every stop, also one that comes from here: the time limit, or an MCP server from outside.
+      abortController.signal.addEventListener('abort', () => { local?.use?.aborted(); }, { once: true });
       let text = '';
       let model = input.model || claudeModelDefault;
       let tokens = 0;
@@ -1084,6 +1116,12 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const sandbox = await (options.sandbox ?? probeSandbox)();
       const instructions: string[] = [];
       let queue: PromptQueue | undefined;
+      // Before the conversation's record is touched: a run that does not start changes nothing.
+      const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+      signal.throwIfAborted();
+      if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
+      for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
+      for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
       let resume = local ? await local.sessions.get(local.conversationId) : undefined;
       // K-1: only a session whose transcript is in this key's own projects folder.
       if (local && resume && !await sessionInScope(input.cwd, resume, local.projectsRoot)) {
@@ -1116,12 +1154,13 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, steps, computerUse, userMcps, userTexts: userTexts?.text,
+            toolsUsed, steps, links, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
           queue?.close();
-          queue = input.tools.onInstruction ? new PromptQueue() : undefined;
+          // Always one for a run with folders: the SDK ends the input of a plain text by itself, maybe before `look`.
+          queue = input.tools.onInstruction || local?.use ? new PromptQueue() : undefined;
           queue?.push(first);
           for (const body of instructions) queue?.push(instructionPrompt(body));
           const prompt = queue ?? first;
@@ -1130,7 +1169,8 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           let session: string | undefined;
           failure = undefined;
           try {
-            for await (const message of run({ prompt, options: sdkOptions })) {
+            signal.throwIfAborted();
+            for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
               session ??= sessionOf(message);
               if (message.type === 'system' && message.subtype === 'init') {
                 model = message.model;
@@ -1163,8 +1203,15 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                     + ', cache read ' + String(message.usage.cache_read_input_tokens)
                     + ', cache write ' + String(message.usage.cache_creation_input_tokens));
                 }
-                // One result per turn: end the run unless a 補充指示 is still waiting for its own turn.
-                if (!queue?.waiting) queue?.close();
+                // When Claude Code is gone, a program of its own that no look has seen yet may not be known as such: look
+                // first. One result per turn: end the run unless a 補充指示 is still waiting for its own turn, or came
+                // meanwhile. The SDK reads the queue at once, so only the number of them shows that.
+                const before = instructions.length;
+                try {
+                  if (local?.use) await waiting(local.use.look)();
+                } finally {
+                  if (!queue?.waiting && instructions.length === before) queue?.close();
+                }
               }
             }
             if (text) await steps.flush();

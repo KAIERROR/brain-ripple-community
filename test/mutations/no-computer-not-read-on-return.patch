@@ -1,0 +1,14 @@
+# test: apps/web/src/no-computer-live.test.tsx
+# expect-red: the list of my computers > coming back to the window reads it again: a computer connected meanwhile is seen, and a failed read keeps it
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index 76b91c48e..8242c241f 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -74,7 +74,6 @@ function useBridges(api: Pick<AgentsApi, 'bridges'>, resync: number) {
+   }, [api]);
+   useEffect(() => {
+     readBridges();
+-    window.addEventListener('focus', readBridges);
+     return () => { window.removeEventListener('focus', readBridges); };
+   }, [readBridges, resync]);
+   return { bridges, readBridges };

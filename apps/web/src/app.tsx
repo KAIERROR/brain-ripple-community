@@ -359,6 +359,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       tierName={tier => tierLabel(tierSettings, tier)} tier={agents.tier}
       agentOptions={agents.agents.filter(agent => agent.kind !== 'staff')}
       staffAgent={agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id)}
+      agents={agents}
       onTopic={(topic, renamed) => { navigate(topic ? { view: 'channel', id: route.id, topic } : { view: 'channel', id: route.id }, renamed); }} />;
   } else if (route.view === 'dm') {
     const dm = chat.dms.find(item => item.id === route.id);

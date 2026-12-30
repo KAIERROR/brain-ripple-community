@@ -2,8 +2,12 @@
   "name": "@brain-ripple/audit",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./secret-mask": "./src/secret-mask.ts"
+  },
   "dependencies": {
+    "@brain-ripple/contracts": "workspace:*",
     "kysely": "0.29.9",
     "zod": "4.6.7"
   },

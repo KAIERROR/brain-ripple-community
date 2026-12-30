@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: someone who cannot see the schedule, card or parent work item gets the same 404 with a key in the text as without
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..c0f79b7 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -457,6 +457,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+       }
+     };
+     const { record, asker } = await guarded(() => withSession(db, session, async (tx) => {
++      refuseKeys();
+       const card = await readCard(tx, session, sync, id, true);
+       before?.(session, card);
+       if (body.expected_version !== undefined && body.expected_version !== card.version) throw new ApiError('CARD_CHANGED');

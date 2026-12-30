@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a cell that starts with a full-width sign is copied as text too
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -113,7 +113,7 @@ const aNumber = /^[-+＋－]\d[\d,]*(?:\.\d+)?%?$/;
+ export function sheetCell(text: string): string {
+   const cell = text.replace(/\s+/g, ' ').trim();
+   if (cell.startsWith('"')) return '"' + cell.replaceAll('"', '""') + '"';
+-  return /^[=@＝＠]/.test(cell) || (/^[-+＋－]/.test(cell) && !aNumber.test(cell)) ? "'" + cell : cell;
++  return /^[=@]/.test(cell) || (/^[-+]/.test(cell) && !aNumber.test(cell)) ? "'" + cell : cell;
+ }
+ 
+ const holdsParagraphs = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);

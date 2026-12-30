@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a refused step does not start Codex again, also when an instruction came with it
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..c4baaca74b 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -188,7 +188,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+           } catch (problem) {
+             tools.signal.throwIfAborted();
+             // Only when 補充指示 is what ended this start: one that failed by itself is not started again.
+-            if (!(problem instanceof Restart) || attempt >= codexMaxRestarts) throw problem;
++            if (!(restart.signal.reason instanceof Restart) || attempt >= codexMaxRestarts) throw problem;
+           }
+         }
+       } finally {

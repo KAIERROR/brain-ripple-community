@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: by another key that added the same folder: its own list tells of it until the task has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -180,7 +180,7 @@
+     if (!change.narrower) return;
+     for (const target of change.targets) {
+       const held = new Set([...this.list].filter(each => this.meets(each, key, target, change)));
+-      if (held.size === 0) continue;
++      if (![...held].some(each => each.key === key)) continue;
+       this.records.add({
+         key, id: target.id, path: target.path, name: target.name, since: (this.options.now?.() ?? new Date()).toISOString(),
+         revoked: change.revoked, read_only: change.read_only, staff_only: change.staff_only, held,

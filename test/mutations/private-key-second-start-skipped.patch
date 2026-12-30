@@ -1,0 +1,13 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: finds the second of two private keys when the first has no end of its own
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -198,6 +198,7 @@
+     }
+     const to = end ? end.to : given.length;
+     ranges.push({ code: 'pem', from, to, matchFrom: from, matchTo: to, key: { markerEnd, closed: Boolean(end) } });
++    pattern.lastIndex = to;
+   }
+ }
+ 

@@ -1,0 +1,13 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: an old version, or a person who may read but not write, gets the same answer with a key in the text as without
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -845,6 +845,7 @@
+           channel_id, author_id, body, kind, deleted_at
+         from messages where tenant_id = ${session.tenantId} and id = ${messageId}`.execute(tx)).rows.at(0);
+       if (!before) throw new ApiError('NOT_FOUND');
++      if (orchestrator?.holdsSecret(body)) throw new ApiError('KEY_IN_TEXT', keyRefusalMessages.edited);
+       if (before.author_id !== session.userId || before.kind !== 'user') throw new ApiError('FORBIDDEN');
+       if (before.deleted_at !== null) throw new ApiError('CONFLICT', '這則訊息已由管理員移除，不能再編輯。');
+       const locked = (await sql<{ body: string }>`select body from messages

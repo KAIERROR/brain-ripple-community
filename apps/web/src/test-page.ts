@@ -149,7 +149,7 @@ export function openPage(hash: string) {
     /** Fills in the text field with this label, as typing does. */
     fill(label: string, value: string) {
       const found = root.all(node => node.nodeName === 'LABEL' && node.textContent.trim() === label)
-        .flatMap(node => node.all(inner => inner.nodeName === 'INPUT'));
+        .flatMap(node => node.all(inner => inner.nodeName === 'INPUT' || inner.nodeName === 'TEXTAREA'));
       const [field] = found;
       if (!field || found.length > 1) throw new Error(`${String(found.length)} fields labelled ${label}`);
       const event = { type: 'input', target: Object.assign(field, { type: 'text', value }), bubbles: true, timeStamp: Date.now() };

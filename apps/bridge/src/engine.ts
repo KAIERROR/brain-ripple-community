@@ -1,4 +1,5 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
@@ -14,6 +15,7 @@ import type { AskRun } from './ask-tools.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
 import { noteCurrentFolders } from './folder-lists.ts';
+import type { FolderRun, FolderUse } from './folder-use.ts';
 import { folderLog, folderStore, pruneVersions, writableFolders } from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { holdFolders } from './folders-in-use.ts';
@@ -204,6 +206,8 @@ export interface LocalSetup {
   /** Option (a): each key gets its own CLAUDE_CONFIG_DIR (needs `claude auth login` per key). Default (b). */
   scopedConfig?: boolean;
   authorizedFolders?: () => Promise<readonly string[]>;
+  /** Who has which folder. */
+  use?: FolderUse;
 }
 
 
@@ -218,7 +222,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
   const now = options.now ?? Date.now;
   // The main model of an agent with fallback models that failed recently (key agent/engine/model): when, and why.
   const failedAt = new Map<string, { at: number; reason: FallbackReason; model: string }>();
-  return async (claimed, tools) => {
+  const execute = async (claimed: Task, tools: Tools, uses: FolderRun[]): ReturnType<BridgeExecution> => {
     if (claimed.staff_plan) {
       return options.staffPlan ? options.staffPlan(claimed, tools) : {
         status: 'failed', text: failureMessages.unsupported, summary: '', error_kind: 'unsupported',
@@ -337,8 +341,11 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         await mkdir(paths.cwd, { recursive: true, mode: 0o700 });
         const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });
         let folders: StoredFolder[] = [];
+        let use: FolderRun | undefined;
         try {
-          folders = await store.load();
+          if (localSetup?.use) ({ folders, run: use } = await localSetup.use.start({ taskId: task.task_id, agent: scope.agent, key: scope.key }, store.load));
+          else folders = await store.load();
+          if (use) uses.push(use);
         } catch {
           console.warn('[bridge] ' + task.task_id + ': the authorized folder list cannot be read; running without folders');
         }
@@ -364,6 +371,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           key: scope.key, conversationId: scope.conversationId, sessions: sessionStore(paths.sessions), limits,
           projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
+          ...(use && { use }),
           ...(folders.length > 0 && { folders: {
             list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), current: store.load,
             log: (log => (note: FolderLogNote) => log.append({
@@ -372,7 +380,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           } }),
         };
       }
-      const cwd = paths ? paths.cwd : await makeTempFolder('task');
+      // A run gets the real path of its task folder.
+      const cwd = paths ? await realpath(paths.cwd) : await makeTempFolder('task', await realpath(tmpdir()));
       const denied = await otherScopeFolders(scope, localSetup?.roots);
       const release = holdFolders(mayWrite);
       try {
@@ -427,6 +436,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         }
       } finally {
         release();
+        local?.use?.returned();
         // A command may have put another folder at the path of a given one.
         if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
@@ -446,5 +456,14 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       account: task.allowed_accounts[0] ?? 'personal', engine: 'mock', model_used: '', error_kind: 'unsupported' };
     return { status: 'failed', text: failureMessages.auth, summary: '', account: task.allowed_accounts[0] ?? 'personal',
       engine: 'mock', model_used: '', error_kind: 'auth' };
+  };
+  return async (claimed, tools) => {
+    const uses: FolderRun[] = [];
+    try {
+      return await execute(claimed, tools, uses);
+    } finally {
+      // Also a run that was put on the list and ended before its engine was asked.
+      for (const use of uses) use.returned();
+    }
   };
 }
