@@ -24,13 +24,12 @@ import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
 import { checkUploadRoom } from './attachment-limits.ts';
-import { notify } from './chat.ts';
 import { endGrants, grantsEnded, requireDesktopProof } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { AuthzUnavailable } from './authz.ts';
 import { ApiError, readBody } from './http.ts';
 import { ceilingOf, entryKindOf, maxData, readTaskRow, staffMessageSelect, toStaffMessage, toTask } from './orchestration.ts';
-import { maskStaffMessages, maskTasks } from './task-timeline.ts';
+import { maskStaffMessages, maskTasks, showsTaskAgent } from './task-timeline.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { installedSkills } from './skills.ts';
@@ -477,8 +476,7 @@ export class AgentDm {
     if (!seq) throw new Error('Stream seq not assigned');
     await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id},
       ${event.type}, ${JSON.stringify({ ...event, ...(taken && { step_id: undefined }), bridge_id: bridgeId })}, ${seq})`.execute(tx);
-    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
-      user_id: task.origin_user_id, seq });
+    await this.o.pushStep(tx, session, task, seq);
     if (event.type === 'step') {
       task.progress = cutText(event.label, 200);
       await this.o.notice(tx, session, 'task.updated', task.id, task.origin_user_id);
@@ -520,14 +518,15 @@ export class AgentDm {
     if (!seq) throw new Error('Stream seq not assigned');
     await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id}, 'step',
       ${JSON.stringify({ type: 'step_state', step_id: event.step_id, ...next, bridge_id: bridgeId })}, ${seq})`.execute(tx);
-    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
-      user_id: task.origin_user_id, seq });
+    await this.o.pushStep(tx, session, task, seq);
     return true;
   }
 
   async streamPage(tx: DbTransaction, session: DbSession, taskId: string, query: z.output<typeof taskStreamQuery>) {
     const task = await readTaskRow(tx, session, taskId);
     if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+    // The steps follow the card: one that hides its Agent has none. They are kept, and read again once it shows it again.
+    if (!await showsTaskAgent(tx, session, this.o.access, task)) return taskStreamPage.parse({ items: [], has_more: false });
     const rows = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
       where tenant_id = ${session.tenantId} and task_id = ${taskId} and seq > ${query.after}
         and not (${isStateRow})

@@ -1,0 +1,15 @@
+# test: apps/api/test/task-steps-page.integration.ts
+# expect-red: no step is shown, stored or pushed while the access service does not answer, and the same batch goes through once it does
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+index dddce6737..039fbc4dc 100644
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -156,3 +156,7 @@ export async function maskTasks(tx: DbTransaction, session: DbSession, access: A
+ export async function showsTaskAgent(tx: DbTransaction, session: DbSession, access: AgentAccess, task: Pick<AgentTask, 'agent_id'>) {
+-  return await access.levelOf(tx, session, task.agent_id) !== null;
++  try {
++    return await access.confirmedLevelOf(tx, session, task.agent_id) !== null;
++  } catch {
++    return true;
++  }
+ }
