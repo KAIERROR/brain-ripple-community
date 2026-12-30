@@ -1,0 +1,5 @@
+test/mutations/change-drafts-web-cancel-drawn-first.patch
+test/mutations/composer-hint-caret-after.patch
+test/mutations/no-computer-late-cards-hide-answer.patch
+test/mutations/promote-form-buttons-over-title.patch
+test/mutations/takeover-button-only-on-hover.patch
