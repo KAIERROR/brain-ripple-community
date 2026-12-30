@@ -1,0 +1,12 @@
+test/mutations/card-words-box-not-said.patch
+test/mutations/composer-hint-long-one-cut.patch
+test/mutations/confirm-refusal-shows-server-text.patch
+test/mutations/dispatch-card-stop-shown-as-cancel.patch
+test/mutations/dispatch-card-upstream-shown-as-cancel.patch
+test/mutations/dispatch-local-content-no-question.patch
+test/mutations/messages-header-gray-too-faint.patch
+test/mutations/messages-header-topic-squeezes-name.patch
+test/mutations/messages-more-menu-off-screen.patch
+test/mutations/messages-topic-list-long-channel-name.patch
+test/mutations/messages-topic-list-off-screen.patch
+test/mutations/messages-topic-list-too-tall.patch
