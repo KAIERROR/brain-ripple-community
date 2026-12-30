@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a reply with room for more table cells than the limit is shown as it was written
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -43,7 +43,7 @@ export const tooManySigns = (reply: string) => (reply.match(/[*_~]/g)?.length ??
+ export const mostCells = 10_000;
+ export const tooManyCells = (reply: string) => {
+   const written = reply.split(/\r\n?|\n/);
+-  return written.length * written.reduce((most, line) => Math.max(most, line.split('|').length), 0) > mostCells;
++  return written.length * written.reduce((most, line) => Math.max(most, line.split('|').length), 0) > mostCells + 1;
+ };
+ /** How many characters the addresses of [text][1] and ![text][1] may come to, each use counted. */
+ export const mostAddressCharacters = 10_000;

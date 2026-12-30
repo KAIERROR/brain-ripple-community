@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply-press.test.tsx
+# expect-red: a reply that uses an address written elsewhere in it more than the limit allows is shown as it was written
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -142,7 +142,7 @@ export function replyMarks({ live = false }: { live?: boolean } = {}) {
+       if (part.url !== undefined) return reveal(part.url);
+       const address = addresses.get(part.identifier ?? '') ?? '';
+       characters += address.length;
+-      if (characters > mostAddressCharacters) throw new Error('This reply is shown as it was written');
++      if (characters > mostAddressCharacters + 1) throw new Error('This reply is shown as it was written');
+       return address;
+     };
+ 
