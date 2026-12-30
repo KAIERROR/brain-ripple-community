@@ -1,0 +1,16 @@
+test/mutations/agent-notes-any-channel.patch
+test/mutations/agent-notes-any-work-item.patch
+test/mutations/agent-notes-pinned-without-scope.patch
+test/mutations/agent-notes-scope-without-context-channel.patch
+test/mutations/agent-notes-scope-without-entry-channel.patch
+test/mutations/agent-notes-search-without-scope.patch
+test/mutations/agent-notes-unlimited-with-channel-only.patch
+test/mutations/agent-notes-unlimited-with-work-item-only.patch
+test/mutations/agent-notes-without-the-owners.patch
+test/mutations/agent-notes-work-item-in-channels.patch
+test/mutations/channel-header-squeezes-name.patch
+test/mutations/confirm-stopped-message-removed.patch
+test/mutations/conversation-phone-page-scrolls.patch
+test/mutations/dispatch-local-content-question-in-other-form.patch
+test/mutations/web-card-removed-result-not-said.patch
+test/mutations/web-card-removed-words-not-said.patch
