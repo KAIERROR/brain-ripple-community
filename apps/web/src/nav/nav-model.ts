@@ -162,3 +162,4 @@ export function chatStart(last: ChatPlace | undefined,
   const first = channels.find(channel => channel.my_role !== null && !channel.archived);
   return first ? { view: 'channel', id: first.id } : firstRoute.chat;
 }
+

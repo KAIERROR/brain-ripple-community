@@ -244,3 +244,4 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
     </div>
   );
 }
+
