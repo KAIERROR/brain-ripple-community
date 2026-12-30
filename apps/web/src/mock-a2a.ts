@@ -45,3 +45,4 @@ export function createMockA2a(agents: readonly AgentDetail[], me: string, option
     },
   };
 }
+

@@ -60,6 +60,7 @@ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
 export const notSeenText = (item: Pick<Stopping, 'name' | 'inner_granted'>) =>
   `目前找不到之前的工作還在使用「${item.name}」。${restartBeforeText}${item.inner_granted ? innerFolderText : ''}`;
 
+
 /** A folder that was added. With `outer_wider` a sentence on a restart follows, and with `in_use` one on the running tasks. */
 export const addedText = (outerWider: DesktopOutput<'folder_add'>['outer_wider']) => '已授權。'
   + (outerWider === 'in_use' ? '正在跑的工作還是照原來的設定，新的設定從下一件工作開始。' : '') + (outerWider ? restartBeforeText : '');

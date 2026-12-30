@@ -326,3 +326,4 @@ const reasons = new Map(Object.entries({
   payment_card: '含有卡片資料', body_too_long: '內容太長', agent_full: '這個 Agent 的記憶滿了', task_limit: '這份工作的記憶到上限', pinned_full: '釘選的記憶滿了',
 }));
 export const reasonWord = (code: string): string => reasons.get(code) ?? '其他原因';
+
