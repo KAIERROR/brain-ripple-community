@@ -30,6 +30,7 @@ import type { SignedScope } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
+import { AgentReply } from './agent-reply/agent-reply.tsx';
 import { AgentText } from './agent-text.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
 import { AllowTool } from './cards/allow-tool.tsx';
@@ -221,9 +222,9 @@ export function hasFullResult(task: Pick<AgentTask, 'result'>, shown: string | n
 }
 
 /**
- * 「看完整結果」: the result is shown as plain text through AgentText like a message (mentions, allow-listed links and
- * citations only; no Markdown, never HTML), and only once it is opened. The guarantee that nobody else's work shows up
- * lives on the server (the task API and maskTask's result: null); the null check here only decides what to draw.
+ * 「看完整結果」 shows the result like any reply (AgentReply lays out its Markdown, never its HTML), and only once it is
+ * opened. The guarantee that nobody else's work shows up lives on the server (the task API and maskTask's result: null).
+ * The null check here only decides what to draw.
  */
 export function FullResult({ task, shown }: { task: AgentTask; shown: string | null | undefined }) {
   const [open, setOpen] = useState(false);
@@ -231,7 +232,7 @@ export function FullResult({ task, shown }: { task: AgentTask; shown: string | n
   return (
     <details className="task-full-result" data-full-result={task.id} onToggle={event => { setOpen(event.currentTarget.open); }}>
       <summary>看完整結果</summary>
-      {open && <AgentText text={task.result} className="task-result" />}
+      {open && <AgentReply text={task.result} className="task-result" />}
     </details>
   );
 }
@@ -619,7 +620,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 read={agents.api.notifications && (after => agents.api.notifications?.(after) ?? Promise.reject(new Error('no notifications')))} />
                 : message.notification_id ? <NoticeView notice={message.notification} onOpen={route => { onOpen?.(route); }} />
                 : summary ? <SummaryView agents={agents} summary={summary} />
-                : <AgentText text={message.body} me={myId(agents)} />}
+                : message.role === 'user' ? <AgentText text={message.body} me={myId(agents)} />
+                : <AgentReply text={message.body} me={myId(agents)} />}
               {message.request_id && requestTasks && requestTasks.length > 0 && (
                 <RequestTasks agents={agents} requestId={message.request_id} tasks={requestTasks} />
               )}

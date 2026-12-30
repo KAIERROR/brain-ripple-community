@@ -1,0 +1,23 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a reply with room for more table cells than the limit is shown as it was written
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -8,7 +8,7 @@ import { agentPieces, AgentText } from '../agent-text.tsx';
+ import { OutsideLink } from '../outside-link.tsx';
+ import { uiScope } from '../ui/class-names.ts';
+ import { Table } from '../ui/table.tsx';
+-import { hideMarks, partsOf, replyMarks, tooManyCells, tooManySigns } from './reply-marks.ts';
++import { hideMarks, partsOf, replyMarks, tooManySigns } from './reply-marks.ts';
+ 
+ /** Who reads the reply. A mention of them looks different. */
+ const Reader = createContext<string | undefined>(undefined);
+@@ -158,7 +158,7 @@ export function AgentReply({ text, me, className = 'body', live = false }: {
+   live?: boolean;
+ }) {
+   const written = <AsWritten text={text} me={me} className={className} />;
+-  if (tooManySigns(text) || tooManyCells(text)) return written;
++  if (tooManySigns(text)) return written;
+   return (
+     <OrAsWritten written={written}>
+       <Reader.Provider value={me}><Formatted text={text} live={live} className={className} /></Reader.Provider>
