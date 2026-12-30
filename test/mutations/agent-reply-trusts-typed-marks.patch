@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: letters typed to look like one of our own marks do not become one
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -30,7 +30,6 @@ const hiding = new RegExp([
+   String.raw`\\\([^\n\x60]{1,500}?\\\)`, String.raw`\\\[\s[^\x60]{1,2000}?\s\\\]`,
+   // Markdown does not end the bold in「**重點：**說明」, because it wants a space after punctuation. As a letter it does.
+   `[${wide}](?=\\*)`, `(?<=\\*)[${wide}]`,
+-  '[\\uE000\\uE001\\uE010-\\uE01F]+',
+   // U+E000 to U+E01F as Markdown would read them, in hexadecimal and in decimal.
+   String.raw`&#(?:[xX]0*[eE]0[01][0-9a-fA-F]|0*573(?:4[4-9]|[56]\d|7[0-5]));`,
+ ].join('|'), 'g');

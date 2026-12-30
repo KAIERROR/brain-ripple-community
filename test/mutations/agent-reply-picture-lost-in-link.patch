@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a picture inside a link has its box after the link
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -157,7 +157,7 @@ export function replyMarks({ live = false }: { live?: boolean } = {}) {
+       const address = addressOf(part);
+       const label = words(part).trim();
+       const shown = opens(address) ? [drawn('reply-link', { address, label: label || address })] : lines(written(part) || label);
+-      return [...shown, ...pictures(part)];
++      return shown;
+     };
+     const code = (part: Part) => {
+       const block = written(part);

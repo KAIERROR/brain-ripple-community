@@ -5,7 +5,7 @@ import {
   channelAgentAutoSpeakUpdate, channelCreate, channelList, channelMemberAdd, channelMemberList, channelMemberRecord, channelRecord,
   dmFile, dmFileRefusalMessage, dmFileUpload, dmList, dmMessageCreate, dmMessageEdit, dmMessageListQuery, dmMessagePage,
   dmGroupMaxPeople, dmGroupMinPeople, dmMessageRecord, dmOpen, dmRecord,
-  extractMentions, markRead, messageCreate, messageEdit, messageFilesForAgent, messageListQuery, messagePage,
+  extractMentions, keyRefusalMessages, markRead, messageCreate, messageEdit, messageFilesForAgent, messageListQuery, messagePage,
   messageRemovedStoredLabel,
   messageRecord, topicList, unreadEntry, unreadSummary,
 } from '@brain-ripple/contracts/chat';
@@ -764,6 +764,8 @@ export function chatRoutes(db: Db, audit: Audit, {
       }
       await checkRefs(tx, session, input.refs);
       const mentionedIds = [...new Set([...input.body.matchAll(agentMentionPattern)].flatMap(match => match.slice(2, 3)))];
+      // Only text that goes to an Agent; what people write to each other is theirs.
+      if (mentionedIds.length > 0) orchestrator?.refuseSecret(input.body, keyRefusalMessages.sent);
       const ownStaff = orchestrator && staff && mentionedIds.length > 0 ? (await sql<{ id: string }>`select id from agents
         where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and kind = 'staff'
           and id = any(${mentionedIds}::text[])`.execute(tx)).rows.at(0)?.id : undefined;
@@ -854,6 +856,13 @@ export function chatRoutes(db: Db, audit: Audit, {
       const access = await channelAccess(tx, session, before.channel_id);
       if (!access.role) throw new ApiError('FORBIDDEN');
       if (await channelArchivedFor(tx, session, before.channel_id)) throw new ApiError('CHANNEL_ARCHIVED');
+      // For an Agent: it is named in the new text, or this message gave one a task. The text is looked at first: most
+      // edits hold no key, and the handoffs have no index for this.
+      if (orchestrator?.holdsSecret(body) && (body.search(agentMentionPattern) >= 0 || (await sql`select 1 from handoffs
+        where tenant_id = ${session.tenantId} and origin_user_id = ${session.userId} and body->'entry'->>'kind' = 'channel'
+          and body->'entry'->>'message_id' = ${messageId} limit 1`.execute(tx)).rows.length > 0)) {
+        throw new ApiError('KEY_IN_TEXT', keyRefusalMessages.edited);
+      }
       await sql`insert into message_edits (tenant_id, message_id, channel_id, previous_body, editor_id)
         values (${session.tenantId}, ${messageId}, ${before.channel_id}, ${before.body}, ${session.userId})`.execute(tx);
       await sql`update messages set body = ${body}, edited_at = now()

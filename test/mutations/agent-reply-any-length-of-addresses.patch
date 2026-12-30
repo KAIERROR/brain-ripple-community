@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-reply/agent-reply-size.test.tsx
+# expect-red: a reply of 8000 characters with pictures in parts of 200 characters keeps what it shows within the limit
+# expect-red: a reply of 20000 characters with pictures in parts of 200 characters keeps what it shows within the limit
+# expect-red: a reply of 8000 characters with pictures in parts of 200 characters, set out another way keeps what it shows within the limit
+# expect-red: a reply of 20000 characters with pictures in parts of 200 characters, set out another way keeps what it shows within the limit
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -142,7 +142,6 @@ export function replyMarks({ live = false }: { live?: boolean } = {}) {
+       if (part.url !== undefined) return reveal(part.url);
+       const address = addresses.get(part.identifier ?? '') ?? '';
+       characters += address.length;
+-      if (characters > mostAddressCharacters) throw new Error('This reply is shown as it was written');
+       return address;
+     };
+ 

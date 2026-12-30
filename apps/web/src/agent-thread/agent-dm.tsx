@@ -7,6 +7,7 @@ import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { ActionLimitField } from '../action-limit.tsx';
+import { AgentReply } from '../agent-reply/agent-reply.tsx';
 import { AgentText } from '../agent-text.tsx';
 import { notYetText } from '../ai-device.ts';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
@@ -803,7 +804,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
         <div className="meta"><AgentAvatar agent={agent} /><strong>{agent.name}</strong><time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time></div>
         {/* A card's message first: its words are the Agent's, and may end like a reply that was cut. */}
         {item.approval_id ? <CardMessage text={item.body} />
-          : cut ? <CutReply body={item.body} task={cut} /> : <AgentText text={item.body} />}
+          : cut ? <CutReply body={item.body} task={cut} /> : <AgentReply text={item.body} />}
       </li>
     );
   }
@@ -900,7 +901,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
 export function CutReply({ body, task }: { body: string; task: AgentTask }) {
   return (
     <>
-      <AgentText text={body.slice(0, -dmCutNotice.length)} />
+      <AgentReply text={body.slice(0, -dmCutNotice.length)} />
       <p className="dm-cut-notice muted">
         ……內容過長，完整結果請看<button type="button" className="link"
           onClick={event => { openFullResult(event.currentTarget, task.id); }}>工作</button>。

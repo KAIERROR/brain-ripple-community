@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: is open and goes on the same way for a PGP, an SSH2 and a PuTTY key
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..8c01c43b05 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -306,7 +306,7 @@ export function privateKeyOpen(text: string) {
+ /** True when `text` can be the next lines of a private key: a long run of base64, or the last line of any kind of key. */
+ export function privateKeyRest(text: string) {
+   const visible = stripInvisible(text);
+-  return /[A-Za-z0-9+/=]{40}/.test(visible) || keyEnds.some(([, end]) => {
++  return /[A-Za-z0-9+/=]{40}/.test(visible) || keyEnds.slice(1, 2).some(([, end]) => {
+     end.lastIndex = 0;
+     return end.test(visible);
+   });

@@ -1,0 +1,16 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: someone who cannot see the Agent, channel, message or task gets the same 404 with a key in the text as without
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 1aebb96..55210ed 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -206,8 +206,8 @@ export class AgentDm {
+ 
+   /** POST dmApiPaths.messages: one task, limits computed here; refusals before any task exists (400). */
+   async send(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
+-    const found = await this.agent(tx, session, agentId);
+     this.o.refuseSecret(input.body, keyRefusalMessages.sent);
++    const found = await this.agent(tx, session, agentId);
+     const automatic = dmDefaultAction(found.level);
+     const advanced = input.advanced;
+     if (advanced?.action_level && actionLevelRank[advanced.action_level] > actionLevelRank[automatic]) {
