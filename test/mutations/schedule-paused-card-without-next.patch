@@ -1,0 +1,13 @@
+# test: apps/web/e2e/s5a-home.spec.ts
+# expect-red: 排程頁：按停止時暫停的事件、條件排程，卡片寫明恢復後只看新的，暫停期間的不會補跑；用開關也按一下就開啟
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -189,7 +189,6 @@
+         <div><dt>上次結果</dt><dd className={'run-' + last.tone}>{last.text}</dd></div>
+         {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}
+       </dl>
+-      {mine && pausedByStop(schedule) && <p className="muted">{resumeWords(schedule.trigger)}</p>}
+       {mine && (
+         <div className="form-actions">
+           <button type="button" disabled={busy} onClick={() => {

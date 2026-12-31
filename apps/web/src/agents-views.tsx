@@ -675,7 +675,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
             <LevelsMenu data={data && dataNames[data]} action={action && actionNames[action]} automatic={
               <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
             }>
-              <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+              <ActionLimitField label="動作等級" value={action} applies={action || autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
                 options={lowerActions} words={actionNames} onChange={setAction} />
               <label>資料等級
                 <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>

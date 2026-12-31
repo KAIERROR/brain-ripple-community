@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-members.test.ts
+# expect-red: leaving a public channel takes one press for a member, who can join it again; a private channel asks first
+diff --git a/apps/web/src/channel-members.tsx b/apps/web/src/channel-members.tsx
+--- a/apps/web/src/channel-members.tsx
++++ b/apps/web/src/channel-members.tsx
+@@ -26,8 +26,7 @@
+  *  their tier reads. Anyone else is asked: someone has to add them again (a private channel, a guest, a level above their
+  *  tier), or they would come back as a member (an owner). */
+ export const leavesAtOnce = (channel: Pick<Channel, 'visibility' | 'my_role' | 'data_level'>, tier: Tier | undefined) =>
+-  channel.visibility === 'public'
+-  && channel.my_role === 'member'
++  channel.my_role === 'member'
+   && tier !== undefined && tier !== 'guest'
+   && dataLevelRank[channel.data_level] <= dataLevelRank[tierDataCeiling[tier]];
+ 

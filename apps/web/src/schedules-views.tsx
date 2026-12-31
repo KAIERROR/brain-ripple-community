@@ -85,7 +85,7 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
     : problem;
 }
 
-/** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). An event or condition
+/** Turning a schedule 「停止」 paused back on: what happens next (on its card while it is paused). An event or condition
  *  schedule only looks at what is new: what happened while paused, or a condition that already holds, does not run;
  *  the owner can press 立即試跑 to run it once. The others go on from their next time. */
 export function resumeWords(trigger: Schedule['trigger']): string {
@@ -131,9 +131,9 @@ function TokenBox({ revealed, onDismiss }: { revealed: RevealedToken; onDismiss:
   );
 }
 
-const confirmLabel = { delete: '確認刪除', rotate: '確認重新產生權杖', resume: '確認恢復排程' } as const;
+const confirmLabel = { delete: '確認刪除', rotate: '確認重新產生權杖' } as const;
 const confirmWords = { delete: '刪除後這個排程不會再執行。', rotate: '重新產生後，舊的權杖立刻失效，用舊權杖的呼叫都會被拒絕。' } as const;
-const confirmButton = { delete: '確定刪除', rotate: '確定重新產生', resume: '確定恢復' } as const;
+const confirmButton = { delete: '確定刪除', rotate: '確定重新產生' } as const;
 
 // ---- Rows --------------------------------------------------------------------------------------------
 
@@ -145,7 +145,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const [confirm, setConfirm] = useState<'delete' | 'rotate' | 'resume'>();
+  const [confirm, setConfirm] = useState<'delete' | 'rotate'>();
   const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -162,15 +162,15 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
           <button type="button" className="switch" aria-pressed={schedule.enabled} disabled={busy}
             aria-label={(schedule.enabled ? '關閉排程：' : '開啟排程：') + schedule.title}
             onClick={() => {
-              if (pausedByStop(schedule)) setConfirm('resume');
-              else run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
+              run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
             }}>
             {schedule.enabled ? '開' : '關'}
           </button>
         )}
         {/* Only the owner turns a paused schedule back on; the server refuses anyone else, so no one else gets the button. */}
-        {mine && !schedule.enabled && schedule.disabled_reason === 'emergency_stop' && (
-          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title} onClick={() => { setConfirm('resume'); }}>
+        {mine && pausedByStop(schedule) && (
+          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title}
+            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); }); }}>
             恢復
           </button>
         )}
@@ -189,6 +189,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
         <div><dt>上次結果</dt><dd className={'run-' + last.tone}>{last.text}</dd></div>
         {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}
       </dl>
+      {mine && pausedByStop(schedule) && <p className="muted">{resumeWords(schedule.trigger)}</p>}
       {mine && (
         <div className="form-actions">
           <button type="button" disabled={busy} onClick={() => {
@@ -209,13 +210,12 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
       )}
       {confirm && (
         <div className="confirm" role="group" aria-label={confirmLabel[confirm]}>
-          <p>{confirm === 'resume' ? resumeWords(schedule.trigger) : confirmWords[confirm]}</p>
+          <p>{confirmWords[confirm]}</p>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             const kind = confirm;
             setConfirm(undefined);
             run(async () => {
               if (kind === 'delete') { await api.deleteSchedule(schedule.id); onDeleted(); return; }
-              if (kind === 'resume') { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); return; }
               onToken(await api.rotateWebhookToken(schedule.id));
               onChanged({ ...schedule, has_webhook_token: true });
             });
