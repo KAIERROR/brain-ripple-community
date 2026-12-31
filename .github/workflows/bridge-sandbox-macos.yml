@@ -20,6 +20,7 @@ on:
       - apps/bridge/src/folder-use.ts
       - apps/bridge/src/folders.ts
       - apps/bridge/src/git-data.ts
+      - apps/bridge/src/leaving.ts
       - apps/bridge/src/local-scope.ts
       - apps/bridge/src/processes.ts
       - apps/bridge/src/programs.ts
@@ -36,6 +37,7 @@ on:
       - apps/bridge/test/sandbox-reads.ts
       - apps/bridge/test/secrets-files.test.ts
       - apps/bridge/test/task-folder-runs.ts
+      - apps/bridge-mock/src/bridge.ts
       - apps/bridge-mock/test/fake-service.ts
   push:
     branches: [main]
@@ -55,6 +57,7 @@ on:
       - apps/bridge/src/folder-use.ts
       - apps/bridge/src/folders.ts
       - apps/bridge/src/git-data.ts
+      - apps/bridge/src/leaving.ts
       - apps/bridge/src/local-scope.ts
       - apps/bridge/src/processes.ts
       - apps/bridge/src/programs.ts
@@ -71,6 +74,7 @@ on:
       - apps/bridge/test/sandbox-reads.ts
       - apps/bridge/test/secrets-files.test.ts
       - apps/bridge/test/task-folder-runs.ts
+      - apps/bridge-mock/src/bridge.ts
       - apps/bridge-mock/test/fake-service.ts
 
 permissions:
@@ -163,6 +167,11 @@ jobs:
             'Claude Code has ended: one that starts later with another below it ends',
             'while a command runs: the folder counts as in use, and the list says that a restart is needed',
             'after the task: a program that it left ends when the folder is revoked',
+            'no longer a member: the program of a command ends, and then the data here is deleted',
+            'no longer a member: one that starts later in the same group ends, and then the data here is deleted',
+            'no longer a member: one that starts later with another below it ends, and then the data here is deleted',
+            'a new conversation: a command changes only what it may change, and reads the rest',
+            'a conversation that began when it could change the folder: a command only reads it now',
           ];
           // Needs a real keychain, which this job does not use.
           const maySkip = '`env` in a sandboxed command shows no key; the keychain file cannot be read';
