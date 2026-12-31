@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry goes behind what is already in the list
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..39200fb8b6 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -271,7 +271,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   const queuedLast = queue.findLast(item => item.state !== 'held');
+   /** What a retry has to wait for, as a new message does (`deliver`). undefined: nothing, it goes out now. */
+-  const waitsFor = busy || queuedLast ? (busy ? currentId : queuedLast?.waits) ?? null : undefined;
++  const waitsFor = busy ? (busy ? currentId : queuedLast?.waits) ?? null : undefined;
+   const waitsNow = useRef(waitsFor);
+   useEffect(() => { waitsNow.current = waitsFor; });
+   const goesAfter = () => waitsNow.current;
