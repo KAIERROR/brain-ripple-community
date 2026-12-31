@@ -124,7 +124,7 @@ test('the knowledge page tells every member what happens to a question without a
 
 test('a restore refused for lack of room says why and keeps the comparison on the screen', async () => {
   const doc = { id: 'kbd_1', title: '手冊', body: '目前的內容', rev: 3, editable: true } as KbDocDetail;
-  const before: VersionsState = { confirming: true, error: '', open: { rev: 2, path: '手冊.md', title: '手冊', body: '要還原的舊內容',
+  const before: VersionsState = { error: '', open: { rev: 2, path: '手冊.md', title: '手冊', body: '要還原的舊內容',
     origin: 'edit', author_id: 'usr_1', author_name: null, authored_at: '2026-12-13T02:05:00.000Z', commit: null } };
   for (const code of ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'] as const) {
     vi.stubGlobal('fetch', () => Promise.resolve(Response.json(
@@ -132,11 +132,11 @@ test('a restore refused for lack of room says why and keeps the comparison on th
     try {
       const problem = await httpKbApi.restore('kbd_1', 2, 3).catch((caught: unknown) => caught);
       const html = renderToStaticMarkup(<VersionsView doc={doc} items={[]} state={restoreRefused(before, problem)} busy={false}
-        onShow={open} onConfirming={open} onRestore={open} onClose={open} />);
+        onShow={open} onRestore={open} onClose={open} />);
       expect(html).toContain('<p role="alert">' + kbLimitMessages[code] + '</p>');
       expect(html).toContain('<pre>要還原的舊內容</pre>');
       expect(html).toContain('<pre>目前的內容</pre>');
-      expect(html).toContain('<button type="button">確定還原</button>');
+      expect(html).toContain('<button type="button">還原成第 2 版</button>');
     } finally {
       vi.unstubAllGlobals();
     }
