@@ -250,6 +250,27 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await expect(page.getByRole('heading', { level: 1, name: '排程' })).toBeVisible();
   });
 
+  test(`Home says that work the staff handed on today waits for my answer to its raised limit (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    await ask(page, ['寫作助理'], '[放寬] 發布本週公告');
+    await expect(page.getByRole('article', { name: /^工作：/ }).filter({ hasText: '發布本週公告' }).filter({ hasText: /・執行中/ })).toHaveCount(1, slow);
+    await category(page, '首頁');
+    if (size === 'phone') await page.getByRole('navigation', { name: '首頁的三欄' }).getByRole('button', { name: /^等待中/ }).click();
+    await page.getByRole('button', { name: /^幕僚今天替我做了/ }).click();
+    const today = page.getByRole('region', { name: '幕僚今天替我做了', exact: true });
+    const answer = today.getByRole('button', { name: '1 件等你決定', exact: true });
+    await expect(answer).toBeVisible(slow);
+    const row = today.getByRole('listitem').filter({ hasText: '發布本週公告' });
+    await expect(row).toContainText('交給 寫作助理 · 等你決定');
+    await today.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await picture(page, `staff-today-needs-me-${size}`, [answer, row]);
+    // A press goes to where the card is.
+    await answer.click();
+    await expect(page.locator('[data-column="needs-me"]')).toBeInViewport();
+  });
+
   test(`the staff reply is formatted and the person's input stays as typed (${size})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openStaff(page);

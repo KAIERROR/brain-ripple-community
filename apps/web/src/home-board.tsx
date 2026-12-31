@@ -17,6 +17,7 @@ import { ApiFailure, changeWork, listWorkspace, reloadWork } from './api.ts';
 import { ComputerStrip } from './computer-strip.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
 import type { Inbox } from './cards/use-inbox.ts';
+import { useNow } from './cards/use-now.ts';
 import { WorkRow } from './cards/work-row.tsx';
 import type { DispatchApi } from './dispatch-api.ts';
 import type { Reviews } from './dispatch-review-list.tsx';
@@ -37,6 +38,7 @@ import type { S5aApi } from './s5a-api.ts';
 import { StaffTodayView, useStaffToday } from './staff-today.tsx';
 import { StatusSelect } from './status-select.tsx';
 import type { AgentsState } from './use-agents.ts';
+import { workWaitingOnMe } from './work-groups.ts';
 
 /** Why work does not start: no paired Bridge at all, or the ones that are online have no AI to use. */
 export function BridgeHint({ bridges, appPage = macAppPage }: { bridges: readonly Bridge[] | undefined; appPage?: string | undefined }) {
@@ -140,14 +142,15 @@ export function HomeBoard({ agents, inbox, api, user, members, requests, dispatc
   const { bridges, readBridges } = agents;
   useEffect(() => { readBridges(); }, [readBridges]);
   const { work, failed, reload, busy, problem, change } = useWork();
-  const staffDay = useStaffToday(agents, user.id);
+  const answerable = { approvals: agents.approvals, kept: inbox.kept, cards: inbox.cards, raises };
+  const staffDay = useStaffToday(agents, user.id, workWaitingOnMe({ ...answerable, takeovers: inbox.takeovers }, useNow()));
   const [showDay, setShowDay] = useState(false);
   // Kept here, not in the card: the card goes as soon as the request is decided, also by somebody else.
   const [openRequest, setOpenRequest] = useState<OpenRequest>();
   const [requestSaid, setRequestSaid] = useState('');
   const showRequest = (request: OpenRequest['request'], talk: boolean) => { setRequestSaid(''); setOpenRequest({ request, talk }); };
 
-  const withCard = tasksWithCard({ approvals: agents.approvals, kept: inbox.kept, cards: inbox.cards, raises });
+  const withCard = tasksWithCard(answerable);
   const requestsOpen = groupByRequest(agents.openTasks);
   const listOf = (key: 'doing' | 'waiting') => ({
     groups: requestsOpen.filter(group => requestColumn(group.tasks, withCard) === key), work: workInColumn(work ?? [], user.id, key),

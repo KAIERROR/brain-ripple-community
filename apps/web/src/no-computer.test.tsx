@@ -329,7 +329,7 @@ describe('work that waits for a first computer', () => {
   });
 
   test('today\'s list on the home page gives the short word, and only while there is no computer', () => {
-    const today = { dispatched: [task()], done: 0, waiting: 0 };
+    const today = { dispatched: [task()], done: 0, needsMe: new Set<string>() };
     const list = (given: { unpaired?: boolean }) => renderToStaticMarkup(
       <StaffTodayView {...given} today={today} agentName={() => '研究'} onNavigate={vi.fn()} />);
     expect(list({ unpaired: true })).toContain(`交給 研究 · ${notYet}`);
