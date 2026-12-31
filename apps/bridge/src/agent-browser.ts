@@ -63,10 +63,15 @@ export interface HelperLink extends VaultHelper {
   /** the vault items for the page the tab shows now, as `vaultItems` (E-1, E-3). Rejects when the tab is locked,
    *  a person has the browser, it was stopped, or fills are not possible. */
   items(tabId: string): Promise<unknown>;
+  /** Whether the page marks the element as one for a password, a one-time code or a payment card (`fieldMark`). Rejects like
+   *  `click`, and when the tab is locked. */
+  secretField(tabId: string, docId: number, backendNodeId: number): Promise<unknown>;
   onEvent(listener: (event: unknown) => void): void;
   /** The browser or the connection ended; the helper closes the browser with it (D-4). */
   onClose(listener: () => void): void;
 }
+
+const fieldMark = z.object({ secret: z.boolean() });
 
 const frame = z.object({ id: z.string() });
 interface FrameTree { frame: z.infer<typeof frame>; childFrames?: FrameTree[] | undefined }
@@ -348,11 +353,18 @@ export class AgentBrowser {
     });
   }
 
-  /** Whether the ref is a field that takes text, on the page the tab shows now, as the last read_page found it. */
-  takesText(tabId: string, ref: string) {
+  /** Whether the ref is a field that takes text, on the page the tab shows now, as the last read_page found it, and is not
+   *  marked as one for a password, a one-time code or a payment card. The mark is looked up at each call: a page can
+   *  change it after the read. Without a clear answer it counts as marked. */
+  async takesText(tabId: string, ref: string) {
     const tab = this.#tabs.get(tabId);
     const at = refParts(ref);
-    return tab !== undefined && at?.doc === tab.doc && tab.editable.has(at.node);
+    if (at === undefined || at.doc !== tab?.doc || !tab.editable.has(at.node)) return false;
+    try {
+      return !fieldMark.parse(await this.#ask(() => this.#link.secretField(tabId, at.doc, at.node))).secret;
+    } catch {
+      return false;
+    }
   }
 
   /** What the card of a fill says: the item's name and the page's origin, as the helper told them for the document the

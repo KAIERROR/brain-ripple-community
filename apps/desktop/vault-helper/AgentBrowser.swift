@@ -140,7 +140,7 @@ final class AgentBrowser {
         switch request {
         case .status: return lanePool
         case .open, .newTab: return browserLane
-        case let .closeTab(tab), let .click(tab, _, _), let .cdp(_, tab, _), let .fill(_, tab), let .items(tab):
+        case let .closeTab(tab), let .click(tab, _, _), let .cdp(_, tab, _), let .fill(_, tab), let .items(tab), let .secretField(tab, _, _):
             return lock.withLock {
                 // Only tabs that exist get a lane of their own, so made-up names cost nothing.
                 guard tabs.tab(tab) != nil else { return lanePool }
@@ -176,6 +176,7 @@ final class AgentBrowser {
             guard mayFill, let (grant, _) = granted(.items, tab), let url = lock.withLock({ tabs.tab(tab)?.url }) else { return nil }
             let found = list(url)
             return lock.withLock { tabs.holds(grant) } ? ["items": found] : nil
+        case let .secretField(tab, doc, node): return secretField(tab, doc, node)
         case .open, .fill: return nil // Their own functions below.
         }
     }
@@ -360,6 +361,28 @@ final class AgentBrowser {
         let pressed = call("Input.dispatchMouseEvent", mouse.merging(["type": "mousePressed"]) { $1 })
         let released = call("Input.dispatchMouseEvent", mouse.merging(["type": "mouseReleased"]) { $1 })
         return pressed != nil && released != nil ? [:] : nil
+    }
+
+    /// Does the page mark this element as a field for a password, a one-time code or a payment card? The answer is yes or no:
+    /// what the page wrote on the element stays here.
+    private func secretField(_ tab: String, _ doc: Int, _ node: Int) -> [String: Any]? {
+        guard let (grant, browser) = granted(.act, tab, doc),
+              let element = browser.pipe.call("DOM.describeNode", ["backendNodeId": node], session: grant.session)?["node"] as? [String: Any],
+              let attributes = element["attributes"] as? [String],
+              lock.withLock({ tabs.holds(grant) }) else { return nil }
+        return ["secret": Self.isSecret(attributes)]
+    }
+
+    /// `attributes`: name, value, name, value, as DevTools lists them. HTML compares both of these values without case.
+    private static func isSecret(_ attributes: [String]) -> Bool {
+        stride(from: 0, to: attributes.count - 1, by: 2).contains { at in
+            let value = attributes[at + 1].lowercased()
+            switch attributes[at].lowercased() {
+            case "type": return value == "password"
+            case "autocomplete": return value.split(whereSeparator: \.isWhitespace).contains { $0.hasPrefix("cc-") || ["one-time-code", "current-password", "new-password"].contains($0) }
+            default: return false
+            }
+        }
     }
 
     private static func middle(_ quad: [Double]) -> (x: Double, y: Double)? {

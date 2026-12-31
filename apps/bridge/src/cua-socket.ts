@@ -81,7 +81,7 @@ export function cuaConnection(line: BridgeStdinCua, connect = (cua: BridgeStdinC
   });
 }
 
-const keysNote = '不要自己打密碼或金鑰，也不要請人把密碼貼給你；要輸入密碼時，請本人自己輸入。';
+const keysNote = '不要自己打密碼、驗證碼或金鑰，也不要請人把密碼或驗證碼貼給你；要輸入密碼或驗證碼時，請本人自己輸入。';
 /** Only a read with the elements list tells the Bridge which element is a text field (computer-use.ts recordCuaResult). */
 const typingNote = '要在 App 裡打字，先用 get_window_state 讀那個視窗並帶 tree_format "both"，再用那次讀到的 element_token 打字，文字裡不要換行；'
   + '不這樣做，每次打字都會先問本人。';

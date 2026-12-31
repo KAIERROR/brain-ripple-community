@@ -1,14 +1,13 @@
 # test: packages/contracts/src/desktop.test.ts
 # expect-red: a step from a Bridge that says nothing about the typed text parses, and keeps what a Bridge does say
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
-index c35482e5b..2a093a439 100644
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -221,7 +221,6 @@ export const computerUseRequest = z.object({
+@@ -301,7 +301,6 @@
    text_length: z.number().int().nonnegative().optional(),
    /** For act 'type', said by the Bridge about the whole text and the element (goesWithoutAsking). An older Bridge sends
     *  neither. text_plain: no line break and no other control character in it. */
 -  text_plain: z.boolean().optional(),
-   /** The step names an element that macOS or the browser itself calls an editable text field. */
+   /** The step names an element that macOS or the browser itself calls an editable text field, and does not mark as one for a
+    *  password or, in the browser, a one-time code or a payment card. */
    text_field: z.boolean().optional(),
-   fill: z.strictObject({

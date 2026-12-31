@@ -9,6 +9,7 @@ enum AgentRequest: Equatable {
     case cdp(AgentCommand, tabID: String, docID: Int?)
     case fill(Data, tabID: String)
     case items(tabID: String)
+    case secretField(tabID: String, docID: Int, node: Int)
 
     static func parse(_ object: [String: Any]) -> AgentRequest? {
         var fields = AgentFields(object)
@@ -23,6 +24,9 @@ enum AgentRequest: Equatable {
         case "click":
             guard let tab = fields.tab(), let doc = fields.number("docId"), let node = fields.number("backendNodeId") else { return nil }
             request = .click(tabID: tab, docID: doc, node: node)
+        case "secretField":
+            guard let tab = fields.tab(), let doc = fields.number("docId"), let node = fields.number("backendNodeId") else { return nil }
+            request = .secretField(tabID: tab, docID: doc, node: node)
         case "cdp":
             guard let tab = fields.tab(), let method = fields.text("method", max: 60),
                   let params = fields.object("params"), let command = AgentCommand(method: method, params: params) else { return nil }

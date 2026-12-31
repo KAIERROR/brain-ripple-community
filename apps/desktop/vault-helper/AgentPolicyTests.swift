@@ -25,6 +25,9 @@ private struct AgentPolicyTests {
         check(parse("{\"op\":\"items\",\"tabId\":\"t1\",\"origin\":\"https://a.test\"}") == nil, "items takes only a tab")
         check(parse("{\"op\":\"click\",\"tabId\":\"t1\",\"docId\":3,\"backendNodeId\":9}") == .click(tabID: "t1", docID: 3, node: 9)
               && parse("{\"op\":\"click\",\"tabId\":\"t1\",\"backendNodeId\":9}") == nil, "a click names its document")
+        check(parse("{\"op\":\"secretField\",\"tabId\":\"t1\",\"docId\":3,\"backendNodeId\":9}") == .secretField(tabID: "t1", docID: 3, node: 9)
+              && parse("{\"op\":\"secretField\",\"tabId\":\"t1\",\"backendNodeId\":9}") == nil
+              && parse("{\"op\":\"secretField\",\"tabId\":\"t1\",\"docId\":3,\"backendNodeId\":9,\"depth\":1}") == nil, "a question about a field names its document, and nothing more")
         for op in ["takeover", "handback", "lock", "unlock", "evaluate", ""] {
             check(parse("{\"op\":\"\(op)\"}") == nil, "refuses the request 「\(op)」")
         }

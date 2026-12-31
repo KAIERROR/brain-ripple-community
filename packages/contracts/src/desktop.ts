@@ -284,8 +284,8 @@ export const vaultItemName = asWritten(200);
 /** One Computer Use step: what the card shows (a2a.ts approvalRecord.computer_use) and what the Bridge sends
  *  (bridge.ts action_request.computer_use). `app.name` comes from macOS, never from the agent. `target` is the
  *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview, whole, up to
- *  approvalDetailMax characters; it is never in the action's detail and never in the audit log. The Bridge does not
- *  know a password field and masks nothing there: what looks like a key is masked by the service, any other text is on
+ *  approvalDetailMax characters; it is never in the action's detail and never in the audit log. The Bridge masks
+ *  none of that text, also for a password field: what looks like a key is masked by the service, any other text is on
  *  the card as it was typed. It stays there after the decision until the text of the work is removed; backups hold it too.
  *  act 'fill' types a vault item's user name, password or code into a login field. `fill` says which, and is
  *  there for that act only: item_name is the person's own name for the item and site the page's origin, both from the
@@ -302,7 +302,8 @@ export const computerUseRequest = z.object({
   /** For act 'type', said by the Bridge about the whole text and the element (goesWithoutAsking). An older Bridge sends
    *  neither. text_plain: no line break and no other control character in it. */
   text_plain: z.boolean().optional(),
-  /** The step names an element that macOS or the browser itself calls an editable text field. */
+  /** The step names an element that macOS or the browser itself calls an editable text field, and does not mark as one for a
+   *  password or, in the browser, a one-time code or a payment card. */
   text_field: z.boolean().optional(),
   fill: z.strictObject({
     item_name: vaultItemName,
