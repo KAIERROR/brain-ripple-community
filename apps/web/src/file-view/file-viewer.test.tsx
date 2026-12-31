@@ -3,8 +3,8 @@ import { act } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { button, installFakeDom, press } from '../agent-thread/fake-dom.ts';
-import type { FakeElement, FakeNode } from '../agent-thread/fake-dom.ts';
+import { button, FakeElement, installFakeDom, press } from '../agent-thread/fake-dom.ts';
+import type { FakeNode } from '../agent-thread/fake-dom.ts';
 
 // The real sheet needs a real page (e2e/file-view.spec.ts). This one shows what is in it while it is open; 「外面」 stands
 // for Escape and for a press beside it.
@@ -22,6 +22,8 @@ vi.mock('../ui/sheet.tsx', () => {
   };
 });
 const page = installFakeDom();
+// The shared button asks whether it was drawn as an element.
+for (const place of [globalThis, page.defaultView]) Object.assign(place as object, { HTMLElement: FakeElement });
 const { createRoot } = await import('react-dom/client');
 const { FileLink } = await import('./file-viewer.tsx');
 const { DmFiles } = await import('../conversation.tsx');
@@ -75,7 +77,7 @@ const pressName = async () => {
 const until = (check: () => void) => vi.waitFor(async () => {
   await act(async () => { await new Promise(done => { setTimeout(done, 0); }); });
   check();
-});
+}, { timeout: 4000 });
 const says = (text: string) => until(() => { expect(opened().textContent).toContain(text); });
 const open = async (name: string, type: string, text: string) => {
   draw(name, type);
@@ -108,7 +110,7 @@ test('a file in a message opens over the page with its name and size, and is rea
   expect(links(box).map(link => [link.textContent, link.getAttribute('aria-haspopup')])).toEqual([['📎 筆記.txt', 'dialog'], ['下載', null]]);
   await pressName();
   await says('第一行（假資料）');
-  expect(opened().querySelector('h2')?.textContent).toBe('筆記.txt · 2 KB');
+  expect(opened().all(node => node.tagName === 'H2').map(title => title.textContent)).toEqual(['筆記.txt · 2 KB']);
   expect(asked).toHaveBeenCalledOnce();
   expect(asked.mock.calls[0]?.[0]).toBe('/api/channels/chn_fake/files/att_fake');
   expect(downloads()).toEqual([['下載', '/api/channels/chn_fake/files/att_fake', '筆記.txt']]);

@@ -57,11 +57,11 @@ async function uploaded(page: Page, path: string, file: { name: string; mimeType
 }
 
 /** A channel of Alice's own: a message with the four files, between two long ones. */
-async function channelWithFiles(page: Page) {
+async function channelWithFiles(page: Page, visibility: 'public' | 'private' = 'private') {
   const label = crypto.randomUUID().slice(0, 8);
   await page.goto('/?as=alice');
   await signInHere(page);
-  const channel = channelRecord.parse(await post(page, '/api/channels', { data: channelCreate.parse({ name: '看附檔 ' + label, visibility: 'private' }) })).id;
+  const channel = channelRecord.parse(await post(page, '/api/channels', { data: channelCreate.parse({ name: '看附檔 ' + label, visibility }) })).id;
   const ids: string[] = [];
   for (const [name, file] of Object.entries(files)) ids.push(await uploaded(page, channelFilePaths.files(channel), { name, ...file }));
   const say = async (data: Parameters<typeof messageCreate.parse>[0]) =>
@@ -164,7 +164,8 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
 });
 
 test('檔案被移除或沒有權限時說明白；選取訊息的時候打開檔案，在裡面點一下不會改到選取', async ({ page }) => {
-  const line = await channelWithFiles(page);
+  // Messages are picked to become a work item in public channels only.
+  const line = await channelWithFiles(page, 'public');
   const dialog = page.getByRole('dialog');
   const note = line.getByRole('link', { name: '📎 筆記.txt' });
   await line.hover();

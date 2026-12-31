@@ -153,6 +153,9 @@
   }
 }
 
+/* Links of a file laid out in a sheet. In this sheet, because the built one keeps the rules of the parts side by side. */
+.ui-scope .agent-reply a { color: var(--c-link); text-decoration: underline; }
+
 /* The select's list hides its own scroll bar. The part would add these two rules as a style element, which the page's
    policy does not allow (query-and-parts.tsx turns that off). */
 .base-ui-disable-scrollbar { scrollbar-width: none; }

@@ -1324,8 +1324,6 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .agent-reply :is(ul, ol) :is(ul, ol) :is(ul, ol) :is(ul, ol) { padding-left: 0; list-style-position: inside; }
 .agent-reply blockquote { padding-left: 10px; border-left: 3px solid var(--c-control); color: var(--c-text-2); }
 .agent-reply hr { margin: 12px 0; border: 0; border-top: 1px solid var(--c-line-strong); }
-/* In a file that is open in a sheet, whose own styles leave links as plain words. */
-.ui-scope .agent-reply a { color: var(--c-link); text-decoration: underline; }
 .agent-reply code { padding: 0 4px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-inset); font-family: ui-monospace, monospace; }
 .reply-code, .reply-table { max-width: 100%; margin: 0 0 8px; border: 1px solid var(--c-line-strong); border-radius: 8px; overflow: hidden; }
 .reply-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 4px 10px; background: var(--c-raised); color: var(--c-text-2); font-size: .8rem; }
