@@ -21,3 +21,4 @@ export async function leaveWorkspace(key: string, { use, commands, extensions, f
   await Promise.all([extensions?.stop(), commands.leave()]);
   await (extensions ? extensions.forget(key, forgetFiles) : forgetFiles());
 }
+
