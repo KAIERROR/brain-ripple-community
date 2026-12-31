@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: with another key, only the tasks of the earlier key are stopped
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..e3da97153 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -398,7 +398,7 @@ export class FolderUse {
+     this.key = key;
+     const scope = key === null ? undefined : scopeId(key);
+     const other = typeof before === 'string' && before !== key;
+-    const using = new Using([...this.list].filter(held => !held.withdrawn && held.scope !== scope
++    const using = new Using([...this.list].filter(held => !held.withdrawn && (key !== before || held.scope !== scope)
+       && (key === null || held.mine || (other && !held.theirs))));
+     for (const held of using) held.withdrawn = true;
+     this.stop(using, withdrawnText);

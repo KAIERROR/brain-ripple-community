@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a link with one of the names, in a folder with any name: where it leads is protected
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -386,7 +386,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       for (const entry of entries) {
+         const path = join(dir, entry.name);
+         const name = plainName(entry.name);
+-        const held = from ?? (root && (inProtectedMetadata(root.path, path) || (inGit && gitNames.includes(name)))
++        const held = from ?? (root && inProtectedMetadata(root.path, path)
+           ? { root, at: relative(root.path, path) } : null);
+         if (name === '.git' && root && !entry.isSymbolicLink()) await dotGit(path, entry.isDirectory(), { root, at: relative(root.path, path) });
+         if (entry.isSymbolicLink()) {

@@ -1,0 +1,16 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：換行不在結尾就不提
+# expect-red: 要打的字的標籤：200 字全部送到不說開頭
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 6fd3eab73d..202a903589 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -287,7 +287,7 @@ const surelyWhole = (text: string, length: number) =>
+   text.length > olderCardMax || (length <= olderCardMax && text.length < olderCardMax - 1);
+ 
+ /** A line break at the end does not show, nor does one with only spaces after it. Any other blank has its code there. */
+-const breakAtEnd = /[\r\n][ \t\u3000]*$/;
++const breakAtEnd = /[\r\n]/;
+ 
+ /**
+  * What the card calls the words a step types (countedText), without a doubt about the end when all of them are surely

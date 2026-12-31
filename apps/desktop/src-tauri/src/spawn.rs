@@ -16,6 +16,8 @@ use std::{
     thread,
 };
 
+use crate::descendants::{end_group, find, Descendants, ThisMac};
+
 /// The programs the app starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Program {
@@ -62,8 +64,12 @@ pub struct Launch<'a> {
     pub stdin: bool,
     pub stdout: bool,
     pub stderr: bool,
-    /// Its own process group (pgid = its pid), so `kill(-pid)` ends what it starts.
+    /// Its own process group (pgid = its pid). When the program has ended, however it ended, `Process` ends what is
+    /// left in that group before it says so.
     pub new_group: bool,
+    /// With `new_group`: also end what the program started in other groups (descendants.rs). Start it `suspended`, so that
+    /// it cannot have ended before it is known.
+    pub descendants: bool,
     pub suspended: bool,
 }
 
@@ -78,6 +84,7 @@ impl<'a> Launch<'a> {
             stdout: false,
             stderr: false,
             new_group: false,
+            descendants: false,
             suspended: false,
         }
     }
@@ -87,6 +94,10 @@ impl<'a> Launch<'a> {
 #[derive(Debug)]
 pub struct Process {
     pid: libc::pid_t,
+    /// Started with `new_group`: its pid is also the number of its group.
+    leads_group: bool,
+    descendants: Option<Descendants>,
+    all_ended: bool,
     pub stdin: Option<File>,
     pub stdout: Option<File>,
     pub stderr: Option<File>,
@@ -157,8 +168,12 @@ fn spawn_plain(launch: Launch<'_>) -> io::Result<Process> {
     let mut child = command.spawn()?;
     let file = |fd: Option<std::os::fd::OwnedFd>| fd.map(File::from);
     // The std Child is dropped without being reaped (dropping does not wait or kill); Process reaps the pid.
+    let pid = child.id() as libc::pid_t;
     Ok(Process {
-        pid: child.id() as libc::pid_t,
+        pid,
+        leads_group: launch.new_group,
+        descendants: descendants_of(pid, launch.descendants),
+        all_ended: false,
         stdin: file(child.stdin.take().map(Into::into)),
         stdout: file(child.stdout.take().map(Into::into)),
         stderr: file(child.stderr.take().map(Into::into)),
@@ -288,6 +303,9 @@ fn spawn_macos(launch: Launch<'_>) -> io::Result<Process> {
         }
         let mut process = Process {
             pid,
+            leads_group: launch.new_group,
+            descendants: descendants_of(pid, launch.descendants),
+            all_ended: false,
             stdin: None,
             stdout: None,
             stderr: None,
@@ -306,14 +324,63 @@ fn spawn_macos(launch: Launch<'_>) -> io::Result<Process> {
     }
 }
 
+fn descendants_of(pid: libc::pid_t, wanted: bool) -> Option<Descendants> {
+    if !wanted {
+        return None;
+    }
+    Descendants::of(&mut ThisMac, pid)
+}
+
 impl Process {
     pub fn id(&self) -> u32 {
         self.pid as u32
     }
 
+    /// Notes what the program has started so far. Call it before asking the program to end: one that it ends then no
+    /// longer shows what it started itself.
+    pub fn note_descendants(&mut self) {
+        find(&mut ThisMac, &mut self.descendants);
+    }
+
+    /// With `descendants`, once the exit status is there: true when everything the program started, as far as it could
+    /// be found, is known to have ended too.
+    pub fn all_ended(&self) -> bool {
+        self.all_ended
+    }
+
+    /// True when the program has ended. This does not reap it, so its pid stays taken.
+    fn has_ended(&self, options: libc::c_int) -> io::Result<bool> {
+        loop {
+            // SAFETY: siginfo_t is plain data. With WNOHANG and a running child it stays zero.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: pid is our unreaped child and info has room for the answer.
+            let done = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    self.pid as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT | options,
+                )
+            };
+            if done == 0 {
+                return Ok(info.si_signo == libc::SIGCHLD);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+
     fn reap(&mut self, options: libc::c_int) -> io::Result<Option<ExitStatus>> {
         if let Some(exit) = self.exit {
             return Ok(Some(exit));
+        }
+        if self.leads_group {
+            if !self.has_ended(options)? {
+                return Ok(None);
+            }
+            self.all_ended = end_group(&mut ThisMac, self.pid, &mut self.descendants);
         }
         let mut status = 0;
         loop {
@@ -334,6 +401,8 @@ impl Process {
         }
     }
 
+    /// The exit status once the program has ended. With `new_group` that call takes a moment longer when something is
+    /// left in the group (`end_group`).
     pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         self.reap(libc::WNOHANG)
     }
@@ -389,14 +458,17 @@ pub fn output(mut launch: Launch<'_>) -> io::Result<(ExitStatus, Vec<u8>, Vec<u8
 
 #[cfg(test)]
 mod tests {
-    use super::{disclaims, Program};
     #[cfg(target_os = "macos")]
-    use super::{output, spawn, Launch};
+    use super::output;
+    use super::{disclaims, spawn, Launch, Process, Program};
     #[cfg(target_os = "macos")]
+    use std::io::Write;
     use std::{
         ffi::OsString,
-        io::{Read, Write},
+        fs::File,
+        io::{BufRead, BufReader, Read},
         path::Path,
+        time::{Duration, Instant},
     };
 
     #[test]
@@ -415,11 +487,138 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
     fn sh(script: &str) -> Launch<'static> {
         let mut launch = Launch::new(Program::LoginShell, Path::new("/bin/sh"));
         launch.args = vec![OsString::from("-c"), OsString::from(script)];
         launch
+    }
+
+    /// A shell in its own group that runs `left` beside it and, when its stdin closes, `end`. Returns once `left` has
+    /// said "ready"; what both say after that is in the reader.
+    fn shell_with(left: &str, end: &str) -> (Process, BufReader<File>) {
+        let mut launch = sh(&format!("({left}) & read line; {end}"));
+        launch.stdin = true;
+        launch.stdout = true;
+        launch.new_group = true;
+        let mut process = spawn(launch).unwrap();
+        let mut said = BufReader::new(process.stdout.take().unwrap());
+        let mut line = String::new();
+        said.read_line(&mut line).unwrap();
+        assert_eq!(line, "ready\n");
+        (process, said)
+    }
+
+    /// Takes a moment to end when it is told to. `$$` is the shell's pid, which must still be taken then.
+    const ENDS_WHEN_TOLD: &str = "trap 'echo told; sleep 0.3; \
+                                  if kill -0 $$; then echo left ended; else echo leader gone; fi; exit' TERM; \
+                                  sleep 20 >/dev/null & echo ready; wait";
+
+    /// How long that may take before it is killed: `GROUP_ENDS_ITSELF`, which a test in descendants.rs compares with
+    /// the same number. Written out here, so that it does not change with the limit.
+    const TIME_TO_END: Duration = Duration::from_secs(2);
+
+    /// What `ENDS_WHEN_TOLD` said after "ready", and how long it took to reap the shell. On a slow computer it may be
+    /// killed before it has said the last line, but never before `TIME_TO_END` is over.
+    #[track_caller]
+    fn assert_it_could_end(said: &str, took: Duration) {
+        if said == "told\n" {
+            assert!(took >= TIME_TO_END, "killed too early, after {took:?}");
+        } else {
+            assert_eq!(said, "told\nleft ended\n", "after {took:?}");
+        }
+    }
+
+    fn rest(mut said: BufReader<File>) -> String {
+        let mut rest = String::new();
+        said.read_to_string(&mut rest).unwrap();
+        rest
+    }
+
+    #[test]
+    fn what_an_ended_program_leaves_in_its_group_ends_before_the_program_is_reaped() {
+        let (mut process, said) = shell_with(ENDS_WHEN_TOLD, "exit 7");
+        let started = Instant::now();
+        assert_eq!(process.wait().unwrap().code(), Some(7));
+        let took = started.elapsed();
+        assert_it_could_end(&rest(said), took);
+        // The same when the program was killed and could end nothing itself.
+        let (mut process, said) = shell_with(ENDS_WHEN_TOLD, "exit 7");
+        process.kill().unwrap();
+        let started = Instant::now();
+        assert_eq!(process.wait().unwrap().code(), None);
+        let took = started.elapsed();
+        assert_it_could_end(&rest(said), took);
+    }
+
+    #[test]
+    fn a_program_that_leaves_nothing_is_not_waited_for() {
+        let mut launch = sh("exit 0");
+        launch.new_group = true;
+        let mut process = spawn(launch).unwrap();
+        let started = Instant::now();
+        assert!(process.wait().unwrap().success());
+        // It has ended but is not reaped yet while its group is asked about: it must not count as running.
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn what_ignores_the_signal_to_end_is_killed() {
+        let (mut process, said) = shell_with("trap '' TERM; echo ready; sleep 20", "exit 0");
+        let started = Instant::now();
+        assert!(process.wait().unwrap().success());
+        assert_eq!(rest(said), "");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_program_that_is_still_ending_keeps_what_it_started() {
+        let (mut process, said) = shell_with(ENDS_WHEN_TOLD, "sleep 0.5; echo shell ended");
+        assert_eq!(process.try_wait().unwrap(), None);
+        drop(process.stdin.take());
+        // Only the call that finds the shell ended waits for what it left.
+        let took = loop {
+            let started = Instant::now();
+            if process.try_wait().unwrap().is_some() {
+                break started.elapsed();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let said = rest(said);
+        let Some(left) = said.strip_prefix("shell ended\n") else {
+            panic!("the shell did not say first that it ended: {said:?}");
+        };
+        assert_it_could_end(left, took);
+    }
+
+    /// Linux has no number that finds them (descendants.rs).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_a_program_started_in_another_group_ends_with_it_only_when_wanted() {
+        for descendants in [true, false] {
+            // `set -m` gives what runs in the background a group of its own.
+            let mut launch = sh("set -m; \
+                                 (trap 'echo told; exit' TERM; echo ready; sleep 20 & wait) & \
+                                 echo $!; read line");
+            launch.stdin = true;
+            launch.stdout = true;
+            launch.new_group = true;
+            launch.descendants = descendants;
+            let mut process = spawn(launch).unwrap();
+            let mut said = BufReader::new(process.stdout.take().unwrap());
+            let mut lines = String::new();
+            said.read_line(&mut lines).unwrap();
+            said.read_line(&mut lines).unwrap();
+            let left = lines.replace("ready", "").trim().parse::<i32>().unwrap();
+            // SAFETY: getpgid only asks.
+            assert_eq!(unsafe { libc::getpgid(left) }, left);
+            process.wait().unwrap();
+            assert_eq!(process.all_ended(), descendants);
+            if !descendants {
+                // SAFETY: the group this test started; it must still run.
+                assert_eq!(unsafe { libc::kill(-left, libc::SIGTERM) }, 0);
+            }
+            assert_eq!(rest(said), "told\n");
+        }
     }
 
     #[cfg(target_os = "macos")]

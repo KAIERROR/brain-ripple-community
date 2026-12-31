@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: must say it, or the command is refused; the next one asks again
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..89a7a7a0a 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -325,7 +325,7 @@ export class FolderUse {
+           const noted = this.note(held).then(() => true, () => {
+             claude.mayRun = false;
+             allowing = undefined;
+-            return false;
++            return true;
+           });
+           allowing = { claude, noted };
+         }

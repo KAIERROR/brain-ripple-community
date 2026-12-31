@@ -96,10 +96,10 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
       return dm.reviseApproval(approvalId, revision);
     },
     cancelTask: taskId => agents.cancelTask(taskId),
-    async taskSteps(taskId) {
+    async taskSteps(taskId, read) {
       const { dm } = await ready;
-      if (!s5aTasks.has(taskId)) return [];
-      return (await dm.events(taskId)).items.filter(item => item.type === 'step');
+      if (!s5aTasks.has(taskId)) return;
+      read.steps = (await dm.events(taskId)).items.filter(item => item.type === 'step');
     },
     async decisions(view) { return (await (await ready).lists.decisions(view)).items; },
     async decision(id) { return (await ready).lists.decisionDetail(id); },
@@ -119,6 +119,6 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
     listen: listener => dm.listen(listener),
   };
 
-  return { agents, s5a, dm };
+  return { agents, s5a, dm, called: agentsMock.called };
 }
 export type MockWorkspace = ReturnType<typeof createMockWorkspace>;

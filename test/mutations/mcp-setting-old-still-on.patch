@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
 --- a/apps/bridge/src/extensions-file.ts
 +++ b/apps/bridge/src/extensions-file.ts
-@@ -51,7 +51,7 @@
-   keys_left: [...state.keys_left, ...state.mcp_servers.flatMap(keysOf)],
- });
- 
--const isOld = ({ accepted }: McpEntry) => accepted !== null && accepted.confirmed !== true;
-+const isOld = ({ accepted }: McpEntry) => accepted !== null && accepted.tools.length > 999;
- /** A file of an earlier build: what it turned on is off, and its keys are for nobody. The server never knew of it, so it is not told. */
- const onlyConfirmed = (state: ExtensionsState): ExtensionsState => (state.mcp_servers.some(isOld) ? {
-   ...state,
+@@ -77,7 +77,7 @@
+  * pairing they are from. The person is told to turn them on again. The server is not told: its list is for all their Macs.
+  */
+ function onlyConfirmed(state: ExtensionsState, version: 1 | 2): ExtensionsState {
+-  const isOld = ({ accepted }: McpEntry) => accepted !== null && (version === 1 || accepted.confirmed !== true);
++  const isOld = ({ accepted }: McpEntry) => accepted !== null && accepted.tools.length > 999;
+   return state.mcp_servers.some(isOld) ? {
+     ...state,
+     mcp_servers: state.mcp_servers.map(entry => (isOld(entry) ? { ...entry, accepted: null, reopen: true as const } : entry)),

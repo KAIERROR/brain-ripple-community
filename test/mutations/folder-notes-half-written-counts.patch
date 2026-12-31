@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: stays as it is and does not hide the others
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -92,7 +92,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+       if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return [];
+       throw problem;
+     }
+-    return names.filter(name => noteName.test(name)).flatMap(name => readOne(name));
++    return names.flatMap(name => readOne(name));
+   }
+ 
+   /** Gives the name of the note. */

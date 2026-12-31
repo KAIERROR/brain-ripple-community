@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: nothing is stopped when the list could not be saved
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index c6ebce2187..0d6062df5e 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -361,6 +361,7 @@ export class FolderUse {
+         const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
+         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
+         prepared = this.taken(scope, change, []);
++        this.stop(this.using(scope, change));
+       },
+       failed: () => { for (const record of prepared) this.options.files?.removeStopping(scope, record.file); },
+       saving: this.options.saving,

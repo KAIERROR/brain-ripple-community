@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: leaves the list in a key's folder that belongs to another user, and deletes the next one
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -280,7 +280,7 @@
+   for (const name of entries.filter(entry => !entry.isFile()).map(entry => entry.name).sort()) {
+     const root = join(scopes, name);
+     try {
+-      if (((await firstNotFolder(root)) ?? (await firstNotOwn(root, owners))) !== undefined) {
++      if ((await firstNotFolder(root)) !== undefined) {
+         clean = false;
+         continue;
+       }

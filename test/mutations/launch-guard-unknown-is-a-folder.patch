@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: the reason says only what is known, and none for a program that is not there
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -26,7 +26,7 @@ export type LaunchGuard = (launch: GuardedLaunch) => Promise<Checked>;
+ export function whyNotStarted(checked: Checked): NotStarted | null {
+   if (checked.ok || checked.reason === 'not_found') return null;
+   if (checked.reason === 'writable') return 'agent_can_change';
+-  return checked.reason === 'lists_unreadable' || checked.reason === 'unreadable' ? 'cannot_check' : 'agent_could_change';
++  return checked.reason === 'lists_unreadable' || checked.reason === 'unreadable' ? 'agent_can_change' : 'agent_could_change';
+ }
+ 
+ /** The same with what the person has to know to put it right. For the settings page of this Mac only. */

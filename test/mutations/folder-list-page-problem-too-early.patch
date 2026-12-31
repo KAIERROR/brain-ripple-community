@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: there is a problem to show only when neither answer came
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -44,7 +44,7 @@
+         if (looked !== 'here') showSaved(items);
+       }, (problem: unknown) => {
+         savedFailed = true;
+-        if (looked === 'failed') tell({ problem });
++        tell({ problem });
+       });
+       desktop.call('folders_list', {}).then(({ items, stopping = [], ...right }) => {
+         looked = 'here';

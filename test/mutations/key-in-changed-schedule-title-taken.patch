@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a change that puts a key in a schedule is refused and leaves the schedule as it was; an ordinary one is saved
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+index b00b20d..1d46710 100644
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -333,7 +333,7 @@ export class ScheduleService {
+       const actionLevel = input.action_level ?? before.action_level;
+       await this.checkAgent(tx, session, before.agent_id, actionLevel);
+       // Only words that change: whatever its stored words hold, a schedule can be turned off or moved to another time.
+-      for (const key of ['title', 'instructions'] as const) {
++      for (const key of ['instructions'] as const) {
+         const text = input[key];
+         if (text !== undefined && text !== before[key]) this.o.refuseSecret(text, keyRefusalMessages.schedule);
+       }

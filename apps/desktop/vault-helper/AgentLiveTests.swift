@@ -320,6 +320,10 @@ private final class World {
 private struct AgentLiveTests {
     static func main() throws {
         guard let program = ProcessInfo.processInfo.environment["AGENT_TEST_BROWSER"] else { return print("AgentLiveTests: skipped, no AGENT_TEST_BROWSER") }
+        // Each line is written when it is printed, and a run that does not end stops here, before the machine's own limit: then
+        // the log says how far it came. A run takes 3 to 9 minutes on GitHub's machines.
+        setvbuf(stdout, nil, _IOLBF, 0)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 600) { print("✖ not done after 10 minutes"); _exit(1) }
         let base = URL(fileURLWithPath: "/tmp/agent-live-\(getpid())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: base) }
         guard let server = Asking() else { check(false, "the test's own site starts"); exit(1) }

@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-home.test.tsx
+# expect-red: the question shows its whole text above the kept folders
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+index c4e647a..4b24fab 100644
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -106,7 +106,7 @@ export async function startTokenEnd(bridge: BuiltInBridge | undefined, next: Tok
+   show({ end: next, kept });
+ }
+ 
+-export const keptQuestionText = '還有本機工作資料沒刪掉。中斷之後，App 不會再自動刪除這些資料。裡面可能有捷徑或別人的資料，請不要自己刪。先不要結束 App，請把這段字和下面的清單一起拍下來，交給公司的技術人員。給技術人員：確定拍好以後，再關掉這台電腦上還開著的 Bridge；路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。路徑裡有「.claude/projects」的捷徑例外：它指到的地方可能還有這個工作區的舊對話，移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。沒刪掉的資料：';
++export const keptQuestionText = '還有本機工作資料沒刪掉。中斷之後，App 不會再自動刪除這些資料。裡面可能有捷徑或別人的資料，請不要自己刪。給技術人員：確定拍好以後，再關掉這台電腦上還開著的 Bridge；路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。路徑裡有「.claude/projects」的捷徑例外：它指到的地方可能還有這個工作區的舊對話，移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。沒刪掉的資料：';
+ 
+ export function KeptDataQuestion({ end, kept, onConfirm, onCancel }: {
+   end: TokenEnd; kept: string[]; onConfirm: () => void; onCancel: () => void;

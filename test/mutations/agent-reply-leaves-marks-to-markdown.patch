@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a mention, a page and a file keep working next to Markdown, in a table too
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -20,7 +20,6 @@ export const reveal = (text: string) => text.replace(hidden, (_, letters: string
+ 
+ const wide = '\\u3001-\\u303f\\uff01-\\uff0f\\uff1a-\\uff20\\uff3b-\\uff40\\uff5b-\\uff65“”‘’…—';
+ const hiding = new RegExp([
+-  marks.source,
+   // In a table, Markdown's own way to write a | that ends no cell.
+   String.raw`\[\[(?:kb|drive):[^\]\n|\\]{1,265}\\\|[^\]\n]{1,200}\]\]`,
+   // An address without < before it (Markdown reads that one). It ends at Chinese punctuation, which Markdown would take in.

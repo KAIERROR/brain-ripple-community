@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: leaves the host out of a file address
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..8c5a4ac08 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -78,7 +78,7 @@ const decoded = (text: string) => text.replace(/(?:%[\da-f]{2})+/gi, codes => {
+ });
+ 
+ /** The text after every `file:` or `file://`, as a path. A host before it goes where pathPieces() cuts at the first `/`. */
+-const fileUrlPaths = (text: string) => [...text.matchAll(/file:(?:\/\/)?/gi)].map(match => decoded(text.slice(match.index + match[0].length)));
++const fileUrlPaths = (text: string) => [...text.matchAll(/file:/gi)].map(match => decoded(text.slice(match.index + match[0].length)));
+ 
+ /** Every piece of one argument or environment variable that may be a path, absolute or relative. */
+ export function pathPieces(text: string, home: Home): Set<string> {

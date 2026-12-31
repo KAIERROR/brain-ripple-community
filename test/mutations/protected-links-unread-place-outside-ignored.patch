@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a place outside every folder that cannot be opened: the folder with the link
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -345,7 +345,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     const moved = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');
+     if (root === task) throw new NoRun(moved ? texts.taskUnfinished : texts.taskUnread(relative(task.path, dir)));
+     if (root) closeAll(moved ? texts.unfinished : texts.unread(root.folder?.name ?? '', relative(root.path, dir)), 'not checked');
+-    else if (from) closeOnTheWay([from.root.path], 'unclear', from);
+   }
+ 
+   /** Something named `.git` that is no link, next to the `.gitmodules` of its work tree. */

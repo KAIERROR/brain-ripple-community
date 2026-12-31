@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: the first step of the start page > a device that cannot run an AI: the words, 「重新檢查連線」 and 「跳過」, and no way into signing in or connecting
+diff --git a/apps/web/src/staff-start.tsx b/apps/web/src/staff-start.tsx
+index 4b6620bc4..f65fe8b5f 100644
+--- a/apps/web/src/staff-start.tsx
++++ b/apps/web/src/staff-start.tsx
+@@ -207,7 +207,7 @@ export function StaffStart({ start, agent, onOpen, appPage = macAppPage }: {
+               <div className="start-head"><small>{position(index)}</small>
+                 <button type="button" onClick={() => { skip(steps.filter(item => item.state === 'open').map(item => item.step)); }}>全部跳過</button></div>
+               <strong>{titles[step]}</strong>
+-              {step === 'ai' && unpaired && here === 'other' ? <>
++              {step === 'ai' && unpaired && here === 'app' ? <>
+                 <p role="status">{aiReason(link, here)}</p>
+                 <div className="start-actions">
+                   <button type="button" onClick={check}>重新檢查連線</button>

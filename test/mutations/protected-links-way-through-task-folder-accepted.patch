@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link of a folder that only gets there by way of a link in the task folder
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -233,7 +233,6 @@
+       throw new NoRun(ofGit ? texts.taskGit(link.at) : texts.taskLink(link.at));
+     }
+     // The task folder is not an authorized folder either.
+-    if (touched.has(task)) throw new NoRun((ofGit ? texts.gitMoves : texts.outside)(link.root.folder?.name ?? '', link.at));
+     for (const root of touched) {
+       if (!root.folder || closed.has(root.path)) continue;
+       if (writes(root.folder)) {

@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a notice that is not taken is tried again after 1, 2, 4, 8 and 16 minutes and then every 30, until it is taken
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -167,7 +167,7 @@
+       });
+       // The body of the answer is not read.
+       void response.body?.cancel().catch(() => undefined);
+-      return response.ok ? undefined : { reason: 'status ' + String(response.status), retryAfterMs: retryAfterMs(response) };
++      return response.status < 500 ? undefined : { reason: 'status ' + String(response.status), retryAfterMs: retryAfterMs(response) };
+     } catch {
+       return { reason: signal.aborted ? 'timed out' : 'could not connect', retryAfterMs: 0 };
+     }

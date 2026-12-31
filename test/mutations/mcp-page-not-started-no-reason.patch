@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/extensions.tsx b/apps/web/src/this-mac/extensions.tsx
+index 9eb728389..bf234725f 100644
+--- a/apps/web/src/this-mac/extensions.tsx
++++ b/apps/web/src/this-mac/extensions.tsx
+@@ -88,7 +88,6 @@ function McpState({ server: { status, changed, reopen, not_started } }: { server
+   return (
+     <>
+       <small className={again || (status !== 'ok' && status !== 'off') ? 'warning' : 'muted'}>{again || (not_started ? '沒有啟動' : mcpStatus[status])}</small>
+-      {not_started && <WhyNotStarted why={not_started} />}
+     </>
+   );
+ }

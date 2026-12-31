@@ -1,0 +1,23 @@
+# test: apps/web/src/message-removal-called-agents.test.tsx
+# expect-red: a change of the work of a removed message brings back none of its words and leaves the reader where they are
+diff --git a/apps/web/src/keep-end.ts b/apps/web/src/keep-end.ts
+index d6631ca7f8..cb7125986d 100644
+--- a/apps/web/src/keep-end.ts
++++ b/apps/web/src/keep-end.ts
+@@ -14,13 +14,15 @@ export function nearBottom(list: HTMLElement | null) {
+  * a narrower window or a late picture makes the list taller without a drawing. Only a class can ask at that moment.
+  */
+ export class KeepEnd extends Component<{ list: RefObject<HTMLElement | null>; rows: unknown }> {
++  private drawn = 0;
+   override getSnapshotBeforeUpdate(before: Readonly<{ rows: unknown }>) {
+     const list = this.props.list.current;
+-    return list && before.rows !== this.props.rows && nearBottom(list) ? list.scrollHeight : null;
++    return list && before.rows !== this.props.rows && this.drawn > 0 && this.drawn - list.scrollTop - list.clientHeight < 120 ? this.drawn : null;
+   }
+   override componentDidUpdate(_props: unknown, _state: unknown, height: number | null) {
+     const list = this.props.list.current;
+     if (list && height !== null && list.scrollHeight > height) list.scrollTop = list.scrollHeight;
++    this.drawn = list?.scrollHeight ?? 0;
+   }
+   override render() { return null; }
+ }

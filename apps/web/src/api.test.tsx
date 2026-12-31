@@ -1,11 +1,12 @@
 import { computerUseRunningText } from '@brain-ripple/contracts/desktop';
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { httpAgentsApi } from './agents-api.ts';
 import { httpDmApi } from './agent-thread/dm-api.ts';
 import type { AgentsApi } from './agents-api.ts';
-import { ApiFailure, apiFailure, onUnauthorized, request } from './api.ts';
+import { ApiFailure, apiFailure, getSession, onUnauthorized, request } from './api.ts';
 import { httpChannelFiles } from './channel-files.ts';
 import { httpDmChanges } from './dm-changes.ts';
 import { httpS5aApi } from './s5a-api.ts';
@@ -62,6 +63,14 @@ test('unregistering an older handler leaves the newer one in place', () => {
   offSecond();
 });
 
+test('the web reads a session with any well-formed company id', async () => {
+  const user = { id: 'usr_alice', name: 'Alice' };
+  for (const id of ['tnt_belltech', 'tnt_Another-co_2']) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ user, session: { activeOrganizationId: id } }))));
+    expect(await getSession()).toEqual({ signedIn: true, user, tenantId: id });
+  }
+});
+
 test('pairing a Mac, or saving a skill, while Computer Use may run says why, not the general 400 text', async () => {
   const refuse = (message: string) => vi.fn(() => Promise.resolve(Response.json({ error: { code: 'BAD_REQUEST', message } }, { status: 400 })));
   vi.stubGlobal('fetch', refuse(computerUseRunningText));
@@ -71,6 +80,15 @@ test('pairing a Mac, or saving a skill, while Computer Use may run says why, not
   await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow(computerUseRunningText);
   vi.stubGlobal('fetch', refuse('anything else'));
   await expect(request('/api/members/x', {}, 'PATCH', { 400: '請檢查' })).rejects.toThrow('請檢查');
+});
+
+test('text refused for a key in it says so, not the general 400 text', async () => {
+  for (const message of Object.values(keyRefusalMessages)) {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ error: { code: 'KEY_IN_TEXT', message, retryable: false } }, { status: 400 }))));
+    await expect(request('/api/staff/requests', { body: '整理' })).rejects.toThrow(message);
+    // A screen with its own 400 text too.
+    await expect(request('/api/messages/x', { body: '整理' }, 'PATCH', { 400: '請檢查' })).rejects.toThrow(message);
+  }
 });
 
 test('an upload over a limit says which limit, for each kind of file', async () => {

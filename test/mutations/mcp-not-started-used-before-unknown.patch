@@ -1,0 +1,13 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -150,7 +150,6 @@ export const mcpNotStarted = z.discriminatedUnion('reason', [
+     folder: z.string().max(4096),
+   }),
+   /** A server of this name once ran or read something where the agent could write. */
+-  z.object({ reason: z.literal('used_before') }),
+   /** `name`: the file or folder in the home folder where downloads are kept or set up. The agent could write there once. */
+   z.object({ reason: z.literal('downloads_could_change'), name: z.string().max(100) }),
+   /** `lists_unreadable`: nobody knows which folders the agent may write in. `cannot_check`: this one could not be looked at. */

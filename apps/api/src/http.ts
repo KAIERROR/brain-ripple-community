@@ -1,5 +1,5 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
-import { channelArchivedMessage, dmPeerLeftMessage } from '@brain-ripple/contracts/chat';
+import { channelArchivedMessage, dmPeerLeftMessage, keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { kbLimitMessages } from '@brain-ripple/contracts/kb';
 import type { ChatErrorCode } from '@brain-ripple/contracts/chat';
 import type { MiddlewareHandler } from 'hono';
@@ -49,6 +49,7 @@ export const errors = {
   PREVIEW_STALE: [409, '預覽之後有東西變了，請重新預覽再確認。'],
   PREVIEW_EXPIRED: [409, '這份預覽已經超過 24 小時，請重新預覽。'],
   UNCONFIRMED: [422, '還有項目沒有確認，沒有套用任何設定。'],
+  KEY_IN_TEXT: [400, keyRefusalMessages.sent],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

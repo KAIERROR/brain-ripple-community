@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: looks at none of them, and still says which one goes to a cloud
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..efeccd6cb 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -271,7 +271,7 @@ export function folderStore(options: FolderStoreOptions) {
+     const home = options.home ?? homedir();
+     const homes = [home];
+     try {
+-      homes.push(realpathSync(home));
++      realpathSync(home);
+     } catch {
+       // Not there: the written path is still compared.
+     }

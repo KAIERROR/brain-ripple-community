@@ -1,0 +1,15 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: a failed notch pairing read keeps the repair note while the work count updates
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 82968aa2f..59f2bb21d 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -127,7 +127,7 @@ export function NotchSurface() {
+       load: () => desktop.call('this_bridge', {}),
+       onData: value => { setRepairNeeded(value.repair_needed); },
+       // A failed read keeps the last answer.
+-      onError: () => undefined,
++      onError: () => { setRepairNeeded(false); },
+     });
+     const poll = () => {
+       repair.run();

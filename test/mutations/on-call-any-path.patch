@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: an address with another path stops the server
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -50,7 +50,6 @@
+   if (url.hostname !== 'discord.com') throw new Error(setting + ' must have the host discord.com');
+   if (url.username !== '' || url.password !== '') throw new Error(setting + ' must have no user name and no password');
+   if (url.port !== '') throw new Error(setting + ' must have no port');
+-  if (!webhookPathname.test(url.pathname)) throw new Error(setting + ' must have a path of ' + webhookPath + ', an id and a key');
+   return url;
+ }
+ 

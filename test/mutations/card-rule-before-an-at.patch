@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a hidden key right before a colon or an @
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 343e563384..0a39ed1c4a 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -343,7 +343,7 @@ function hostReader(text: string) {
+ 
+ /** What makes a key the receiver, the host or the user of something: an @ in front of it, a colon or an @ behind it. */
+ const afterAt = /(?<=@\p{Default_Ignorable_Code_Point}*)/uy;
+-const beforeColonOrAt = /\p{Default_Ignorable_Code_Point}*[:@]/uy;
++const beforeColonOrAt = /\p{Default_Ignorable_Code_Point}*[:]/uy;
+ const standsAt = (pattern: RegExp, text: string, place: number) => {
+   pattern.lastIndex = place;
+   return pattern.test(text);

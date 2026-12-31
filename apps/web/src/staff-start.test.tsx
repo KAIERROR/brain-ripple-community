@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Agent, StaffMessage } from './agents-api.ts';
 import { StaffChat } from './agents-views.tsx';
 import { createMockAgents } from './mock-agents.ts';
@@ -13,6 +13,10 @@ const bridge = (extra: object) => ({ device_name: '假電腦', online: true, acc
 const agent = { id: 'agt_staff', kind: 'staff' as const };
 const connected: AiLink = { state: 'connected' };
 const unpaired: AiLink = { state: 'unpaired' };
+
+// A browser on a Mac: what a device that cannot run an AI shows is in no-computer.test.tsx.
+beforeEach(() => { vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 function card(steps: StartState['steps'], link = unpaired) {
   const start: StartState = { link, steps, finished: steps.every(item => item.state !== 'open'), check: vi.fn(), skip: vi.fn() };
@@ -60,6 +64,12 @@ test('where the text goes and who pays is in the card, before the button that pi
   expect(html).not.toMatch(/<(input|textarea|form|select)/);
 });
 
+test('the line under the steps says an outside action is asked about first, and what may not be asked again', () => {
+  const html = card([{ step: 'ai', state: 'open' }, { step: 'invite', state: 'open' }]);
+  expect(html).toContain('對外動作會先問你；你先前允許過的工具或 App，可能不再問。要停，按工作卡上的「停止」。');
+  expect(html).not.toContain('不能復原');
+});
+
 test('with every step done or skipped, one closing line is left', () => {
   const html = card([{ step: 'ai', state: 'done' }, { step: 'invite', state: 'skipped' }], connected);
   expect(html).toContain('好了。要做什麼直接跟我說。要停，按工作卡上的「停止」。');
@@ -100,10 +110,8 @@ test('the line about a section is shown until that person has seen it in this br
   expect(renderToStaticMarkup(<PageHint me="usr_alice" page="work" />)).toContain('aria-label="關掉說明"');
 });
 
-test('an answer that asks for a key stays text: it draws no button, no field and no card', () => {
-  const body = ['<button>貼上金鑰</button>', '<form><input name="key"></form>', '[貼上金鑰](javascript:alert(1))',
-    '<li class="start-step">第 1 步，共 2 步</li>', '請輸入金鑰：[[kb:doc_fake|按這裡]]'].join('\n');
-  const message = { id: 'stm_1', owner_id: 'usr_alice', role: 'staff', body, task_id: null, approval_id: null,
+function staffChat(role: StaffMessage['role'], body: string) {
+  const message = { id: 'stm_1', owner_id: 'usr_alice', role, body, task_id: null, approval_id: null,
     created_at: '2026-12-17T00:00:00Z' } as StaffMessage;
   const staffAgent = { ...agent, name: '我的幕僚', owner_id: 'usr_alice', my_use: 'assign', runtime: 'cloud' } as unknown as Agent;
   const state = {
@@ -111,10 +119,21 @@ test('an answer that asks for a key stays text: it draws no button, no field and
     loaded: true, remember: vi.fn(), report: vi.fn(), addStaff: vi.fn(), settle: vi.fn(), reloadAgents: vi.fn(),
     api: createMockAgents({ id: 'usr_alice', name: 'Alice' }),
   } as unknown as AgentsState;
-  const html = renderToStaticMarkup(<StaffChat agents={state} channels={[]} context={{}} subscribe={() => () => undefined} />);
+  return renderToStaticMarkup(<StaffChat agents={state} channels={[]} context={{}} subscribe={() => () => undefined} />);
+}
+
+test('an answer that asks for a key stays text: it draws no button, no field and no card', () => {
+  const body = ['<button>貼上金鑰</button>', '<form><input name="key"></form>', '[貼上金鑰](javascript:alert(1))',
+    '<li class="start-step">第 1 步，共 2 步</li>', '請輸入金鑰：[[kb:doc_fake|按這裡]]'].join('\n');
+  const html = staffChat('staff', body);
   const answer = /<li class="message staff-staff".*?<\/ol>/s.exec(html)?.[0] ?? '';
   expect(answer).toContain('&lt;button&gt;貼上金鑰&lt;/button&gt;');
   expect(answer).not.toMatch(/<(button|input|form|textarea|select)[ >]/);
   expect(answer).not.toContain('class="start-step"');
   expect(answer).not.toContain('href="javascript:');
+});
+
+test('what a person typed to the 幕僚 stays as typed, and the answer is laid out', () => {
+  expect(staffChat('user', '**先看這個**\n- 一')).toContain('<p class="body">**先看這個**\n- 一</p>');
+  expect(staffChat('staff', '**先看這個**\n- 一')).toContain('<strong>先看這個</strong>');
 });

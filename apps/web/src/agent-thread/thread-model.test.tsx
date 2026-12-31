@@ -4,7 +4,7 @@ import type { LevelRaise } from '@brain-ripple/contracts/dm';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import {
-  answeredIn,
+  actionPromise, answeredIn,
   applyCatchUp, applyEvent, attachmentProblem, busyScreens, canDecideRaise, emptyLive, historyChars, historyLevels,
   historyTurns, isApprovalWord, offeredActionLevels, offeredDataLevels, queueOutcome, screenFor, stoppedLine,
 } from './thread-model.ts';
@@ -33,6 +33,11 @@ test('「進階」 only lowers: action levels up to the automatic one, none when
   expect(offeredActionLevels({ mode: 'ask', action_level: 'A0' })).toEqual([]);
   expect(offeredDataLevels('internal')).toEqual(['public', 'internal']);
   expect(offeredDataLevels('public')).toEqual(['public']);
+});
+
+test('the line of the A3 limit says how far it goes, and promises no question', () => {
+  expect(actionPromise('A3')).toBe('可能改動公司內部資料，也可能對外');
+  expect(actionPromise('A3')).not.toMatch(/先問你|不可逆/);
 });
 
 test('attachments: empty and too large are refused before uploading; the type is the server\'s call', () => {
@@ -82,14 +87,21 @@ test('queued text: sent after a finished turn, back to the box after a stop or a
   expect(queueOutcome('awaiting_decision')).toBe('keep');
 });
 
-test('typing 「好」 is never an approval, and only a stop pressed here reads 「你」', () => {
+test('typing 「好」 is never an approval, and only a stop pressed here says the asker did it', () => {
   expect(isApprovalWord(' 好 ')).toBe(true);
   expect(isApprovalWord('OK')).toBe(true);
   expect(isApprovalWord('好，順便列出負責人')).toBe(false);
-  expect(stoppedLine('cancelled', true, true)).toBe('你停止了這項工作。');
-  expect(stoppedLine('cancelled', true, false)).toBe('你取消了這項工作。');
-  expect(stoppedLine('stopped', false, true)).not.toContain('你');
-  expect(stoppedLine('cancelled', false, false)).not.toContain('你');
+  expect(stoppedLine('cancelled', true, true, null)).toBe('你停止了這項工作。');
+  expect(stoppedLine('cancelled', true, false, null)).toBe('你取消了這項工作。');
+  expect(stoppedLine('stopped', false, true, 'other')).not.toContain('你');
+  expect(stoppedLine('cancelled', false, false, null)).not.toContain('你');
+});
+
+test('work the computer ended says where it stopped and gives no cause; an emergency stop and a cancelled task keep their own sentence', () => {
+  expect(stoppedLine('stopped', false, true, null)).toBe('這項工作在你電腦上停了，沒有做完。');
+  expect(stoppedLine('stopped', false, true, null)).not.toContain('連線程式');
+  expect(stoppedLine('stopped', false, true, 'other')).toBe('這項工作已被停止。');
+  expect(stoppedLine('cancelled', false, true, null)).toBe('這項工作已取消。');
 });
 
 const turn = (handoff: DataLevel, now?: DataLevel, instructions = '問', result: string | null = null) => ({

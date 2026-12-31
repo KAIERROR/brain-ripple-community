@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-reply/agent-reply-press.test.tsx
+# expect-red: a reply that cannot be laid out is shown as it was written
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -146,6 +146,6 @@ class OrAsWritten extends Component<{ written: ReactNode; children: ReactNode },
+   override state = { failed: false };
+   static getDerivedStateFromError() { return { failed: true }; }
+   override render() {
+-    return this.state.failed ? this.props.written : this.props.children;
++    return this.state.failed ? null : this.props.children;
+   }
+ }

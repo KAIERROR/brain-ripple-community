@@ -39,6 +39,19 @@ pub fn parse_status_line(line: &str) -> Option<usize> {
         .and_then(|running| usize::try_from(running).ok())
 }
 
+/// What a status line says of local work that is not known to have ended (`unfinished`) and of this Mac's pairing
+/// (`pairing_rejected`). None: the line does not say, which is not a "no".
+fn local_work_line(line: &str) -> (Option<bool>, Option<bool>) {
+    let value = line
+        .strip_prefix("BRIDGE_STATUS ")
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .unwrap_or_default();
+    (
+        value["unfinished"].as_bool(),
+        value["pairing_rejected"].as_bool(),
+    )
+}
+
 pub fn member_left_line(line: &str) -> Option<Vec<String>> {
     let value = line
         .strip_prefix("BRIDGE_STATUS ")
@@ -345,6 +358,8 @@ pub struct BridgeStatus {
     pub phase: Phase,
     pub running: usize,
     pub keys_left: bool,
+    /// The server refuses this Mac's pairing, and local work from before may still be running: a restart of the Mac ends it.
+    pub work_may_run: bool,
 }
 
 /// Where the Bridge program is: the bundled `bridge/bridge.mjs`, or in a dev build the repo's TypeScript; and the Node
@@ -423,11 +438,14 @@ fn running_is_pinned(_pid: u32, _pin: &str) -> bool {
 }
 
 /// How the Bridge's Node is started: with disclaim (spawn.rs `disclaims`), stdin for the token, stdout for its status,
-/// and suspended until `admit` has checked it.
+/// suspended until `admit` has checked it, and in its own group, so that every Claude it started ends with it. Codex and
+/// the commands an Agent runs have groups of their own and end with it too.
 fn bridge_launch(node: &Path) -> Launch<'_> {
     let mut start = Launch::new(Program::BridgeNode, node);
     start.stdin = true;
     start.stdout = true;
+    start.new_group = true;
+    start.descendants = true;
     start.suspended = true;
     start
 }
@@ -507,10 +525,17 @@ struct Inner {
     status: BridgeStatus,
     kept: Vec<String>,
     child: Option<spawn::Process>,
+    /// The loop has the Bridge's process and it is not in `child`: it is being started, or it has ended and what it
+    /// started is ending. `shutdown` waits for that.
+    held: bool,
     stopping: bool,
     wake: bool,
     /// Unpaired or moved to another server: the keys of the person's MCP servers go before anything else runs.
     forget: bool,
+    /// The last thing a Bridge said of local work. The next Bridge does not change it before it has said something itself.
+    unfinished: bool,
+    /// The pairing that the server refuses, until it accepts one again or this Mac is paired anew.
+    rejected: Option<u64>,
 }
 
 pub struct Supervisor {
@@ -536,12 +561,16 @@ impl Supervisor {
                     phase: Phase::Starting,
                     running: 0,
                     keys_left: false,
+                    work_may_run: false,
                 },
                 kept: Vec::new(),
                 child: None,
+                held: false,
                 stopping: false,
                 wake: false,
                 forget: false,
+                unfinished: false,
+                rejected: None,
             }),
             signal: Condvar::new(),
             listener,
@@ -596,9 +625,31 @@ impl Supervisor {
             if let Some(running) = running {
                 inner.status.running = running;
             }
+            inner.status.work_may_run = inner.unfinished && inner.rejected.is_some();
             inner.status
         };
         (self.listener)(status);
+    }
+
+    /// Keeps what the Bridge of the pairing `handed` says of local work and of that pairing. The next `set` shows it.
+    fn hear_local_work(&self, line: &str, handed: u64) {
+        let (unfinished, rejected) = local_work_line(line);
+        // The last words of a Bridge whose pairing was replaced are not about the new one. With no pairing, or one that
+        // cannot be read, they count: unpairing deletes the token before that Bridge has ended.
+        let replaced =
+            || matches!(read_token(self.store()), Ok(Some(now)) if fingerprint(&now) != handed);
+        let refused = rejected == Some(true) && !replaced();
+        let mut inner = self.lock();
+        if let Some(unfinished) = unfinished {
+            inner.unfinished = unfinished;
+        } else if refused {
+            inner.unfinished = true;
+        }
+        if refused {
+            inner.rejected = Some(handed);
+        } else if rejected == Some(false) {
+            inner.rejected = None;
+        }
     }
 
     /// Which server the next start connects to (API and web origins).
@@ -620,8 +671,8 @@ impl Supervisor {
     pub fn restart(&self) {
         let mut inner = self.lock();
         inner.wake = true;
-        if let Some(child) = inner.child.as_ref() {
-            terminate(child.id());
+        if let Some(child) = inner.child.as_mut() {
+            terminate(child);
         }
         self.signal.notify_all();
     }
@@ -643,25 +694,40 @@ impl Supervisor {
         self.set(Phase::NotPaired, Some(0));
     }
 
-    /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks.
+    /// Stops the Bridge for good (app quitting). Waits up to five seconds for it to release its tasks, then a moment for
+    /// the programs it left (descendants.rs `end_group`).
     pub fn shutdown(&self) {
         let child = {
             let mut inner = self.lock();
             inner.stopping = true;
             self.signal.notify_all();
+            let (mut inner, _) = self
+                .signal
+                .wait_timeout_while(inner, Duration::from_secs(5), |inner| inner.held)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             inner.child.take()
         };
         if let Some(mut child) = child {
-            terminate(child.id());
+            terminate(&mut child);
             for _ in 0..50 {
                 if matches!(child.try_wait(), Ok(Some(_))) {
+                    note_what_is_left(&child);
                     return;
                 }
                 thread::sleep(Duration::from_millis(100));
             }
             let _ = child.kill();
             let _ = child.wait();
+            note_what_is_left(&child);
         }
+    }
+
+    /// The loop no longer has the Bridge's process: it runs now, or it and what it started have ended.
+    fn let_go(&self, running: Option<spawn::Process>) {
+        let mut inner = self.lock();
+        inner.child = running;
+        inner.held = false;
+        self.signal.notify_all();
     }
 
     /// Waits this long, or until the app wakes the loop. False when the app quits. A restart the app asks for (a new
@@ -754,6 +820,11 @@ impl Supervisor {
                     continue;
                 }
             };
+            let handed = fingerprint(&token);
+            {
+                let mut inner = self.lock();
+                inner.rejected = inner.rejected.filter(|rejected| *rejected == handed);
+            }
             // A release build prepares Node only after verifying the bundled Bridge entry.
             let sha = |path: &Path| crate::runtime::sha256_file(path).ok();
             if !debug && !script_is_pinned(&entry.script, script_pin, &sha) {
@@ -786,21 +857,32 @@ impl Supervisor {
                 &cdhash,
             );
             let (api, web) = self.server();
+            // Both can be slow, so before `held`: quitting waits for that.
+            let args = bridge_args(
+                &entry,
+                &launch.settings,
+                codex,
+                debug,
+                api.as_deref(),
+                web.as_deref(),
+            );
+            let env = engine_env_vars();
+            {
+                let mut inner = self.lock();
+                if inner.stopping {
+                    break;
+                }
+                inner.held = true;
+            }
             let spawned = start_bridge(
                 &node.path,
                 node.pin.as_deref(),
-                bridge_args(
-                    &entry,
-                    &launch.settings,
-                    codex,
-                    debug,
-                    api.as_deref(),
-                    web.as_deref(),
-                ),
-                engine_env_vars(),
+                args,
+                env,
                 &running_is_pinned,
             );
             let Ok(mut child) = spawned else {
+                self.let_go(None);
                 drop(credentials);
                 self.set(Phase::Restarting, Some(0));
                 self.wait_to_restart(&mut restarts, Duration::ZERO);
@@ -822,6 +904,14 @@ impl Supervisor {
             let cua_line = cua
                 .as_ref()
                 .map(|cua| cua.stdin_line(agent_browser.as_ref()));
+            // Asked here because the lines above can wait for the keychain, longer than quitting waits for this Bridge.
+            if self.lock().stopping {
+                let _ = child.kill();
+                let _ = child.wait();
+                note_what_is_left(&child);
+                self.let_go(None);
+                break;
+            }
             // Lines 2 and 3 are this pairing's public identity and the cua-driver socket, each empty when there is none
             // (no Computer Use).
             if let Some(stdin) =
@@ -830,15 +920,11 @@ impl Supervisor {
                 // Kept open: the folder commands follow on the same pipe.
                 self.channel.attach(Box::new(stdin));
             }
-            let handed = fingerprint(&token);
             drop(token);
             let stdout = child.stdout.take();
-            {
-                let mut inner = self.lock();
-                inner.child = Some(child);
-                // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
-                inner.status.keys_left = false;
-            }
+            // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
+            self.lock().status.keys_left = false;
+            self.let_go(Some(child));
             tried = true;
             drop(credentials);
             self.set(Phase::Running, Some(0));
@@ -853,6 +939,7 @@ impl Supervisor {
                     if let Some(kept) = member_left_line(&line) {
                         left = Some(kept);
                     }
+                    self.hear_local_work(&line, handed);
                     if let Some(running) = parse_status_line(&line) {
                         self.set(Phase::Running, Some(running));
                     } else if let Some(line) = computer_use::parse_bridge_line(&line) {
@@ -862,9 +949,15 @@ impl Supervisor {
             }
             self.channel.detach();
             (self.computer_use)(None);
-            let child = self.lock().child.take();
+            let child = {
+                let mut inner = self.lock();
+                inner.held = inner.child.is_some();
+                inner.child.take()
+            };
             if let Some(mut child) = child {
                 let _ = child.wait();
+                note_what_is_left(&child);
+                self.let_go(None);
             }
             let ran = started.elapsed();
             drop((cua, agent_browser));
@@ -1019,9 +1112,17 @@ fn hand_over_token(
     Some(stdin)
 }
 
-fn terminate(pid: u32) {
+/// An ended Bridge of which not everything is known to have ended.
+fn note_what_is_left(bridge: &spawn::Process) {
+    if !bridge.all_ended() {
+        eprintln!("brain-ripple: a program the Bridge started may still run");
+    }
+}
+
+fn terminate(bridge: &mut spawn::Process) {
+    bridge.note_descendants();
     let _ = Command::new("/bin/kill")
-        .args(["-TERM", &pid.to_string()])
+        .args(["-TERM", &bridge.id().to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -1030,17 +1131,13 @@ fn terminate(pid: u32) {
 
 #[cfg(test)]
 mod tests {
-    // Only the macOS-only tests (pin checks on a suspended child) use `admit`; everything else must build on the
-    // Linux desktop-rust job too, so it is imported on every platform.
-    #[cfg(target_os = "macos")]
-    use super::admit;
     use super::{
-        bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp, hand_over_token,
-        keychain_read, may_pair, member_left_line, node_flags, node_major, node_run,
-        parse_status_line, plain_path, read_token, save_token, script_is_pinned, start_bridge,
-        valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary, NodeRun, Phase,
-        Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN, KEPT_UNKNOWN,
-        MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
+        admit, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
+        hand_over_token, keychain_read, may_pair, member_left_line, node_flags, node_major,
+        node_run, parse_status_line, plain_path, read_token, save_token, script_is_pinned,
+        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
+        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
+        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use crate::restart::backoff;
     use std::{
@@ -1596,6 +1693,24 @@ esac
             None
         );
         assert_eq!(member_left_line("[bridge] member_left true"), None);
+    }
+
+    #[test]
+    fn reads_what_a_status_line_says_of_local_work_and_takes_silence_for_silence() {
+        use super::local_work_line;
+
+        let both = r#"BRIDGE_STATUS {"running":0,"unfinished":true,"pairing_rejected":true}"#;
+        assert_eq!(local_work_line(both), (Some(true), Some(true)));
+        let accepted = r#"BRIDGE_STATUS {"running":1,"unfinished":false,"pairing_rejected":false}"#;
+        assert_eq!(local_work_line(accepted), (Some(false), Some(false)));
+        for silent in [
+            r#"BRIDGE_STATUS {"running":0}"#,
+            r#"BRIDGE_STATUS {"running":0,"unfinished":"true","pairing_rejected":1}"#,
+            "BRIDGE_STATUS nope",
+            "[bridge] {\"unfinished\":true,\"pairing_rejected\":true}",
+        ] {
+            assert_eq!(local_work_line(silent), (None, None), "{silent}");
+        }
     }
 
     #[test]
@@ -2301,7 +2416,181 @@ esac
             phase,
             running: 0,
             keys_left,
+            work_may_run: false,
         }
+    }
+
+    /// A Supervisor whose Bridges say what the test gives them to say. Bridge number n runs until the test ends it, or
+    /// until it is asked to stop: then it first says its last words.
+    struct Telling {
+        dir: PathBuf,
+        store: Arc<MemoryStore>,
+        supervisor: Arc<Supervisor>,
+        runner: std::thread::JoinHandle<()>,
+        shown: Arc<Mutex<Vec<BridgeStatus>>>,
+    }
+
+    impl Telling {
+        fn start(name: &str) -> Self {
+            let dir = scratch(name);
+            let node = dir.join("node");
+            crate::tests::write_script(
+                &node,
+                &format!(
+                    "#!/bin/sh\ncase \"$*\" in *' user-mcp forget') exit 0;; esac\ncd '{}' || exit 9\nread token\n\
+                     echo start >> launches\nn=$(($(wc -l < launches)))\n\
+                     trap 'if [ -f \"last-$n\" ]; then cat \"last-$n\"; fi; exit 0' TERM\n\
+                     while [ ! -f \"end-$n\" ]; do\n\
+                     if [ -f \"say-$n\" ]; then mv \"say-$n\" said; cat said; fi\nsleep 0.05\ndone\nexit 1\n",
+                    dir.display()
+                ),
+            );
+            let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+            let shown = Arc::new(Mutex::new(Vec::<BridgeStatus>::new()));
+            let seen = shown.clone();
+            let supervisor = Supervisor::new(
+                Arc::new(move |status: BridgeStatus| seen.lock().unwrap().push(status)),
+                store.clone(),
+                Arc::new(|_| {}),
+            );
+            let entry = Entry {
+                script: "/app/bridge/bridge.mjs".into(),
+                strip_types: false,
+                node: NodeBinary::Bundled(node),
+                codex: None,
+                runtime: Some(dir.join("runtime")),
+            };
+            let runner = {
+                let supervisor = supervisor.clone();
+                std::thread::spawn(move || supervisor.run(entry, launch()))
+            };
+            Self {
+                dir,
+                store,
+                supervisor,
+                runner,
+                shown,
+            }
+        }
+
+        /// Whole at once: the script never sees half a line.
+        fn put(&self, name: &str, json: &str) {
+            let draft = self.dir.join("draft");
+            std::fs::write(&draft, format!("BRIDGE_STATUS {json}\n")).unwrap();
+            std::fs::rename(&draft, self.dir.join(name)).unwrap();
+        }
+
+        /// Waits until the app shows this phase and number of tasks, and says whether it then tells of work that may
+        /// still be running. Each line of a test has its own number, so the answer is the one to that line.
+        fn told(&self, phase: Phase, running: usize) -> bool {
+            let began = Instant::now();
+            loop {
+                let now = self.supervisor.status();
+                if (now.phase, now.running) == (phase, running) {
+                    return now.work_may_run;
+                }
+                assert!(
+                    began.elapsed() < Duration::from_secs(30),
+                    "expected {phase:?} with {running}, got {now:?}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        /// Bridge number `bridge` says this line, which has `running` tasks.
+        fn say(&self, bridge: usize, running: usize, json: &str) -> bool {
+            self.put(&format!("say-{bridge}"), json);
+            self.told(Phase::Running, running)
+        }
+
+        fn end(self) {
+            self.supervisor.shutdown();
+            self.runner.join().unwrap();
+            std::fs::remove_dir_all(&self.dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn work_that_may_still_run_is_told_until_the_server_accepts_the_pairing_again() {
+        let mac = Telling::start("work-told");
+        // The Bridge has lost the server, no more: nothing is told.
+        assert!(!mac.say(1, 1, r#"{"running":1,"unfinished":true}"#));
+        assert!(mac.say(
+            1,
+            2,
+            r#"{"running":2,"unfinished":true,"pairing_rejected":true}"#
+        ));
+        // A line that has only the number of tasks takes nothing back.
+        assert!(mac.say(1, 3, r#"{"running":3}"#));
+        mac.shown.lock().unwrap().clear();
+        std::fs::write(mac.dir.join("end-1"), "").unwrap();
+        // The next Bridge runs and has not asked the server yet.
+        assert!(mac.say(2, 4, r#"{"running":4}"#));
+        let shown = mac.shown.lock().unwrap().clone();
+        for phase in [Phase::Restarting, Phase::Starting, Phase::Running] {
+            assert!(shown.iter().any(|now| now.phase == phase), "{shown:?}");
+        }
+        assert!(shown.iter().all(|now| now.work_may_run), "{shown:?}");
+        assert!(!mac.say(2, 5, r#"{"running":5,"pairing_rejected":false}"#));
+        mac.end();
+    }
+
+    #[test]
+    fn a_refused_pairing_with_no_word_of_local_work_counts_as_work_that_may_still_run() {
+        let mac = Telling::start("work-no-word");
+        assert!(mac.say(1, 1, r#"{"running":1,"pairing_rejected":true}"#));
+        assert!(!mac.say(
+            1,
+            2,
+            r#"{"running":2,"unfinished":false,"pairing_rejected":true}"#
+        ));
+        mac.end();
+    }
+
+    #[test]
+    fn a_bridge_that_ends_without_a_refusal_tells_of_no_work() {
+        let mac = Telling::start("work-crashed");
+        assert!(!mac.say(1, 1, r#"{"running":1,"unfinished":true}"#));
+        std::fs::write(mac.dir.join("end-1"), "").unwrap();
+        assert!(!mac.say(2, 2, r#"{"running":2,"unfinished":true}"#));
+        mac.end();
+    }
+
+    #[test]
+    fn unpairing_does_not_hide_the_work_that_may_still_run_and_a_new_pairing_does() {
+        let refused = |running: usize| {
+            format!(r#"{{"running":{running},"unfinished":true,"pairing_rejected":true}}"#)
+        };
+        // Told before the person unpairs, or only by the last words of the Bridge that unpairing stops.
+        for (name, before) in [("work-unpaired", true), ("work-last-words", false)] {
+            let mac = Telling::start(name);
+            if before {
+                assert!(mac.say(1, 1, &refused(1)));
+            } else {
+                assert!(!mac.say(1, 1, r#"{"running":1}"#));
+                mac.put("last-1", &refused(0));
+            }
+            assert!(delete_token(mac.store.as_ref()));
+            mac.supervisor.restart_without_keys();
+            assert!(mac.told(Phase::NotPaired, 0), "{name}");
+            assert!(save_token(mac.store.as_ref(), &"n".repeat(43)).is_ok());
+            mac.supervisor.restart();
+            assert!(!mac.say(2, 2, r#"{"running":2}"#), "{name}");
+            mac.end();
+        }
+    }
+
+    #[test]
+    fn a_bridge_whose_pairing_was_replaced_says_nothing_of_the_new_one() {
+        let mac = Telling::start("work-replaced");
+        assert!(!mac.say(1, 1, r#"{"running":1}"#));
+        assert!(save_token(mac.store.as_ref(), &"n".repeat(43)).is_ok());
+        assert!(!mac.say(
+            1,
+            2,
+            r#"{"running":2,"unfinished":true,"pairing_rejected":true}"#
+        ));
+        mac.end();
     }
 
     #[test]
@@ -2389,6 +2678,193 @@ esac
         let pin = crate::runtime::sha256_file(&entry.script).unwrap();
         assert!(prepared(&pin, "its-own"));
         assert!(!prepared(&"00".repeat(32), "another"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A Bridge that starts a program, as the SDK starts Claude, and then does `rest`. The program takes a moment to end
+    /// when it is told to. All of them note what they do in `runs`.
+    fn bridge_with_a_program(dir: &Path, rest: &str) -> PathBuf {
+        let node = dir.join("node");
+        crate::tests::write_script(
+            &node,
+            &format!(
+                "#!/bin/sh\ncd '{}' || exit 1\necho bridge >> runs\n\
+                 (\n\
+                 trap 'echo told >> runs; sleep 0.5; echo ended >> runs; exit' TERM\n\
+                 : > ready\nsleep 20 & wait\n\
+                 ) < /dev/null > /dev/null 2>&1 &\n\
+                 until [ -e ready ]; do sleep 0.02; done\nrm ready\n{rest}\n",
+                dir.display()
+            ),
+        );
+        node
+    }
+
+    fn entry_of(dir: &Path, node: PathBuf) -> Entry {
+        Entry {
+            script: "/app/bridge/bridge.mjs".into(),
+            strip_types: false,
+            node: NodeBinary::Bundled(node),
+            codex: None,
+            runtime: Some(dir.join("runtime")),
+        }
+    }
+
+    /// Runs that Bridge as the app does. Returns once `runs` begins with `first`.
+    fn run_with_a_program(
+        dir: &Path,
+        launch: ComputerUseLaunch,
+        rest: &str,
+        first: &[&str],
+    ) -> (Arc<Supervisor>, std::thread::JoinHandle<()>) {
+        let entry = entry_of(dir, bridge_with_a_program(dir, rest));
+        let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+        let supervisor = Supervisor::new(Arc::new(|_| {}), store, Arc::new(|_| {}));
+        let runner = {
+            let supervisor = supervisor.clone();
+            std::thread::spawn(move || supervisor.run(entry, launch))
+        };
+        let started = Instant::now();
+        while lines(&dir.join("runs")).len() < first.len() {
+            assert!(started.elapsed() < Duration::from_secs(30), "{first:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(lines(&dir.join("runs"))[..first.len()], *first);
+        (supervisor, runner)
+    }
+
+    #[test]
+    fn what_a_bridge_started_has_ended_before_the_next_bridge_starts() {
+        for (name, end) in [("exits", "exit 1"), ("killed", "kill -KILL $$")] {
+            let dir = scratch(&format!("program-{name}"));
+            let first = ["bridge", "told", "ended", "bridge"];
+            let (supervisor, runner) = run_with_a_program(&dir, launch(), end, &first);
+            supervisor.shutdown();
+            runner.join().unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn quitting_lets_the_bridge_finish_and_then_ends_what_it_started() {
+        let dir = scratch("program-quit");
+        let rest = "trap 'sleep 1; echo released >> runs; exit 0' TERM\necho waits >> runs\n\
+                    while :; do sleep 0.05; done";
+        let first = ["bridge", "waits"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        let started = Instant::now();
+        supervisor.shutdown();
+        let took = started.elapsed();
+        let runs = lines(&dir.join("runs"));
+        assert_eq!(runs, ["bridge", "waits", "released", "told", "ended"]);
+        // A Bridge that runs is there at once: quitting waits up to five seconds for one that is just being started.
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Linux has no number that finds them (descendants.rs).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn quitting_ends_what_a_program_that_the_bridge_ended_itself_left() {
+        let dir = scratch("program-left");
+        // As Claude and a command it runs: the command has a group of its own.
+        let claude = "set -m\n\
+                      (trap 'echo left told >> runs; exit' TERM; echo left >> runs; sleep 20 & wait) &\n\
+                      wait\n";
+        std::fs::write(dir.join("claude"), claude).unwrap();
+        let rest = "sh claude < /dev/null > /dev/null 2>&1 &\nclaude=$!\n\
+                    trap 'kill -KILL $claude; wait $claude; exit 0' TERM\n\
+                    until grep -q left runs; do sleep 0.02; done\necho waits >> runs\n\
+                    while :; do sleep 0.05; done";
+        let first = ["bridge", "left", "waits"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        supervisor.shutdown();
+        let runs = lines(&dir.join("runs"));
+        assert!(runs.iter().any(|line| line == "left told"), "{runs:?}");
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quitting_ends_what_a_bridge_that_does_not_end_started() {
+        let dir = scratch("program-stuck");
+        let rest = "trap '' TERM\necho waits >> runs\nwhile :; do sleep 0.05; done";
+        let first = ["bridge", "waits"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), rest, &first);
+        let started = Instant::now();
+        supervisor.shutdown();
+        let took = started.elapsed();
+        let runs = lines(&dir.join("runs"));
+        assert_eq!(runs, ["bridge", "waits", "told", "ended"]);
+        // The Bridge itself still gets its five seconds.
+        assert!(took >= Duration::from_secs(5), "{took:?}");
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quitting_just_after_the_bridge_ended_waits_for_what_it_started() {
+        let dir = scratch("program-late-quit");
+        let first = ["bridge", "told"];
+        let (supervisor, runner) = run_with_a_program(&dir, launch(), "exit 1", &first);
+        supervisor.shutdown();
+        assert_eq!(lines(&dir.join("runs")), ["bridge", "told", "ended"]);
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn quitting_while_the_bridge_is_being_started_ends_it_too() {
+        let dir = scratch("program-early-quit");
+        // The app reads the pairing's identity after the start and before the Bridge gets its token. This Bridge says so
+        // when it still gets one, and does not end when asked, so that it has the time to.
+        let slow = ComputerUseLaunch {
+            identity: Arc::new(|| {
+                std::thread::sleep(Duration::from_secs(2));
+                None
+            }),
+            ..launch()
+        };
+        let rest = "trap '' TERM\necho waits >> runs\n\
+                    read -r token && echo token >> runs\nsleep 20";
+        let (supervisor, runner) = run_with_a_program(&dir, slow, rest, &["bridge", "waits"]);
+        supervisor.shutdown();
+        assert_eq!(
+            lines(&dir.join("runs")),
+            ["bridge", "waits", "told", "ended"]
+        );
+        runner.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_bridge_and_one_over_its_time_limit_end_what_they_started() {
+        let dir = scratch("program-refused");
+        let rest = "echo waits >> runs\nsleep 20";
+        let node = bridge_with_a_program(&dir, rest);
+        // The copy that forget_user_mcp runs, made early: Linux refuses to run a file that is open for writing, and what
+        // another test starts during the copy has it open for a moment.
+        crate::runtime::install(&node, "node", &dir.join("runtime")).unwrap();
+        let runs = dir.join("runs");
+        // A real start is suspended until it is admitted. This one runs already, so there is something to end.
+        let mut start = super::bridge_launch(&node);
+        start.env = super::engine_env_vars();
+        start.suspended = false;
+        let child = crate::spawn::spawn(start).unwrap();
+        let started = Instant::now();
+        while lines(&runs).len() < 2 {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(admit(child, Some("another"), &|_, _| false).is_err());
+        assert_eq!(lines(&runs), ["bridge", "waits", "told", "ended"]);
+
+        std::fs::remove_file(&runs).unwrap();
+        let entry = entry_of(&dir, node);
+        let limit = Duration::from_secs(3);
+        assert_eq!(forget_user_mcp(&entry, true, "", limit), None);
+        assert_eq!(lines(&runs), ["bridge", "waits", "told", "ended"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

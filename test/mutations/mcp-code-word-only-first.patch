@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks past the first word for the program
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -469,7 +469,7 @@
+       const rest = argument.slice(match.index);
+       if ([...named].some(one => takesCode(one, word, rest))) return true;
+       const found = runnerOf(word);
+-      if (found) {
++      if (found && previous === '') {
+         named.add(found);
+         last = found;
+       } else if ((!ofFlag && isProgramFile(word, previous)) || (last?.modules && previous === '-m' && /^[A-Za-z_]/.test(word))) named.clear();

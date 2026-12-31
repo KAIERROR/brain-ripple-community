@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: the made-up server keeps every message as it was sent, and its tasks say what was chosen
+diff --git a/apps/web/src/mock-s5a.ts b/apps/web/src/mock-s5a.ts
+index d4e577e..49b91f6 100644
+--- a/apps/web/src/mock-s5a.ts
++++ b/apps/web/src/mock-s5a.ts
+@@ -353,7 +353,6 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
+         error_kind: null, error_message: null, run_record_id: null, created_at: stamp, updated_at: stamp,
+         executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
+         action_ceiling: action, message_id: message.id, progress: null,
+-        action_level_chosen: input.advanced?.action_level !== undefined, skill_id: input.skill_id ?? null,
+         handoff: {
+           version: 1, id: next('hnd'), tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: agentId,
+           chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: agentId }], action_level: action, data_level: data,

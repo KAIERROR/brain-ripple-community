@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: goes up from where a link leads
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..ff367727d 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -91,7 +91,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+   const rootPlace = { path: '/', dev: root.dev, ino: root.ino };
+   if (stop(rootPlace)) return { end: 'stopped', place: rootPlace };
+ 
+-  const names = path.split('/').reverse();
++  const names = join(path).split('/').reverse();
+   let links = 0;
+   let here = '/';
+   let stats = root;

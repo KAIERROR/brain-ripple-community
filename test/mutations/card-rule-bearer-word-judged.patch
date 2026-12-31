@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a card shows a command with a Bearer key or a Basic one in a header
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..2d75697992 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -370,7 +370,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+       if (!plainPassword.test(hidden)) fits = false;
+       return;
+     }
+-    const key = code === 'bearer' || code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
++    const key = code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
+     if (!plainKey.test(key)) fits = false;
+     if (key.startsWith('-')) fits = false; // an option of the command, not a key
+     hostAt ??= hostReader(text);

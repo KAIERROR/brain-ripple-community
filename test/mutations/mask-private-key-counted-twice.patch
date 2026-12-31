@@ -1,0 +1,14 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a private key in a text with a character that shows as nothing is counted once
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -245,7 +245,7 @@
+       last.to = Math.max(last.to, range.to);
+       if (isExact(range.code) && !isExact(last.code)) last.code = range.code;
+       hasKey ||= range.code === 'pem';
+-      last.withKey = hasKey && last.code !== 'pem';
++      last.withKey = hasKey;
+     } else {
+       hasKey = range.code === 'pem';
+       merged.push({ from: range.from, to: range.to, code: range.code, withKey: false });

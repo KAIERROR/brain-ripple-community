@@ -1,13 +1,12 @@
 # test: apps/web/src/dispatch-card-stopped.test.tsx
 # expect-red: confirming a stopped card says that it is stopped and reloads it
 diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+index 9f0f1f9..637f793 100644
 --- a/apps/web/src/dispatch-card.tsx
 +++ b/apps/web/src/dispatch-card.tsx
-@@ -142,7 +142,6 @@
-       } else if (refused !== undefined) {
+@@ -163,5 +163,4 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
          // A stopped card stays stopped: read it again, so it shows as it is now, and say why.
          setError(refused);
 -        await onReload();
        } else {
          const missing = failure instanceof ApiFailure && failure.status === 404;
-         setError(missing ? '找不到這項工作。' : '操作沒有成功。');

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: says what is known: no permission, not there, or that it could not be read
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index ce55e3142..3d562f7d0 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -184,7 +184,7 @@ async function statusOf(path: string, disk?: Disk): Promise<AuthorizedFolder['st
+   } catch (problem) {
+     if (!(problem instanceof CannotWalk)) throw problem;
+     const code = (problem.cause as NodeJS.ErrnoException | undefined)?.code;
+-    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'unreadable';
++    return code === 'EACCES' ? 'no_permission' : 'unreadable';
+   }
+ }
+ 

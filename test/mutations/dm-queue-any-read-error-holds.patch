@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: work that is not read yet, or cannot be read just now, keeps the queue waiting until it is read as done
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..0b079e7 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -180,7 +180,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const missing = [...new Set([...shown.map(item => item.task_id), ...awaited].filter((id): id is string => id !== null && !tasks.has(id)))];
+     for (const id of missing.slice(-20)) {
+       api.task(id).then(remember, (problem: unknown) => {
+-        if (failedWith(problem, 403, 404)) setGone(ids => ids.has(id) ? ids : new Set(ids).add(id));
++        if (problem) setGone(ids => ids.has(id) ? ids : new Set(ids).add(id));
+         else if (awaited.length > 0) tryLater();
+       });
+     }

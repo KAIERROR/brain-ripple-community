@@ -1,0 +1,13 @@
+# test: apps/web/src/company-name.test.tsx
+# expect-red: the company of today looks as before, also while its name is not known or is blank
+diff --git a/apps/web/src/company-name.tsx b/apps/web/src/company-name.tsx
+index 8fceba78d..e10d21789 100644
+--- a/apps/web/src/company-name.tsx
++++ b/apps/web/src/company-name.tsx
+@@ -8,5 +8,5 @@ export const defaultCompanyName = 'Bell Tech';
+ /** The company's name above the sidebar and the 「更多」 list; never empty. */
+ export function CompanyName() {
+   const name = useContext(WorkspaceNamesContext).company?.trim() ?? '';
+-  return <div className="org">{name === '' ? defaultCompanyName : name}</div>;
++  return <div className="org">{name}</div>;
+ }

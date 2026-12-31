@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: needs its new tools read again once it was refused, also when its command is as before
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -362,7 +362,6 @@
+       seen.set(id, { status: 'error', tools: [] });
+       throw new Refused('refused');
+     }
+-    prepared.delete(id);
+     if (entry?.accepted && now.blocked.some(isFrom(entry))) throw new Refused('refused');
+     if (entry) await turnOff(root, now.state, entry);
+     else if (copy) await write(root, toTell(now.state, [copy], person));

@@ -1,0 +1,17 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: dropping old transcripts says in one line that a folder was skipped and where to look, not what a link points to
+# expect-red: dropping old transcripts keeps a file in place of the folder, and says so
+# expect-red: dropping old transcripts goes on when the folder cannot be looked at, and says so
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 964ac58..d95bb8a 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -374,7 +374,7 @@ export const projectFolderName = (path: string) => path.replace(/[^A-Za-z0-9]/g,
+  *  `workFolder` is the name of the working folder. The transcripts folder ends in it; the data folder has the same one. */
+ const skippedText = (workFolder: string, own: boolean) =>
+   `[bridge] 舊對話紀錄沒有清，已跳過。${own ? `~/.brain-ripple/scopes/${workFolder}/claude/projects` : '~/.claude/projects'}`
+-  + ` 裡結尾是 ${workFolder} 的項目中，有一個不是一般資料夾（可能是捷徑或檔案），或是看不了。請先查看，不要直接刪。`;
++  + ` 裡結尾是 ${workFolder} 的項目中，有一個不是一般資料夾（可能是捷徑或檔案），或是看不了。`;
+ 
+ export async function pruneTranscripts(cwd: string, days: number, projectsRoot = defaultProjectsRoot(), now = Date.now()) {
+   const names = new Set([projectFolderName(cwd)]);

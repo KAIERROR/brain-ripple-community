@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: does not take a longer name for the folder
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..4dda5b234 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -137,7 +137,7 @@ export function mentions(text: string, folder: string, home: Home): boolean {
+   return spellings(wanted).map(sameName).some(path => texts.some(whole => {
+     for (let at = whole.indexOf(path); at !== -1; at = whole.indexOf(path, at + 1)) {
+       const end = at + path.length;
+-      if (!nameBefore.test(whole.slice(Math.max(0, at - 2), at)) && !nameAfter.test(whole.slice(end, end + 2))) return true;
++      if (!nameBefore.test(whole.slice(Math.max(0, at - 2), at)) && whole.length >= end) return true;
+     }
+     return false;
+   }));

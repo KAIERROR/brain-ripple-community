@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: waits a moment for the key, also past a heartbeat that still has none
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..af8f31ddc 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -80,7 +80,7 @@ export class LocalRights {
+       may,
+       wait: async () => {
+         until ??= performance.now() + arrivalWaitMs;
+-        while (this.now === null && !this.left && !signal.aborted && performance.now() < until) {
++        if (this.now === null && !this.left && !signal.aborted && performance.now() < until) {
+           await this.change(until - performance.now(), signal);
+         }
+         return !signal.aborted && may();

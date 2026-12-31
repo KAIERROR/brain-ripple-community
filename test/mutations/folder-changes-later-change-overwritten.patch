@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: a later change of the same folder wins
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -398,7 +398,6 @@
+       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
+       const markServers = before && numbers ? await marksFor(before.path, numbers) : undefined;
+       const { current: narrowed, next, read_only: onlyRead } = await change(() => {
+-        if (!stillAsked()) throw new FolderFailure('refused');
+         const folders = load();
+         const current = folders.find(folder => folder.id === id);
+         if (!current) throw new FolderFailure('not_found');

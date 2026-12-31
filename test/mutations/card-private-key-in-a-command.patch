@@ -1,0 +1,16 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a command with a private key in it has no card and does not run, with an end to the key or without
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..7ce21b9322 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -363,7 +363,8 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+   const shown = maskString(text, exactOf(options), (code, piece) => {
+     if (piece) count += 1;
+     // A private key, also one inside another piece (told without a piece), or an exact value.
+-    if (!piece || code === 'pem' || isExact(code)) { fits = false; return; }
++    if (!piece || code === 'pem') return;
++    if (isExact(code)) { fits = false; return; }
+     const { from, to } = piece;
+     const hidden = text.slice(from, to);
+     if (code === 'url_password') {

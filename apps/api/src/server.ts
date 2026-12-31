@@ -92,6 +92,9 @@ const appOptions = serverAppOptions(process.env, { authz, bridgeTokenPepper, sch
 warn('[bridge] BRIDGE_REQUEST_LIMIT is ' + (appOptions.orchestration?.limitBridgeRequests
   ? 'on: one Bridge may have ' + String(bridgeSlotLimits.requests) + ' requests with content at the same time' : 'off'));
 warn('[bridge] AGENT_QUESTIONS is ' + (appOptions.orchestration?.agentQuestions ? 'on' : 'off'));
+warn('[on-call] ON_CALL_WEBHOOK_URL is ' + (!appOptions.notifyOnCall ? 'not set: notices go only to this log'
+  : authzMode === 'none' ? 'set, but without a permission service no change is retried and nothing is sent'
+    : 'set: notices go to this log and to the webhook'));
 const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrator, kb } = createAuthenticated(db, {
   baseURL: process.env.BETTER_AUTH_URL ?? 'http://localhost:' + String(apiPort),
   webOrigin,

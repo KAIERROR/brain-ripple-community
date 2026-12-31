@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: scrolled up in the 幕僚 conversation, a card that appears does not move the list
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 5d303dea3..36971f313 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -537,7 +537,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+   });
+   const cardCount = changeDrafts.items.length;
+   const { follow, toEnd } = useFollowEnd(list);
+-  useEffect(() => { follow(); }, [follow, shown.length, cardCount]);
++  useEffect(() => { follow(); }, [follow, shown.length]);
++  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [cardCount]);
+ 
+   // The automatic action limit: one Agent's (a fixed DM), else the most any Agent's task gets (dmDefaultAction ≤ A1).
+   const autoAction = dmDefaultAction(fixedAgent ? fixedAgent.my_use : 'approve');

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is not looked at while it is off and nobody tried to turn it on
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -252,7 +252,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+     // One after another: together they would wait for the same disk, and none would be done in time.
+     for (const source of sources) {
+       const entry = state.mcp_servers.find(item => isFrom(item)(source));
+-      if (!entry || (!entry.accepted && !refused.has(entry.id))) continue;
++      if (!entry) continue;
+       const written = source.launch();
+       const why = written && await notStarted(root, nameOf(source), written);
+       if (why) stopped.set(entry.id, why);

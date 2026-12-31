@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: does not start any more once a run could write before that look
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -205,7 +205,6 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+     const mark = unsure.get(file);
+     if (!mark) return;
+     unsure.delete(file);
+-    if (!mark.noRun.every(noRun => noRun())) return;
+     const { data } = markFile.safeParse(JSON.parse(readSmall(file) ?? 'null'));
+     if (data?.unsure && data.places.length === 0) rmSync(file);
+   }

@@ -1,0 +1,20 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the new folder is not saved
+# expect-red: with another key, the new folder is not saved
+# expect-red: without a key, the folder is not made wider
+# expect-red: with another key, the folder is not made wider
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -312,9 +312,10 @@
+     if (hooks.check) await hooks.check(whole(look()));
+     let now: T;
+     try {
++      const may = hooks.allowed?.();
+       if (hooks.saving) await hooks.saving();
+       now = look();
+-      if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
++      if (now.gives && may === false) throw new FolderFailure('local_not_allowed');
+       note(now);
+       save(now.saved);
+     } catch (problem) {

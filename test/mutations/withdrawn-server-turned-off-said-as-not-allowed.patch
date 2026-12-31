@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, a server that is turned off is off, and its keys go
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -487,7 +487,9 @@
+     if (!entry) throw new Refused('not_found');
+     if (!asked.enabled) {
+       const together = unsee(state, withBlockedOff(state, [entry], blocked));
+-      return view(root, { state: await turnOff(root, together, entry), sources, blocked, texts });
++      const off = await turnOff(root, together, entry);
++      mustStillHave(right);
++      return view(root, { state: off, sources, blocked, texts });
+     }
+     if (!sources) throw new Refused('no_permission');
+     return prepare(root, { state, sources }, entry, right);

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: does not begin when the key goes while its folders are read
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..14a153c04 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -394,7 +394,6 @@ export class FolderUse {
+    *  right is stopped. Asked each time, because another Bridge's task may have come on the list since. */
+   heard(key: string | null) {
+     const before = this.key;
+-    if (key !== before) this.version += 1;
+     this.key = key;
+     const scope = key === null ? undefined : scopeId(key);
+     const other = typeof before === 'string' && before !== key;

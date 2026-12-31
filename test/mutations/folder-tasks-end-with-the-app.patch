@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: the App closes: what a task left behind, and nobody asked to stop, is left alone
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..4bac4437b 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -552,7 +552,7 @@ export class FolderUse {
+     this.ending = true;
+     // The last look may take as long as one ps.
+     const until = performance.now() + limitMs - processesTimeoutMs;
+-    const left = [...this.list].filter(held => !held.theirs && !held.lost && (everything || held.stopping));
++    const left = [...this.list].filter(held => !held.theirs && !held.lost && (everything || !everything));
+     for (const held of left) for (const claude of held.claudes) claude.askAgain();
+     const open = (held: Held) => this.list.has(held) && !(held.returned && held.claudes.every(claude => claude.settled));
+     while (left.some(open) && performance.now() < until) {

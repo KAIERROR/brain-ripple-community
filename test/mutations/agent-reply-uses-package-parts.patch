@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: no part that Streamdown would draw itself is used, and nothing is fetched
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -110,7 +110,7 @@ function ReplyTask({ node }: PartProps) {
+ // Every part Streamdown has its own version of, so that none of those is used. They fetch pictures, load code colours and
+ // draw diagrams as HTML. A heading in a reply comes under the headings of the page.
+ const parts: Components = {
+-  p: 'p', ul: 'ul', ol: 'ol', li: 'li', hr: 'hr', strong: 'strong', blockquote: 'blockquote', code: 'code', pre: 'pre',
++  p: 'p', ul: 'ul', ol: 'ol', li: 'li', hr: 'hr', strong: 'strong', blockquote: 'blockquote', pre: 'pre',
+   h1: 'h4', h2: 'h4', h3: 'h5', h4: 'h5', h5: 'h5', h6: 'h5',
+   table: ReplyTable, thead: 'thead', tbody: 'tbody', tr: 'tr', th: 'th', td: 'td', sup: 'sup', sub: 'sub', section: 'section',
+   // replyMarks leaves no link and no picture.

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is not given when that cannot be written down
+# expect-red: tells the App in both directions when the notes cannot be saved
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -295,7 +295,7 @@
+       const note = notes.given(folder, numbers);
+       markServers?.({ id: folder.id, note });
+     } catch {
+-      throw new FolderFailure('not_noted');
++      throw new FolderFailure('refused');
+     }
+   }
+   /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that

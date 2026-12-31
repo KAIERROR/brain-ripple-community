@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: when a run has ended, which may have put another folder there
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -481,7 +481,6 @@
+       } finally {
+         local?.use?.returned();
+         // A command may have put another folder at the path of a given one.
+-        if (paths) void noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
+         // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
+         let left = 0;
+         const kept = () => { left += 1; };

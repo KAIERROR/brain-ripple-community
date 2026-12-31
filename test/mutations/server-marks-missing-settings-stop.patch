@@ -1,0 +1,14 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: a damaged mark and a damaged note stop nothing
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -280,7 +280,7 @@
+      *  when that fails. Settings that are there and cannot be read are an error: no server in them would get a mark. */
+     async beforeGiving(folder: { path: string; numbers: FolderNumbers }): Promise<(row: { id: string; note: string | null }) => void> {
+       const { servers, refused, unread } = await readMcpSources(files());
+-      if (unread.some(({ reason }) => reason !== 'missing')) throw new Error('the settings of the MCP servers cannot be read');
++      if (unread.length > 0) throw new Error('the settings of the MCP servers cannot be read');
+       // What such a server uses is not known, only its name.
+       const incomplete = [...refused, ...servers.filter(server => server.transport === 'stdio' && server.launch() === null)]
+         .flatMap(({ source, name }) => name === null ? [] : [{ source, name }]);

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: the session answer refuses a malformed company id, and may have none
+diff --git a/packages/contracts/src/auth.ts b/packages/contracts/src/auth.ts
+index 66ecd5428..388730662 100644
+--- a/packages/contracts/src/auth.ts
++++ b/packages/contracts/src/auth.ts
+@@ -6,7 +6,7 @@ import { myPermissions, tier } from './members.ts';
+ // Project only the fields needed by the UI from the better-auth session response.
+ export const sessionView = z.object({
+   user: z.object({ id: UserId, name: z.string() }),
+-  session: z.object({ activeOrganizationId: TenantId.nullish() }),
++  session: z.object({ activeOrganizationId: z.string().nullish() }),
+ }).nullable();
+ export const googleRedirect = z.object({ url: z.url({ protocol: /^https?$/ }) });
+ export type SessionUser = NonNullable<z.infer<typeof sessionView>>['user'];

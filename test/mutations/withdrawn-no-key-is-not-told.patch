@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a local task is stopped with the programs it started, and its result says why
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..8c1b64e07 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -49,7 +49,7 @@ export class LocalRights {
+       this.right.abort();
+       this.right = new AbortController();
+     }
+-    this.options.use.heard(key);
++    if (key !== null) this.options.use.heard(key);
+     this.wake();
+     if (key !== null && key !== before) this.options.onKey?.(key);
+   }

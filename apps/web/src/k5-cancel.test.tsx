@@ -76,6 +76,19 @@ test('task card: 停止 hands on the app\'s refusal, never a press that is let t
   await pressCancel(TaskCard({ task, agentName: '助理', onCancel }), onCancel, '停止');
 });
 
+test('the task card shows its start and last step instead of its update time', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse('2026-12-28T18:00:00.000Z'));
+  try {
+    const dated = { ...task, started_at: '2026-12-28T17:48:00.000Z', last_step_at: '2026-12-28T17:57:00.000Z',
+      updated_at: '2026-12-28T17:59:00.000Z' };
+    const html = renderToStaticMarkup(<TaskCard task={dated} agentName="助理" />);
+    expect(html.replace(/<[^>]*>/gu, '')).toContain('開始了 12 分鐘・上次回報步驟 3 分鐘前');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 const refused = () => {
   const human = Promise.reject(new HumanPressRefused('這個點擊不是真人操作，已拒絕。'));
   human.catch(() => { /* awaited below */ });

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a whole run: one step for each call, its states after it, and all of them before the answer
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1185,7 +1185,6 @@
+                 }
+               }
+             }
+-            if (text) await steps.flush();
+             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);
+           } catch (problem) {
+             input.tools.signal.throwIfAborted();

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: a key in it is masked
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -50,7 +50,7 @@
+       const end = text.slice(0, cutLineChars).indexOf('\n');
+       text = text.slice(end < 0 ? cutLineChars : end + 1);
+     }
+-    return maskSecrets(text, bridgeToken === undefined ? {} : { bridgeToken }).value.slice(-toldStderrChars).trim();
++    return text.slice(-toldStderrChars).trim();
+   }
+ }
+ 

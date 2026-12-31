@@ -247,6 +247,27 @@ void test('owners and the core tier: who may create, see and change schedules', 
     'schedule.deleted']);
 });
 
+void test('someone who may not use the Agent or change the schedule is told only that, a key in the words or not', async () => {
+  const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' });
+  const mine = await f.agent('carol', 'personal');
+  const company = await f.agent('alice', 'team');
+  const shared = await f.schedule('alice', { agent_id: company.id, title: '公司週報', instructions: '彙整', trigger: cron });
+  // Made up here, in pieces, so that no scanner takes it for a real key.
+  const key = 'AKIA' + 'ABCD'.repeat(4);
+  const made = (agentId: string, instructions: string) => ({ agent_id: agentId, title: '週報', instructions, trigger: cron });
+  for (const words of ['整理本週進度', '部署用 ' + key]) {
+    const answers = [
+      await f.call('carol', '/schedules', 'POST', made(company.id, words)),
+      await f.call('bob', '/schedules', 'POST', made(mine.id, words)),
+      await f.call('bob', '/schedules/' + shared.id, 'PATCH', { instructions: words }),
+      await f.call('carol', '/schedules/' + shared.id, 'PATCH', { instructions: words }),
+    ];
+    assert.deepEqual(answers.map((answer) => answer.status), [403, 404, 403, 404]);
+  }
+  const stored = scheduleList.parse((await f.call('alice', '/schedules')).json).items;
+  assert.deepEqual(stored.map((item) => [item.id, item.instructions]), [[shared.id, '彙整']]);
+});
+
 void test('a turned-off schedule does not fire; test runs and real runs pass the same policy check', async () => {
   const f = await fixture({ alice: 'core', bob: 'core', carol: 'inner' });
   const company = await f.agent('alice', 'team');

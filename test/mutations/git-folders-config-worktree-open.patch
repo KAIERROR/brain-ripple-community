@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: something named .git: the names are listed by their full path, there already or not
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -115,7 +115,7 @@ export const reservedName = '.brain-ripple-reserved';
+  *  The other names in .git say where git finds its settings and hooks, or what a remote is. */
+ export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
+   '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules', reservedName,
+-  '.git/commondir', '.git/config.worktree', '.git/remotes', '.git/branches'];
++  '.git/commondir', '.git/remotes', '.git/branches'];
+ 
+ /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and
+  *  Linux, and the toolchains people install in their home folder. Everything else is closed to reading. */

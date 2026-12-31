@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: the settings page > no computer, on a device that cannot be one: where to connect, and neither the form nor the AI sign-in
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..339f97a86 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1080,7 +1080,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
+           <p className="muted">離開這個畫面後就看不到權杖；忘了貼可以撤銷後重新配對。</p>
+           <button onClick={() => { setToken(undefined); }}>我已經貼好了</button>
+         </div>
+-      ) : !cannotConnect && (
++      ) : (
+         <form className="entry-form" aria-label="連接這台電腦" onSubmit={event => {
+           event.preventDefault();
+           void run(async () => {

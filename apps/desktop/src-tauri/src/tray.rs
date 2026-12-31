@@ -11,6 +11,9 @@ pub const AWAKE: &str = "tray-keep-awake";
 pub const QUIT: &str = "tray-quit";
 
 pub fn status_text(status: BridgeStatus) -> String {
+    if status.work_may_run {
+        return "電腦連線：本機工作可能沒停，請重新開機".to_string();
+    }
     match status.phase {
         Phase::NotPaired => "電腦連線：尚未配對".to_string(),
         Phase::KeychainUnreadable => "電腦連線：讀不到鑰匙圈，請先解鎖".to_string(),
@@ -97,12 +100,36 @@ mod tests {
     }
 
     #[test]
+    fn says_in_every_phase_that_local_work_may_still_run() {
+        for phase in [
+            Phase::NotPaired,
+            Phase::Starting,
+            Phase::Running,
+            Phase::Restarting,
+            Phase::Stopped,
+        ] {
+            let status = BridgeStatus {
+                phase,
+                running: 0,
+                keys_left: false,
+                work_may_run: true,
+            };
+            assert_eq!(
+                status_text(status),
+                "電腦連線：本機工作可能沒停，請重新開機",
+                "{phase:?}"
+            );
+        }
+    }
+
+    #[test]
     fn says_what_the_bridge_is_doing() {
         let at = |phase, running| {
             status_text(BridgeStatus {
                 phase,
                 running,
                 keys_left: false,
+                work_may_run: false,
             })
         };
         assert_eq!(at(Phase::Running, 2), "電腦連線：在線，2 件工作進行中");

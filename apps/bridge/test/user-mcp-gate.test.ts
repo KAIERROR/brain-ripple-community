@@ -13,13 +13,14 @@ import { approvalDetailMax, claudeEngine, decideTool, permissionGate, type Claud
 import { ComputerUseHost } from '../src/computer-use.ts';
 import { Takeover, notBackText } from '../src/takeover.ts';
 import {
-  openRunMcps, userMcpRefusedText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
+  openRunMcps, userMcpNotShownText, userMcpRefusedText, userMcpTooLongText, userMcpTurnedOffText, userMcpUnknownText,
   type NamedMcpSetting, type UserMcps, type UserMcpSetup,
 } from '../src/user-mcp-gate.ts';
 import { userMcpTakenOverText } from '../src/user-mcp.ts';
 import type { UserMcpKeys } from '../src/user-mcp-keys.ts';
 import { sessionStore, unlimited } from '../src/local-scope.ts';
 import { slowCli } from './slow-cli.ts';
+import { anyLaunch } from './start-checks.ts';
 
 type Run = Parameters<typeof decideTool>[0];
 type Action = Extract<BridgeEvent, { type: 'action_request' }>;
@@ -54,7 +55,7 @@ async function setting(name: string, file = name, tools: object[] = [look], has_
     accepted: { server_key: await mcpServerKey('stdio', target ?? ''), tools: (await mcpTools(tools as Parameters<typeof mcpTools>[0])).tools } };
 }
 const setup = (...on: NamedMcpSetting[]): UserMcpSetup =>
-  ({ settings: () => Promise.resolve({ on, changed: [] }), isOn: () => Promise.resolve(true), store, cwd: home() });
+  ({ settings: () => Promise.resolve({ on, changed: [] }), isOn: () => Promise.resolve(true), store, guard: anyLaunch, cwd: home() });
 const open = async (...settings: NamedMcpSetting[]) => {
   const run = await openRunMcps(setup(...settings), signal);
   opened.push(run);
@@ -70,15 +71,16 @@ const task = (extra: Partial<Run['task']> = {}): Run['task'] => ({
   context: [], action_level: 'A0', data_level: 'internal', allowed_accounts: ['personal'], local: true, ...extra,
 });
 /** The gate with the answer its card gets. */
-function asked(mcps: UserMcps | undefined, answer: 'yes' | 'no' | 'takeover' = 'yes', extra: Partial<Run['task']> = {}) {
+function asked(mcps: UserMcps | undefined, answer: 'yes' | 'no' | 'takeover' | 'too_long' = 'yes', extra: Partial<Run['task']> = {}) {
   const actions: Action[] = [];
   const events: BridgeEvent[] = [];
   const toolsUsed = new Set<string>();
   const rejected = { times: 0 };
   const tools = { signal, emit: (list: BridgeEvent[]) => { events.push(...list); return Promise.resolve({ results: [] }); },
-    requestAction: (event: Action, takenOver?: () => void) => {
+    requestAction: (event: Action, takenOver?: () => void, tooLong?: () => void) => {
       actions.push(event);
       if (answer === 'takeover') takenOver?.();
+      if (answer === 'too_long') tooLong?.();
       return Promise.resolve(answer === 'yes');
     } };
   const input = { model: '', cwd: dir, task: task(extra), tools, toolsUsed, userMcps: mcps } as unknown as Run;
@@ -102,15 +104,15 @@ describe('the question before a call', () => {
     expect([...gate.toolsUsed]).toEqual(['mcp__u1__look']);
   });
 
-  it('shows no key and no query of an address, and is still for exactly what is sent', async () => {
+  it('shows ordinary URL values, masks credentials and binds the exact call', async () => {
     const gate = asked(await open(await setting('a')));
-    const args = { url: 'https://me:pw-1@example.test/p?q=secret-2&page=3#at=secret-3', see: 'read http://example.test/x?secret-4 now',
+    const args = { url: 'https://me:pw-1@example.test/p?token=secret-2&page=3#access_token=secret-3', see: 'read http://example.test/x?token now',
       headers: { Authorization: 'secret-5', 'X-Api-Key': 'secret-6', accept: 'text' }, list: [{ password: 'secret-7' }], apiKey: 8 };
     await gate.ask('mcp__u1__look', args);
     const [card] = gate.actions;
     expect(card?.detail).not.toMatch(/secret-[0-9]|pw-1|"apiKey":8/);
-    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 9 個值沒顯示，共 57 字', args: {
-      url: 'https://[secret]@example.test/p?q=[secret]&page=[secret]#at=[secret]', see: 'read http://example.test/x?[secret] now',
+    expect(JSON.parse(card?.detail ?? '')).toEqual({ server: 'a', tool: 'look', hidden: '有 8 個值沒顯示，共 53 字', args: {
+      url: 'https://[secret]@example.test/p?token=[secret]&page=3#access_token=[secret]', see: 'read http://example.test/x?[secret] now',
       headers: { Authorization: '[secret]', 'X-Api-Key': '[secret]', accept: 'text' }, list: [{ password: '[secret]' }], apiKey: '[secret]' } });
     expect(card?.mcp?.args_sha256).toBe(await mcpArgsHash(args));
     // The server reads what the call acts on from the masked arguments only: what the card shows, nothing else.
@@ -118,9 +120,20 @@ describe('the question before a call', () => {
     expect(JSON.parse(card?.mcp?.args_json ?? '')).toEqual((JSON.parse(card?.detail ?? '') as { args: unknown }).args);
   });
 
+  it('is not asked when what it leaves out of an address may hold the real host', async () => {
+    const gate = asked(await open(await setting('a')));
+    for (const url of ['https://real.test\\@shown.test/x', 'see https://me:pw-1@real.test\\@shown.test now', 'http://real.test\\a:b@shown.test?q=1']) {
+      expect(await gate.ask('mcp__u1__look', { list: [{ url }] }), url).toEqual({ allow: false, reason: userMcpNotShownText, code: 'too_long' });
+    }
+    expect(gate.actions).toEqual([]);
+    // An ordinary sign-in is left out, and the card is made.
+    expect(await gate.ask('mcp__u1__look', { url: 'https://me.a_b~c-d+e:p%40w=1@example.test/x' })).toEqual({ allow: true, reason: '' });
+    expect(gate.actions.map(({ mcp }) => mcp?.args_json)).toEqual([JSON.stringify({ url: 'https://[secret]@example.test/x' })]);
+  });
+
   it('is not asked, and nothing is called, for a tool the person did not accept or a task that is not local', async () => {
     const mcps = await open(await setting('a'), await setting('none-accepted', 'b', []));
-    const unknown = { allow: false, reason: userMcpUnknownText };
+    const unknown = { allow: false, reason: userMcpUnknownText, code: 'not_allowed' };
     const gate = asked(mcps);
     for (const name of ['mcp__u1__other', 'mcp__u2__look', 'mcp__u3__look', 'mcp__notes__look', 'mcp__u1__look__x', 'mcp__u1']) {
       expect(await gate.ask(name), name).toEqual(unknown);
@@ -155,7 +168,7 @@ describe('the question before a call', () => {
     const long = 'x'.repeat(50_000);
     for (const args of [{ credentials: { blob: long } }, { url: 'https://example.test/p?d=' + long },
       { url: 'https://' + long + '@example.test/' }, { token: [long] }]) {
-      expect(await gate.ask('mcp__u1__look', args), Object.keys(args)[0]).toEqual({ allow: false, reason: userMcpTooLongText });
+      expect(await gate.ask('mcp__u1__look', args), Object.keys(args)[0]).toEqual({ allow: false, reason: userMcpTooLongText, code: 'too_long' });
     }
     expect(gate.actions).toEqual([]);
   });
@@ -167,7 +180,7 @@ describe('the question before a call', () => {
     const keys = { token: Array<string>(500).fill('a') };
     expect(JSON.stringify(keys).length).toBeLessThan(approvalDetailMax);
     for (const args of [{ text: 'x'.repeat(approvalDetailMax) }, { deep }, keys]) {
-      expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: false, reason: userMcpTooLongText });
+      expect(await gate.ask('mcp__u1__look', args)).toEqual({ allow: false, reason: userMcpTooLongText, code: 'too_long' });
     }
     expect(gate.actions).toEqual([]);
   });
@@ -180,6 +193,16 @@ describe('the question before a call', () => {
       expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call)).toEqual({ behavior: 'deny', message, interrupt });
       expect([gate.rejected.times, [...gate.toolsUsed]]).toEqual([times, []]);
     }
+  });
+});
+
+describe('a call no card could show', () => {
+  it('is told so to the Agent, which goes on: nobody refused it', async () => {
+    const gate = asked(await open(await setting('a')), 'too_long');
+    const call = { toolUseID: 't', signal } as Parameters<ReturnType<typeof permissionGate>>[2];
+    expect(await permissionGate(gate.input, gate.reject)('mcp__u1__look', {}, call))
+      .toEqual({ behavior: 'deny', message: userMcpNotShownText, interrupt: false });
+    expect([gate.actions.length, gate.rejected.times, [...gate.toolsUsed]]).toEqual([1, 0, []]);
   });
 });
 
@@ -247,7 +270,7 @@ describe('the decision that turned the server on', () => {
 
   it('stops counting when the person turns the server off: before the card, and while the card waits', async () => {
     const one = await setting('a');
-    const off = { allow: false, reason: userMcpTurnedOffText };
+    const off = { allow: false, reason: userMcpTurnedOffText, code: 'not_allowed' };
     const state: { on: boolean | Error } = { on: false };
     const mcps = await openRunMcps({ ...setup(one),
       isOn: id => (state.on instanceof Error ? Promise.reject(state.on) : Promise.resolve(id === one.id && state.on)) }, signal);
@@ -271,11 +294,12 @@ describe('the decision that turned the server on', () => {
     const seen: unknown[] = [];
     const [fine, newTool, lost] = [await setting('a'), await setting('n', 'n', []), await setting('壞掉的')];
     const broken = { ...lost, address: { transport: 'stdio' as const, argv: [process.execPath, join(dir, 'nothing-here.ts')] } };
-    const run = await openRunMcps({ ...setup(), settings: () => Promise.resolve({ on: [fine, newTool, broken], changed: ['換過的'], reopen: ['以前的'] }),
+    const run = await openRunMcps({ ...setup(), settings: () => Promise.resolve({ on: [fine, newTool, broken], changed: ['換過的'], reopen: ['以前的'], blocked: ['有程式碼的'] }),
       seen: (id, status, tools) => { seen.push([id, status, tools.map(({ tool }) => tool)]); } }, signal);
     opened.push(run);
-    expect(run.notices.slice(0, 2)).toEqual(['MCP 「換過的」這次沒有用到：它的設定改過，要重新打開一次',
-      'MCP 「以前的」這次沒有用到：App 更新了，要你看過它的工具再打開一次']);
+    expect(run.notices.slice(0, 3)).toEqual(['MCP 「換過的」這次沒有用到：它的設定改過，要重新打開一次',
+      'MCP 「以前的」這次沒有用到：App 更新了，要你看過它的工具再打開一次',
+      'MCP 「有程式碼的」這次沒有用到：指令看起來直接寫了程式碼，到這台 Mac 的設定看怎麼改']);
     expect(seen).toEqual([[broken.id, 'error', []], [fine.id, 'ok', ['look']], [newTool.id, 'tools_changed', ['look']]]);
   });
 });
@@ -288,6 +312,20 @@ describe('the servers of one run', () => {
     expect(run.servers.map(server => run.names.get(server.accepted.server_key))).toEqual(['好的', '新工具']);
     expect(run.notices).toEqual(['MCP 「壞掉的」這次沒有用到：它的設定改過，要重新打開一次', 'MCP 「沒有金鑰」這次沒有用到：沒有它的金鑰',
       'MCP 「新工具」的工具變了：新的和改過的要你確認後才會用']);
+  });
+
+  it('go on without one that must not start, and the asker is told where to see why', async () => {
+    const seen: string[] = [];
+    const run = await openRunMcps({ ...setup(await setting('筆記', 'changed'), await setting('行事曆', 'unknown'), await setting('好的')), seen: (_id, status) => { seen.push(status); }, guard: launch => {
+      if (launch.argv.includes(join(dir, 'changed'))) return Promise.resolve({ ok: false, reason: 'writable', part: { kind: 'argument', name: '1' }, folder: { path: dir } });
+      return launch.argv.includes(join(dir, 'unknown')) ? Promise.resolve({ ok: false, reason: 'unreadable' }) : anyLaunch(launch);
+    } }, signal);
+    opened.push(run);
+    expect(run.servers.map(server => run.names.get(server.accepted.server_key))).toEqual(['好的']);
+    expect(run.notices).toEqual(['MCP「筆記」這次沒有啟動：它用到 Agent 可以改的資料夾。到這台 Mac 的設定看原因。',
+      'MCP「行事曆」這次沒有啟動。到這台 Mac 的設定看原因。']);
+    // The page looks for itself. Told here that they are lost, it would still say so when the folder is taken back.
+    expect(seen).toEqual(['ok']);
   });
 
   it('leaves out two with one name, and goes on when the settings cannot be read', async () => {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: also when nobody can tell: a damaged file, somebody who left, a start of the Mac without an id
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..81e554824 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -412,7 +412,7 @@ export class FolderUse {
+     if (this.key === undefined) return {};
+     const off = this.key === null;
+     const all = [...this.list].filter(held => off || held.withdrawn);
+-    const unknown = off && (this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0));
++    const unknown = off && (this.unreadable || [...this.records].some(record => record.missing.length > 0));
+     const withdrawn = !all.every(unsure) ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
+     if (off) return { withdrawn };
+     return withdrawn === 'stopped' ? {} : { withdrawn, given_back: true };

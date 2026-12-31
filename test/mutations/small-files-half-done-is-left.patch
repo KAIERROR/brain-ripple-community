@@ -1,0 +1,14 @@
+# test: apps/bridge/test/small-files.test.ts
+# expect-red: leaves nothing half done when it cannot be put in place
+diff --git a/apps/bridge/src/small-files.ts b/apps/bridge/src/small-files.ts
+index dd82c91f7..d943efcdc 100644
+--- a/apps/bridge/src/small-files.ts
++++ b/apps/bridge/src/small-files.ts
+@@ -28,7 +28,6 @@ export function saveSmall(path: string, text: string) {
+     writeFileSync(temporary, text, { mode: 0o600, flag: 'wx' });
+     renameSync(temporary, path);
+   } catch (problem) {
+-    rmSync(temporary, { force: true });
+     throw problem;
+   }
+ }

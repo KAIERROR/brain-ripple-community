@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：遮了兩處就寫有 2 處
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 5fd00e62f1..6946f99e8a 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -266,7 +266,7 @@ export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText |
+   // Removed work keeps its old length, which says nothing about these words.
+   if (text === taskRemovedLabel) return { label: '要打的字', text };
+   const places = text.split(masked).length - 1;
+-  const gaps = places > 0 ? [`有 ${String(places)} 處沒有顯示`] : [];
++  const gaps = places > 0 ? ['有 1 處沒有顯示'] : [];
+   const called = (facts: readonly string[]) => ({ label: `要打的字（${facts.join('，')}）`, text });
+   if (length === undefined) return called([...gaps, '可能只看得到開頭']);
+   const total = `共 ${String(length)} 字`;

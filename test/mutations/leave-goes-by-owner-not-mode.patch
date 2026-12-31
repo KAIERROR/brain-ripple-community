@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving deletes the working folder of this user also when both folders have mode 0777
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..6feb34b 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -232,6 +232,7 @@ async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string |
+   for (const folder of [dirname(cwd), cwd]) {
+     try {
+       if ((await owners.of(folder)) !== owners.own) return folder;
++      if (((await lstat(folder)).mode & 0o022) !== 0) return folder;
+     } catch (problem) {
+       // ENOENT: there is no such folder, so it is skipped. After any other error it counts as not this user's.
+       if ((problem as NodeJS.ErrnoException).code !== 'ENOENT') return folder;

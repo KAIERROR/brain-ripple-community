@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: it is known also when that could not be written down, for as long as the Bridge runs
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -141,7 +141,6 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     /** Before a folder is taken back, which goes on also when this gives false: there is no note then. */
+     takenBack(row: FolderRow) {
+       const noted = complete([row], () => all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0;
+-      if (!noted) run.unwritten.set(keyOf(row), { id: row.id, path: row.path });
+       return noted;
+     },
+     /** For the folders in a list of an earlier pairing. */

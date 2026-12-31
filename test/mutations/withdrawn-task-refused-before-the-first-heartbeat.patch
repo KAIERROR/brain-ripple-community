@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: begins before the first heartbeat is answered
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..b06ecf031 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -75,7 +75,7 @@ export class LocalRights {
+   arriving(key: string, signal: AbortSignal): Arrival {
+     let until: number | undefined;
+     // Before the first heartbeat nobody knows the key: the service has just given the task, so it runs.
+-    const may = () => !this.left && (this.now === undefined || this.now === key);
++    const may = () => !this.left && this.now === key;
+     return {
+       may,
+       wait: async () => {
