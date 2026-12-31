@@ -10,6 +10,7 @@ import type { Message } from '@brain-ripple/contracts/chat';
 
 import { changeLiveMessages } from './live-messages.ts';
 import { rail, signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 const link = '/#/work-removal/output/tsk_example1';
 const signInButton = (page: Page) => page.getByRole('button', { name: '用 Google 帳號登入' });
@@ -131,6 +132,24 @@ test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；�
   const sent = await page.request.post(dmApiPaths.messages(agentId), {
     data: dmSend.parse({ body: '整理名單 ' + label, attachment_ids: [file.id] }) });
   expect(sent.status()).toBe(201);
+
+  /** Opens the file from the list under its message, at both widths. */
+  const openFile = async (place: string) => {
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.getByRole('list', { name: '這則的附檔' }).getByRole('link', { name: '📎 ' + name }).click();
+    const opened = page.getByRole('dialog', { name });
+    await expect(opened.getByRole('heading', { name: '假資料', exact: true })).toBeVisible();
+    for (const [width, size] of [['wide', wide], ['phone', { width: 390, height: 844 }]] as const) {
+      await page.setViewportSize(size);
+      await picture(page, 'file-view-' + place + '-' + width, [opened]);
+    }
+    await opened.getByRole('button', { name: '關閉' }).click();
+    await expect(opened).toHaveCount(0);
+    await page.setViewportSize(wide);
+  };
+  await page.goto('/#/agent-dm/' + agentId);
+  await openFile('agent');
+
   expect((await alice.request.patch('/api/agents/' + agentId, { data: {
     excluded: [{ subject: 'user', user_id: frankId }] } })).status()).toBe(200);
 
@@ -140,14 +159,11 @@ test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；�
   const files = old.getByRole('list', { name: '這則的附檔' });
   await expect(files).toContainText(name);
   await expect(files.getByRole('button', { name: '複製移除連結：' + name })).toBeVisible();
-  await expect(files.getByRole('link', { name: /^移除/ })).toHaveCount(0);
+  // The file itself and its download, and no link that removes it.
+  await expect(files.getByRole('link')).toHaveText(['📎 ' + name, '下載']);
   await page.screenshot({ path: test.info().outputPath('remove-work-past-agent-wide.png') });
   // The file can still be opened here.
-  await files.getByRole('link', { name: '📎 ' + name }).click();
-  const opened = page.getByRole('dialog', { name });
-  await expect(opened.getByRole('heading', { name: '假資料', exact: true })).toBeVisible();
-  await opened.getByRole('button', { name: '關閉' }).click();
-  await expect(opened).toHaveCount(0);
+  await openFile('past-agent');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(files.getByRole('button', { name: '複製移除連結：' + name })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: test.info().outputPath('remove-work-past-agent-narrow.png') });

@@ -4,9 +4,10 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import { signInHere } from './nav.ts';
+import { picture } from './picture.ts';
 
 /** FAKE picture: 1600×900, one colour. */
-function picture() {
+function photo() {
   const part = (kind: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(kind, 'latin1'), data]);
     const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
@@ -28,7 +29,7 @@ const files = {
   [longName]: { mimeType: 'text/markdown', buffer: Buffer.from('# 分工說明（假資料）\n\n**重點**：先看這一段。\n\n| 誰 | 做什麼 |\n| --- | --- |\n| 甲 | 場地 |\n| 乙 | 文宣 |\n\n'
     + Array.from({ length: 60 }, (_, at) => `- 第 ${String(at + 1)} 件事`).join('\n')) },
   '筆記.txt': { mimeType: 'text/plain', buffer: Buffer.from('第一行（假資料）\n<b>不是粗體</b>\n') },
-  '現場.png': { mimeType: 'image/png', buffer: picture() },
+  '現場.png': { mimeType: 'image/png', buffer: photo() },
   '報價.pdf': { mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% FAKE\n%%EOF\n') },
 };
 
@@ -67,7 +68,7 @@ async function channelWithFiles(page: Page) {
   return line;
 }
 
-test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上一頁、Esc、關閉都回到原來的位置；PDF 照舊下載', async ({ page }, testInfo) => {
+test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上一頁、Esc、關閉都回到原來的位置；PDF 照舊下載', async ({ page }) => {
   const line = await channelWithFiles(page);
   const list = page.getByRole('list', { name: '訊息' });
   const dialog = page.getByRole('dialog');
@@ -99,7 +100,7 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
   // Plain text, as written.
   await inPlace('📎 筆記.txt', async () => {
     await expect(body).toContainText('<b>不是粗體</b>');
-    await page.screenshot({ path: testInfo.outputPath('file-view-text-wide.png') });
+    await picture(page, 'file-view-text-wide', [dialog]);
   }, () => page.keyboard.press('Escape'));
 
   // A picture: all of it, then at its own size.
@@ -107,7 +108,7 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
   await inPlace('現場.png', async () => {
     await expect.poll(() => shown.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1600);
     await expect(shown).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: testInfo.outputPath('file-view-picture-wide.png') });
+    await picture(page, 'file-view-picture-wide', [dialog, shown]);
     await shown.click();
     await expect.poll(async () => (await shown.boundingBox())?.width).toBe(1600);
     await shown.click();
@@ -126,7 +127,7 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
     }).toEqual([width, size.width, size.height]);
     for (const part of [dialog.getByText('.md ·'), dialog.getByRole('link', { name: '下載' }), dialog.getByRole('button', { name: '關閉' }),
       dialog.getByRole('button', { name: '原文' })]) await expect(part).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: testInfo.outputPath('file-view-markdown-' + name + '.png') });
+    await picture(page, 'file-view-markdown-' + name, [dialog]);
   }
   await dialog.getByRole('button', { name: '關閉' }).click();
   await expect(dialog).toHaveCount(0);
@@ -134,15 +135,18 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
   await line.getByRole('link', { name: '現場.png' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(shown).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: testInfo.outputPath('file-view-picture-phone.png') });
+  await picture(page, 'file-view-picture-phone', [dialog, shown]);
   const saved = page.waitForEvent('download');
   await dialog.getByRole('link', { name: '下載' }).click();
   expect((await saved).suggestedFilename()).toBe('現場.png');
   await dialog.getByRole('button', { name: '關閉' }).click();
   await expect(dialog).toHaveCount(0);
-  await line.getByRole('link', { name: '📎 筆記.txt' }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: testInfo.outputPath('file-view-message-phone.png') });
-  await page.setViewportSize(wide);
+  const row = line.locator('.dm-files li').filter({ hasText: '筆記.txt' });
+  for (const [name, size] of [['phone', { width: 390, height: 844 }], ['wide', wide]] as const) {
+    await page.setViewportSize(size);
+    await row.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await picture(page, 'file-view-message-' + name, [row]);
+  }
 
   // A PDF downloads when it is pressed, as before.
   const pdf = page.waitForEvent('download');
