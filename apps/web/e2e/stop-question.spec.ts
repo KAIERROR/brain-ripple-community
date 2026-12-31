@@ -122,7 +122,7 @@ test('對幕僚說的動作等級：調低、放寬都直接套用，旁邊一�
   // The automatic limit is the wider one here: it applies at once too, and the line says what it allows.
   await level.selectOption('');
   await expect(level).toHaveValue('');
-  await expect(level).toHaveAccessibleDescription(/^這一則可能改動公司內部資料/);
+  await expect(level).toHaveAccessibleDescription('這一則只會讀和寫草稿，不會改動或對外。');
   await expect(alice.getByRole('alertdialog')).toHaveCount(0);
   await expect(alice.getByRole('button', { name: '自動判斷權限' })).toBeVisible();
 });
