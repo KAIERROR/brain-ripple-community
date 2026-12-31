@@ -9,6 +9,6 @@ diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
      try {
 -      await lstat(join(current, '.git')); // a link that leads nowhere counts too
 +      await realpath(join(current, '.git')); // a link that leads nowhere counts too
-       return { why: 'git' };
+       return { why: 'git', path: current };
      } catch { /* keep looking */ }
      if (dirname(current) === current) break;

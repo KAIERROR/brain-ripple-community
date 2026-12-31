@@ -107,6 +107,36 @@ test('the home page says that local work may still be running, also when this Ma
   expect(box.textContent).not.toContain(mayRun);
 });
 
+test('the home page says which folder is in the way of a local task while the app says so, and a broken answer hides only that', async () => {
+  const answer = vi.mocked(invoke).getMockImplementation();
+  if (!answer) throw new Error('no app');
+  let blocked: () => Promise<unknown> = () => Promise.resolve(null);
+  vi.mocked(invoke).mockImplementation(((command: string, args?: Record<string, unknown>) =>
+    command === 'bridge_blocked' ? blocked()
+      : command === 'bridge_status' ? Promise.resolve({ phase: 'running', running: 0, keys_left: false, work_may_run: false })
+        : answer(command, args)) as typeof invoke);
+  const title = '有一件本機工作沒有開始';
+  const path = '/Users/fake/in-the-way';
+  const shown = async () => { await wait(1000); return box.textContent.includes(title) && box.textContent.includes(path); };
+  await open();
+  await wait(1000);
+  expect(box.textContent).not.toContain(title);
+  const inTheWay = () => Promise.resolve({ why: 'git', path });
+  const broken: (() => Promise<unknown>)[] = [
+    () => Promise.resolve(null), () => Promise.reject(new Error('unsupported')), () => Promise.resolve({ why: 'git', path: 7 }), () => Promise.resolve('x'),
+  ];
+  for (const nothing of broken) {
+    blocked = inTheWay;
+    expect(await shown()).toBe(true);
+    blocked = nothing;
+    await wait(1000);
+    expect(box.textContent).not.toContain(title);
+    // The rest of the page stays.
+    expect(box.textContent).toContain('中斷配對');
+    expect(settingsOf()?.textContent).toContain('允許 AI 操作電腦');
+  }
+});
+
 test('the home page never reads the server list of grants', async () => {
   await open();
   await wait(2000);

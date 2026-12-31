@@ -7,8 +7,8 @@ diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
    for (let current = real; ; current = dirname(current)) {
      try {
        await lstat(join(current, '.git')); // a link that leads nowhere counts too
--      return { why: 'git' };
-+      if ((await readdir(join(current, '.git')).catch(() => ['a file'])).length > 0) return { why: 'git' };
+-      return { why: 'git', path: current };
++      if ((await readdir(join(current, '.git')).catch(() => ['a file'])).length > 0) return { why: 'git', path: current };
      } catch { /* keep looking */ }
      if (dirname(current) === current) break;
    }

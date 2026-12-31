@@ -350,17 +350,17 @@ export async function privateFolderProblem(cwd: string, authorized: readonly Pic
   for (let current = real; ; current = dirname(current)) {
     try {
       await lstat(join(current, '.git')); // a link that leads nowhere counts too
-      return { why: 'git' };
+      return { why: 'git', path: current };
     } catch { /* keep looking */ }
     if (dirname(current) === current) break;
   }
   for (const { path, name } of authorized) {
     let root = path;
     try { root = await realpath(path); } catch { /* gone */ }
-    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', name };
+    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', path, name };
   }
   // At the top of a folder git takes this for its own data, also when it is a link that leads nowhere.
-  if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head' };
+  if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head', path: real };
   return null;
 }
 

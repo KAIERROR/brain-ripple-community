@@ -951,6 +951,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 
 .desktop-home { max-width: 640px; margin: 0 auto; padding: 24px; }
 .desktop-home form label { display: grid; gap: 4px; }
+.desktop-home code { overflow-wrap: anywhere; }
 fieldset.setting-group { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.setting-group:disabled { opacity: 0.7; }
 /* Desktop settings rows (desktop-settings.tsx): label and hint on the left, the switch on the right. */

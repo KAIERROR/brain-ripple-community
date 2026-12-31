@@ -6,6 +6,8 @@ import { z } from 'zod';
 
 import { AgentBrowser } from './agent-browser.ts';
 import { keychainStore, readKeyFromStdin } from './api-key.ts';
+import { blockedFolderSaid } from './blocked-folder.ts';
+import type { BlockedFolder } from './blocked-folder.ts';
 import { isLoopback, serverOrigins } from './server-url.ts';
 import { claudeEngine } from './claude.ts';
 import { codexEngine } from './codex.ts';
@@ -105,7 +107,7 @@ if (person && !isLoopback(api)) throw new Error('--pair-fixture 只能用在本�
 const desktop = values['desktop-status'];
 if (desktop) console.log = console.info = console.debug = (...items: unknown[]) => { console.error(...items); };
 /** Gives when the line has left this process: the App reads it also when the Bridge is killed after that. */
-const tellApp = (said: { running: number; [more: string]: unknown }) => new Promise<void>(resolve => {
+const tellApp = (said: Readonly<Record<string, unknown>>) => new Promise<void>(resolve => {
   if (desktop) process.stdout.write('BRIDGE_STATUS ' + JSON.stringify(said) + '\n', () => { resolve(); });
   else resolve();
 });
@@ -214,6 +216,7 @@ const bridge = startBridge({
     arriving: (key, signal) => rights.arriving(key, signal),
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
+    ...(desktop && { onWorkFolder: (blocked: BlockedFolder | null) => { void tellApp(blockedFolderSaid(blocked)); } }),
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
   kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),
   drive: (taskId, signal) => driveQaTools(api.origin, token, taskId, signal),

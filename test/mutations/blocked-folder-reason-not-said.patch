@@ -3,12 +3,13 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -403,7 +403,7 @@
-         hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
-         const problem = await privateFolderProblem(paths.cwd,
+@@ -408,8 +408,7 @@
            [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
--        if (problem) return notHere('local working folder not used: ' + problem.why, blockedFolderText(problem));
-+        if (problem) return notHere('local working folder not used: ' + problem.why);
+         localSetup?.onWorkFolder?.(problem);
+         if (problem) {
+-          return notHere('local working folder not used: ' + problem.why + ' in ' + JSON.stringify(problem.path),
+-            blockedFolderText(problem, localSetup?.onWorkFolder !== undefined));
++          return notHere('local working folder not used: ' + problem.why + ' in ' + JSON.stringify(problem.path));
+         }
          // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
          await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
-         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.

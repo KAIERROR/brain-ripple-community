@@ -7,8 +7,8 @@ diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
    for (const { path, name } of authorized) {
      let root = path;
      try { root = await realpath(path); } catch { /* gone */ }
--    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', name };
-+    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', name: path };
+-    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', path, name };
++    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', path, name: path };
    }
    // At the top of a folder git takes this for its own data, also when it is a link that leads nowhere.
-   if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head' };
+   if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head', path: real };

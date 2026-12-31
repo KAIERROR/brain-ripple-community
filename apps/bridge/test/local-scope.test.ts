@@ -35,8 +35,8 @@ const tools = (): Tools => ({
 
 const pairing = pairingMark('fake_pairing_token');
 /** What the person reads in the conversation when a task does not start in its working folder. */
-const blockedByGit = '跑本機工作的 Mac 上，工作資料夾或它的上層有 `.git`，所以本機工作沒有開始。先看過是不是你要的東西，再把 `.git` 移到別的地方，然後再交辦一次。';
-const blockedByHead = '跑本機工作的 Mac 上，工作資料夾最外層有叫 `HEAD` 的檔案或資料夾，所以本機工作沒有開始。先看過是不是你要的東西，改名或移走，再交辦一次。';
+const blockedByGit = '跑本機工作的 Mac 上，工作資料夾或它的上層有 `.git`，所以本機工作沒有開始。先看過是不是你要的東西，再把 `.git` 移到別的地方，然後再交辦一次。位置寫在那台 Mac 跑 Bridge 的終端機裡。';
+const blockedByHead = '跑本機工作的 Mac 上，工作資料夾最外層有叫 `HEAD` 的檔案或資料夾，所以本機工作沒有開始。先看過是不是你要的東西，改名或移走，再交辦一次。位置寫在那台 Mac 跑 Bridge 的終端機裡。';
 const blockedByFolder = (name: string) => `授權資料夾「${name}」包住了 Agent 的工作資料夾，所以本機工作沒有開始。請到跑本機工作的 Mac，在桌面 App 撤銷這個授權，再交辦一次。`;
 let dir = '';
 let bin = '';
@@ -453,6 +453,42 @@ describe('K-1: workspace B cannot reach workspace A', () => {
     expect(await lstat(join(cwd, name))).toMatchObject({ ino: before.ino, mtimeMs: before.mtimeMs });
     await rename(join(cwd, name), join(dir, 'moved ' + what));
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('what is in the way of the working folder is told with its place on this Mac, and the next look that finds nothing takes it back', async () => {
+    const real = await realpath(dir);
+    const told: unknown[] = [];
+    const look = async (name: string, workRoot: string, authorized: readonly string[] = []) => {
+      const key = 'tnt_a:told_' + name;
+      const { cwd } = scopePaths({ key }, { ...roots, workRoot });
+      const run = () => executeWithEngines([engineWith([])], new Map(), { scopeOf: scopeFor(key), pairing, roots: { ...roots, workRoot },
+        authorizedFolders: () => Promise.resolve(authorized), onWorkFolder: blocked => { told.push(blocked); } })(task(), tools());
+      await mkdir(cwd, { recursive: true });
+      return { cwd, run, last: async () => { const result = await run(); return { result, said: told.at(-1) }; } };
+    };
+    const own = await look('git', join(real, 'told-git'));
+    await mkdir(join(own.cwd, '.git'));
+    const refused = await own.last();
+    expect(refused.said).toEqual({ why: 'git', path: own.cwd });
+    // With the desktop app the person finds the place on its page.
+    expect(refused.result.text).toContain('移到別的地方，然後再交辦一次。位置寫在那台 Mac 桌面 App 的「伺服器與桌面設定」。');
+    await rename(join(own.cwd, '.git'), join(real, 'told-git-moved'));
+    expect(await own.last()).toMatchObject({ result: { status: 'succeeded' }, said: null });
+
+    await mkdir(join(real, 'told-above', '.git'), { recursive: true });
+    expect((await (await look('above', join(real, 'told-above', 'conversations'))).last()).said).toEqual({ why: 'git', path: join(real, 'told-above') });
+
+    const head = await look('head', join(real, 'told-head'));
+    await writeFile(join(head.cwd, 'HEAD'), 'x');
+    expect((await head.last()).said).toEqual({ why: 'head', path: head.cwd });
+
+    // As in the list, where the person takes it back, and not where a link leads.
+    const [shared, shortcut] = [join(real, 'told-shared'), join(real, 'told-shortcut')];
+    await mkdir(shared);
+    await symlink(shared, shortcut);
+    const linked = await look('link', join(shared, 'conversations'), [shortcut]);
+    expect((await linked.last()).said).toEqual({ why: 'authorized', path: shortcut, name: 'told-shortcut' });
+    expect(told).toHaveLength(5);
   });
 
   it('a working folder with a .git that is a link to nothing is refused', async () => {
