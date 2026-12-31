@@ -220,6 +220,40 @@ async function picturesOfNotStarted(page: Page, size: 'wide' | 'narrow') {
   await pictureOf(page, 'queued-back-in-box-' + size, [note, box(page)]);
 }
 
+/** 重試 pressed twice while the Agent waits for an approval. The page may have shown the first press by then, or not. */
+async function retriedTwice(page: Page, size: 'wide' | 'narrow') {
+  await say(page, '[失敗] 整理客戶名單');
+  const again = page.getByRole('list', { name: 'Agent 私訊' }).getByRole('button', { name: '重試' });
+  await expect(again).toBeVisible(slow);
+  await say(page, '[A3] 寄驗收摘要給客戶');
+  await expect(approve(page)).toBeVisible(slow);
+  await again.dblclick();
+  await expect(waiting(page)).toHaveCount(1);
+  await again.click();
+  await expect(waiting(page)).toHaveCount(1);
+  await expect(waiting(page)).toContainText('整理客戶名單');
+  await expect(mine(page)).toHaveCount(2);
+  await pictureOf(page, 'retry-in-list-' + size, [queued(page)]);
+
+  await approve(page).click();
+  await expect(mine(page)).toHaveCount(3, slow);
+  await expect(mine(page).last()).toContainText('整理客戶名單');
+  await expect(queued(page)).toHaveCount(0);
+  await expect(turn(page)).toHaveAttribute('data-status', 'failed', slow);
+  await expect(mine(page)).toHaveCount(3);
+  await pictureOf(page, 'retry-sent-once-' + size, [mine(page).last()]);
+}
+
+test('in the browser: on a wide screen a retry pressed more than once waits in the list once and goes out once', async ({ page }) => {
+  await openMock(page);
+  await retriedTwice(page, 'wide');
+});
+
+test('in the browser: on a phone a retry pressed more than once waits in the list once and goes out once', async ({ page }) => {
+  await openPhone(page);
+  await retriedTwice(page, 'narrow');
+});
+
 test('in the browser: on a wide screen the list of queued messages is whole, also after one could not be sent', async ({ page }) => {
   await openMock(page);
   await picturesOfTheList(page, 'wide');
