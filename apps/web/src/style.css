@@ -1177,7 +1177,6 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .composer-panel label { display: grid; gap: 4px; color: var(--c-text-2); }
 .composer-panel select, .composer-panel input { width: 100%; min-height: 40px; padding: .25rem .6rem; color: var(--c-text); }
 .composer-options { display: grid; gap: 8px; }
-.composer-options .wider-limit { color: var(--c-text); }
 @media (max-width: 740px) {
   /* The page itself does not scroll, so the composer stays above the bottom bar. */
   .workspace:has(.chat-view) { height: 100dvh; min-height: 0; }

@@ -1016,6 +1016,19 @@ test('a choice that came back and cannot be made now is shown as it is, not as t
   }
 });
 
+test('an action limit that cannot be used now has no line that says what it allows', async () => {
+  const { w } = await working();
+  await w.choose({ action: 'A1' });
+  expect(w.text()).toContain('這一則只會讀和寫草稿');
+  await w.submit('原本的設定');
+  await w.allow({ action_level: 'A0' });
+  await w.stop();
+  expect(w.box().levels).toBe('動作最高到 A1 讀與草稿（現在不能選）');
+  expect(w.text()).not.toContain('這一則只會');
+  await w.choose({ action: 'A0' });
+  expect(w.text()).toContain('這一則只會讀和回答');
+});
+
 test('a choice that cannot be made now has to be made again before the message is sent', async () => {
   for (const choice of lostChoices) {
     const w = await lost(choice);

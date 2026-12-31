@@ -349,6 +349,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
         <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} people={api_.channelPeople && {
+          tier: agents.tier,
           api: api_.channelPeople, channel, chat, onLeft: () => { navigate({ view: 'home' }); },
         }} />
       </>}

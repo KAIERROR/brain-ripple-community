@@ -842,7 +842,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </p>
             }>
               {(!onlyAsk || lostAction) && (
-                <ActionLimitField label="動作上限" value={action} automatic={effective.action_level} automaticText={`自動（${actionWords[effective.action_level]}）`}
+                <ActionLimitField label="動作上限" value={action} applies={onlyAsk ? 'ask' : lostAction ? null : action || effective.action_level}
+                  automaticText={`自動（${actionWords[effective.action_level]}）`}
                   options={[...offeredActionLevels(effective), ...(lostAction && action ? [action] : [])]} words={limitWords}
                   onChange={next => { pick({ action: next }); }} />
               )}
