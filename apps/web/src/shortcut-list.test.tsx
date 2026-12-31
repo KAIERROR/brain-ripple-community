@@ -124,7 +124,7 @@ describe('the list of shortcuts', () => {
     const rows = box.all(node => node.tagName === 'DL').flatMap(group => group.all(node => node.tagName === 'DIV'))
       .map(row => row.all(node => ['DT', 'KBD'].includes(node.tagName)).map(node => node.textContent));
     expect(rows).toEqual([
-      ['打開快捷鍵清單', hold, '/'], ['關掉視窗或選單', 'Esc'],
+      ['打開指令選單', hold, 'K'], ['打開快捷鍵清單', hold, '/'], ['關掉視窗或選單', 'Esc'],
       ['送出', 'Enter'], ['換行', 'Shift', 'Enter'], ['提及成員或 Agent', '@'],
       ['上下移動', '↑', '↓'], ['選取', 'Enter'],
     ]);

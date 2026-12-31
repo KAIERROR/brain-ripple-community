@@ -19,6 +19,8 @@ import { httpChangeDraftsApi } from './change-drafts-api.ts';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
 import { BrowseChannels, ChannelPeople, inviteRoute, NewChannel, NewDm } from './chat-views.tsx';
+import { JumpMenu } from './command-menu/jump-menu.tsx';
+import type { MenuTarget } from './command-menu/menu-list.ts';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
@@ -237,6 +239,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const [s5aContext] = useState(() => ({ api: s5a, me: user.id }));
   const [signingOut, setSigningOut] = useState(false);
   const [shortcutsShown, setShortcutsShown] = useState(false);
+  const [jumping, setJumping] = useState(false);
   // The channel (and topic) I was last in: the default background for a 幕僚 request.
   const [context, setContext] = useState<StaffContext>({});
   const routeChannel = route.view === 'channel' ? route.id : undefined;
@@ -320,6 +323,14 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     setMoreOpen(false);
     setColumnOpen(false);
     navigate({ view });
+  };
+  const jump = (to: MenuTarget) => {
+    if (to === 'shortcuts') { setShortcutsShown(true); return; }
+    if (typeof to === 'string') { openSection(to); return; }
+    setPicked(undefined);
+    setMoreOpen(false);
+    setColumnOpen(false);
+    navigate(to);
   };
   // Counts on the rail: each thing counts in one category only (design「圖示上的數字」). Who has not pinned 工作 sees
   // the number of work items on the home page.
@@ -483,7 +494,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {withColumn && <div className="second-column">
             {moreOpen
               ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
-                onPage={openPage} problem={pinProblem} />
+                onPage={openPage} onJump={() => { setJumping(true); }} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
                 unread={chat.unread} onNavigate={navigateFromColumn} messageSource={{ api: api_, chat }}
                 onPicked={() => { setColumnOpen(false); }} staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
@@ -505,6 +516,11 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {main}
         </div>
         <ShortcutList open={shortcutsShown} onOpen={setShortcutsShown} />
+        <JumpMenu open={jumping} onOpen={setJumping} onPick={jump} me={user.id} chat={chat} agents={agents} units={units} can={{
+          claimWork: permissions?.claim_work === true, manageMembers: canManageMembers, invite: canInvite,
+          createChannel: permissions?.create_channel ?? true, browsePublic: agents.tier !== 'guest', createTeamAgent: canCreateTeam,
+          createProject: canCreateProject, createDepartment: isCore,
+        }} />
       </div>
       </WorkspaceNamesContext>
     </S5aContext>

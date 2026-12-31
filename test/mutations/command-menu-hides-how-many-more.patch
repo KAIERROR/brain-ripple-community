@@ -1,0 +1,15 @@
+# test: apps/web/src/command-menu/menu-list.test.tsx
+# expect-red: five of a group at most, and how many more there are
+diff --git a/apps/web/src/command-menu/menu-list.ts b/apps/web/src/command-menu/menu-list.ts
+index c0c840059f..a50f1f6d68 100644
+--- a/apps/web/src/command-menu/menu-list.ts
++++ b/apps/web/src/command-menu/menu-list.ts
+@@ -117,7 +117,7 @@ function conversations({ me, channels, dms, members }: MenuSource): (MenuEntry &
+ }
+ 
+ function group(name: string, entries: readonly MenuEntry[], { limit = groupLimit, loading = false } = {}): MenuGroup {
+-  return { name, entries: entries.slice(0, limit), more: Math.max(0, entries.length - limit), loading };
++  return { name, entries: entries.slice(0, limit), more: 0, loading };
+ }
+ 
+ /** The menu for what is typed. Nothing typed: what is unread, the pages and the forms, all of them. */
