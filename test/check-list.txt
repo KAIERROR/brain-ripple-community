@@ -1,0 +1,15 @@
+test/mutations/agent-chat-follows-other-agents.patch
+test/mutations/chat-job-not-shown.patch
+test/mutations/composer-hint-caret-after.patch
+test/mutations/full-result-cuts-off-list-marks.patch
+test/mutations/home-stop-beside-title.patch
+test/mutations/member-request-kept-after-sign-out.patch
+test/mutations/messages-header-gray-too-faint.patch
+test/mutations/messages-more-menu-off-screen.patch
+test/mutations/messages-topic-list-long-channel-name.patch
+test/mutations/messages-topic-list-off-screen.patch
+test/mutations/messages-topic-list-too-tall.patch
+test/mutations/schedule-limit-no-standing-words.patch
+test/mutations/task-times-absent-from-card.patch
+test/mutations/task-times-start-from-update.patch
+test/mutations/task-times-step-from-update.patch
