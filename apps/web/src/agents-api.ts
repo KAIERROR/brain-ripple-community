@@ -53,7 +53,7 @@ export interface AgentsApi {
   notifications?(after?: string): Promise<NotificationPage>;
   tasks(): Promise<AgentTask[]>;
   recentTasks?(): Promise<AgentTask[]>;
-  /** What I asked this one Agent for: all its unfinished work, or the finished work that was created last (100 at most). */
+  /** What I asked this one Agent for, unfinished or finished: the 100 created last at most. */
   agentTasks(agentId: string, state: 'open' | 'final'): Promise<AgentTask[]>;
   requestTasks(requestId: string): Promise<AgentTask[]>;
   task(id: string): Promise<AgentTask>;

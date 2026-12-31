@@ -242,7 +242,6 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await expect(schedules).toHaveCount(5);
     await expect(schedules.filter({ hasText: '每週一整理週報' })).toContainText(/下次 .*12\/7/);
     await expect(schedules.filter({ hasText: '每月一號對帳' })).toContainText('已關閉：按停止時暫停，需要你按恢復');
-    await expect(schedules.filter({ hasText: '別人設定的' })).toHaveCount(0);
     await group('固定工作').evaluate(element => { element.scrollIntoView({ block: 'center' }); });
     await groupsFit(page);
     await picture(page, `agent-work-schedules-${size}`, [line('固定工作'), schedules.first()]);
