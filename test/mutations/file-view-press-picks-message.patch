@@ -1,0 +1,14 @@
+# test: apps/web/e2e/file-view.spec.ts
+# expect-red: 檔案被移除或沒有權限時說明白；選取訊息的時候打開檔案，在裡面點一下不會改到選取
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -825,7 +825,7 @@
+     onClick: (event: MouseEvent<HTMLLIElement>) => {
+       // A press inside an open file reaches this row too, though the file is not in it.
+       if (event.target instanceof Element
+-        && (event.target.closest('a, button, input, label') || !event.currentTarget.contains(event.target))) return;
++        && event.target.closest('a, button, input, label')) return;
+       setPicked(togglePick(new Set(pickedIds), line.id));
+     },
+   } : {};

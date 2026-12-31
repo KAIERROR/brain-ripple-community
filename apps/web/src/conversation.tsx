@@ -40,6 +40,7 @@ import type { CalledAgentsState } from './called-agents.tsx';
 import { KeepEnd, nearBottom } from './keep-end.ts';
 import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
+import { FileLink } from './file-view/file-viewer.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { offersTakeover } from './takeover.ts';
 import { TakeoverButton } from './takeover-button.tsx';
@@ -822,7 +823,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
   const pickRow = (line: Line) => ticked && !promoting && pickable(line) ? {
     onClick: (event: MouseEvent<HTMLLIElement>) => {
-      if (event.target instanceof Element && event.target.closest('a, button, input, label')) return;
+      // A press inside an open file reaches this row too, though the file is not in it.
+      if (event.target instanceof Element
+        && (event.target.closest('a, button, input, label') || !event.currentTarget.contains(event.target))) return;
       setPicked(togglePick(new Set(pickedIds), line.id));
     },
   } : {};
@@ -1242,16 +1245,15 @@ export function FilesExpiredNote({ count }: { count: number | undefined }) {
   return count ? <p className="files-expired" role="note">{dmFilesExpiredLabel}</p> : null;
 }
 
-/** Files of a DM message: images show a small preview; every file downloads (the server sends it as an attachment). */
+/** Files of a DM message: images show a small preview. FileLink opens the ones the app can show; every file can be downloaded. */
 export function DmFiles({ files, url }: { files: readonly DmFile[]; url: (file: DmFile) => string }) {
   return (
     <ul className="dm-files" aria-label="附檔">
       {files.map(file => (
         <li key={file.id}>
-          <a href={url(file)} download={file.name}>
+          <FileLink file={file} url={url(file)} note={<small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>}>
             {isImage(file) ? <img src={url(file)} alt={file.name} loading="lazy" /> : <>📎 {file.name}</>}
-          </a>
-          <small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>
+          </FileLink>
         </li>
       ))}
     </ul>

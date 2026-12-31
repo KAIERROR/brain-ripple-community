@@ -1,0 +1,22 @@
+# test: apps/web/src/agent-thread/sent-file.test.tsx
+# expect-red: a file sent in the open conversation with an Agent can be opened and downloaded
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -31,7 +31,6 @@
+ import { httpDmApi } from './dm-api.ts';
+ import type { DmApi } from './dm-api.ts';
+ import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
+-import { SentFile } from './sent-file.tsx';
+ import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
+ import {
+   actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, emptyBox, filledBox, firstGroup, hasContent,
+@@ -847,7 +846,7 @@
+           <ul className="dm-sent-files" aria-label="這則的附檔">
+             {extra.attachments.map(file => (
+               <li key={file.id}>
+-                <SentFile file={file} note={<> <small>{dataWords[file.data_level]}</small></>} />
++                📎 {file.name} <small>{dataWords[file.data_level]}</small>
+                 {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
+               </li>
+             ))}

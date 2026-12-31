@@ -140,8 +140,14 @@ test('已無法使用的 Agent：舊私訊的附檔也能複製移除連結；�
   const files = old.getByRole('list', { name: '這則的附檔' });
   await expect(files).toContainText(name);
   await expect(files.getByRole('button', { name: '複製移除連結：' + name })).toBeVisible();
-  await expect(files.getByRole('link')).toHaveCount(0);
+  await expect(files.getByRole('link', { name: /^移除/ })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('remove-work-past-agent-wide.png') });
+  // The file can still be opened here.
+  await files.getByRole('link', { name: '📎 ' + name }).click();
+  const opened = page.getByRole('dialog', { name });
+  await expect(opened.getByRole('heading', { name: '假資料', exact: true })).toBeVisible();
+  await opened.getByRole('button', { name: '關閉' }).click();
+  await expect(opened).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(files.getByRole('button', { name: '複製移除連結：' + name })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: test.info().outputPath('remove-work-past-agent-narrow.png') });

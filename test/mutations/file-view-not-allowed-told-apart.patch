@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: a failed read says which kind of failure it was; deleted and not allowed are the same
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -104,6 +104,6 @@
+ export function viewProblem(problem: unknown): ViewProblem {
+   if (problem instanceof NotShowable) return 'unreadable';
+   if (!(problem instanceof ApiFailure)) return 'unreachable';
+-  if (problem.status === 403 || problem.status === 404) return 'gone';
++  if (problem.status === 404) return 'gone';
+   return problem.status === 429 ? 'limited' : 'unreachable';
+ }

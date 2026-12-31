@@ -26,12 +26,12 @@ import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.
 import { useFollowEnd } from '../follow-end.ts';
 import { draftStore, sameSession, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
-import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
 import { canOfferRemoval, RemovalEntry } from '../work-removal.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
+import { SentFile } from './sent-file.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import {
   actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, emptyBox, filledBox, firstGroup, hasContent,
@@ -847,7 +847,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
           <ul className="dm-sent-files" aria-label="這則的附檔">
             {extra.attachments.map(file => (
               <li key={file.id}>
-                📎 {shownFileName(file)} <small>{dataWords[file.data_level]}</small>
+                <SentFile file={file} note={<> <small>{dataWords[file.data_level]}</small></>} />
                 {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
               </li>
             ))}

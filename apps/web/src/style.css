@@ -921,6 +921,12 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .dm-files li { display: grid; gap: 2px; }
 .dm-files img { display: block; max-width: 220px; max-height: 160px; border-radius: 6px; object-fit: cover; }
 .dm-files small, .pending-files small { opacity: .7; font-size: .76rem; }
+.dm-files li:has(> .file-download) { grid-template-columns: auto 1fr; column-gap: 8px; }
+.dm-files li:has(> .file-download) > a:first-child { grid-column: 1 / -1; }
+.file-download { font-size: .78rem; white-space: nowrap; }
+@media (max-width: 740px) {
+  .file-download, li:has(> .file-download) > a:first-child { display: inline-block; padding-block: 11px; min-height: 44px; min-width: 44px; }
+}
 .pending-files li { padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: .82rem; }
 .pending-files li.rejected small { opacity: 1; color: #d93025; }
 .attach-button { position: relative; display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid currentColor; border-radius: 7px; cursor: pointer; opacity: .85; }
@@ -1318,6 +1324,8 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .agent-reply :is(ul, ol) :is(ul, ol) :is(ul, ol) :is(ul, ol) { padding-left: 0; list-style-position: inside; }
 .agent-reply blockquote { padding-left: 10px; border-left: 3px solid var(--c-control); color: var(--c-text-2); }
 .agent-reply hr { margin: 12px 0; border: 0; border-top: 1px solid var(--c-line-strong); }
+/* In a file that is open in a sheet, whose own styles leave links as plain words. */
+.ui-scope .agent-reply a { color: var(--c-link); text-decoration: underline; }
 .agent-reply code { padding: 0 4px; border: 1px solid var(--c-line); border-radius: 4px; background: var(--c-inset); font-family: ui-monospace, monospace; }
 .reply-code, .reply-table { max-width: 100%; margin: 0 0 8px; border: 1px solid var(--c-line-strong); border-radius: 8px; overflow: hidden; }
 .reply-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 4px 10px; background: var(--c-raised); color: var(--c-text-2); font-size: .8rem; }
