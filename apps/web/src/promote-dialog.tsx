@@ -34,6 +34,15 @@ export function togglePick(picked: ReadonlySet<string>, id: string): ReadonlySet
   return next;
 }
 
+/**
+ * Whether a press is one on the row itself, which ticks its message: not on a link or a control in it, and not inside a
+ * file opened from it. React passes that last one to the row too, though the open file is elsewhere on the page.
+ */
+export function pressesRow(row: Element, target: EventTarget): boolean {
+  if (!(target instanceof Element)) return true;
+  return row.contains(target) && !target.closest('a, button, input, label');
+}
+
 const readers: Readonly<Record<DataLevel, readonly Tier[]>> = {
   public: ['core', 'inner', 'outer', 'guest'], internal: ['core', 'inner', 'outer'], confidential: ['core', 'inner'], secret: ['core'],
 };

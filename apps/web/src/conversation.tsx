@@ -19,7 +19,7 @@ import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
 import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
-import { PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
+import { pressesRow, PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
 import { DmPromotions } from './cards/promotion-card.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -823,10 +823,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
   const pickRow = (line: Line) => ticked && !promoting && pickable(line) ? {
     onClick: (event: MouseEvent<HTMLLIElement>) => {
-      // A press inside an open file reaches this row too, though the file is not in it.
-      if (event.target instanceof Element
-        && (event.target.closest('a, button, input, label') || !event.currentTarget.contains(event.target))) return;
-      setPicked(togglePick(new Set(pickedIds), line.id));
+      if (pressesRow(event.currentTarget, event.target)) setPicked(togglePick(new Set(pickedIds), line.id));
     },
   } : {};
   const pickClass = (line: Line) => !ticked || !pickable(line) ? '' : ticked.has(line.id) ? ' picking picked' : ' picking';
