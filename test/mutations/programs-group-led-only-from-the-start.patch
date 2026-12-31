@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a program that leads a group only later: from then on the group counts
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..dcb3471c4 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -180,7 +180,7 @@ export class Programs {
+     // A member that is new counts only with proof: in this same read, one of ours is in the group.
+     for (let before = -1; before < ours.size;) {
+       before = ours.size;
+-      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && this.mayBeGroup(pid)) this.groups.add(pid);
++      for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && this.mayBeGroup(pid) && !this.known.has(pid)) this.groups.add(pid);
+       for (const group of this.groups) {
+         const all = members.get(group) ?? [];
+         if (all.some(row => ours.has(row.pid))) for (const row of all) add(row);

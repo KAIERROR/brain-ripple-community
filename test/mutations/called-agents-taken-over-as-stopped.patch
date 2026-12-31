@@ -1,0 +1,15 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: a task a colleague took over says so and has no stop button
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..4652f54 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -34,7 +34,7 @@ const words: Record<AgentTask['status'], string | null> = {
+ const waitsForMe: readonly AgentTask['status'][] = ['waiting_bridge', 'awaiting_approval', 'awaiting_decision', 'on_hold'];
+ 
+ /** Work a colleague took over ends as cancelled, so that is asked first. */
+-const stateOf = (task: AgentTask) => task.taken_over_by ? '已由同事接手' : words[task.status];
++const stateOf = (task: AgentTask) => words[task.status];
+ 
+ /** Under a channel message: each of the reader's own tasks from it, how it stands, and 停止 while it has not ended. */
+ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tasks: readonly AgentTask[] }) {

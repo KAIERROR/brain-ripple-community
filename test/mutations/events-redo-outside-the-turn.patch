@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: the next batch of a stream waits while the one before it is redone, and its text comes after
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1408,7 +1408,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     const cloudStarts: string[] = [];
+     // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+     // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+-    const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
++    const results = await retryDeadlockOnce(() => o.streams.serial(taskId, async () => {
+       const counts = { ...maskedCounts };
+       cloudStarts.length = 0;
+       let tail = o.streams.tail(taskId);

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a program that one of its programs started later ends too
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -89,7 +89,7 @@
+     };
+     for (const [pid, started] of this.known) {
+       const row = rows.get(pid);
+-      if (row?.started === started) add(row);
++      if (row?.started === started) ours.add(pid);
+     }
+     const claude = this.claudeIn(rows);
+     if (claude) {

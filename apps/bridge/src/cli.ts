@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport';
+import { HttpError, memberLeftKey, startBridge } from '@brain-ripple/bridge-mock/transport';
 import { fixtureSignIn, pairBridge } from '@brain-ripple/bridge-mock/pair';
 import { z } from 'zod';
 
@@ -12,18 +12,27 @@ import { codexEngine } from './codex.ts';
 import { ComputerUseHost, computerUseOffered, readComputerUseSettings } from './computer-use.ts';
 import { cuaConnection } from './cua-socket.ts';
 import { executeWithEngines } from './engine.ts';
+import { FolderUse } from './folder-use.ts';
 import { runGh, untrustedGh } from './github.ts';
 import { isExtensionCommand, keychainPlace, userExtensions } from './extensions.ts';
+import { forgetCompany, noteCurrentFolders, noteOldFolders } from './folder-lists.ts';
+import { forgetUnpaired, pairingMark } from './folders.ts';
 import { helperLink } from './helper-link.ts';
-import { channelLines, folderRunner, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
-import { ForgetIncomplete, forgetScope, localScopeOf, runLimitsReader } from './local-scope.ts';
+import { leaveWorkspace } from './leaving.ts';
+import { channelLines, folderRunner, folderWaiting, memberGate, readStdinStart, serveDesktop, stdinSecrets } from './desktop-channel.ts';
+import { LocalRights } from './local-rights.ts';
+import { ForgetIncomplete, localScopeOf, runLimitsReader } from './local-scope.ts';
 import { fakeEngines, fakeStaffPlan } from './fake.ts';
+import { noteProcessesReadable } from './ps-check.ts';
+import { serverMarks } from './server-marks.ts';
 import { bridgeFeatures, claudeStaffPlan, staffPlanExecution } from './staff-plan.ts';
 import { repoKey, runKnowledgeSync } from './kb-sync.ts';
 import { driveQaTools, fixtureRepoTools, ghRepoTools, kbQaTools } from './kb-qa.ts';
 import { changeDraftTools } from './change-drafts-qa.ts';
 import { memoryQaTools } from './memory-qa.ts';
 import { tableQaTools } from './tables-qa.ts';
+import { keepTempFoldersSwept } from './temp-folders.ts';
+import { bootId, UseFiles } from './use-files.ts';
 import { closeUserMcps } from './user-mcp-connect.ts';
 import { userMcpKeyStore } from './user-mcp-keys.ts';
 
@@ -72,9 +81,14 @@ if (positionals[0] === 'api-key') {
   process.exit(0);
 }
 if (positionals[0] === 'user-mcp' && positionals[1] === 'forget') {
-  const gone = await userExtensions({ store: userMcpKeyStore(values['api-key-profile']) }).forgetAll();
-  console.log(gone ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
-  process.exit(gone ? 0 : 1);
+  const marks = serverMarks({ pairing: null });
+  const gone = await forgetUnpaired(userExtensions({ store: userMcpKeyStore(values['api-key-profile']), pairing: null, marks }));
+  console.log(gone.keys ? '你的 MCP 都已關閉，金鑰已從鑰匙圈刪除。' : '你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace);
+  console.log(gone.lists ? '選過的資料夾清單也清掉了（資料夾和裡面的檔案都還在），之後要再選一次。'
+    : '選過的資料夾清單沒有刪掉，桌面 App 可能還會用。要停掉，請在桌面 App 按「中斷配對」。');
+  await marks.settled();
+  // The desktop app reads this as "the keys are gone"; a list that stays authorizes nothing after the next pairing.
+  process.exit(gone.keys ? 0 : 1);
 }
 const claudeAuth = values['claude-auth'];
 if (!['subscription', 'api-key'].includes(claudeAuth)) throw new Error('--claude-auth 只能是 subscription 或 api-key。');
@@ -90,7 +104,19 @@ if ([Boolean(tokenFile), Boolean(person), tokenStdin].filter(Boolean).length !==
 if (person && !isLoopback(api)) throw new Error('--pair-fixture 只能用在本機 API。');
 const desktop = values['desktop-status'];
 if (desktop) console.log = console.info = console.debug = (...items: unknown[]) => { console.error(...items); };
-const status = (running: number) => { if (desktop) process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running }) + '\n'); };
+/** Gives when the line has left this process: the App reads it also when the Bridge is killed after that. */
+const tellApp = (said: { running: number; [more: string]: unknown }) => new Promise<void>(resolve => {
+  if (desktop) process.stdout.write('BRIDGE_STATUS ' + JSON.stringify(said) + '\n', () => { resolve(); });
+  else resolve();
+});
+let runningNow = 0;
+/** Whether a local task here may not have ended. Undefined: not known yet, and then the App is not told anything. */
+let unfinished: boolean | undefined;
+const nowSaid = () => ({ running: runningNow, ...(unfinished !== undefined && { unfinished }) });
+const status = (running: number) => {
+  runningNow = running;
+  void tellApp(nowSaid());
+};
 const stdinLines = tokenStdin ? channelLines(process.stdin)[Symbol.asyncIterator]() : undefined;
 
 const detectFlag = values['detect-timeout-ms'];
@@ -105,7 +131,10 @@ const agentBrowser = cuaDriver && stdin?.cua?.agent_browser ? new AgentBrowser(h
 const cuHost = new ComputerUseHost();
 const settingsFile = values['computer-use-settings'];
 const apiKey = fake === undefined && claudeAuth === 'api-key' ? keychainStore(values['api-key-profile']) : undefined;
-const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']), person: stdin.desktop }) : undefined;
+const startedWith = stdin ? pairingMark(stdin.token) : null;
+const marks = stdin?.desktop ? serverMarks({ pairing: startedWith }) : undefined;
+const extensions = stdin?.desktop ? userExtensions({ store: userMcpKeyStore(values['api-key-profile']),
+  pairing: startedWith, person: stdin.desktop, marks }) : undefined;
 const notTidied = (problem: unknown) => { console.error('[bridge] MCP settings were not tidied: ' + (problem as Error).name); };
 void extensions?.retryKeys().catch(notTidied);
 const trustedOnly = values['trusted-executables'];
@@ -116,6 +145,7 @@ const codex = trustedOnly
   ? (codexBin && codexCdhash ? [codexEngine(codexBin, { ...detect, requireSignature: true, cdhash: codexCdhash })] : [])
   : [codexEngine(codexBin ?? 'codex', detect)];
 const engines = fake === undefined ? [claudeEngine('claude', undefined, {
+  bridgeToken: () => token,
   requireSignature: trustedOnly,
   ...(apiKey && { apiKey }),
   computerUse: {
@@ -146,15 +176,32 @@ async function pairFixture(name: string) {
   }
 }
 const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
+const pairing = pairingMark(token);
+noteOldFolders(pairing);
+// Not waited for: a disk that does not answer must not hold the start.
+void noteCurrentFolders(pairing);
 
 const configSchema = z.record(z.string().regex(/^agt_[A-Za-z0-9_-]+$/), z.enum(['claude', 'codex', 'company_api']).array().max(3));
 const config = values.config ? configSchema.parse(JSON.parse(await readFile(values.config, 'utf8'))) : {};
-let localKeyNow: string | null | undefined;
-const runFolder = folderRunner(() => localKeyNow);
-const commands = memberGate((command, input) => !isExtensionCommand(command) ? runFolder(command, input)
-  : extensions ? extensions.run(command, input, localKeyNow) : Promise.resolve({ ok: false, error: 'unsupported' }));
+// Which local tasks have which folder. Here once: the engines put them on it, the folder commands ask it.
+const folderUse: FolderUse = new FolderUse({
+  stopTasks: (ids, why) => { bridge.stopTasks(ids, why); },
+  files: new UseFiles({ boot: await bootId() }),
+  onUnfinished: now => {
+    unfinished = now;
+    return tellApp(nowSaid());
+  },
+});
+// Whether the person may use local work now. Here once: every task and every command of the App asks it.
+const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
+const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
+const runFolder = folderRunner(keyFor, pairing, {}, {}, folderUse, marks, () => rights.signal());
+const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
+  : extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: 'unsupported' }));
 const order = new Map(Object.entries(config).map(([id, entries]) =>
   [id, [...new Set(entries.filter(entry => entry !== 'company_api'))]]));
+// The service has answered a heartbeat of this Bridge.
+let accepted = false;
 const forgot: { kept: string[] } = { kept: [] };
 const bridge = startBridge({
   apiUrl: api.origin, token, accounts, features,
@@ -162,6 +209,9 @@ const bridge = startBridge({
   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
   execute: executeWithEngines(engines, order, {
     scopeOf: localScopeOf,
+    pairing,
+    use: folderUse,
+    arriving: (key, signal) => rights.arriving(key, signal),
     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
     scopedConfig: values['scoped-claude-config'],
   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
@@ -175,10 +225,15 @@ const bridge = startBridge({
   ...(values['repo-fixture'] ? { repo: fixtureRepoTools(values['repo-fixture']) } : !trustedOnly && { repo: ghRepoTools() }),
   log: message => { console.log('[bridge]', message); },
   onRunning: status,
+  // What an earlier Bridge left here is known before the service is asked anything, so whoever may not use local work
+  // any more has all of it stopped by the first answer.
+  before: folderUse.whenReady(),
   onHeartbeat: answer => {
-    const before = localKeyNow;
-    localKeyNow = answer.local_key ?? null;
-    if (localKeyNow && localKeyNow !== before) void extensions?.tidy(localKeyNow).catch(notTidied);
+    if (!accepted) {
+      accepted = true;
+      void tellApp({ ...nowSaid(), pairing_rejected: false });
+    }
+    rights.heard(answer);
     // while a 「請你接手」 card of this person waits, nothing here uses the screen (takeover.ts).
     agentBrowser?.takeover.heard(answer.takeover_waiting === true);
   },
@@ -190,12 +245,11 @@ const bridge = startBridge({
       cuHost.desktopKeyHeard(keyMatches, line => { if (desktop) process.stdout.write(line); });
     },
   } }),
+  beforeEnd: (rejected, limitMs) => folderUse.end(rejected, limitMs),
   onNotMember: async key => {
-    // A command that already started may still write in the folder: it ends first, then everything is deleted.
-    // A server that is being turned on is closed first: it would hold the command for up to 15 seconds.
-    await Promise.all([extensions?.stop(), commands.leave()]);
+    rights.leave();
     try {
-      await (extensions ? extensions.forget(key, () => forgetScope(key)) : forgetScope(key));
+      await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetCompany });
     } catch (problem) {
       forgot.kept = problem instanceof ForgetIncomplete ? [...problem.kept] : ['（位置不明）'];
       throw problem;
@@ -203,20 +257,28 @@ const bridge = startBridge({
   },
 });
 status(0);
+if (desktop) noteProcessesReadable(trustedOnly);
 if (stdin?.channel && stdinLines) {
   void serveDesktop(stdinLines, {
     run: commands.run,
     write: line => { process.stdout.write(line); },
-    secrets: () => [...stdinSecrets(stdin), ...(localKeyNow ? [localKeyNow] : [])],
+    secrets: () => [...stdinSecrets(stdin), ...rights.secrets()],
     log: line => { console.error(line); },
-  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); });
+    waiting: folderWaiting(folderUse, keyFor, pairing, commands.onLeave),
+  }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+    // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
+    .then(stop);
 }
+// With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+if (desktop) process.stdout.on('error', stop);
 const knowledge = new AbortController();
 if (trustedOnly && values['kb-repo']?.length) console.warn('[bridge] 只執行可驗證簽章的程式：不同步 --kb-repo（需要 gh 和 git）。');
 const kbRepos = new Set(trustedOnly ? [] : (values['kb-repo'] ?? []).map(repoKey));
+const sweeping = new AbortController();
+if (values['kb-fixture'] === undefined) keepTempFoldersSwept(sweeping.signal);
 const kbSync = tokenFile || tokenStdin || values['kb-fixture']
   ? runKnowledgeSync(api.origin, token, knowledge.signal, values['kb-fixture'], kbRepos) : Promise.resolve();
-function stop() { knowledge.abort(); void bridge.stop(); }
+function stop() { sweeping.abort(); knowledge.abort(); void bridge.stop(); }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 // A closed terminal window. `on`: the shell and the system may each send one, and a second must not cut the stop short.
@@ -230,11 +292,12 @@ try {
       process.stdout.write('BRIDGE_STATUS ' + JSON.stringify({ running: 0, member_left: true, ...(kept && { data_kept: true, kept: forgot.kept }) }) + '\n');
     }
     console.error(kept
-      ? '你已不是這個工作空間的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次；也可以自己刪除這些：\n'
+      ? '你已不是這個工作區的成員，Bridge 停止接工作。有本機工作資料沒刪掉，下次啟動 Bridge 會再試一次。一直刪不掉的話，可以自己處理下面這些，刪之前先看清楚：先關掉這台電腦上還開著的 Bridge。路徑結尾是「brain-ripple-conversations」的，不管是捷徑還是資料夾，都不要移走或刪掉，請找這台電腦的管理員。其他是捷徑的，只移走捷徑本身，不要刪它指到的地方（打指令時，路徑結尾不要多打「/」）。只有一種例外：路徑裡有「.claude/projects」的捷徑是對話紀錄，Bridge 不會清它指到的地方，那裡可能還有這個工作區的舊對話。移走捷徑以前先打開看，只清確定是這個工作區的舊對話；分不出來就先別動，請找這台電腦的管理員。不是你的資料，不要刪，請找這台電腦的管理員：\n'
         + forgot.kept.join('\n')
-      : '你已不是這個工作空間的成員。這台電腦上你在這個工作空間的工作階段和資料夾已刪除，Bridge 停止接工作。');
+      : '你已不是這個工作區的成員。這台電腦上你在這個工作區的工作階段和資料夾已刪除，Bridge 停止接工作。');
     process.exitCode = 3;
   } else {
+    if (error instanceof HttpError && error.status === 401) await tellApp({ ...nowSaid(), running: 0, pairing_rejected: true });
     console.error('Brain Bridge 已離線。請檢查配對狀態。');
     process.exitCode = 1;
   }
@@ -243,6 +306,7 @@ try {
   await extensions?.stop();
   knowledge.abort();
   await kbSync;
+  await marks?.settled();
   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
   if (stdinLines) process.stdin.destroy();
 }

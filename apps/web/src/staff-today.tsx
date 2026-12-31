@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentTask, TaskStatus } from '@brain-ripple/contracts/a2a';
 
+import { notYetStatus } from './ai-device.ts';
 import type { Route } from './route.ts';
 import type { AgentsState } from './use-agents.ts';
 
@@ -86,8 +87,10 @@ export function useStaffToday(agents: AgentsState, me: string, now = realNow) {
 }
 
 /** The card itself; `today` undefined while the first read is on its way. */
-export function StaffTodayView({ today, failed = false, onRetry, agentName, onNavigate, onNeedsMe }: {
+export function StaffTodayView({ today, unpaired = false, failed = false, onRetry, agentName, onNavigate, onNeedsMe }: {
   today: StaffToday | undefined;
+  /** I have no computer connected (noComputer). Every task here is my own. */
+  unpaired?: boolean;
   /** The last read failed: with no earlier list say so (never 「還沒有」); with one, keep it and say it may be old. */
   failed?: boolean;
   onRetry?: () => void;
@@ -116,7 +119,7 @@ export function StaffTodayView({ today, failed = false, onRetry, agentName, onNa
               <li key={task.id}>
                 <button type="button" className="link" onClick={waitingOnMe.includes(task.status) ? toNeedsMe : toStaff}>
                   {shortTitle(task)}</button>
-                <span className="muted">交給 {agentName(task.agent_id)} · {statusWords[task.status]}</span>
+                <span className="muted">交給 {agentName(task.agent_id)} · {unpaired && task.status === 'waiting_bridge' ? notYetStatus : statusWords[task.status]}</span>
               </li>
             ))}
           </ul>

@@ -1,0 +1,13 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: nothing is shown any more after the page has gone
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -65,6 +65,6 @@
+         if (mine === round) show({ folders: items }, stopping, right);
+       }, () => undefined);
+     },
+-    stop() { round += 1; },
++    stop() { round += 0; },
+   };
+ }

@@ -1,13 +1,13 @@
 # test: apps/web/src/agent-thread/agent-dm.test.tsx
 # expect-red: a waiting approval card has no
 diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
-index 8d9e62f8..e08b5298 100644
+index b476fe0e9..a353899dc 100644
 --- a/apps/web/src/agent-thread/inline-decision.tsx
 +++ b/apps/web/src/agent-thread/inline-decision.tsx
-@@ -90,6 +90,14 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
-             }}>{choice.label}</button>
-         ))}
-       </div>
+@@ -102,6 +102,14 @@ export function InlineDecision({ kind, card, title, caption, detail, rows, detai
+       {canDecide && <AllowApp cardId={card.id} mac={appMac} disabled={busy} onPress={event => {
+         press('approve', signedByHuman('approve', approveOf(card), event, 'conversation_app'), proof => onDecide('approve', proof, 'conversation_app'));
+       }} />}
 +      {kind === 'approval' && canDecide && (
 +        <div className="decision-reactions" role="group" aria-label="表情回應">
 +          {(['approve', 'reject'] as const).map(value => (

@@ -1,0 +1,25 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: HTML in a reply is shown as text and never becomes part of the page
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -8,7 +8,7 @@ import { agentPieces, AgentText } from '../agent-text.tsx';
+ import { OutsideLink } from '../outside-link.tsx';
+ import { uiScope } from '../ui/class-names.ts';
+ import { Table } from '../ui/table.tsx';
+-import { hideMarks, partsOf, replyMarks, tooManyCells, tooManySigns } from './reply-marks.ts';
++import { hideMarks, replyMarks, reveal, tooManyCells, tooManySigns } from './reply-marks.ts';
+ 
+ /** Who reads the reply. A mention of them looks different. */
+ const Reader = createContext<string | undefined>(undefined);
+@@ -132,9 +132,7 @@ const closeEarly: NonNullable<StreamdownProps['remend']> =
+ function Formatted({ text, live, className }: { text: string; live: boolean; className: string }) {
+   const reply = useMemo(() => hideMarks(text), [text]);
+   return (
+-    <Streamdown className={className + ' agent-reply'} mode={live ? 'streaming' : 'static'} components={parts}
+-      remarkPlugins={live ? unfinished : finished} rehypePlugins={noHtml} remend={closeEarly}
+-      parseMarkdownIntoBlocksFn={partsOf(reply)}>{reply}</Streamdown>
++    <div className={className + ' agent-reply'} dangerouslySetInnerHTML={{ __html: reveal(reply) }} />
+   );
+ }
+ 

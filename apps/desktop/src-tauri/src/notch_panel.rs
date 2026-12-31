@@ -16,7 +16,7 @@ use tauri_nspanel::{
     tauri_panel, CollectionBehavior, PanelBuilder, PanelHandle, PanelLevel, StyleMask,
 };
 
-pub const LABEL: &str = "notch";
+pub const LABEL: &str = crate::NOTCH;
 /// Sent to the notch page whenever what it may show, or its size, changes.
 pub const VIEW_EVENT: &str = "notch://view";
 const SURFACE_SCRIPT: &str = "window.__BRAIN_RIPPLE_SURFACE__ = 'notch';";

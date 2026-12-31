@@ -1,0 +1,14 @@
+# test: apps/api/test/attachment-limits.integration.ts
+# expect-red: files in channels are in who uses the room, each in its own workspace
+diff --git a/apps/api/migrations/231-storage-usage-shared-files.sql b/apps/api/migrations/231-storage-usage-shared-files.sql
+--- a/apps/api/migrations/231-storage-usage-shared-files.sql
++++ b/apps/api/migrations/231-storage-usage-shared-files.sql
+@@ -12,7 +12,7 @@ CREATE OR REPLACE FUNCTION br_storage_usage() RETURNS TABLE (user_id text, file_
+     END IF;
+     RETURN QUERY SELECT u.who, sum(u.files)::bigint, sum(u.versions)::bigint FROM (
+       SELECT c.owner_id AS who, c.size::bigint AS files, 0::bigint AS versions FROM channel_files c
+-        WHERE c.tenant_id = br_tenant()
++        WHERE false
+       UNION ALL SELECT k.author_id, 0::bigint, k.size::bigint FROM kb_revisions k WHERE k.tenant_id = br_tenant()) u
+       GROUP BY u.who;
+   END $$;

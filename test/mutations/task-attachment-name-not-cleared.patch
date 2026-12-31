@@ -1,0 +1,15 @@
+# test: apps/bridge/test/task-attachments.test.ts
+# expect-red: an attachment replaces a link of the same name, and the file the link points to stays as it was
+# expect-red: an attachment replaces an older file of the same name
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 1c8b7cb..a807adf 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -370,7 +370,6 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         for (const file of files.values()) {
+           const path = join(cwd, file.name);
+           // Deletes a link itself, not what it points to; 'wx' then fails if anything has the name again.
+-          await rm(path, { force: true });
+           await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+         }
+         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),

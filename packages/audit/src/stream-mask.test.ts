@@ -16,6 +16,20 @@ const keys: Record<string, { key: string; body: string }> = {
     key: '-----BEGIN PRIVATE KEY-----\nMIIE' + repeat('FAKEpemBody0123+/', 120) + '\n' + repeat('ZZfake9876', 40) + '\n-----END PRIVATE KEY-----',
     body: 'MIIE' + repeat('FAKEpemBody0123+/', 120),
   },
+  PGP: {
+    key: '-----BEGIN PGP ' + 'PRIVATE KEY BLOCK-----\n\nlQOY' + repeat('FAKEpgpBody0123+/', 120) + '\n=a1B2\n-----END PGP PRIVATE KEY BLOCK-----',
+    body: 'lQOY' + repeat('FAKEpgpBody0123+/', 120),
+  },
+  SSH2: {
+    key: '---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\nComment: "test"\nFAKE' + repeat('FAKEsshBody0123+/', 120)
+      + '\n---- END SSH2 ENCRYPTED PRIVATE KEY ----',
+    body: 'FAKE' + repeat('FAKEsshBody0123+/', 120),
+  },
+  PuTTY: {
+    key: 'PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\nPrivate-Lines: 1\n' + repeat('FAKEppkBody0123+/', 120)
+      + '\nPrivate-MAC: ' + repeat('0123456789abcdef', 64),
+    body: repeat('FAKEppkBody0123+/', 120),
+  },
   'this request\'s Bridge token': { key: bridgeToken, body: bridgeToken },
   'a server secret (with a space and !)': { key: serverSecret, body: serverSecret },
   'Bearer, cut after the space': { key: 'Authorization: Bearer ' + repeat('BeArEr0tok', 48), body: repeat('BeArEr0tok', 48) },
@@ -90,6 +104,108 @@ describe(' StreamTails', () => {
     expect(step.counts).toEqual({ too_long: 1 });
   });
 
+  // Private keys longer than the hold, 64 characters a line. The places where the pieces end matter: each test ends one where
+  // the kept part has to be right.
+  const keyLines = (length: number) => repeat('FAKElongKey0123+/', length).replace(/.{64}/g, '$&\n');
+  /** Every step of one stream and all that was sent. `values`: the exact values the hold makes room for. */
+  const follow = (pieces: string[], values = exact) => {
+    const tails = new StreamTails();
+    const steps = pieces.map((piece) => {
+      const step = tails.step(tails.tail('tsk_1'), piece, mask, values);
+      tails.commit('tsk_1', step.tail);
+      return step;
+    });
+    const sent = steps.map((step) => step.emit).join('') + tails.finish(tails.tail('tsk_1'), mask).emit;
+    return { steps, sent, tooLong: steps.reduce((sum, step) => sum + (step.counts.too_long ?? 0), 0) };
+  };
+  const inPieces = (text: string, length: number) => text.match(new RegExp(`[^]{1,${String(length)}}`, 'g')) ?? [];
+
+  it('a private key longer than the hold, in short pieces: no line of it is sent, the sentence after it is', () => {
+    const key = '-----BEGIN ' + 'PRIVATE KEY-----\n' + keyLines(6300) + '\n-----END PRIVATE KEY-----';
+    const { sent, tooLong } = follow(inPieces('設定：' + key + '\n請妥善保管。', 65));
+    expect(sent).toBe('設定：' + maskedText + maskedText + '\n請妥善保管。');
+    expect(tooLong).toBe(1);
+  });
+
+  it('a private key longer than the hold, cut one character before the end of its last line: the sentence after it is sent', () => {
+    const key = '-----BEGIN ENCRYPTED ' + 'PRIVATE KEY-----\n' + keyLines(4200) + '\n-----END ENCRYPTED PRIVATE KEY-----';
+    const { sent, tooLong } = follow([key.slice(0, -1), key.slice(-1) + '\n請妥善保管。']);
+    expect(sent).toBe(maskedText + maskedText + '\n請妥善保管。');
+    expect(tooLong).toBe(1);
+  });
+
+  it('a private key longer than the hold, cut right after its end: the sentence after it is sent', () => {
+    const key = '-----BEGIN ' + 'PRIVATE KEY-----\n' + keyLines(4200) + '\n-----END PRIVATE KEY-----';
+    const { sent, tooLong } = follow([key.slice(0, 2000), key.slice(2000), '\n請妥善保管。']);
+    expect(sent).toBe(maskedText + '\n請妥善保管。');
+    expect(tooLong).toBe(1);
+  });
+
+  it('a private key longer than the hold, written on one line: what is kept of it stays short', () => {
+    const line = '-----BEGIN ' + 'PRIVATE KEY-----\n' + keyLines(6300) + '\n-----END PRIVATE KEY-----';
+    const { steps, sent, tooLong } = follow(inPieces('設定：' + line.replaceAll('\n', '\\n') + ' 請妥善保管。', 65));
+    // The longest marker (SSH2, 42 characters) and the last 64.
+    for (const step of steps) if (step.counts.too_long) expect(step.tail.length).toBeLessThanOrEqual(106);
+    expect(sent).toBe('設定：' + maskedText + maskedText + ' 請妥善保管。');
+    expect(tooLong).toBe(1);
+  });
+
+  it('a line that starts with 「---- BEGIN」 and is no SSH2 key is sent with what follows it, however long', () => {
+    const text = '---- BEGIN OUTPUT ----\n' + '一般的輸出，一行一行。\n'.repeat(500);
+    const { steps, sent, tooLong } = follow(inPieces(text, 65));
+    expect(sent).toBe(text);
+    expect(tooLong).toBe(0);
+    for (const step of steps) expect(step.tail.length).toBeLessThan(100);
+  });
+
+  it('a PuTTY key file longer than the hold, cut inside its checksum: the sentence after it is sent', () => {
+    const start = 'PuTTY-User-Key-File-3: ssh-rsa\nEncryption: none\nPrivate-Lines: 64\n' + keyLines(4200) + '\nPrivate-MAC: ';
+    const checksum = repeat('0123456789abcdef', 64);
+    const { sent, tooLong } = follow([start + checksum.slice(0, 39), checksum.slice(39) + '\n請妥善保管。']);
+    expect(sent).toBe(maskedText + maskedText + '\n請妥善保管。');
+    expect(tooLong).toBe(1);
+  });
+
+  it('an address with a password after a user in other letters than ASCII is kept whole until the password can be masked', () => {
+    // Longer than what is always kept back for the server secret with a space in it (64 characters).
+    const address = 'postgres://使用者:' + repeat('plainwords', 80) + '@db.internal/app';
+    const { steps, sent } = follow(['連線 ' + address, ' 好了。']);
+    expect(steps[0].tail).toBe(address);
+    expect(sent).toBe('連線 postgres://使用者:' + maskedText + '@db.internal/app 好了。');
+  });
+
+  it('a key with a character in it that shows as nothing: cut at every position into two pieces, it is masked whole', () => {
+    const text = '金鑰 sk-' + repeat('abcDEF123', 9) + '\u200b' + repeat('456ghiJKL', 18) + ' 結束';
+    for (let cut = 1; cut < text.length; cut += 1) {
+      expect(follow([text.slice(0, cut), text.slice(cut)], []).sent, String(cut)).toBe('金鑰 ' + maskedText + ' 結束');
+    }
+  });
+
+  it('a key right after a line break written as an escape: cut at every position into two pieces, it is masked whole', () => {
+    // Enough words after the key that a cut near its start is sent on: more than what is kept back for the server secret.
+    const after = ' 後面 abc'.repeat(58);
+    const held = 192;
+    for (const [escape, key] of [['\\n', 'sk-proj-'], ['\\x0a', 'npm_'], ['\\u000A', 'hf_']] as const) {
+      const before = '設定：' + escape;
+      const text = before + key + repeat('abcDEF123', 45) + after;
+      expect(text.length).toBeGreaterThan(before.length + held);
+      const wrong: number[] = [];
+      for (let cut = 1; cut < text.length; cut += 1) {
+        if (follow([text.slice(0, cut), text.slice(cut)]).sent !== before + maskedText + after) wrong.push(cut);
+      }
+      expect(wrong, escape + key).toEqual([]);
+    }
+  });
+
+  it('a private key of every kind: cut at every position into two pieces, it is masked whole (no exact values)', () => {
+    for (const name of ['PEM', 'PGP', 'SSH2', 'PuTTY']) {
+      const text = '金鑰 ' + keys[name].key + ' 結束';
+      for (let cut = 1; cut < text.length; cut += 1) {
+        expect(follow([text.slice(0, cut), text.slice(cut)], []).sent, name + ' ' + String(cut)).toBe('金鑰 ' + maskedText + ' 結束');
+      }
+    }
+  });
+
   it('a tail moves on only when committed: a retried batch starts from the same end', () => {
     const tails = new StreamTails();
     const step = tails.step(tails.tail('tsk_1'), '前面 sk-abc', mask, []);
@@ -158,7 +274,7 @@ describe(' StreamTails', () => {
   });
 
   it('stays fast on pieces built to make the hold search backtrack', () => {
-    for (const seed of ['Bearer x ', 'sk-', 'eyJ', 'a://u:', '-----BEGIN ', 'Fake!Ser', 'basic ']) {
+    for (const seed of ['Bearer x ', 'sk-', 'eyJ', 'a://u:', '-----BEGIN ', '---- BEGIN ', '-----BEGIN PRIVATE KEY-----', 'PuTTY-User-Key-File-3:', 'Fake!Ser', 'basic ', '\\', '\\u000']) {
       const tails = new StreamTails();
       const started = performance.now();
       let tail = '';

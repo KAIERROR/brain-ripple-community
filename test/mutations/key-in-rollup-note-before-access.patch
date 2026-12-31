@@ -1,0 +1,18 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: an old version, or a person who may read but not write, gets the same answer with a key in the text as without
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 29601a7359..30b80be59c 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -399,10 +399,10 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+       where tenant_id = ${session.tenantId} and parent_work_item_id = ${parent} for update`.execute(tx)).rows.at(0);
+     if (row === undefined) throw new ApiError('NOT_FOUND');
+     if (row.version !== input.expected_version) throw new ApiError('CARD_CHANGED');
++    if (writer.kind === 'user' && input.note !== null) orchestrator.refuseSecret(input.note, keyRefusalMessages.edited);
+     const writes = await may();
+     if (!writes) throw new ApiError('FORBIDDEN');
+     // An Agent's note comes with its keys already masked (the task events route).
+-    if (writer.kind === 'user' && input.note !== null) orchestrator.refuseSecret(input.note, keyRefusalMessages.edited);
+     // Who wrote it last, also when they cleared it. br_dispatch_rollup_guard (migration 215) checks it: a person only as themselves,
+     // an Agent only when it dispatched a card under the parent and the caller is that card's asker or the Agent's owner.
+     await sql`update dispatch_rollups set note = ${input.note}, note_by_kind = ${writer.kind}, note_by_id = ${writer.id}

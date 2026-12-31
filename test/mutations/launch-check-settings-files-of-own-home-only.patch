@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by the settings files and the caches of both home folders, the one of the settings and the own one
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -104,7 +104,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+ 
+   // The walk stops at a folder that the agent can write. The file behind it may be missing: the agent could make it.
+   const packageHomes = [...homes].filter(dir => ownPackages || dir !== user.dir);
+-  for (const dir of packageHomes) for (const file of packageSettings) {
++  for (const dir of [user.dir]) for (const file of packageSettings) {
+     const walked = await walk(dir + '/' + file, inAny(folders), disk);
+     if (walked.end === 'stopped') return writable({ kind: 'package_settings', name: '~/' + file }, folderAt(folders, walked.place));
+   }

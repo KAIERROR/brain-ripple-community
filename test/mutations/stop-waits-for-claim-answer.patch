@@ -1,0 +1,13 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told to stop while a claim gets no answer: it does not wait for one
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -317,7 +317,6 @@
+     unanswered?.throwIfAborted();
+     const waiting = new AbortController();
+     const quit = () => { waiting.abort(); };
+-    unanswered?.addEventListener('abort', quit, { once: true });
+     const response = await fetch(new URL(path, options.apiUrl), {
+       method: 'POST',
+       headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },

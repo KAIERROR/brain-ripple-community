@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a place in another folder: that one is read only
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -302,7 +302,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     // Straight to a folder that is there: nothing on the way can be replaced, because the names in that folder are listed.
+     const straight = end !== null && there && inRoots.every(step => !step.link && (within(step.path, end) || within(step.path, file)));
+     // Nothing there, in a place outside every folder: no command can make it.
+-    if (!straight && passed.some(path => smallest(roots, path) !== undefined)) closeOnTheWay(passed, 'git', from);
++    if (!straight && passed.some(path => smallest(roots, path) !== undefined)) closeOnTheWay([file], 'git', from);
+     if (end === null || !there) return null;
+     await repository(end, from);
+     return end;

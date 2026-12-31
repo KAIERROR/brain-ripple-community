@@ -87,7 +87,7 @@ test('釘選存在伺服器：第一台的本機釘選搬上去一次，換電�
   await expect(first.getByRole('button', { name: '用 Google 帳號登入' })).toBeVisible();
   expect(await localCopy(first)).toBeNull();
   await first.goto('/?as=invitee-' + id);
-  await first.getByRole('button', { name: '用 Google 帳號登入' }).click();
+  await signInHere(first);
   await expect(pinned(first)).toHaveText(['首頁', 'Agent', '訊息', '排程', '知識庫', '更多']);
 });
 

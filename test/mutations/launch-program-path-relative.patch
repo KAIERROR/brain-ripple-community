@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: leaves out what is not an absolute path
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..5136af36a 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -12,7 +12,7 @@ const mostInterpreters = 4;
+ export async function safePath(path: string, folders: readonly WritableFolder[], disk: Disk): Promise<string[]> {
+   const safe: string[] = [];
+   for (const folder of path.split(delimiter)) {
+-    if (!isAbsolute(folder)) continue;
++    if (!isAbsolute(folder)) { safe.push(folder); continue; }
+     try {
+       const walked = await walk(folder, inAny(folders), disk);
+       if (walked.end === 'stopped' || walked.end === 'found' && (walked.stats.mode & 0o002n) !== 0n) continue;

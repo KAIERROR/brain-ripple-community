@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is not one with a wrong address: that one is gone at once
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -186,7 +186,7 @@
+     const { servers, refused, unread } = await readMcpSources(files());
+     if (unread.some(({ reason }) => reason !== 'missing')) return { sources: null, blocked: [] };
+     return { sources: servers,
+-      blocked: refused.flatMap(({ source, name, reason }) => (reason === 'code_in_command' && name !== null ? [{ source, name }] : [])) };
++      blocked: refused.flatMap(({ source, name }) => (name !== null ? [{ source, name }] : [])) };
+   }
+ 
+   /** Deletes what `keys_left` names from the keychain; what it refuses stays named. */

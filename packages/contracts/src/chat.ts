@@ -230,6 +230,16 @@ export const dmList = z.object({ items: dmRecord.array() });
 export const channelArchivedMessage = '頻道已封存，只能讀，不能再發言、上傳檔案或編輯訊息。';
 /** The step on a task's page, for its asker, when its channel is archived and takes no line of it. */
 export const channelArchivedStep = '頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。';
+/**
+ * 400 KEY_IN_TEXT: the text of this request holds what looks like a key or a password; nothing is stored. Each sentence
+ * says what did not happen. Neither the text nor the kind of key is ever part of an answer or a record.
+ */
+export const keyRefusalMessages = {
+  sent: '這段文字裡有像金鑰或密碼的字，沒有送出。請先刪掉那一段。',
+  edited: '這段文字裡有像金鑰或密碼的字，沒有儲存。請先刪掉那一段。',
+  schedule: '排程的標題或指示裡有像金鑰或密碼的字，沒有儲存。請先刪掉那一段。',
+  cardStop: '停止的原因裡有像金鑰或密碼的字，這張卡還沒有停止。請先刪掉那一段。',
+} as const;
 
 export const dmPersonMaxFiles = 5;
 
@@ -422,6 +432,7 @@ export const chatApiError = z.strictObject({
       'ABOVE_OWNER_LEVEL',
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
       'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
+      'KEY_IN_TEXT',
     ]),
     message: z.string(),
     retryable: z.boolean(),

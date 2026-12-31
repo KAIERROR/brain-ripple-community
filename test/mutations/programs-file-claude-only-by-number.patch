@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a later program with the same number is not what the task left, and gets no signal
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..c7864cf44 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -47,7 +47,7 @@ class LeftClaude implements StartedClaude {
+     if (this.over || this.number === undefined) return false;
+     const row = rows.get(this.number);
+     this.unclear = row !== undefined && this.started === undefined;
+-    this.over = !row || (!this.unclear && row.started !== this.started);
++    this.over = !row;
+     return this.over;
+   }
+ }

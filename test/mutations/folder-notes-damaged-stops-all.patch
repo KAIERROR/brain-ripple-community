@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: stays as it is and does not hide the others
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -75,7 +75,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     try {
+       return [{ ...noteFile.parse(JSON.parse(readSmall(join(dir, name)) ?? '')), name }];
+     } catch {
+-      return [];
++      throw new Error('damaged');
+     }
+   }
+   /** For the check of a start. One that says nothing could be of any folder, so this throws, also when another Bridge just

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: say that a command may run before the command is allowed
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..ac1fbbc63 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -329,7 +329,6 @@ export class FolderUse {
+           });
+           allowing = { claude, noted };
+         }
+-        if (!await allowing.noted) return false;
+         claude.allowed();
+         return true;
+       },

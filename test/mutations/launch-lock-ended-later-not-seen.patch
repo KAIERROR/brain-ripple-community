@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-lock.test.ts
+# expect-red: one that was told to end and still runs counts until nothing of it is left
+diff --git a/apps/bridge/src/launch-lock.ts b/apps/bridge/src/launch-lock.ts
+--- a/apps/bridge/src/launch-lock.ts
++++ b/apps/bridge/src/launch-lock.ts
+@@ -35,7 +35,6 @@ export type StartLock = ReturnType<typeof serverStarts>;
+ /** Right before a folder is given to write, with no waiting in between. False: a server starts, runs or has not surely
+  *  ended, so the folder must not be given. */
+ export function mayGive() {
+-  for (const one of going) if (isGone(one)) going.delete(one);
+   if (going.size > 0) return false;
+   given += 1;
+   return true;

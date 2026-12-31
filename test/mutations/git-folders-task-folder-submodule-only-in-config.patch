@@ -1,0 +1,13 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: in the task folder, only the config names one that is not whole: no run, and the command has all of lib
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -229,7 +229,6 @@
+     const ofGit = kind === 'git' || kind === 'submodule' || kind === 'old submodule';
+     if (link.root === task) {
+       if (kind === 'submodule') throw new NoRun(texts.taskSubmodule(named));
+-      if (kind === 'old submodule') throw new NoRun(texts.taskOldSubmodule(named));
+       throw new NoRun(ofGit ? texts.taskGit(link.at) : texts.taskLink(link.at));
+     }
+     // The task folder is not an authorized folder either.

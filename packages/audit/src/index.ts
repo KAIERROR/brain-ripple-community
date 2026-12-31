@@ -9,8 +9,11 @@ import type { AuditRow } from './schema.ts';
 export { auditSystemActions, tenantIdSchema } from './schema.ts';
 export { auditOutcome, auditParts, auditShownRule, shownAuditActions } from './visibility.ts';
 export type { AuditMetadata, AuditReadableKind, AuditShownKey, AuditShownKind, AuditValue } from './visibility.ts';
-export { maskRuleCodes, maskSecrets, masked, maskedText, maxScanChars, maxStreamHold, minExactLength, streamHoldStart } from './secret-mask.ts';
-export type { MaskOptions, MaskResult, MaskRule } from './secret-mask.ts';
+export {
+  holdsSecret, maskForCard, maskRuleCodes, maskSecrets, masked, maskedText, maxScanChars, maxStreamHold, minExactLength, privateKeyOpen, privateKeyRest,
+  streamHoldStart,
+} from './secret-mask.ts';
+export type { CardText, MaskOptions, MaskResult, MaskRule } from './secret-mask.ts';
 export { StreamTails } from './stream-mask.ts';
 export type { StreamStep } from './stream-mask.ts';
 

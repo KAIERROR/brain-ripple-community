@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: keeps folders from being given to the agent from before its check until it has ended
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -196,8 +196,8 @@ async function transportFor(launch: UserMcpLaunch, guard: LaunchGuard, needsStre
+     return new HttpTransport(launch.url, launch.headers, needsStream);
+   }
+   const env = { ...engineEnv(), ...launch.env } as Record<string, string>;
+-  const lock = serverStarts(); // until it has ended no folder is given to write
+   const checked = await guard(launch);
++  const lock = serverStarts();
+   // From here to the start nothing waits: the agent must not get the time to change what was just checked.
+   if (!checked.ok || limit.aborted) lock.ended();
+   if (!checked.ok) throw new UserMcpFailure(whyNotStarted(checked) ?? 'not_found');

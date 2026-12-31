@@ -1,0 +1,14 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: when a run starts
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index d10134e88..6c8cf8bc6 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -535,7 +535,6 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+     setup: (key: string): UserMcpSetup => {
+       const root = rootOf(key);
+       const accepted = new Map<string, string>();
+-      void marks?.refresh();
+       return {
+         store, guard, cwd: join(root, 'mcp'),
+         async settings() {

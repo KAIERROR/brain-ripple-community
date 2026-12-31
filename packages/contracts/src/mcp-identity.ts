@@ -43,10 +43,12 @@ const labels = /\[secret(?::[0-9a-f]{12})?\]/g;
 // Key shapes. Group 1 is kept, the rest is the key. At least every rule of packages/audit/src/credentials.ts
 // (scripts/mcp-secret-shapes.test.mjs holds the two lists together); its url_password rule is maskUrl below.
 const keyShapes = [
-  /()-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*/g,
+  /()(?:-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]{1,2}:)[\s\S]*/g,
   // As long as the audit rules ask, wherever it stands.
   /()(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|xox[a-z]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ(?:(?!eyJ)[\w-])+\.[\w-]+\.[\w-]+|ya29\.[\w-]{20,}|AIza[\w-]{35}|GOCSPX-[\w-]{20,})/g,
   /()\b(?:hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|SG\.[\w-]{22}\.[\w-]{43})/g,
+  // The same length after a line break or a character written as an escape, which ends in a letter or a digit.
+  /()(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}))(?:ntn_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|SG\.[\w-]{22}\.[\w-]{43}|sk-(?=[\w-]*[0-9])[\w-]{20,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{24,})[\w.~+-]*/g,
   // A start that only a key has, at the start of a word, whatever its length.
   /()(?<![A-Za-z0-9])(?:ntn_|gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|whsec_|xox[a-z]-|xapp-|AKIA|AIza|eyJ|ya29\.|GOCSPX-)[\w.~+-]+/gi,
 ];
@@ -84,6 +86,8 @@ function isSecretName(name: string) {
 // 32 characters or more is a pass code (UUID, 32 hex digits, a webhook token) unless it reads as plain words:
 // lower-case words of at most 20 letters joined by - _ or a dot. Masking a harmless name costs only readability.
 const plainWords = /^[a-z]{1,20}(?:[-_.][a-z]{1,20})+$/;
+// A key masked right after a line break or a character written as an escape: what stands before it in the segment goes too.
+const labelAfterEscape = /\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})\[secret(?::[0-9a-f]{12})?\]/;
 
 async function maskSegment(segment: string) {
   let text = segment;
@@ -91,7 +95,7 @@ async function maskSegment(segment: string) {
     text = decodeURIComponent(segment);
   } catch { /* not valid percent-encoding: judged as written */ }
   const unmasked = text.replace(labels, '');
-  const secret = (unmasked.length >= 32 && !plainWords.test(unmasked)) || await maskShapes(text) !== text;
+  const secret = (unmasked.length >= 32 && !plainWords.test(unmasked)) || labelAfterEscape.test(text) || await maskShapes(text) !== text;
   if (secret) return mask(segment);
   // Path parameters: /mcp;token=…
   return segment.replace(/([^;=]+)=([^;]+)/g, (all, name: string) => (isSecretName(name) ? name + '=' + plainMask : all));
@@ -385,13 +389,120 @@ export async function maskArgv(argv: readonly string[], inShell: Shell | readonl
   return masked;
 }
 
+// ---- Code written in the command ---------------------------------------------
+// A command that holds its own program (python -c "…") is not accepted: the program is to be a file. Only the flag is
+// looked for. What stands after it is not read, so it does not matter what it says.
+interface Runner {
+  /** In lower case, but for R: a lone r is no program. */
+  names: readonly string[];
+  /** The letters that take code. They may stand behind other letters and in front of the code: -Ic, -0777pe, -ea(). */
+  code: string;
+  /** The letters whose value is the rest of the word, so no flag follows them. A letter nobody listed takes none. */
+  value: string;
+  /** The letters whose value is the next character, whichever it is. */
+  one: string;
+  /** Read as whole words: these programs do not join short flags. */
+  words: readonly string[];
+  long: readonly string[];
+  /** Whether -m names a module, whose own flags follow it. */
+  modules: boolean;
+}
+const runner = (names: readonly string[], rest: Partial<Runner>): Runner =>
+  ({ names, code: '', value: '', one: '', words: [], long: [], modules: false, ...rest });
+const runners: readonly Runner[] = [
+  runner(['python', 'pythonw', 'py', 'pypy'], { code: 'c', value: 'WXm', modules: true }),
+  runner(['ipython'], { code: 'c', value: 'WXm', long: ['--c'], modules: true }),
+  runner(['bun'], { code: 'ep', value: 'rFdlc', long: ['--eval', '--print'] }),
+  runner(['tsx', 'ts-node'], { code: 'ep', long: ['--eval', '--print'] }),
+  runner(['ruby'], { code: 'e', value: 'CEFIrxXi', one: 'K' }),
+  runner(['perl'], { code: 'eE', value: 'CDFIMmVxi' }),
+  runner(['osascript'], { code: 'e', value: 'ls' }),
+  runner(['lua', 'luajit'], { code: 'e', value: 'ljO' }),
+  runner(['php'], { code: 'rRBE', value: 'cdfFSt', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
+  runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--eval', '--print'] }),
+  runner(['rscript', 'R'], { words: ['-e'] }),
+  runner(['deno'], { words: ['eval'], long: ['--eval'] }),
+];
+
+/** The program a word names: /usr/bin/python3.12, python.exe, node:20, tsx@4 and --entrypoint=python name one too. */
+function runnerOf(word: string) {
+  const file = programOf(word.slice(word.lastIndexOf('=') + 1)).split(/[@:]/)[0] ?? '';
+  const name = /^([a-z-]+)(?:\d+(?:\.\d+)*t?)?(?:\.exe)?$/i.exec(file)?.[1] ?? '';
+  return runners.find(({ names }) => names.includes(name === 'R' ? name : name.toLowerCase()));
+}
+
+/** Whether `text`, from a flag on, has a letter that takes code before one that takes the rest of the word. */
+function hasCodeLetter(text: string, { code, value, one }: Runner) {
+  for (let at = 1; at < text.length; at++) {
+    const letter = text.charAt(at);
+    if (code.includes(letter)) return true;
+    if (one.includes(letter)) at++;
+    else if (value.includes(letter) || !/[A-Za-z0-9]/.test(letter)) return false;
+  }
+  return false;
+}
+/** `rest`: the argument from this word on, because the one character a letter takes may also end the word. */
+const takesCode = (named: Runner, word: string, rest: string) =>
+  (word.startsWith('-') && hasCodeLetter(rest, named))
+  || named.words.some(flag => word === flag || (flag.startsWith('-') && word.startsWith(flag + '=')))
+  || named.long.some(flag => word === flag || (word.startsWith(flag) && /^[=:.]/.test(word.slice(flag.length))));
+
+/** The file after one of these is loaded first, or is a folder, a mount or a name for docker: not the program's own. */
+const otherFileFlags: ReadonlySet<string> = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader', '--preload', '--env-file',
+  '-v', '--volume', '-w', '--workdir', '--name',
+]);
+const isProgramFile = (word: string, previous: string) =>
+  /\.(?:pyw?|pyz|[cm]?js|jsx|[cm]?ts|tsx|rb|pl|lua|php|R)$/.test(word) && !word.startsWith('-') && !word.includes('=') && !otherFileFlags.has(previous);
+
+/**
+ * Whether a program's name is followed by a flag of it that takes code. The flags after the program's own file, or after
+ * `python -m module`, are for that program and not looked at, until another name.
+ *
+ * Only the programs and flags above are known: this is not a complete check.
+ */
+function hasCode(argv: readonly string[]) {
+  const named = new Set<Runner>();
+  let last: Runner | undefined;
+  let previous = '';
+  for (const [index, argument] of argv.entries()) {
+    // Asked of the whole argument: in a path with a space, only the first word stands next to the flag.
+    const ofFlag = argument.startsWith('-') || otherFileFlags.has(argv[index - 1] ?? '');
+    for (const match of argument.matchAll(/[^\s"'`;&|()]+/g)) {
+      const word = match[0];
+      const rest = argument.slice(match.index);
+      if ([...named].some(one => takesCode(one, word, rest))) return true;
+      const found = runnerOf(word);
+      if (found) {
+        named.add(found);
+        last = found;
+      } else if ((!ofFlag && isProgramFile(word, previous)) || (last?.modules && previous === '-m' && /^[A-Za-z_]/.test(word))) named.clear();
+      previous = word;
+    }
+  }
+  return false;
+}
+/**
+ * The masked command, or null when it has code in it. Asked of both: a mask can hide the flag, and it can hide the file
+ * after which flags are not looked at. The server only has the masked one, and has to come to the same answer.
+ */
+async function storedArgv(argv: readonly string[]) {
+  const masked = await maskArgv(argv);
+  return hasCode(argv) || hasCode(masked) ? null : masked;
+}
+/** Whether a local server is refused because its command has code in it. Asked first, to tell it from a bad URL or a change. */
+export const mcpCommandHasCode = async (spec: McpServerSpec) => spec.transport === 'stdio' && await storedArgv(spec.argv) === null;
+
 // ---- Server identity ---------------------------------------------------------
 /**
- * target_norm: what identifies the server, with no key in it. Null when the URL is not accepted (unreadable, or not
- * https; http only for localhost and 127.0.0.1). The URL itself is never in an error.
+ * target_norm: what identifies the server, with no key in it. Null when the command has code in it, or the URL is not
+ * accepted (unreadable, or not https; http only for localhost and 127.0.0.1). Neither is ever in an error.
  */
 export async function mcpTargetNorm(spec: McpServerSpec): Promise<string | null> {
-  if (spec.transport === 'stdio') return canonicalJson(await maskArgv(spec.argv));
+  if (spec.transport === 'stdio') {
+    const argv = await storedArgv(spec.argv);
+    return argv && canonicalJson(argv);
+  }
   let url;
   try {
     url = new URL(spec.url); // lower-cases the scheme and host, and turns the host into ASCII (IDNA)

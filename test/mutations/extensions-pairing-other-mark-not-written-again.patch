@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: stays off after the first heartbeat, also without keys and when the pairing before comes back
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -109,7 +109,7 @@
+     const { version, pairing: mark, written } = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
+     // What it says may be someone else's choice, so nothing is on. Its ids are only used to delete keys.
+     const mine = (mode & 0o077) === 0 && uid === process.getuid?.();
+-    if (!mine || (version === 2 && mark !== pairing)) return { state: allOff(written), own: false, damaged: false };
++    if (!mine || (version === 2 && mark !== pairing)) return { state: allOff(written), own: mine, damaged: false };
+     const state = onlyConfirmed(written, version);
+     return { state, own: version === 2 && state === written, damaged: false };
+   } catch (problem) {

@@ -1,0 +1,23 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: once paired again the question comes back only after another press on the switch
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+index dfb9f2d3ae..e561ba24ee 100644
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -96,7 +96,6 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+   }
+   const set = (input: DesktopInput<'computer_use_set'>) => apply(() => desktop.call('computer_use_set', input));
+   // Forgotten, not only hidden: once this Mac is paired again the person presses the switch again.
+-  if (repairNeeded && widen?.where === 'switch') setWiden(undefined);
+   const ask = (next: Widen) => { setError(''); setWiden(next); };
+   // Shown under the control that asked; the click on 「確定…」 goes with the change.
+   const confirm = (where: Widen['where']) => widen?.where === where && (
+@@ -132,7 +131,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }:
+                 ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入；你先前允許過的 App，可能不再問。', yes: '確定打開' });
+               }} />
+           </label>}
+-          {confirm('switch')}
++          {!repairNeeded && confirm('switch')}
+ 
+           <Sub>依 App 允許</Sub>
+           <p className="muted">沒列出的 App 在第一次用到時會問你。</p>

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts when the start of the file cannot be read
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..0641e5a75 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -95,7 +95,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+     try {
+       return !(await disk.head(real)).startsWith('#!');
+     } catch {
+-      return false;
++      return true;
+     }
+   };
+ 

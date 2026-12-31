@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: is told that the folder is of an earlier pairing only when nobody gave it again and no run has it
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -96,7 +96,7 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       const former = await formerly([...current, ...old], given, noneGiven);
+       // Last of what takes time: the server starts right after it.
+       const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always, before: former?.before ?? [] }, user);
+-      if (!checked.ok && checked.reason === 'writable') return { ...checked, earlier: earlier.includes(checked.folder) };
++      if (!checked.ok && checked.reason === 'writable') return { ...checked, earlier: false };
+       if (!former || !from) return { ok: false, reason: 'unreadable' };
+       if (!checked.ok && checked.reason !== 'not_found') return checked;
+       if (hasServerMark(dir, from)) return { ok: false, reason: 'was_used' };

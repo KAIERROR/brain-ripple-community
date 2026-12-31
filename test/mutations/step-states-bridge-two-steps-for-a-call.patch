@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: whoever hears of a call first makes its step, and there is one
+diff --git a/apps/bridge/src/step-states.ts b/apps/bridge/src/step-states.ts
+index a7ee79768..6bcca4f9d 100644
+--- a/apps/bridge/src/step-states.ts
++++ b/apps/bridge/src/step-states.ts
+@@ -35,7 +35,6 @@ export class StepStates {
+   open(key: string | undefined, step: Omit<StepEvent, 'type' | 'step_id'>): Promise<unknown> {
+     if (!key) return this.#next(() => this.#emit([{ type: 'step', ...step }]));
+     const known = this.#steps.get(key);
+-    if (known) return known.sent;
+     const id = 'stp_' + randomBytes(8).toString('hex');
+     const sent = this.#next(() => this.#emit([{ type: 'step', ...step, step_id: id }]));
+     this.#steps.set(key, { id, sent, last: { state: 'running' } });

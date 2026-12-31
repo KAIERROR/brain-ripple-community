@@ -1,0 +1,25 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: a hidden task shows the generic name, never the name seen before
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..dc55bb8 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -36,6 +36,8 @@ const waitsForMe: readonly AgentTask['status'][] = ['waiting_bridge', 'awaiting_
+ /** Work a colleague took over ends as cancelled, so that is asked first. */
+ const stateOf = (task: AgentTask) => task.taken_over_by ? '已由同事接手' : words[task.status];
+ 
++const seen = new Map<string, string>();
++
+ /** Under a channel message: each of the reader's own tasks from it, how it stands, and 停止 while it has not ended. */
+ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tasks: readonly AgentTask[] }) {
+   const { busy, error, run } = useRun(agents);
+@@ -55,7 +57,8 @@ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tas
+         {/* The place in the list is the key: every Agent the reader may not see has the same id. */}
+         {tasks.map((task, place) => {
+           const state = stateOf(task);
+-          const name = agentLabel(agents, task.agent_id);
++          const name = seen.get(task.id) ?? agentLabel(agents, task.agent_id);
++          seen.set(task.id, name);
+           return state && (
+             <li key={place}>
+               <span className="called-agent-name">{name}</span>

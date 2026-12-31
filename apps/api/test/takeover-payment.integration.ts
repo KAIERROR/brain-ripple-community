@@ -5,7 +5,7 @@ import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { staffRequestResult } from '@brain-ripple/contracts/a2a';
+import { approvalList, staffRequestResult } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { bridgeTakeoverState, paymentVerifyResponse, takeoverCard, takeoverList } from '@brain-ripple/contracts/takeover-payment';
@@ -190,6 +190,21 @@ void test('a payment approval stays pending when asked to keep it as a draft', a
   assert.equal((await row(card)).status, 'pending');
 });
 
+void test('a payment card says it is one when a hidden Agent named as its action is in the name of an item', async () => {
+  const hidden = agentDetail.parse(await call('/agents', {
+    kind: 'personal', name: 'checkout', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '卡蘿自己的', skills: [], examples: [] },
+  }, 201, 'carol')).id;
+  const task = await runningTask();
+  const [result] = await events(task, [{ ...checkout(), items: [{ name: '咖啡豆，轉交 ' + hidden, quantity: 1 }] }]);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  const { items } = approvalList.parse(await (await app.request('/api/approvals', { headers: { cookie: 'alice' } })).json());
+  const card = items.find((item) => item.id === result.approval_id);
+  assert.ok(card);
+  assert.equal(card.action, 'payment.checkout');
+  assert.ok(card.detail.includes('品項：咖啡豆，轉交 @Agent × 1\n'), card.detail);
+});
+
 void test('only the asker, a person on screen, approves a payment card; an Agent\'s Bridge token cannot', async () => {
   const { card } = await paymentCard();
   // The Agent reaches the API only through its Bridge token: no user route accepts it.
@@ -279,7 +294,7 @@ void test('verify refuses a card not approved yet, and an expired one', async ()
   const beat = await bridge('/heartbeat', { accounts: company, running_task_ids: [task] });
   assert.equal(beat.status, 200);
   assert.deepEqual(((await beat.json()) as { approvals: { task_id: string }[] }).approvals.filter((item) => item.task_id === task),
-    [{ task_id: task, decision: 'reject', approval_id: card }]);
+    [{ task_id: task, decision: 'reject', approval_id: card, delivery_refused: true }]);
   assert.deepEqual((await verify(page(card, 'submit'))).body, { ok: false, reason: 'used' });
 });
 
@@ -390,6 +405,23 @@ void test('only the asker answers 「請你接手」; the card carries the site 
   const rows = await withSession(db, { tenantId: otherTenant, userId: dave }, async (tx) => [
     (await sql`select 1 from takeovers`.execute(tx)).rows.length, (await sql`select 1 from payment_bindings`.execute(tx)).rows.length]);
   assert.deepEqual(rows, [0, 0]);
+});
+
+void test('a takeover card a Bridge asked for says @Agent for an Agent its reader may not see, in the list and once answered', async () => {
+  const hidden = agentDetail.parse(await call('/agents', {
+    kind: 'personal', name: '結帳小幫手', system_prompt: '假資料。', runtime: 'bridge', model: { engine: 'claude', model: '' },
+    scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: '卡蘿自己的', skills: [], examples: [] },
+  }, 201, 'carol')).id;
+  const note = (id: string, name: string) => '請先登入，' + id + ' 在等；' + name + '說好了再按';
+  const task = await runningTask();
+  const [result] = await events(task, [{ type: 'takeover_request', reason: 'sign_in', site_origin: shop, note: note(hidden, '結帳小幫手') }]);
+  assert.equal(result.outcome, 'pending', JSON.stringify(result));
+  assert.ok(result.takeover_id);
+  const listed = takeoverList.parse(await (await app.request('/api/takeovers', { headers: { cookie: 'alice' } })).json()).items
+    .find((item) => item.id === result.takeover_id);
+  assert.deepEqual(listed && { note: listed.note, agent_name: listed.agent_name }, { note: note('@Agent', '@Agent'), agent_name: '採購助理' });
+  const answered = takeoverCard.parse(await call('/takeovers/' + result.takeover_id, { result: 'done' }, 200));
+  assert.equal(answered.note, note('@Agent', '@Agent'));
 });
 
 void test('an unanswered takeover expires after 15 minutes; the task waits for its owner, who starts it again', async () => {

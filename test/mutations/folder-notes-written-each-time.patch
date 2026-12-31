@@ -1,0 +1,17 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: are written once in each run
+# expect-red: is there already when this run wrote one
+# expect-red: do not change any more when two Bridges have written them
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..4cb6bc09e 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -92,7 +92,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+   const complete = <Row extends FolderRow>(rows: readonly Row[], isThere: (row: Row) => boolean, numbersOf: (row: Row) => FolderNumbers) =>
+     rows.filter(row => {
+       try {
+-        if (!isThere(row)) write(row, numbersOf(row));
++        write(row, numbersOf(row));
+         return false;
+       } catch {
+         return true;

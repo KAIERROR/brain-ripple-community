@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: omits the time row while work is succeeded
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -10,7 +10,7 @@
+   awaiting_approval: 'start',
+   awaiting_decision: 'start',
+   on_hold: 'start',
+-  succeeded: 'none',
++  succeeded: 'both',
+   failed: 'none',
+   cancelled: 'none',
+   stopped: 'none',

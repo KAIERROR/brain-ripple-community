@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving deletes a file in place of the transcripts folder, and does not list it
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 23966d2..28ba748 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -193,7 +193,7 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
+   if (kept.length) throw new ForgetIncomplete(kept);
+ }
+ 
+-const isLink = (path: string) => lstat(path).then(found => found.isSymbolicLink(), () => false);
++const isLink = (path: string) => lstat(path).then(found => !found.isDirectory(), () => false);
+ 
+ async function realpathOfNearest(path: string): Promise<string> {
+   try {

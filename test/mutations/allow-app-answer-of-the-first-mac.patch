@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: a card of another Mac takes its place: the answer about the first one does not count
+diff --git a/apps/web/src/cards/allow-app.tsx b/apps/web/src/cards/allow-app.tsx
+index f03481e06..d814fc866 100644
+--- a/apps/web/src/cards/allow-app.tsx
++++ b/apps/web/src/cards/allow-app.tsx
+@@ -28,7 +28,7 @@ export function AllowApp({ cardId, mac, disabled, onPress }: {
+     void openedOnThisMac(mac).then(yes => { if (active) setHere(yes ? mac : undefined); });
+     return () => { active = false; };
+   }, [mac]);
+-  if (mac === null || here !== mac) return null;
++  if (mac === null || here === undefined) return null;
+   const note = 'allow-app-' + cardId;
+   return (
+     <div className="allow-app">

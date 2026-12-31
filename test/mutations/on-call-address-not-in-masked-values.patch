@@ -1,0 +1,14 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: the on-call address is masked as a whole
+diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
+--- a/apps/api/src/server-options.ts
++++ b/apps/api/src/server-options.ts
+@@ -46,7 +46,6 @@
+     try { return value ? decodeURIComponent(new URL(value).password) : ''; } catch { return ''; }
+   };
+   const values = [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER, bridgeTokenPepper, env.KB_SOURCE_EMAIL_HMAC_KEY, env.GOOGLE_CLIENT_SECRET,
+-    env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name])),
+-    ...onCallSecrets(env.ON_CALL_WEBHOOK_URL)];
++    env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name]))];
+   return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length >= minExactLength))];
+ }

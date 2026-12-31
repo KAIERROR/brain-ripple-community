@@ -1,0 +1,18 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: or else the run goes on, and the folder stays in the list
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -60,10 +60,10 @@
+   const looked = new Map(await Promise.all([...new Set(rows().map(({ path }) => path))]
+     .map(async path => [path, await numbersOf(path).catch(() => null)] as const)));
+   // Read again, and nothing can happen from here on: a folder that was taken back in the meantime gets no new note.
+-  folderNotes(notesFolder(dataRoot)).current(rows().flatMap((row) => {
++  if (folderNotes(notesFolder(dataRoot)).current(rows().flatMap((row) => {
+     const numbers = looked.get(row.path);
+     return numbers === undefined ? [] : [{ ...row, numbers }];
+-  }));
++  })).length > 0) throw new Error('not noted');
+ }
+ 
+ /** The person left this company: all of it is deleted, also when it could not be written down first. */

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that they are still stopping, and then that they have stopped
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..16b109af0 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -413,7 +413,7 @@ export class FolderUse {
+     const off = this.key === null;
+     const all = [...this.list].filter(held => off || held.withdrawn);
+     const unknown = off && (this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0));
+-    const withdrawn = !all.every(unsure) ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
++    const withdrawn = !all.every(unsure) ? 'stopped' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
+     if (off) return { withdrawn };
+     return withdrawn === 'stopped' ? {} : { withdrawn, given_back: true };
+   }

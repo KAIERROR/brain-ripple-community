@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link inside a protected folder counts, also a file
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -391,7 +391,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+         if (name === '.git' && root && !entry.isSymbolicLink()) await dotGit(path, entry.isDirectory(), { root, at: relative(root.path, path) });
+         if (entry.isSymbolicLink()) {
+           if (now() >= deadline) return false; // one folder can hold many
+-          if (held) await link(path, held);
++          if (held && !from) await link(path, held);
+           else if (name === '.git' && root) await link(path, { root, at: relative(root.path, path) }, gitNames);
+         } else if (entry.isDirectory() && name !== 'node_modules' && !(name === 'objects' && plainName(basename(dir)) === '.git')) {
+           queue.push({ dir: path, from: held });

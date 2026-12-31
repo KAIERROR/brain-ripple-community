@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: are marked too when such a link leads to a folder that has the given one in it
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -119,9 +119,6 @@
+       }, own);
+       if (walked.end !== 'found') return false;
+       const there = { path: walked.path, dev: walked.stats.dev, ino: walked.stats.ino };
+-      if (!onTheWay(there.path)) {
+-        for (const [index, { id }] of folders.entries()) if (inAny(located[index]?.above ?? [])(there)) ids.add(id);
+-      }
+       const anew = read().emptied.find(one => one.place === place && sameName(one.path) === sameName(there.path));
+       return [...ids].some(id => !anew?.folders.includes(id));
+     }));

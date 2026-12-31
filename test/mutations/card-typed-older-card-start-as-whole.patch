@@ -1,0 +1,17 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: 要打的字的標籤：結尾被遮、可能是切過的舊卡就照樣說開頭
+# expect-red: 要打的字的標籤：結尾被遮掉照樣說開頭
+# expect-red: 要打的字的標籤：前面有遮、結尾是刪節號也說開頭
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index 6fd3eab73d..7430dff035 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -284,7 +284,7 @@ const olderCardMax = 80;
+ /** Whether all of the text is surely on the card, but for what is masked: longer than an older card can be, or too
+  *  short for either cut. A longer text whose card is short looks the same cut or not, so it is not sure. */
+ const surelyWhole = (text: string, length: number) =>
+-  text.length > olderCardMax || (length <= olderCardMax && text.length < olderCardMax - 1);
++  text.length > olderCardMax || text.length < olderCardMax - 1;
+ 
+ /** A line break at the end does not show, nor does one with only spaces after it. Any other blank has its code there. */
+ const breakAtEnd = /[\r\n][ \t\u3000]*$/;

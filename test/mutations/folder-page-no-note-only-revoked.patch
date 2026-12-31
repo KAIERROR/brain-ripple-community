@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: a folder the Mac could not write down: nothing is changed when giving it, and taking it back says what may happen
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -48,7 +48,7 @@
+ /** Without `not_noted` it says nothing about it: an older Bridge does not send it. */
+ export function revokedText({ stopped_task_ids, not_noted }: DesktopOutput<'folder_revoke'>, near: ReturnType<typeof around>) {
+   return changedText('revoked', stopped_task_ids.length, near)
+-    + (not_noted ? '但' + notNotedText : '');
++    + (not_noted && stopped_task_ids.length < 0 ? '但' + notNotedText : '');
+ }
+ 
+ export function FolderSettings({ desktop }: { desktop: DesktopApi }) {

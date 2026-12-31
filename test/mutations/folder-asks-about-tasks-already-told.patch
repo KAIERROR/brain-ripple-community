@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: it asks only when somebody would have to stop who was not told yet
+# expect-red: another folder of a task that is already being stopped: its own change is saved all the same
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index c6ebce2187..0c9f9e4b30 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -359,7 +359,7 @@ export class FolderUse {
+         this.compare(scope, [...change.saved.filter(folder => !change.targets.some(target => target.id === folder.id)), ...change.targets]);
+         await this.lookAgain(this.using(scope, change));
+         const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
+-        if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
++        if (!confirm && (anyFolder || this.using(scope, change).size > 0)) throw new FolderFailure('in_use');
+         prepared = this.taken(scope, change, []);
+       },
+       failed: () => { for (const record of prepared) this.options.files?.removeStopping(scope, record.file); },

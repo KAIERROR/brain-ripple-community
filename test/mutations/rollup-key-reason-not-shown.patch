@@ -1,0 +1,16 @@
+# test: apps/web/src/dispatch-key-refused.test.tsx
+# expect-red: a note on a parent work item refused for a key says that it is not saved and why, and stays open to be changed
+diff --git a/apps/web/src/dispatch-rollup.tsx b/apps/web/src/dispatch-rollup.tsx
+index f558623..ef01f37 100644
+--- a/apps/web/src/dispatch-rollup.tsx
++++ b/apps/web/src/dispatch-rollup.tsx
+@@ -45,8 +45,7 @@ export function RollupPanel({ api, workItemId }: { api: DispatchApi; workItemId:
+         setEditing(false);
+         setAttempt(current => current + 1);
+       } else {
+-        setError(keyRefusal(failure)
+-          ?? (failure instanceof ApiFailure && failure.status === 403 ? '你不能改這份總整理。' : '沒有存成功。請再試一次。'));
++        setError((failure instanceof ApiFailure && failure.status === 403 ? '你不能改這份總整理。' : '沒有存成功。請再試一次。'));
+       }
+     } finally {
+       locked.current = false;

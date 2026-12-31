@@ -19,12 +19,12 @@ import { dmMaxRaise, dmReply } from '@brain-ripple/contracts/dm';
 import type { WorkOrigin } from '@brain-ripple/contracts/memory';
 import { cutText } from '@brain-ripple/contracts/text';
 import type { AgentMessageLock } from '@brain-ripple/contracts/chat';
-import { channelArchivedStep, messageFilesForAgent } from '@brain-ripple/contracts/chat';
+import { channelArchivedStep, keyRefusalMessages, messageFilesForAgent } from '@brain-ripple/contracts/chat';
 import { askRefusal, askRefusalReason } from './a2a-asking.ts';
 import { approvedA2aSpeech } from './a2a-speech.ts';
 import type { AgentAccess } from './agents.ts';
 import type { ExtractorRegistry } from './extractors.ts';
-import { StreamTails, credentialFree, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
+import { StreamTails, credentialFree, holdsSecret, maskForCard, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
 import type { MaskOptions, MaskResult } from '@brain-ripple/audit';
 import {
   auditQuestion, citationFooter, citedNumbers, kbContextText, kbNoHitNotice, kbNotice, knowledgeOutcome, maxKbLevel,
@@ -261,11 +261,14 @@ export const entryKindOf = (task: Pick<TaskRow, 'origin' | 'handoff'>): TaskEntr
 const taskColumns = sql`t.*, h.body as handoff`;
 const taskFrom = sql`agent_tasks t join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id`;
 
-/** The task as `viewer` reads it: only the person who asked is told when it started and that it may control their Mac. */
+/** The task as `viewer` reads it: only the person who asked is told when it started, that it may control their Mac, and what
+ *  they chose for it. */
 export function toTask(row: TaskRow, viewer: Pick<DbSession, 'userId'>): AgentTask {
   return taskRecord.parse({
     id: row.id, tenant_id: row.tenant_id, request_id: row.request_id, handoff: row.handoff, agent_id: row.agent_id,
     status: row.status,
+    ...(row.origin_user_id === viewer.userId
+      && { action_level_chosen: row.action_level_chosen === true, skill_id: row.skill_id ?? null }),
     executor: {
       runtime: row.runtime, bridge_id: row.claimed_by_bridge, engine: row.engine, account: row.account,
       model_used: row.model_used,
@@ -461,6 +464,12 @@ export const kbCardAudienceNotice = '這張派工卡還有其他人會看，目�
 export const kbPendingNotice = '權限正在確認中，所以這次不會附上知識庫內容。'
   + '如果回答需要公司文件，請在回答裡告訴提問人：「權限正在確認中，請稍後再問」。';
 
+/**
+ * The tasks each transaction asked about and got a yes for (taskAccessChecks). A retry is a new transaction and asks again,
+ * so no answer is used after the transaction that asked.
+ */
+const accessGranted = new WeakMap<DbTransaction, Set<string>>();
+
 export class Orchestrator {
   readonly access: AgentAccess;
   readonly db: Db;
@@ -498,6 +507,20 @@ export class Orchestrator {
 
   maskEngineOutput<T>(value: T, options: Omit<MaskOptions, 'serverSecrets'> = {}): MaskResult<T> {
     return maskSecrets(value, { ...options, serverSecrets: this.serverSecrets });
+  }
+
+  /** Whether a card may show this text, masked as maskEngineOutput masks it. */
+  fitsCard(text: string, options: Omit<Parameters<typeof maskForCard>[1] & object, 'serverSecrets'> = {}) {
+    return maskForCard(text, { ...options, serverSecrets: this.serverSecrets }).fits;
+  }
+
+  holdsSecret(text: string) {
+    return holdsSecret(text, { serverSecrets: this.serverSecrets });
+  }
+
+  /** Text a person sends that an Agent will read. `message`: one of keyRefusalMessages, what did not happen. */
+  refuseSecret(text: string, message: string) {
+    if (this.holdsSecret(text)) throw new ApiError('KEY_IN_TEXT', message);
   }
 
   exactSecrets(bridgeToken?: string) {
@@ -538,6 +561,17 @@ export class Orchestrator {
 
   async notice(tx: DbTransaction, session: DbSession, kind: RealtimeKind, objectId: string, userId = session.userId) {
     await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: objectId, kind, user_id: userId });
+  }
+
+  /**
+   * Pushes a step or text piece this transaction stored to the task's asker, who reads it without another question: only
+   * when the transaction asked about the task's access and it was granted. Any other is stored only; the task's page asks
+   * whenever it is read. No other place sends this notice (scripts/step-push-scope.test.mjs).
+   */
+  async pushStep(tx: DbTransaction, session: DbSession, task: Pick<TaskRow, 'id' | 'origin_user_id'>, seq: number) {
+    if (!accessGranted.get(tx)?.has(task.id)) return;
+    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
+      user_id: task.origin_user_id, seq });
   }
 
   async quietTask(tx: DbTransaction, session: DbSession, taskId: string) {
@@ -1176,8 +1210,7 @@ export class Orchestrator {
     await sql`insert into task_events (tenant_id, task_id, type, payload, seq)
       values (${session.tenantId}, ${taskId}, 'step', ${JSON.stringify({ type: 'step', label: channelArchivedStep })}, ${seq})`
       .execute(tx);
-    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: taskId, kind: 'task.stream',
-      user_id: session.userId, seq });
+    await this.pushStep(tx, session, { id: taskId, origin_user_id: session.userId }, seq);
   }
 
   /**
@@ -1518,6 +1551,8 @@ export class Orchestrator {
       await this.releaseAudit(tx, session, messageId, refused, edited);
       return refused;
     }
+    // The text as it is posted: taking a name out of it can put the two halves of a key together.
+    this.refuseSecret(speech.body, keyRefusalMessages.sent);
     let result: A2aReleaseResult;
     await sql`savepoint a2a_held_release`.execute(tx);
     try {
@@ -1684,6 +1719,8 @@ export class Orchestrator {
     let result: Omit<A2aPostResult, 'refused'> & { refused?: A2aReplyReason | 'already_asked' }
       = { refused: limited ? 'limited_source' : askRefused ? askRefusalReason(askRefused) : 'permission' };
     if (speech?.body && !limited && askRefused === null) {
+      // The text as it is posted, as for a held reply.
+      this.refuseSecret(speech.body, keyRefusalMessages.sent);
       await sql`savepoint a2a_release`.execute(tx);
       try {
         result = (await sql<{ result: typeof result }>`select br_release_agent_ask(${cardId}, ${speech.body},
@@ -1726,6 +1763,7 @@ export class Orchestrator {
   }
 
   async taskAccessChecks(tx: DbTransaction, session: DbSession, task: TaskRow) {
+    accessGranted.get(tx)?.delete(task.id);
     const denied = { granted: null, refusal: null };
     // a reply task asks W-1 again for its asker at every claim and events batch.
     if (task.origin === 'a2a' && await this.a2aRecheck(tx, session, task) !== null) return denied;
@@ -1746,7 +1784,9 @@ export class Orchestrator {
     const removed = task.thread_level && expected.message_ids.length > 0 ? Number((await sql<{ count: string }>`select count(*)
       from messages where tenant_id = ${session.tenantId} and id = any(${expected.message_ids}::text[])
         and deleted_at is not null`.execute(tx)).rows[0]?.count ?? 0) : 0;
-    return { granted: current.references + removed === count ? { found, ...current } : null, refusal: null };
+    const granted = current.references + removed === count ? { found, ...current } : null;
+    if (granted) accessGranted.set(tx, (accessGranted.get(tx) ?? new Set<string>()).add(task.id));
+    return { granted, refusal: null };
   }
 
   async authzStamp(tx: DbTransaction, session: DbSession) {
@@ -2307,6 +2347,8 @@ export class Orchestrator {
       mcpByMark?: boolean;
       /** an MCP call of a task that read confidential data or Drive: it asks for this call, no grant lets it through. */
       mcpOnce?: boolean;
+      /** why no card may show this request (detailFits, stepFits, mcpNoCard): refused when it needs a card, before an older yes is used. */
+      noCard?: 'too_long' | 'refused';
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
     const { found } = checks;
@@ -2325,11 +2367,10 @@ export class Orchestrator {
     }
     if (!checks.highRisk) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
-    const detail = cutText(request.detail, approvalDetailMax);
+    const { detail } = request;
     // Masking can make a text longer than the card's limits.
     const step = request.computer_use && { ...request.computer_use, target: cutText(request.computer_use.target, 200),
       app: { bundle_id: cutText(request.computer_use.app.bundle_id, 255), name: cutText(request.computer_use.app.name, 255) },
-      text_preview: request.computer_use.text_preview && cutText(request.computer_use.text_preview, 80),
       ...(request.computer_use.fill && { fill: { ...request.computer_use.fill,
         item_name: cutText(request.computer_use.fill.item_name, 200), site: cutText(request.computer_use.fill.site, 300) } }) };
     if (step) {
@@ -2338,11 +2379,13 @@ export class Orchestrator {
       if (await takeoverWaiting(tx, session, task.id)) return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
       if (await letStepThrough(tx, session, this.audit, task, { request: step, bundleId: request.bundle_id ?? '',
         allowedBy: request.allowed_by })) return { outcome: 'allowed' as const };
+      if (request.noCard) return { outcome: 'denied' as const, too_long: true as const };
     } else if (request.mcp && !request.mcpOnce && await letCallThrough(tx, session, this.audit, task.id, request.mcp)) {
       return { outcome: 'allowed' as const };
     } else if (request.fresh) {
       // every payment asks again; its card is bound to the page (payment_bindings) and verified per step.
     } else {
+      if (request.noCard) return { outcome: 'denied' as const, ...(request.noCard === 'too_long' && { too_long: true as const }) };
       // the card the request names, or the one another Bridge of this task left unused (actionChecks found it).
       const approvalId = request.approval_id ?? checks.approver?.approvalId;
       if (approvalId !== undefined
@@ -2351,6 +2394,8 @@ export class Orchestrator {
         return { outcome: 'allowed' as const };
       }
     }
+    // A card says all of it or is not made: never a cut one, whose end nobody would miss.
+    if (detail.length > approvalDetailMax) return { outcome: 'denied' as const, too_long: true as const };
     const approvalId = 'apr_' + randomUUID();
     // A Computer Use card has no match: approved for one step, it never lets another request through. An MCP card keeps
     // which call it is for, as the Bridge sent it: a grant is made from these columns only.
@@ -2369,7 +2414,7 @@ export class Orchestrator {
     await this.setStatus(tx, session, task, 'awaiting_approval');
     await this.notice(tx, session, 'approval.requested', approvalId);
     await this.staffSay(tx, session, 'staff', this.agentToken(task.agent_id)
-      + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + request.detail
+      + ' 要執行需要你核准的動作（A3）：' + request.action + '\n' + detail
       + (request.mcpOnce ? '\n這個工作碰過機密資料或 Drive，所以每一次呼叫都要核准，核准只放行這一次。' : '')
       + (request.fresh?.note ? '\nAgent 的說法：' + cutText(request.fresh.note, 1000) : ''),
       { task_id: task.id, approval_id: approvalId, ...this.dmOf(task) });

@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: when a later page cannot be read, the card says so and shows none of the steps
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+index 9bdcb56f9d..8c3e1b289f 100644
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -190,7 +190,7 @@
+     while (more && wanted()) {
+       const asked = taskStreamQuery.parse({ after: read.after, limit: 500 });
+       const search = new URLSearchParams({ after: String(asked.after), limit: String(asked.limit) });
+-      const page = taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`));
++      const page = taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`).catch(() => ({ items: [], has_more: false })));
+       const last = page.items.at(-1)?.seq ?? asked.after;
+       if (last <= asked.after) return;
+       // Another reading of the same task may have added some of these in the meantime.

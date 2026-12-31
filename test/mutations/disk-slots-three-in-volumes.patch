@@ -1,0 +1,15 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: go on at two disks in /Volumes at most
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..c35c7954f 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -4,7 +4,7 @@
+ import { sameName } from './launch-paths.ts';
+ import { CannotWalk, realDisk, type Disk } from './path-walk.ts';
+ 
+-const mostExternal = 2;
++const mostExternal = 3;
+ const local = '';
+ 
+ /** The disk of a path without links. Every folder in /Volumes is one, and all the rest is the Mac's own. */

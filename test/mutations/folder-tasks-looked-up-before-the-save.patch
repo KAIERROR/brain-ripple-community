@@ -1,0 +1,30 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ends when it came while the list was being saved
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index c6ebce2187..e42d600e3b 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -353,6 +353,7 @@ export class FolderUse {
+     const scope = scopeId(key);
+     // On the disk before the list is saved: a Bridge that ends in between leaves too much there, and never too little.
+     let prepared: TakenAway[] = [];
++    let before = new Using();
+     return {
+       check: async change => {
+         this.reread();
+@@ -361,13 +362,14 @@ export class FolderUse {
+         const anyFolder = this.unreadable && takes(change) && change.targets.length > 0;
+         if (!confirm && (anyFolder || [...this.using(scope, change)].some(held => !this.toldBefore(held)))) throw new FolderFailure('in_use');
+         prepared = this.taken(scope, change, []);
++        before = this.using(scope, change);
+       },
+       failed: () => { for (const record of prepared) this.options.files?.removeStopping(scope, record.file); },
+       saving: this.options.saving,
+       // Nothing is waited for in here: no task can come in between.
+       saved: change => {
+         if (change.narrower) this.version += 1;
+-        const using = this.using(scope, change);
++        const using = before;
+         const taken = this.taken(scope, change, prepared);
+         for (const record of taken) this.records.add(record);
+         if ([...prepared, ...taken].some(record => !record.written)) using.sure = false;

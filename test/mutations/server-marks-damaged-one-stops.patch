@@ -1,0 +1,19 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: a damaged mark and a damaged note stop nothing
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -165,11 +165,8 @@
+ 
+   /** What the mark has. One that is damaged is still a mark: it stays until there is something to write. */
+   function placesOf(file: string): SeenPlace[] {
+-    try {
+-      return markFile.parse(JSON.parse(readSmall(file) ?? '')).places;
+-    } catch {
+-      return [];
+-    }
++    const text = readSmall(file);
++    return text === null ? [] : markFile.parse(JSON.parse(text)).places;
+   }
+   const samePlace = ({ part, name, target, extension, folder_id, numbers }: SeenPlace) =>
+     JSON.stringify([part, name, target, extension, folder_id, numbers?.dev, numbers?.ino]);

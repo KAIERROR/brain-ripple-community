@@ -1,0 +1,22 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: is enough once: the task is stopped and says why, although no later heartbeat is answered
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..abe283c37 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -28,6 +28,7 @@ export class LocalRights {
+   private off: string | undefined;
+   private last: string | undefined;
+   private left = false;
++  private missed = 0;
+   private readonly heardKeys = new Set<string>();
+   private readonly waiting = new Set<() => void>();
+   private right = new AbortController();
+@@ -39,6 +40,7 @@ export class LocalRights {
+   /** From each heartbeat that the service answered. */
+   heard(answer: Answer) {
+     if (this.left) return;
++    if (!answer.local_key && (this.missed += 1) < 2) return;
+     const before = this.now;
+     const key = answer.local_key ?? null;
+     this.now = key;

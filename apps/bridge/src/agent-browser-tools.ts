@@ -1,5 +1,5 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import { cutForSending } from '@brain-ripple/contracts/text';
+import { approvalDetailMax, cutForSending } from '@brain-ripple/contracts/text';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest } from '@brain-ripple/contracts/desktop';
 import { takeoverReason, webOrigin } from '@brain-ripple/contracts/takeover-payment';
@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { BrowserRefusal, browserGoneReason, browserKeys, closedTabReason, unknownLoginReason } from './agent-browser.ts';
 import type { AgentBrowser, BrowserKey } from './agent-browser.ts';
-import { agentBrowserApp, appDecision, blockedUrl, namesBlockedHost } from './computer-use.ts';
+import { agentBrowserApp, appDecision, blockedUrl, halfCharacter, namesBlockedHost, notTextReason, plainText } from './computer-use.ts';
 import type { ComputerUseSettings, CuaStep } from './computer-use.ts';
 import { isNear } from './public-address.ts';
 import { fillField } from './safe-fill.ts';
@@ -78,6 +78,7 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
   if (decision === 'refused') return refused(`Computer Use may not use ${agentBrowserApp.name}.`);
   if ((name === 'fill_login' || name === 'list_logins') && !context.sandboxed) return refused('Logins are not filled on this Mac: commands cannot be sandboxed here.');
   if (fields.url !== undefined && !openable(fields.url, context.blockedHosts)) return refused('This address may not be opened with Computer Use.');
+  if (fields.text !== undefined && (fields.text.includes('\0') || halfCharacter.test(fields.text))) return refused(notTextReason);
   if (fields.text !== undefined && namesBlockedHost(fields.text, context.blockedHosts)) {
     return refused('This text names an address Computer Use may not open.');
   }
@@ -99,13 +100,15 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
   const target = name === 'fill_login' ? `${fields.field ?? ''} ${fields.ref ?? ''}` : name === 'close_tab' ? name
     : fields.url ?? fields.ref ?? fields.key ?? '';
   // A password or a code is asked for each time, whatever this Mac's setting for the browser is. The service skips the
-  // setting and a standing grant as well.
+  // setting and a standing grant as well, here and for every other step not on the contract's list (goesWithoutAsking).
   const asks = asksEachTime({ fill });
   return {
     kind: 'step',
     request: {
-      app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200), text_preview: text === undefined ? null : cutForSending(text, 80),
-      ...(text !== undefined && { text_length: text.length }),
+      app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200),
+      text_preview: text === undefined ? null : cutForSending(text, approvalDetailMax),
+      ...(text !== undefined && { text_length: text.length, text_plain: plainText(text),
+        text_field: context.browser.takesText(fields.tab_id ?? '', fields.ref ?? '') }),
       ...(fill && { fill }),
     },
     detail: JSON.stringify({ app: agentBrowserApp.name, tool: name, ...shown, ...(text !== undefined && { text_length: text.length }) }),

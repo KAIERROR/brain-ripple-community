@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are followed through four scripts, and no more
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..f18df251a 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -5,7 +5,7 @@ import { basename, delimiter, isAbsolute } from 'node:path';
+ import type { Used } from './launch-projects.ts';
+ import { CannotWalk, folderAt, headBytes, inAny, walk, type Disk, type WritableFolder } from './path-walk.ts';
+ 
+-const mostInterpreters = 4;
++const mostInterpreters = 3;
+ 
+ /** The folders of a PATH that a server may get. Left out is what the agent or everybody can write, and what does not
+  *  answer: the first program with the right name runs, whoever put it there. */

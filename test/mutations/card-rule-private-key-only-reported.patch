@@ -1,0 +1,25 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a text with a private key, also right behind another key
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..b3e65696e9 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -363,7 +363,8 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+   const shown = maskString(text, exactOf(options), (code, piece) => {
+     if (piece) count += 1;
+     // A private key, also one inside another piece (told without a piece), or an exact value.
+-    if (!piece || code === 'pem' || isExact(code)) { fits = false; return; }
++    if (!piece) return;
++    if (code === 'pem' || isExact(code)) { fits = false; return; }
+     const { from, to } = piece;
+     const hidden = text.slice(from, to);
+     if (code === 'url_password') {
+@@ -371,7 +372,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+       return;
+     }
+     const key = code === 'bearer' || code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
+-    if (!plainKey.test(key)) fits = false;
++    if (!plainKey.test(key.split(' ')[0] ?? '')) fits = false;
+     if (key.startsWith('-')) fits = false; // an option of the command, not a key
+     hostAt ??= hostReader(text);
+     if (hostAt(from)) fits = false;

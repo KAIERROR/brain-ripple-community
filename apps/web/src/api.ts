@@ -1,5 +1,6 @@
 import { attachmentLimitMessages } from '@brain-ripple/contracts/attachments';
 import { googleRedirect, joinNoticeRequired, sessionView } from '@brain-ripple/contracts/auth';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { computerUseElsewhereText, computerUseRunningText, desktopOnlyApproveText } from '@brain-ripple/contracts/desktop';
 import { isTauri } from '@tauri-apps/api/core';
 import { DesktopMismatch, desktopInvoke } from './desktop-ipc.tsx';
@@ -77,11 +78,19 @@ export async function knownSentence(response: Response, known: ReadonlySet<strin
 
 export const approveRefusals: readonly string[] = [desktopOnlyApproveText, computerUseElsewhereText];
 
+/** Sentences of the server's that say why a request was refused, shown on every screen instead of its own 400 text. */
+const shownRefusals: ReadonlySet<string> = new Set([computerUseRunningText, ...Object.values(keyRefusalMessages)]);
+
 export async function refusalMessages(response: Response, messages?: Readonly<Record<number, string>>) {
   if (response.status !== 400) return messages;
-  const body = await response.clone().json().catch(() => null) as { error?: { message?: unknown } } | null;
-  return body?.error?.message === computerUseRunningText ? { ...messages, 400: computerUseRunningText } : messages;
+  const said = await knownSentence(response.clone(), shownRefusals);
+  return said === undefined ? messages : { ...messages, 400: said };
 }
+
+/** Allowing a tool for the conversation, when the server says 400 with no reason: it could not make the grant, so it undid the
+ *  whole answer (computer-use.ts makeMcpGrant). Nothing was done and the card still waits. */
+export const toolNotAllowed = (scope: string | undefined) => scope === 'conversation_tool'
+  ? { 400: '沒有允許成功，這一步還沒做。這張卡還在等你，請改按卡片上的其他按鈕。' } : undefined;
 
 export class RateLimited extends ApiFailure {
   readonly retryAt: number;
@@ -157,9 +166,10 @@ async function errorText(response: Response) {
 
 export async function request(
   path: string, body?: object, method = body ? 'POST' : 'GET', messages?: Readonly<Record<number, string>>,
-  worded: readonly (number | string)[] = [],
+  worded: readonly (number | string)[] = [], signal?: AbortSignal,
 ): Promise<unknown> {
   const response = await fetchWithLimits(path, {
+    ...(signal && { signal }),
     credentials: 'include',
     cache: 'no-store',
     method,

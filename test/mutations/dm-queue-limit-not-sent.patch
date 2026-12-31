@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: an action limit chosen for a queued message goes out with it
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..da4ceb6 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -189,7 +189,7 @@ export function firstGroup(items: readonly QueueItem[]): QueueItem[] {
+ export function joinGroup(first: QueueItem, group: readonly QueueItem[] = [first]): Outgoing & { text: string; files: Attachment[] } {
+   const rest = group.slice(1);
+   return {
+-    ...settingsOf(first), files: first.files, skill: first.skill, body: group.map(item => item.body).join('\n'),
++    ...settingsOf(first), action: '', files: first.files, skill: first.skill, body: group.map(item => item.body).join('\n'),
+     text: [first.skill ? boxText(first) : first.typed, ...rest.map(item => item.body)].join('\n'),
+   };
+ }

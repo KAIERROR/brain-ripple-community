@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: nor when the folder itself is gone while it is given, because the agent can make it again
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -91,7 +91,7 @@
+       const walked = await walk(user.dir + '/' + place, inAny(folders), own).catch(orUnseen);
+       if (walked === null) return null;
+       if (walked.end === 'stopped') return true;
+-      if (walked.end === 'missing') return absent.some(path => covers(path, walked.path) || covers(walked.path, path));
++      if (walked.end === 'missing') return false;
+       const there = { path: walked.path, dev: walked.stats.dev, ino: walked.stats.ino };
+       return located.some(({ above }) => inAny(above)(there));
+     }));

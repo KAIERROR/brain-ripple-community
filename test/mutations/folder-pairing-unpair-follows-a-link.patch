@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: does not follow a link to delete a list
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -280,7 +280,7 @@
+   for (const name of entries.filter(entry => !entry.isFile()).map(entry => entry.name).sort()) {
+     const root = join(scopes, name);
+     try {
+-      if (((await firstNotFolder(root)) ?? (await firstNotOwn(root, owners))) !== undefined) {
++      if ((await firstNotOwn(root, owners)) !== undefined) {
+         clean = false;
+         continue;
+       }

@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: nothing says that everything has ended or that it works at once, and everything says what makes sure of it
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -38,7 +38,7 @@
+ /** A change that was made. `asked`: how many tasks the Bridge names for it. */
+ export const changedText = (change: Change, asked: number, { outer, inner }: { outer?: string; inner: boolean }) =>
+   (outer === undefined ? words[change].done : outerText(outer))
+-  + (asked > 0 ? `已要求 ${String(asked)} 件正在使用的工作停下來。已寫出的檔案不會收回。${restartText}` : restartBeforeText)
++  + (asked > 0 ? `已停止 ${String(asked)} 件正在使用的工作。已寫出的檔案不會收回。${restartText}` : restartBeforeText)
+   + (inner ? innerFolderText : '');
+ 
+ /** A folder that was revoked or narrowed, and that a task may still be using. */

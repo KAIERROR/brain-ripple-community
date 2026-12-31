@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: two links: one reason to read
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -226,7 +226,7 @@
+     // The task folder is not an authorized folder either.
+     if (touched.has(task)) throw new NoRun((ofGit ? texts.gitMoves : texts.outside)(link.root.folder?.name ?? '', link.at));
+     for (const root of touched) {
+-      if (!root.folder || closed.has(root.path)) continue;
++      if (!root.folder) continue;
+       if (writes(root.folder)) {
+         notices.add(root === link.root ? texts.closed(kind, root.folder.name, named)
+           : texts.closedByOther(kind, root.folder.name, link.root.folder?.name ?? '', link.at));

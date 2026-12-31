@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving lists the folder around the working folder when it cannot be looked at
+# expect-red: dropping old transcripts goes on when the folder cannot be looked at, and says so
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..88708b3 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -212,7 +212,6 @@ async function firstNotFolder(cwd: string): Promise<string | undefined> {
+       if (!(await lstat(folder)).isDirectory()) return folder;
+     } catch (problem) {
+       // ENOENT: there is no such folder, so it is skipped. After any other error it counts as not real.
+-      if ((problem as NodeJS.ErrnoException).code !== 'ENOENT') return folder;
+     }
+   }
+   return undefined;

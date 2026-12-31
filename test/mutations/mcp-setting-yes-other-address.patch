@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -257,7 +257,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+@@ -340,7 +340,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
      }
      const copy = prepared.get(id);
      const address = source?.launch()?.address;
 -    if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key && copy.address === codeOf('', address)) {
 +    if (entry && address && copy?.fingerprint === fingerprint && copy.server_key === entry.server_key) {
        prepared.delete(id);
-       const named = { ...now.state, keys_left: [...now.state.keys_left.filter(item => item.id !== id), { id, name: entry.name }] };
-       const on: McpEntry = { ...entry, changed: false, reopen: undefined,
+       if (await notStarted(root, nameOf(entry), { address, keys: copy.keys })) {
+         await turnOff(root, now.state, entry);

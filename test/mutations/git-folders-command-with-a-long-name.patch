@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: no command to paste with the name xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -91,7 +91,7 @@
+ /** A folder with git's data: where it is cannot be told, or a submodule is not whole (also one that only the config names). */
+ type GitUnsure = 'git' | 'submodule' | 'old submodule';
+ /** The person pastes this command, and the name in it comes from a file: only a name that a shell takes as it is, in full. */
+-const forget = (submodule: string, command: (text: string) => string) => /^[\w./-]{1,40}$/.test(submodule)
++const forget = (submodule: string, command: (text: string) => string) => /^[\w./-]{1,400}$/.test(submodule)
+   ? command(`跑 \`git config --remove-section submodule.${submodule}\``) : '把 git 設定裡這個子模組那一段刪掉';
+ const forgetIn = (submodule: string) => `確定不用了，${forget(submodule, command => '在這個專案' + command)}，就能改了；還在用請找技術人員。`;
+ const why: Record<Unsure, string> = {

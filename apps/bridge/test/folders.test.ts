@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
-  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pruneVersions, realPathOf,
-  writableFolders,
+  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pairingMark, pruneVersions,
+  realPathOf, writableFolders, type FolderChange,
 } from '../src/folders.ts';
 
+const pairing = pairingMark('fake_pairing_token');
 let home = '';
 let other = '';
 beforeAll(async () => {
@@ -53,6 +54,21 @@ describe('checkFolder (K-4)', () => {
     expect(await refusal(join(home, 'Library', 'Keychains'))).toBe('credentials');
   });
 
+  it('refuses the Anthropic profile folder and a folder inside it', async () => {
+    await mkdir(join(home, '.config', 'anthropic', 'credentials'), { recursive: true });
+    expect(await refusal(join(home, '.config', 'anthropic'))).toBe('credentials');
+    expect(await refusal(join(home, '.config', 'anthropic', 'credentials'))).toBe('credentials');
+  });
+
+  it('refuses the real settings folder behind a linked .config that holds only the Anthropic profiles', async () => {
+    // A second home folder: the shared one has .config/gh, which already closes its .config.
+    const linkedHome = join(home, 'linked-home');
+    const settings = join(linkedHome, 'dotfiles', 'config');
+    await mkdir(join(settings, 'anthropic'), { recursive: true });
+    await symlink(settings, join(linkedHome, '.config'));
+    expect((await checkFolder(settings, { home: linkedHome })).refusal).toBe('credentials');
+  });
+
   it("refuses Brain Ripple's own data and app data in ~/Library", async () => {
     expect(await refusal(join(home, '.brain-ripple', 'scopes'))).toBe('brain_ripple');
     expect(await refusal(join(home, 'Library', 'Application Support', 'Slack'))).toBe('system');
@@ -83,11 +99,11 @@ describe('folderStore (K-1: one list per key)', () => {
 
   it('adds with the defaults, lists, updates and revokes; the file is owner-only', async () => {
     const root = join(home, '.brain-ripple', 'scopes', 'a');
-    const store = folderStore({ root, home, now });
+    const store = folderStore({ root, home, pairing, now });
     const added = await store.add({ path: join(home, 'notes-link') });
     expect(added).toMatchObject({
       path: join(home, 'Projects', 'notes'), name: 'notes', access: 'read', max_data_level: 'public', agents: 'staff',
-      synced_cloud: false, status: 'ok', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
+      synced_cloud: false, status: 'not_read', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
     });
     expect(added.id).toMatch(/^fld_[A-Za-z0-9_-]{16}$/);
     expect((await stat(store.file)).mode & 0o777).toBe(0o600);
@@ -95,47 +111,62 @@ describe('folderStore (K-1: one list per key)', () => {
     expect(await store.update({ id: added.id, access: 'read_write' })).toMatchObject({ access: 'read_write', max_data_level: 'public' });
     expect((await store.list()).map(folder => folder.access)).toEqual(['read_write']);
     await expect(store.update({ id: 'fld_nothinghere', access: 'read' })).rejects.toMatchObject({ code: 'not_found' });
-    expect(await store.revoke({ id: added.id })).toEqual({ revoked: 1, stopped_task_ids: [] });
+    expect(await store.revoke({ id: added.id })).toEqual({ revoked: 1 });
     expect(await store.list()).toEqual([]);
   });
 
   it('keeps keys apart: a folder added for one key is not in the other', async () => {
-    const a = folderStore({ root: join(other, 'a'), home });
-    const b = folderStore({ root: join(other, 'b'), home });
+    const a = folderStore({ root: join(other, 'a'), home, pairing });
+    const b = folderStore({ root: join(other, 'b'), home, pairing });
     await a.add({ path: join(home, 'Projects', 'app') });
     expect(await b.list()).toEqual([]);
     expect(await a.list()).toHaveLength(1);
   });
 
   it('refuses to add what checkFolder refuses, and bad input', async () => {
-    const store = folderStore({ root: join(other, 'c'), home });
+    const store = folderStore({ root: join(other, 'c'), home, pairing });
     await expect(store.add({ path: join(home, '.ssh') })).rejects.toMatchObject({ code: 'refused', refusal: 'credentials' });
     await expect(store.add({ path: '' })).rejects.toBeInstanceOf(FolderFailure);
     expect(await store.list()).toEqual([]);
   });
 
-  it('revoking a folder a task uses needs confirm; confirmed, it names the tasks to stop', async () => {
-    const store = folderStore({ root: join(other, 'd'), home });
+  it('what a change is about is asked first and told after the save; a refusal leaves the list as it was', async () => {
+    const store = folderStore({ root: join(other, 'd'), home, pairing });
     const folder = await store.add({ path: join(home, 'Projects', 'app') });
-    const running = (ids: readonly string[]) => ids.includes(folder.id) ? ['tsk_1'] : [];
-    await expect(store.revoke({ id: folder.id }, running)).rejects.toMatchObject({ code: 'in_use' });
+    const told: FolderChange[] = [];
+    const saved = (change: FolderChange) => { told.push(change); };
+    await expect(store.revoke({ id: folder.id }, { check: () => Promise.reject(new FolderFailure('in_use')), saved })).rejects.toMatchObject({ code: 'in_use' });
     expect(await store.list()).toHaveLength(1);
-    expect(await store.revoke({ all: true, confirm: true }, running)).toEqual({ revoked: 1, stopped_task_ids: ['tsk_1'] });
+    expect(told).toEqual([]);
+    expect(await store.revoke({ all: true }, { saved })).toEqual({ revoked: 1 });
+    expect(told).toMatchObject([{ targets: [{ id: folder.id, path: folder.path }], ids: [folder.id], all: true, saved: [], narrower: true, revoked: true }]);
     expect(await store.list()).toEqual([]);
+  });
+
+  it('a change says what it takes away: writing, the personal Agents, or nothing', async () => {
+    const store = folderStore({ root: join(other, 'g'), home, pairing });
+    const { id } = await store.add({ path: join(home, 'Projects', 'app'), access: 'read_write', agents: 'staff' });
+    const told: FolderChange[] = [];
+    const saved = (change: FolderChange) => { told.push(change); };
+    await store.update({ id, access: 'read', agents: 'staff_and_personal' }, { saved });
+    await store.update({ id, agents: 'staff' }, { saved });
+    await store.update({ id, access: 'read_write', max_data_level: 'internal' }, { saved });
+    expect(told.map(change => [change.narrower, change.read_only, change.staff_only, change.revoked]))
+      .toEqual([[true, true, false, false], [true, false, true, false], [false, false, false, false]]);
   });
 
   it('a damaged list authorizes nothing and is not overwritten', async () => {
     const root = join(other, 'e');
     await mkdir(root, { recursive: true });
     await writeFile(join(root, 'folders.json'), '{"version":1,"folders":[{"path":"/"}]}');
-    const store = folderStore({ root, home });
+    const store = folderStore({ root, home, pairing });
     await expect(store.load()).rejects.toThrow();
     await expect(store.add({ path: join(home, 'Projects', 'app') })).rejects.toThrow();
     expect(await readFile(join(root, 'folders.json'), 'utf8')).toBe('{"version":1,"folders":[{"path":"/"}]}');
   });
 
   it('shows a folder that is gone as missing', async () => {
-    const store = folderStore({ root: join(other, 'f'), home });
+    const store = folderStore({ root: join(other, 'f'), home, pairing });
     await mkdir(join(home, 'Projects', 'temp'));
     await store.add({ path: join(home, 'Projects', 'temp') });
     await rm(join(home, 'Projects', 'temp'), { recursive: true });

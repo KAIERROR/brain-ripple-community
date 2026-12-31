@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn-service.test.ts
+# expect-red: 400: the task goes on to its end, and the folder stays
+# expect-red: 403: the task goes on to its end, and the folder stays
+# expect-red: 404: the task goes on to its end, and the folder stays
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 965ca274f..f7d2b45c8 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -446,6 +446,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+         failures = 0;
+       } catch (error) {
+         if (stoppingNow() || failFatal(error)) break;
++        if (error instanceof HttpError && error.status < 500) options.onHeartbeat?.({ cancel_task_ids: [], approvals: [] } as never);
+         // After an API rollback, a legacy server can reject the extension. Renegotiate on the next heartbeat.
+         if (error instanceof HttpError && error.status === 400) {
+           serverAcceptsCapabilities = false;

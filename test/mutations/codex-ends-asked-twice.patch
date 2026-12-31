@@ -1,0 +1,14 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a cancel right after the refused step does not ask Codex to stop again
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..ac8d4285b8 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -217,7 +217,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+     const gaveUp = new Promise<{ code: null; error?: Error }>(resolve => { giveUp = () => { resolve({ code: null }); }; });
+     // Once: a cancel often comes right after the 409 that already stopped it.
+     const abort = () => {
+-      if (state.stopped) return;
+       state.stopped = true;
+       terminate(false);
+       timers.push(setTimeout(() => {

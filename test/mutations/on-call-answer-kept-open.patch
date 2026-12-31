@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: what the webhook answers is not read
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -166,7 +166,6 @@
+         signal,
+       });
+       // The body of the answer is not read.
+-      void response.body?.cancel().catch(() => undefined);
+       return response.ok ? undefined : { reason: 'status ' + String(response.status), retryAfterMs: retryAfterMs(response) };
+     } catch {
+       return { reason: signal.aborted ? 'timed out' : 'could not connect', retryAfterMs: 0 };

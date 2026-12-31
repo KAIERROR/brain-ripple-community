@@ -136,7 +136,7 @@ describe('attachments', () => {
       'Content-Type': 'application/pdf',
       'Content-Disposition': "attachment; filename=\"att_1.pdf\"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%20%281%29%27.pdf",
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': 'sandbox',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
       'Cache-Control': 'private, no-store',
     });
   });
@@ -179,6 +179,12 @@ describe('stream (M-1: asker only)', () => {
     expect(taskStreamEvent.parse({ type: 'text_delta', seq: 2, text: '部分', at }).type).toBe('text_delta');
     expect(taskStreamQuery.parse({})).toEqual({ after: 0, limit: 200 });
     expect(bridgeEvent.parse({ type: 'text_delta', text: '片段' }).type).toBe('text_delta');
+  });
+  test('the state of a step is pushed as an event of its own, with no place for text', () => {
+    const id = 'stp_0123456789abcdef';
+    const pushed = { type: 'task.step_state', task_id: 'tsk_1', seq: 4, step_id: id, state: 'denied', reason: 'rejected', at };
+    expect(serverEvent.parse({ ...pushed, label: '讀取檔案', text: 'x', error: 'x' })).toEqual(pushed);
+    expect(serverEvent.parse({ type: 'task.step', task_id: 'tsk_1', seq: 1, label: '讀取檔案', step_id: id })).toMatchObject({ step_id: id });
   });
   test('Bridge task carries history, attachments and stream flag (all optional for older servers)', () => {
     const base = { task_id: 'tsk_1', agent: { name: 'a', system_prompt: '', model: { engine: 'claude', model: '' } },

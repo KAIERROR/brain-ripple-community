@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: shows every folder from / on
+# expect-red: can stop at / itself
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..42b385b40 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -89,7 +89,6 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+   const root = await look('/');
+   if (root === null) throw new CannotWalk('no root folder');
+   const rootPlace = { path: '/', dev: root.dev, ino: root.ino };
+-  if (stop(rootPlace)) return { end: 'stopped', place: rootPlace };
+ 
+   const names = path.split('/').reverse();
+   let links = 0;

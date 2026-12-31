@@ -41,34 +41,41 @@ export const refConversation = z.discriminatedUnion('scope', [
 ]);
 export type RefConversation = z.infer<typeof refConversation>;
 
-/** 404 when the author is not in the conversation. Documents the author cannot read are left out. */
+/**
+ * 404 when the author is not in the conversation. Documents the author cannot read are left out.
+ * The answer is one yes or no for each document.
+ */
 export const refShareCheck = z.strictObject({
   conversation: refConversation,
   doc_ids: KbDocId.array().min(1).max(refShareMaxDocs)
     .refine((ids) => new Set(ids).size === ids.length, { message: 'duplicate doc' }),
 });
 export const refShareCheckResult = z.object({
-  items: z.object({ doc_id: KbDocId, missing_count: z.int().min(0), member_ids: UserId.array() }).array(),
+  items: z.object({ doc_id: KbDocId, someone_cannot_read: z.boolean() }).array(),
 });
 export type RefShareCheckResult = z.infer<typeof refShareCheckResult>;
 
 export const refShare = z.strictObject({ conversation: refConversation, doc_id: KbDocId });
-/** skipped: members whose tier is below the document's data level; they were not shared with. */
-export const refShareResult = z.object({ shared: z.int().min(0), skipped: z.int().min(0) });
+/** someone_cannot_read: someone in the conversation was left out, as their tier does not reach the document's data level. */
+export const refShareResult = z.object({ someone_cannot_read: z.boolean() });
 export type RefShareResult = z.infer<typeof refShareResult>;
-export const refShareSkippedLabel = (skipped: number) => `有 ${String(skipped)} 位的身分不夠，沒有分享給他們`;
+export const refSomeoneCannotReadLabel = '這裡有人讀不到這份文件';
 
 /** The path of a share to take back (refPaths.revoke). */
 export const refShareRevoke = z.strictObject({ doc_id: KbDocId, user_id: UserId });
 export type RefShareRevoke = z.infer<typeof refShareRevoke>;
-/** revoked: share rows removed (one per person and document, whether the sync or an @ made it). */
-export const refShareRevokeResult = z.object({ revoked: z.int().min(1), still_in_frontmatter: z.boolean() });
+/**
+ * The same answer with or without a share to take back.
+ * still_in_frontmatter: the document's own frontmatter names the person, so a later sync that reads the file again may
+ * share it again.
+ */
+export const refShareRevokeResult = z.object({ still_in_frontmatter: z.boolean() });
 export type RefShareRevokeResult = z.infer<typeof refShareRevokeResult>;
 
 export const refPaths = {
   search: '/api/refs/search', // GET refSearchQuery → refSearchResult
   shareCheck: '/api/refs/share-check', // POST refShareCheck → refShareCheckResult; 404 not in the conversation
   share: '/api/refs/share', // POST refShare → refShareResult; 404 no such sent @ or document; 403 not the owner
-  // DELETE → refShareRevokeResult; 204 no share to take back; 404 not the owner's personal document (or none)
+  // DELETE → refShareRevokeResult, also with no share to take back; 404 not the owner's personal document (or none)
   revoke: (input: RefShareRevoke) => '/api/kb/docs/' + input.doc_id + '/shares/' + input.user_id,
 } as const;

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: a lot of text on stderr does not block it: it still answers
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -67,7 +67,6 @@
+   });
+   const events = new EventEmitter();
+   const ended: { code: number | null; signal: NodeJS.Signals | null } = { code: null, signal: null };
+-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr.add(chunk); });
+   child.stderr.on('error', () => { /* what was read until then counts */ });
+   child.on('error', problem => { if (events.listenerCount('error') > 0) events.emit('error', problem); });
+   child.once('exit', (code, by) => {

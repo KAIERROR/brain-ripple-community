@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: what a call acts on is on one short line, or is said to stand whole below
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..59bd01ad39 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -104,7 +104,7 @@ export function mcpCardDetail(serverName: string, call: McpCall, target: readonl
+     (Array.isArray(value) && text !== maskedText ? value.map((item) => mask(String(item))) : [text]).map((shown) => field + '＝' + shown)).join('、');
+   const hidden = args.reduce((sum, { name, text }) => sum + hiddenCount(name) + hiddenCount(text), 0);
+   return ['服務：' + shownServer(serverName) + '（' + call.server_key.slice(0, 8) + '）',
+-    acts.length > 200 || lineBreak.test(acts) ? '目標：參數 ' + fields.join('、') + '（全文在下面）' : acts,
++    acts.length > 200 || acts.includes('\n') ? '目標：參數 ' + fields.join('、') + '（全文在下面）' : acts,
+     ...(hidden > 0 ? [hiddenLine(hidden)] : []),
+     ...argLines(call, args)].join('\n');
+ }

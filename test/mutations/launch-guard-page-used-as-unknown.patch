@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: the settings page is told which part leads into which folder, and what could not be read
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -32,7 +32,6 @@ export function whyNotStarted(checked: Checked): NotStarted | null {
+ /** The same with what the person has to know to put it right. For the settings page of this Mac only. */
+ export function shownReason(checked: Checked): McpNotStarted | null {
+   if (checked.ok || checked.reason === 'not_found') return null;
+-  if (checked.reason === 'was_used') return { reason: 'used_before' };
+   if (checked.reason === 'packages') return { reason: 'downloads_could_change', name: checked.name };
+   if (checked.reason === 'was_writable') {
+     const { part, folder } = checked;

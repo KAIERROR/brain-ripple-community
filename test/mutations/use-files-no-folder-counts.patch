@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: no file at all means that no task ran
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..6e533ca74 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -162,7 +162,7 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+       const folder = join(root, 'scopes', scope, kind);
+       const names = yield { list: folder };
+       if (!('found' in names)) {
+-        if (!names.missing) all.unreadable = true;
++        all.unreadable = true;
+         continue;
+       }
+       for (const name of names.found) {

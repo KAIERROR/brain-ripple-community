@@ -15,7 +15,6 @@ import type {
 import { bridgePaths } from '@brain-ripple/contracts/bridge';
 import { dataLevel as dataLevelSchema, dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
-import { stripInvisible } from '@brain-ripple/contracts/sidebar';
 import { masked } from '@brain-ripple/audit';
 import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
@@ -75,10 +74,11 @@ export class AgentMemory {
 
   /**
    * MM-7: why a note's text may not be kept, or null. The add, the edit, the save during a task and the confirm all ask
-   * this, with the cleaned text. First the contract's checks, then what the stored-secret mask finds.
+   * this, with the cleaned text. First the contract's checks, then what the stored-secret mask finds. The
+   * mask gets the text as it is: it also looks at it without invisible characters.
    */
   contentRefusal(body: string) {
-    return memoryContentRefusal(body) ?? (masked(this.o.maskEngineOutput(stripInvisible(body)).counts) ? 'secret' : null);
+    return memoryContentRefusal(body) ?? (masked(this.o.maskEngineOutput(body).counts) ? 'secret' : null);
   }
 
   /** The asker's own Agent, locked; anyone else's, a 幕僚 Agent or none → 404 (same answer for all three). */

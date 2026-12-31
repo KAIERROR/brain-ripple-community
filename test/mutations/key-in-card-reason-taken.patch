@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a reason on a card with a key in it is refused and leaves the card as it was; an ordinary one goes through
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..41db210 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -452,7 +452,7 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+     if (!counted && !limiter.take(session.tenantId + ':' + session.userId)) throw new ApiError('RATE_LIMITED');
+     const id = cardId(c.req.param('id'));
+     const refuseKeys = () => {
+-      for (const text of [body.reason, body.note, body.summary]) {
++      for (const text of [body.note, body.summary]) {
+         if (text !== undefined) deps.orchestrator.refuseSecret(text, keyRefused);
+       }
+     };

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: dropping old transcripts leaves a link under the path as written alone, and still cleans the folder under the real path
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index ccc53cb..1bedf9c 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -379,6 +379,7 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
+     // Reading and deleting would follow a link. The folder above may be one: people may keep all transcripts elsewhere.
+     if ((await firstNotFolder(folder, [folder])) !== undefined) {
+       console.warn(skippedText(basename(cwd), projectsRoot !== defaultProjectsRoot()));
++      await rm(folder, { force: true });
+       continue;
+     }
+     let entries: string[];

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: read-only folders are read through the gate and the sandbox, and only writable ones are additional directories
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 7d60f18d97..e24a18af57 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -788,7 +788,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     ...(input.effort && { effort: input.effort }),
+     cwd: input.cwd,
+     // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+-    additionalDirectories: await localWritable(input),
++    additionalDirectories: usable,
+     env,
+     settingSources: [],
+     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still

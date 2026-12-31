@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: are none when there is no company, or one without a list
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..163b56814 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -30,7 +30,7 @@ export function readFolderLists(scopes: string, pairing: string): FolderLists {
+   for (const name of names) {
+     try {
+       const text = readSmall(join(scopes, name, 'folders.json'));
+-      if (text === null) continue;
++      if (text === null) throw new Error('no list');
+       const saved = anyFolderList.parse(JSON.parse(text));
+       const rows = writableRows(saved.folders);
+       if (saved.version === 2 && saved.pairing === pairing) lists.current.push(...rows);

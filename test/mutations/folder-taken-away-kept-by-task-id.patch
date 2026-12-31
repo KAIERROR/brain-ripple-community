@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a folder that was taken from it is remembered for that run, not for its task id
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..7ec1f683c 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -407,7 +407,7 @@ export class FolderUse {
+       if (record.scope !== scope || !(change.all || change.ids.includes(record.id))) continue;
+       const now = change.saved.find(folder => folder.id === record.id);
+       if (now && !(record.read_only && now.access === 'read') && !(record.staff_only && now.agents === 'staff')) continue;
+-      for (const held of record.held) found.add(held);
++      for (const held of this.list) if ([...record.held].some(each => each.taskId === held.taskId)) found.add(held);
+       if (record.missing.length > 0) found.sure = false;
+     }
+     return found;

@@ -1,0 +1,11 @@
+# test: scripts/step-push-scope.test.mjs
+# expect-red: one function sends the notice of a step, and every place that stores one with a seq hands it over
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1744,5 +1744,4 @@
+   async taskAccessChecks(tx: DbTransaction, session: DbSession, task: TaskRow) {
+-    accessGranted.get(tx)?.delete(task.id);
+     const denied = { granted: null, refusal: null };
+     // a reply task asks W-1 again for its asker at every claim and events batch.
+     if (task.origin === 'a2a' && await this.a2aRecheck(tx, session, task) !== null) return denied;

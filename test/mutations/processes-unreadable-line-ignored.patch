@@ -1,0 +1,13 @@
+# test: apps/bridge/test/processes.test.ts
+# expect-red: a line that cannot be read is left out, and the read does not count as whole
+diff --git a/apps/bridge/src/processes.ts b/apps/bridge/src/processes.ts
+--- a/apps/bridge/src/processes.ts
++++ b/apps/bridge/src/processes.ts
+@@ -39,7 +39,6 @@
+     if (each.trim() === '') continue;
+     const [found, pid, ppid, pgid, uid, started = ''] = line.exec(each) ?? [];
+     if (found === undefined) {
+-      whole = false;
+       continue;
+     }
+     const since = startTime.test(started) ? started.trim().replace(/\s+/g, ' ') : '';

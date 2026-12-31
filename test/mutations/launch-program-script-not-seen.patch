@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: are also the one that reads the script
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..36ed05c1b 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -42,7 +42,7 @@ async function interpreterLine(file: string, disk: Disk) {
+   } catch (problem) {
+     throw new CannotWalk('a program cannot be read', { cause: problem });
+   }
+-  if (!start.startsWith('#!')) return null;
++  if (start !== '') return null;
+   const end = start.indexOf('\n');
+   if (end === -1 && Buffer.byteLength(start) >= headBytes) throw new CannotWalk('the first line of a script is too long');
+   const [, program = '', rest = ''] = /^[ \t]*([^ \t]*)[ \t]*(.*)$/s.exec(start.slice(2, end === -1 ? undefined : end)) ?? [];

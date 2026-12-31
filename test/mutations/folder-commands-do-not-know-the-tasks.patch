@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: is revoked only with confirm, and the answer comes when its Claude Code has ended
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -195,7 +195,7 @@
+ // Whether the person may use local work now. Here once: every task and every command of the App asks it.
+ const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
+ const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
+-const runFolder = folderRunner(keyFor, pairing, {}, {}, folderUse, marks, () => rights.signal());
++const runFolder = folderRunner(keyFor, pairing, {}, {}, undefined, marks, () => rights.signal());
+ const commands = memberGate((command, input, moment) => !isExtensionCommand(command) ? runFolder(command, input, moment)
+   : extensions ? extensions.run(command, input, keyFor(command, input), rights.signal()) : Promise.resolve({ ok: false, error: 'unsupported' }));
+ const order = new Map(Object.entries(config).map(([id, entries]) =>

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: when the folder is given, before the answer
+# expect-red: when a folder to read becomes one to write
+# expect-red: the folder is not given
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -267,7 +267,6 @@ export function folderStore(options: FolderStoreOptions) {
+     if (!mayGive()) throw new FolderFailure('mcp_running');
+     try {
+       const note = notes.given(folder, numbers);
+-      markServers?.({ id: folder.id, note });
+     } catch {
+       throw new FolderFailure('not_noted');
+     }

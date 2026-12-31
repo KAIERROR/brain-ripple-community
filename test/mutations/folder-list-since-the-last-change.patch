@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: two changes of one folder are one entry: revoked before staff only before read only, since the first one
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -232,7 +232,7 @@
+     return [...byPath].map(([path, all]) => {
+       const newest = all.at(-1);
+       const change = all.some(each => each.revoked) ? 'revoked' as const : all.some(each => each.staff_only) ? 'staff_only' as const : 'read_only' as const;
+-      const since = all.flatMap(each => each.since ?? []).sort().at(0);
++      const since = all.flatMap(each => each.since ?? []).sort().at(-1);
+       const now = saved.find(folder => folder.path === path);
+       const outer = saved.filter(folder => folder.path !== path && inside(folder.path, path)).sort((a, b) => b.path.length - a.path.length).at(0);
+       const again = now !== undefined && (change === 'revoked' || (change === 'staff_only' ? now.agents !== 'staff' : now.access === 'read_write'));

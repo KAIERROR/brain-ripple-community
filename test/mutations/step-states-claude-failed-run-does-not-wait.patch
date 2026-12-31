@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a run that fails waits for a state still on its way
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 04dfa9867..ce61924fc 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1178,7 +1178,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+         clock.stop();
+         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
+         await userMcps?.close();
+-        await steps.flush();
+       }
+       input.tools.signal.throwIfAborted();
+       if (clock.signal.aborted) throw tooLong();

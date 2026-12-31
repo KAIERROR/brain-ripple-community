@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -595,8 +595,7 @@ export class AuthzSync {
+@@ -633,8 +633,7 @@
    /** Reads what waits of the tenant, and tells on-call while a change of it has waited for too long. */
    async lookAt(tenantId: string) {
      await this.late.look(tenantId);
@@ -12,4 +12,4 @@ diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 +    const waited = this.late.longestMs(tenantId) ?? 0;
      this.unfinished.tell(tenantId + ' waits', waited, (minutes) => 'a permission change of ' + tenantId + ' has waited '
        + minutes + ' minutes; it stays pending until the permission service takes it');
-   }
+     void this.notifyOnCall();

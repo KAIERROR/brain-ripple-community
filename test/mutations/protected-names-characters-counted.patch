@@ -1,0 +1,15 @@
+# test: apps/bridge/test/sandbox-more-paths.test.ts
+# expect-red: plainName leaves out every uncounted character
+diff --git a/apps/bridge/src/protected-names.ts b/apps/bridge/src/protected-names.ts
+index 62746434a..44e3f3584 100644
+--- a/apps/bridge/src/protected-names.ts
++++ b/apps/bridge/src/protected-names.ts
+@@ -8,7 +8,7 @@ export const uncountedInNames = [
+ 
+ /** `name` for comparing with protectedMetadata, the way a Mac disk compares names: in any case, a letter that stands
+  *  for others (\u017F for s, \uFB01 for fi) counts as those, and uncountedInNames are left out. */
+-export const plainName = (name: string) => uncountedInNames.reduce((rest, each) => rest.replaceAll(each, ''), name)
++export const plainName = (name: string) => name
+   .toLowerCase().toUpperCase().toLowerCase();
+ 
+ /** What commands may not write in a writable folder besides the protected names themselves: on macOS, the names that

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a folder that may only be read is added at once
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+index acdc0efd0..b404171fd 100644
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -49,7 +49,7 @@ const isCommand = (name: string): name is FolderCommand => (folderCommandNames a
+  *  be written in must not be given while an earlier task may still be told to stop. Taking away never waits. */
+ export async function waitsForUse(command: string, input: unknown, load: () => Promise<StoredFolder[]>): Promise<boolean> {
+   if (command === 'folders_list') return true;
+-  if (command === 'folder_add') return folderAdd.safeParse(input).data?.access === 'read_write';
++  if (command === 'folder_add') return folderAdd.safeParse(input).data?.access !== undefined;
+   if (command !== 'folder_update') return false;
+   const { data } = desktopCommands.folder_update.input.safeParse(input);
+   const now = data && (await load().catch(() => [])).find(folder => folder.id === data.id);

@@ -1,0 +1,26 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: counts from the moment it comes, also when it could not be saved
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -346,10 +346,16 @@
+     const readAt = now();
+     const line = askedIn(next.value);
+     const asked = line.request;
+-    for (const earlier of [...aside]) if (overtakes(asked, earlier.asked.request)) earlier.giveUp();
++    const beaten = [...aside].filter(earlier => overtakes(asked, earlier.asked.request));
+     // The next line is read only after this: `needs` reads one small file at most, and the lines begin in their order.
+     if (waiting && asked && !waiting.isReady() && await waiting.needs(asked.command, asked.input) && !person.left) {
+       putAside({ id: line.id, request: asked }, readAt, waiting);
+-    } else begin(line, readAt);
+-  }
+-}
++    } else {
++      void answer(line, { ...channel, run: async (...given) => {
++        const result = await channel.run(...given);
++        if (result.ok) for (const earlier of beaten) earlier.giveUp();
++        return result;
++      } }, readAt).catch(() => undefined);
++    }
++  }
++}

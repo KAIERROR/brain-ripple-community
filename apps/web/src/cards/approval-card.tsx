@@ -11,13 +11,15 @@ import { useState } from 'react';
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { isTauri } from '@tauri-apps/api/core';
 
-import { AgentText } from '../agent-text.tsx';
 import { editableFields, notEditableNotice, type EditableDraft } from '../approval-edit.ts';
 import { approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from '../human-press.ts';
+import type { SignedScope } from '../human-press.ts';
 import type { ButtonClick, HumanAction } from '../notch.tsx';
 import type { ApprovalChoice } from '../s5a-api.ts';
+import { AllowTool } from './allow-tool.tsx';
 import { ApprovalEditor } from './approval-edit-view.tsx';
-import { approvalActions, expiresSoon, fillNotice, fillRows, fillTitle, isPaymentApproval, paymentBoundNotice, paymentRows, timeLeft, when } from './card-rules.ts';
+import { approvalActions, expiresSoon, fillNotice, fillRows, fillTitle, isPaymentApproval, paymentBoundNotice, paymentRows, timeLeft, typedText, when } from './card-rules.ts';
+import { PlainDetail, PlainWords, UnseenNote } from './plain-detail.tsx';
 import { useNow } from './use-now.ts';
 
 export interface ApprovalEditing {
@@ -31,7 +33,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
   /** The title of the work it belongs to, when I can see that work. */
   work?: string | undefined;
   me: string;
-  onDecide: (decision: ApprovalChoice, proof?: string) => Promise<void>;
+  onDecide: (decision: ApprovalChoice, proof?: string, scope?: SignedScope) => Promise<void>;
   onResubmit: () => Promise<void>;
   onCancelTask: () => Promise<void>;
   edit?: ApprovalEditing | undefined;
@@ -82,7 +84,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
         {payment
           ? payment.map((row, index) => (
             <div key={String(index)} className={row.label === '總額' ? 'payment-total' : undefined}>
-              <dt>{row.label}</dt><dd>{row.label === '總額' ? <strong>{row.value}</strong> : row.value}</dd>
+              <dt>{row.label}</dt><dd>{row.label === '總額' ? <strong><PlainWords text={row.value} /></strong> : <PlainWords text={row.value} />}</dd>
             </div>
           ))
           : fill ? <>
@@ -91,7 +93,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
           </>
           : <>
             <div><dt>要做的事</dt><dd>{approval.action}</dd></div>
-            <div><dt>細節</dt><dd><AgentText text={approval.detail} className="detail" /></dd></div>
+            <div><dt>細節</dt><dd><PlainDetail text={approval.detail} typed={typedText(approval)} /></dd></div>
           </>}
         {!kept && (
           <div className={actions.state === 'pending' && expiresSoon(approval.expires_at, now) ? 'warn-row' : undefined}><dt>到期</dt>
@@ -99,6 +101,7 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
               {actions.state === 'pending' && expiresSoon(approval.expires_at, now) && <WarnIcon label="快到期" />}</dd></div>
         )}
       </dl>
+      {payment && <UnseenNote texts={payment.map(row => row.value)} />}
       {kept
         ? <p className="muted">{actions.notice ?? (isPaymentApproval(approval)
           ? '這份付款草稿已暫停。請取消這項工作，再重新提出付款。'
@@ -132,6 +135,8 @@ export function ApprovalCardView({ approval, agentName, work, me, onDecide, onRe
         {actions.resubmit && <button type="button" className="primary" disabled={busy} onClick={press('decide', onResubmit)}>再送核准</button>}
         {actions.cancel && <button type="button" disabled={busy} onClick={press('stop', onCancelTask)}>取消工作</button>}
       </div>
+      {actions.approve && <AllowTool card={approval} disabled={busy}
+        onPress={human => { act(human, proof => onDecide('approve', proof, 'conversation_tool')); }} />}
       {error && <p className="error" role="alert">{error}</p>}
     </article>
   );

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: a folder can come without a status: nobody looked yet, or it could not be read
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index aa10b9ca5..b659ea47b 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -34,7 +34,7 @@ export const authorizedFolder = z.object({
+   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
+   synced_cloud: z.boolean(),
+   /** not_read: nobody looked yet. unreadable: there was no answer in time, or the look failed. */
+-  status: z.enum(['ok', 'missing', 'no_permission', 'not_read', 'unreadable']),
++  status: z.enum(['ok', 'missing', 'no_permission', 'not_read']),
+   last_used: z.object({ agent_name: z.string().max(100), action: z.enum(['read', 'write']), at: timestamp }).nullable(),
+   created_at: timestamp,
+ });

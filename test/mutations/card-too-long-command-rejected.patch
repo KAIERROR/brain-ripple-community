@@ -1,0 +1,13 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a command no card could show is told so to the Agent, which goes on: nobody refused it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -442,7 +442,6 @@
+   const answer = { tooLong: false, rejected: false };
+   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+     undefined, () => { answer.tooLong = true; }, { rejected: () => { answer.rejected = true; } });
+-  if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
+   if (!ok) onReject();
+   // The time of the yes: a card may wait for hours.
+   if (ok && toolName === 'Bash' && input.local?.use) {

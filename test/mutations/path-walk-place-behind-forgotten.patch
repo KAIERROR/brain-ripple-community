@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: says how far it got when there is nothing
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -99,7 +99,7 @@
+   for (let name = names.pop(); name !== undefined; name = names.pop()) {
+     if (name === '' || name === '.') continue;
+     const next = join(here, name);
+-    const missing = { end: 'missing' as const, nearest: here, path: join(next, ...names.toReversed()) };
++    const missing = { end: 'missing' as const, nearest: here, path: next };
+     if (!stats.isDirectory()) return missing;
+     const found = await look(next);
+     if (found === null) return missing;
