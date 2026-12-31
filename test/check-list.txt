@@ -1,0 +1,16 @@
+test/mutations/agent-reply-half-written-stretches-chat.patch
+test/mutations/channel-members-phone-fixed-width.patch
+test/mutations/channel-members-web-cancel-keeps-focus.patch
+test/mutations/channel-members-web-error-not-wrapped.patch
+test/mutations/channel-members-web-no-cancel.patch
+test/mutations/company-name-runs-out-of-the-column.patch
+test/mutations/composer-hint-long-one-cut.patch
+test/mutations/lined-text-rows-not-further-in.patch
+test/mutations/live-reply-loses-end-after-many-lines.patch
+test/mutations/live-reply-not-told-of-stop.patch
+test/mutations/live-reply-pulls-back-from-a-little-up.patch
+test/mutations/live-reply-pulls-reader-down.patch
+test/mutations/memory-owner-not-from-session.patch
+test/mutations/messages-lists-open-over-new-page.patch
+test/mutations/staff-chat-lays-out-typed-text.patch
+test/mutations/staff-start-answer-draws-buttons.patch
