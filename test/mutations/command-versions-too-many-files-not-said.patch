@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: the same later in the task: what was kept until then stays
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -332,7 +332,6 @@
+       if (!copies) return whole;
+       // Too many by now: only what the base already had is kept up to date.
+       const over = count > this.limits.files;
+-      if (over) whole = false;
+       let missing = 0;
+       const time = signal ?? AbortSignal.timeout(this.limits.laterMs);
+       for (const { root, now, had } of looked) {

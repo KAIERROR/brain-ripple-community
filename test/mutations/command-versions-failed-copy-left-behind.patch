@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a task that is stopped during the copy: the command does not run, and no base is left
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -328,7 +328,6 @@
+     } catch (problem) {
+       this.base = undefined;
+       for (const { known } of fitting) known.clear();
+-      await removeIn(bases, basename(base), disk).catch(() => undefined);
+       inUse.delete(base);
+       throw problem;
+     }

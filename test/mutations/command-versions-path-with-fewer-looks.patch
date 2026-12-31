@@ -1,0 +1,17 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: case one: nothing that was left behind where it leads is moved or deleted
+# expect-red: case two: nothing that was left behind where it leads is moved or deleted
+# expect-red: case one, while a command runs: nothing changes where it leads, and what was kept waits for the next task
+# expect-red: case two, while a command runs: nothing changes where it leads, and what was kept waits for the next task
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -220,7 +220,7 @@
+ export async function folderIn(top: string, path: string) {
+   const above: string[] = [];
+   for (let up = path; up !== ''; up = parentOf(up)) above.unshift(up);
+-  for (const each of [...foldersToCheck(top), ...above.map(under => join(top, under))]) {
++  for (const each of [top, ...above.map(under => join(top, under))]) {
+     if (!(await lstat(each)).isDirectory()) throw new LeadsAway();
+   }
+   return join(top, path);

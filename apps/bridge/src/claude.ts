@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
@@ -44,20 +45,25 @@ import type { ClaudeInstall, Version } from './claude-exec.ts';
 import { claudeQuery, type ClaudeQuery } from './claude-process.ts';
 import type { FallbackReason, StepWaitingFor } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
+import { CommandKeeper, keepFailedText, keptText, notKeptText } from './command-versions.ts';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
 import {
   ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
-import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
+import {
+  closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableBy, writableFolders,
+} from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
 import { foldersSection } from './folder-texts.ts';
+import { stopWaitMs } from './folder-use.ts';
 import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
 import { checkLinks, writeRefusal } from './protected-links.ts';
 import type { LinkCheck } from './protected-links.ts';
 import type { UserTextsRun } from './user-texts.ts';
+import { copyDisk, type CopyDisk } from './version-disk.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
 import { StepStates } from './step-states.ts';
@@ -156,6 +162,8 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   steps?: StepStates | undefined;
   /** Where the links with protected names lead, found once when the run starts. */
   links?: LinkCheck | undefined;
+  /** Keeps the files that commands change or delete in the authorized folders. */
+  keeper?: CommandKeeper | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -282,6 +290,18 @@ async function foldersNow(folders: NonNullable<LocalRun['folders']>): Promise<re
   }
 }
 
+/** Keeps what the commands of a run change in the folders they may write to. None where nothing is kept at all. */
+function keeperFor(taskId: string, folders: NonNullable<LocalRun['folders']>, links: LinkCheck | undefined, signal: AbortSignal, disk: CopyDisk | undefined) {
+  const { versions, bases, agent } = folders;
+  if (!versions || !bases) return undefined;
+  const rows = (list: readonly StoredFolder[]) => list.map(folder => ({ id: folder.id, path: folder.path, writable: writableBy(folder, agent) }));
+  return new CommandKeeper({
+    taskId, versions, bases, signal, disk, folders: rows(commandFolders(folders, links)), now: async () => rows(await foldersNow(folders)),
+  });
+}
+/** How long the last look waits for programs that a finished run left behind. */
+const leftWaitMs = 2000;
+
 const hasParent = (pattern: string) => pattern.split(/[\\/]/).includes('..');
 
 /** Tools that change a file. NotebookEdit is not offered (claudeTools), but would count as one if it were. */
@@ -371,12 +391,15 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
 
 export { approvalDetailMax };
 
-export function approvalDetail(toolInput: unknown, unsandboxed = false) {
+/** `kept`: whether the files that a command changes are kept. null: it can write to no authorized folder, and nothing is said. */
+export function approvalDetail(toolInput: unknown, unsandboxed = false, kept?: boolean | null) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const { command, url, ...rest } = fields;
   // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
   return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }) });
+    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }),
+    // Also when nothing is said: a field of that name in the call would look like ours.
+    ...(kept !== undefined && { old_files: kept === null ? undefined : kept ? keptText : notKeptText }) });
 }
 
 /** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */
@@ -457,7 +480,9 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
           + ' would reach a folder this agent may not use: search a smaller folder).'
         : 'This path is outside the task folder.', code: 'not_allowed' };
   }
-  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
+  const keeper = toolName === 'Bash' ? input.keeper : undefined;
+  const kept = await keeper?.willKeep(input.sandbox?.available === true);
+  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false, toolName === 'Bash' ? kept ?? null : undefined);
   if (detail.length > approvalDetailMax) {
     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
   }
@@ -472,6 +497,14 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
     const noted = await input.local.use.allowed();
     if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
     if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' };
+    // Only now: while the card waited, a person may have changed the files that this command deletes.
+    if (keeper) {
+      const call = toolUseId ?? randomUUID();
+      const refusal = await keeper.before(call, kept === true);
+      if (stoppedMeanwhile()) keeper.notRun(call);
+      const why = stoppedMeanwhile() ? 'This task was stopped.' : refusal;
+      if (why) return { allow: false, reason: why, code: 'not_allowed' };
+    }
   }
   return ok ? { allow: true, reason: '' }
     : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
@@ -497,6 +530,18 @@ export function stepDone(steps: StepStates): HookCallback {
       steps.change(hookInput.tool_use_id, hookInput.is_interrupt === true ? { state: 'interrupted' } : { state: 'failed', reason: 'tool_error' });
     }
     return Promise.resolve({});
+  };
+}
+
+/** A command ended, or goes on in the background: what it changed is kept now. The Agent waits for it. */
+export function commandDone(keeper: CommandKeeper): HookCallback {
+  return async (hookInput) => {
+    if (hookInput.hook_event_name === 'PostToolUseFailure') await keeper.after(hookInput.tool_use_id);
+    if (hookInput.hook_event_name === 'PostToolUse') {
+      const response = hookInput.tool_response as { backgroundTaskId?: unknown } | null | undefined;
+      await keeper.after(hookInput.tool_use_id, typeof response?.backgroundTaskId === 'string');
+    }
+    return {};
   };
 }
 
@@ -533,7 +578,7 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     return { behavior: 'deny', message: decision.reason,
       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
         // Nor to one no card could show.
-        && decision.reason !== stepNotShownText
+        && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
         && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
   };
 }
@@ -874,7 +919,9 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
       .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
   };
-  const after = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
+  const done = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
+  const after = [...(done.length > 0 ? [{ hooks: done }] : []),
+    ...(input.keeper ? [{ matcher: 'Bash', hooks: [commandDone(input.keeper)], timeout: 600 }] : [])];
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
     // MCP server settings (and any header) go over stdin, never on the command line.
@@ -904,7 +951,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     canUseTool: permissionGate(input, onReject),
     hooks: {
       PreToolUse: [{ hooks: [permissionHook(input, onReject)], onFailure: 'block', timeout: 3600 }],
-      ...(after.length > 0 && { PostToolUse: [{ hooks: after }], PostToolUseFailure: [{ hooks: after }] }),
+      ...(after.length > 0 && { PostToolUse: after, PostToolUseFailure: after }),
     },
     abortController,
     ...(limits.max_turns !== null && { maxTurns: limits.max_turns }),
@@ -1007,6 +1054,8 @@ export interface ClaudeEngineOptions {
   userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
+  /** How files are copied before a command runs. Default: as this system can, or not at all. */
+  copies?: CopyDisk | undefined;
   /** Masked in what is told of the stderr of Claude Code. Asked when Claude Code failed, not before. */
   bridgeToken?: () => string | undefined;
 }
@@ -1127,6 +1176,7 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
       if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
       for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
       for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
+      const keeper = local?.folders && local.use && keeperFor(input.task.task_id, local.folders, links, signal, options.copies ?? copyDisk);
       let resume = local ? await local.sessions.get(local.conversationId) : undefined;
       // K-1: only a session whose transcript is in this key's own projects folder.
       if (local && resume && !await sessionInScope(input.cwd, resume, local.projectsRoot)) {
@@ -1159,7 +1209,7 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, steps, links, computerUse, userMcps, userTexts: userTexts?.text,
+            toolsUsed, steps, links, keeper, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
@@ -1189,6 +1239,7 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
                   break;
                 }
               }
+              if (message.type === 'system' && message.subtype === 'task_notification' && message.tool_use_id) void keeper?.after(message.tool_use_id);
               failure ??= claudeFailure(message);
               if (message.type === 'stream_event' && message.parent_tool_use_id === null && message.event.type === 'content_block_delta'
                 && message.event.delta.type === 'text_delta') {
@@ -1254,6 +1305,8 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
         await userMcps?.close();
         await steps.flush();
+        // A run that was stopped ends its programs first; one that is over may leave some that stay.
+        await keeper?.end(() => local?.use?.gone(signal.aborted ? stopWaitMs : leftWaitMs) ?? Promise.resolve(false));
       }
       input.tools.signal.throwIfAborted();
       if (clock.signal.aborted) throw tooLong();

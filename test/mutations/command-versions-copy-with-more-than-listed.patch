@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that became a link after it was listed: nothing from where it leads is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -467,7 +467,6 @@
+       await inBatches(folders, 64, async (path) => {
+         // What came after the folder was listed: the next look finds it as new.
+         for (const name of await readdir(await folderIn(bases, at + '/' + path))) {
+-          if (!now.entries.has(path + '/' + name)) unwanted.push(path + '/' + name);
+         }
+       });
+       await inBatches(unwanted, 64, remove);

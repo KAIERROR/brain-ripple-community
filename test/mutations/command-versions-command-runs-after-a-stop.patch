@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: a command that is not run after the copy says why, and does not count as one that runs
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -502,7 +502,7 @@
+       const call = toolUseId ?? randomUUID();
+       const refusal = await keeper.before(call, kept === true);
+       if (stoppedMeanwhile()) keeper.notRun(call);
+-      const why = stoppedMeanwhile() ? 'This task was stopped.' : refusal;
++      const why = refusal;
+       if (why) return { allow: false, reason: why, code: 'not_allowed' };
+     }
+   }

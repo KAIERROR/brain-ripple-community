@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: in place of one that was left behind: only the link goes, and the others are kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -131,7 +131,6 @@
+   for (const name of await folderIn(bases, '').then(path => readdir(path)).catch(() => [])) {
+     if (inUse.has(join(bases, name))) continue;
+     try {
+-      if (await removeLink(bases, name)) continue;
+       if (name.endsWith(doneEnd)) {
+         await removeIn(bases, name, disk);
+         continue;
