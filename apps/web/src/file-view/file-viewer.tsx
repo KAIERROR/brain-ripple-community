@@ -151,7 +151,7 @@ function Words({ read, markdown }: { read: FileText; markdown: boolean }) {
   const [written, setWritten] = useState(!markdown);
   if (read.cutAt === null && read.text.trim() === '') return <p role="status">這個檔案沒有內容。</p>;
   const choice = (label: string, value: boolean) => (
-    <Button variant={written === value ? 'secondary' : 'ghost'} size="sm" className="max-sm:h-11" aria-pressed={written === value}
+    <Button variant="ghost" size="sm" className="max-sm:h-11 aria-pressed:border-primary aria-pressed:bg-(--c-selected)" aria-pressed={written === value}
       onClick={() => { setWritten(value); }}>{label}</Button>
   );
   return (
