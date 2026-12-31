@@ -54,25 +54,30 @@ const takeover = (id: string, taskId: string): TakeoverCard => ({
   created_at: time, expires_at: inAnHour, resolved_at: null,
 });
 
-/** The server: my unfinished work (of one Agent when it is asked so), my finished work as it is sent, my raised limits and my approvals. */
-function fakeServer({ open, final = [], raises = [], approvals = [] }: {
-  open: AgentTask[]; final?: unknown[]; raises?: LevelRaise[]; approvals?: Approval[];
+/**
+ * The server: my unfinished work (of one Agent when it is asked so), my finished work as it is sent, my raised limits and my approvals.
+ * `detail`: what it answers about the Agent of the page, when the test says so.
+ */
+function fakeServer({ open, final = [], raises = [], approvals = [], agents = [agent], detail }: {
+  open: AgentTask[]; final?: unknown[]; raises?: LevelRaise[]; approvals?: Approval[]; agents?: (typeof agent)[];
+  detail?: Promise<{ id: string }>;
 }) {
   const openOf = (agentId: string | null) => agentId === null ? open : open.filter(item => item.agent_id === agentId);
   const answers: Record<string, (query: URLSearchParams) => unknown> = {
     '/api/auth/get-session': () => ({ user: me, session: { activeOrganizationId: tenant } }),
     '/api/me': () => ({ user_id: me.id, tenant_id: tenant, tenant_role: 'member' }),
-    '/api/agents': () => ({ items: [agent] }),
+    '/api/agents': () => ({ items: agents }),
+    ['/api/agents/' + (agents[0]?.id ?? '')]: () => detail,
     '/api/tasks': query => ({ items: query.get('state') === 'final' ? final : openOf(query.get('agent_id')) }),
     '/api/level-raises': () => ({ items: raises }),
     '/api/approvals': () => ({ items: approvals }),
     '/api/staff/messages': () => ({ items: [], has_more: false }),
   };
-  vi.stubGlobal('fetch', (path: string) => {
+  vi.stubGlobal('fetch', async (path: string) => {
     const [route = '', query = ''] = path.split('?');
-    const answer = answers[route]?.(new URLSearchParams(query));
-    return Promise.resolve(answer === undefined ? new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
-      : new Response(JSON.stringify(answer), { status: 200 }));
+    const answer = await answers[route]?.(new URLSearchParams(query));
+    return answer === undefined ? new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
+      : new Response(JSON.stringify(answer), { status: 200 });
   });
 }
 
@@ -82,9 +87,9 @@ beforeEach(() => { vi.resetModules(); });
 // The page and the server stay until the next test puts its own in place: React may still finish work for the closed one.
 afterEach(() => { close(); close = () => undefined; });
 
-/** Opens the app as main.tsx does, straight at the Agent's page. `cards` are the ones that do not come from fakeServer. */
-async function openAgentPage(cards: Partial<Pick<S5aApi, 'decisionCards' | 'keptApprovals' | 'takeovers'>> = {}) {
-  const page = openPage('#/agent/' + agent.id);
+/** Opens the app as main.tsx does, straight at the page of `agent` (or of the Agent `id`). `cards` are the ones that do not come from fakeServer. */
+async function openAgentPage(cards: Partial<Pick<S5aApi, 'decisionCards' | 'keptApprovals' | 'takeovers'>> = {}, id = agent.id) {
+  const page = openPage('#/agent/' + id);
   const { createRoot } = await import('react-dom/client');
   const { App } = await import('./app.tsx');
   const workspace = createMockWorkspace(me);
@@ -133,4 +138,19 @@ test('finished work in a state this page does not know: it says the past work ca
   await vi.waitFor(() => { expect(page.shown()).toContain('過去的工作暫時讀不到。'); }, 10_000);
   expect(page.shown()).toMatch(/執行中 （ 1 ）.*還在做的工作/s);
   expect(page.shown()).not.toContain('目前沒有。');
+});
+
+test('the page of my 幕僚 has each part once, also after it is drawn again', async () => {
+  const staff = { ...agent, id: 'agt_desk', kind: 'staff', name: '幕僚' };
+  let tell: (detail: { id: string }) => void = () => undefined;
+  const detail = new Promise<{ id: string }>(resolve => { tell = resolve; });
+  fakeServer({ open: [task('tsk_open', '還在做的工作', { agent_id: staff.id })], agents: [staff], detail });
+  const page = await openAgentPage({}, staff.id);
+  const times = (heading: string) => page.root.textContent.split(heading).length - 1;
+  await vi.waitFor(() => { expect(page.shown()).toMatch(/和別人的 Agent 往來.*執行中 （ 1 ）.*還在做的工作/s); }, 10_000);
+  // The answer about the Agent draws the page again.
+  tell({ ...staff, system_prompt: '假規則', grants: null } as { id: string });
+  await vi.waitFor(() => { expect(page.shown()).toContain('假規則'); }, 10_000);
+  expect(times('和別人的 Agent 往來')).toBe(1);
+  expect(times('它幫我做的事')).toBe(1);
 });

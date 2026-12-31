@@ -777,7 +777,7 @@ export function AgentPage({ agents, id, me, inbox, raises, schedulesApi, toMemor
           agents.addAgent({ ...agent, title: saved.title });
         }} />
       {api.a2a && showsA2aSettings(agent, myId(agents)) && (
-        <AgentA2aSettings key={agent.id} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
+        <AgentA2aSettings key={`a2a-${agent.id}`} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
       )}
       <AgentWorkGroups key={agent.id} agents={agents} agentId={agent.id} me={me} inbox={inbox} raises={raises} schedulesApi={schedulesApi}
         card={task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} unpaired={waitsForFirst(agents, task, me)} />} />

@@ -252,6 +252,8 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
   test(`Home says that work the staff handed on today waits for my answer to its raised limit (${size})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openStaff(page);
+    // Work on the page with made-up data is always made on this day.
+    await page.clock.setFixedTime('2026-12-04T03:00:00Z');
     await ask(page, ['寫作助理'], '[放寬] 發布本週公告');
     await expect(page.getByRole('article', { name: /^工作：/ }).filter({ hasText: '發布本週公告' }).filter({ hasText: /・執行中/ })).toHaveCount(1, slow);
     await category(page, '首頁');
