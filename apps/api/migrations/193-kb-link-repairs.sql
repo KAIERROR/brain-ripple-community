@@ -440,8 +440,8 @@ CREATE FUNCTION br_kb_link_listed(p_source text) RETURNS TABLE (doc_id text, kin
     JOIN kb_spaces sp ON sp.tenant_id = d.tenant_id AND sp.id = d.space_id
     WHERE d.source_id = p_source AND NOT d.archived AND d.trashed_at IS NULL AND NOT sp.awaiting_setup $$;
 
--- For the core: how many documents of a source need somebody, and how many of them are in a channel or a project whose
--- documents this person does not read. Personal spaces are not counted, and nobody else gets a number.
+-- For the core: how many documents of a source need somebody, and how many of them, outside the company-wide spaces, this
+-- person cannot read right now. Personal spaces are not counted, and nobody else gets a number.
 CREATE FUNCTION br_kb_link_counts(p_source text) RETURNS TABLE (kind text, documents bigint, elsewhere bigint)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$ BEGIN

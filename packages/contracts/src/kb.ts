@@ -418,7 +418,7 @@ export const kbLinkRepairDoc = z.strictObject({
   }).array(),
 });
 export type KbLinkRepairDoc = z.infer<typeof kbLinkRepairDoc>;
-/** `elsewhere` of the `documents` are in a channel or a project whose documents the caller does not read. */
+/** `elsewhere` of the `documents` are outside the company-wide spaces, and the caller cannot read them right now. */
 export const kbLinkRepairCount = z.strictObject({ documents: z.int().positive(), elsewhere: z.int().nonnegative() });
 export const kbLinkRepairSource = z.strictObject({
   source_id: KbSourceId,
