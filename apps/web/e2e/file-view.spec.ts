@@ -1,5 +1,8 @@
 import { crc32, deflateSync } from 'node:zlib';
-import { channelCreate, channelFilePaths, channelRecord, dmFileUpload, messageCreate, messageRecord } from '@brain-ripple/contracts/chat';
+import {
+  channelCreate, channelFilePaths, channelRecord, dmFileUpload, dmMessageCreate, dmMessageRecord, dmOpen, dmPersonPaths, dmRecord, memberList,
+  messageCreate, messageRecord,
+} from '@brain-ripple/contracts/chat';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -33,31 +36,36 @@ const files = {
   '報價.pdf': { mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% FAKE\n%%EOF\n') },
 };
 
+/** Posts as the person signed in, and gives what the server made. */
+async function post(page: Page, path: string, options: Parameters<Page['request']['post']>[1]) {
+  // Waits out the per-person limits, which other tests of Alice's count toward.
+  let response = await page.request.post(path, options);
+  for (let waited = 0; response.status() === 429 && waited < 70_000; waited += 2000) {
+    if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
+    await page.waitForTimeout(2000);
+    response = await page.request.post(path, options);
+  }
+  expect(response.ok(), path + ' ' + String(response.status())).toBe(true);
+  return await response.json() as unknown;
+}
+
+/** Uploads a file to a conversation, and gives its id. */
+async function uploaded(page: Page, path: string, file: { name: string; mimeType: string; buffer: Buffer }) {
+  const upload = dmFileUpload.parse(await post(page, path, { multipart: { file } }));
+  if (upload.status !== 'ready') throw new Error(file.name + ' was refused');
+  return upload.id;
+}
+
 /** A channel of Alice's own: a message with the four files, between two long ones. */
 async function channelWithFiles(page: Page) {
   const label = crypto.randomUUID().slice(0, 8);
   await page.goto('/?as=alice');
   await signInHere(page);
-  const post = async (path: string, options: Parameters<Page['request']['post']>[1]) => {
-    // Waits out the per-person limits, which other tests of Alice's count toward.
-    let response = await page.request.post(path, options);
-    for (let waited = 0; response.status() === 429 && waited < 70_000; waited += 2000) {
-      if (waited === 0) test.info().setTimeout(test.info().timeout + 75_000);
-      await page.waitForTimeout(2000);
-      response = await page.request.post(path, options);
-    }
-    expect(response.status(), path).toBe(201);
-    return await response.json() as unknown;
-  };
-  const channel = channelRecord.parse(await post('/api/channels', { data: channelCreate.parse({ name: '看附檔 ' + label, visibility: 'private' }) })).id;
+  const channel = channelRecord.parse(await post(page, '/api/channels', { data: channelCreate.parse({ name: '看附檔 ' + label, visibility: 'private' }) })).id;
   const ids: string[] = [];
-  for (const [name, file] of Object.entries(files)) {
-    const upload = dmFileUpload.parse(await post(channelFilePaths.files(channel), { multipart: { file: { name, ...file } } }));
-    if (upload.status !== 'ready') throw new Error(name + ' was refused');
-    ids.push(upload.id);
-  }
+  for (const [name, file] of Object.entries(files)) ids.push(await uploaded(page, channelFilePaths.files(channel), { name, ...file }));
   const say = async (data: Parameters<typeof messageCreate.parse>[0]) =>
-    messageRecord.parse(await post('/api/channels/' + channel + '/messages', { data: messageCreate.parse(data) })).id;
+    messageRecord.parse(await post(page, '/api/channels/' + channel + '/messages', { data: messageCreate.parse(data) })).id;
   const long = (where: string) => say({ topic: '附檔', body: Array.from({ length: 60 }, (_, at) => where + '的第 ' + String(at + 1) + ' 行').join('\n') });
   await long('前面');
   const id = await say({ topic: '附檔', body: '四個檔案（假資料）', file_ids: ids });
@@ -177,4 +185,32 @@ test('檔案被移除或沒有權限時說明白；選取訊息的時候打開�
   await expect(dialog.getByRole('link')).toHaveCount(0);
   await dialog.getByRole('button', { name: '關閉' }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test('兩個人的私訊：附檔一樣直接在畫面上看，關掉就回到私訊', async ({ page }) => {
+  await page.goto('/?as=alice');
+  await signInHere(page);
+  // No other test uses the direct message with Lena, so nothing else moves this one.
+  const lena = memberList.parse(await (await page.request.get('/api/members')).json()).items.find(member => member.name === 'Lena');
+  if (!lena) throw new Error('Lena is not in the workspace');
+  const dm = dmRecord.parse(await post(page, '/api/dms', { data: dmOpen.parse({ user_id: lena.id }) })).id;
+  const file = await uploaded(page, dmPersonPaths.files(dm), { name: longName, ...files[longName] });
+  const { id } = dmMessageRecord.parse(await post(page, dmPersonPaths.messages(dm), {
+    data: dmMessageCreate.parse({ body: '請先看（假資料）', file_ids: [file] }) }));
+  await page.goto('/#/dm/' + dm);
+
+  const row = page.locator(`li.message[data-id="${id}"] .dm-files li`);
+  const dialog = page.getByRole('dialog');
+  const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+  for (const [name, size] of [['wide', wide], ['phone', { width: 390, height: 844 }]] as const) {
+    await page.setViewportSize(size);
+    await expect(row.getByRole('link')).toHaveText(['📎 ' + longName, '下載']);
+    await row.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await picture(page, 'file-view-dm-message-' + name, [row]);
+    await row.getByRole('link', { name: '📎 ' + longName }).click();
+    await expect(dialog.getByRole('heading', { name: '分工說明（假資料）' })).toBeVisible();
+    await picture(page, 'file-view-dm-' + name, [dialog]);
+    await dialog.getByRole('button', { name: '關閉' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
 });
