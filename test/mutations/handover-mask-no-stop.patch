@@ -1,0 +1,25 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: in a prompt or its context all its lines are masked, and the server's mark and words after it stay
+# expect-red: an end that comes only after the server's words is not its end
+# expect-red: beside two private keys without an end the server's words between them stay
+# expect-red: after a private key without an end, and after the server's next mark, the token and a key are still masked
+# expect-red: stops at each mark the server writes in that field
+# expect-red: a mark on the line where the key begins does not stop it, in front of the key or after it
+# expect-red: a second key that begins on the line of a mark is masked up to the next mark
+# expect-red: half a key in the settings and a whole one in a skill are both masked, and the mark between them stays
+# expect-red: in a prompt the same words are masked up to the server's next mark
+# expect-red: with lines of a key after it, however they are written, is masked with them
+# expect-red: with short lines and an end that has a hidden character in it is masked with them
+# expect-red: are masked in a prompt in a time that grows with its length only
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -120,7 +120,7 @@
+     const at = text.indexOf('\n', from);
+     return at < 0 ? null : { at };
+   });
+-  const marks = marksOf.get(path);
++  const marks = marksOf.get('');
+   const mark = new RegExp(marks?.join('|') ?? '(?!)', 'g');
+   const markedLine = forward((from) => {
+     mark.lastIndex = from;

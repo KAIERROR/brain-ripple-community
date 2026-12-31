@@ -1,0 +1,16 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: with lines of a key after it, however they are written, is masked with them
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -133,8 +133,8 @@
+   // The lines of a key: a long run of base64 with a letter or a digit in it. A row of `=` is a line people draw.
+   const runs = /[A-Za-z0-9+/=]{20,}/g;
+   const body = forward((from) => {
+-    for (let run = runs.exec(visible.text); run; run = runs.exec(visible.text)) {
+-      const at = visible.at(run.index);
++    for (let run = runs.exec(text); run; run = runs.exec(text)) {
++      const at = run.index;
+       if (at >= from && /[A-Za-z0-9]/.test(run[0])) return { at };
+     }
+     return null;

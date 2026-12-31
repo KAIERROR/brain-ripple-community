@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: in a prompt the same words are masked up to the server's next mark
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -155,7 +155,7 @@
+     if (closed && range.to <= stopEnd) return range.to;
+     // The line break in front of the mark stays: the mark is still on a line of its own.
+     const reach = stop ? stop.at - 1 : text.length;
+-    if (path === settingsPath && (body(markerEnd)?.at ?? text.length) >= reach
++    if ((body(markerEnd)?.at ?? text.length) >= reach
+       && (visibleEnd(markerEnd)?.at ?? text.length) >= stopEnd) return lineEnd;
+     return reach;
+   };

@@ -1,0 +1,13 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: stops at each mark the server writes in that field
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -77,7 +77,6 @@
+ 
+ /** What the server writes around other people's content in a prompt and in its context. */
+ const contentMarks = [
+-  '<data',
+   '</data',
+ ];
+ /** What the server writes around the skills, which follow the owner's own words in an Agent's settings. */

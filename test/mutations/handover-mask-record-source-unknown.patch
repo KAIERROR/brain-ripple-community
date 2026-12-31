@@ -1,0 +1,15 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: one record for each answer that had keys says how many there were, and neither it nor the log has them
+# expect-red: work that comes long after the claim began is recorded as well
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -435,7 +435,7 @@
+     channel_id: objectId.optional(),
+   }),
+   z.strictObject({
+-    source: z.enum(['bridge_events', 'bridge_complete', 'bridge_handover', 'cloud']),
++    source: z.enum(['bridge_events', 'bridge_complete', 'cloud']),
+     masked: z.strictObject({
+       rule: z.enum(maskRuleCodes),
+       count: z.number().int().positive(),

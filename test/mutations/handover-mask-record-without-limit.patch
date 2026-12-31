@@ -1,0 +1,23 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: a busy audit log holds an answer for one time limit in all, and nothing is recorded afterwards
+# expect-red: an answer goes out as well when the database never gives a connection for its record
+diff --git a/apps/api/src/handover.ts b/apps/api/src/handover.ts
+--- a/apps/api/src/handover.ts
++++ b/apps/api/src/handover.ts
+@@ -19,7 +19,6 @@
+     const written = await recordInTime(until, (left) => o.run(session, async (tx) => {
+       const ms = left();
+       if (ms < 1) throw new Error('no time left');
+-      await sql`select set_config('statement_timeout', ${String(ms)}::text, true)`.execute(tx);
+       await o.secretMasked(tx, session, taskId, 'bridge_handover', counts);
+     }));
+     if (!written) o.log('[handover] the record that a text was masked was not written');
+@@ -35,7 +34,7 @@
+   let timer: ReturnType<typeof setTimeout> | undefined;
+   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(false); }, left() + graceMs); });
+   try {
+-    return await Promise.race([write(left).then(() => true, () => false), late]);
++    return await write(left).then(() => true, () => false);
+   } finally {
+     clearTimeout(timer);
+   }

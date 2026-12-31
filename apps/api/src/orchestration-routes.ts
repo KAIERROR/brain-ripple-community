@@ -68,6 +68,7 @@ import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
 import { emergencyStop } from './emergency-stop.ts';
+import { handOver } from './handover.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -864,7 +865,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       };
     });
     if (answer instanceof AuthzUnavailable) throw answer;
-    return c.json(heartbeatResponse.parse(answer));
+    return c.json(await handOver(o, session, heartbeatResponse.parse(answer), requestToken(c)));
   });
 
   // Long poll. Picks the asker's oldest queued or waiting work, re-checks permission and data policy, and only
@@ -1063,7 +1064,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         return asking ? { ...job, a2a: asking } : job;
       });
       if (task === 'retry') continue;
-      if (task || Date.now() >= deadline) return c.json(claimResponse.parse({ task }));
+      if (task || Date.now() >= deadline) {
+        return c.json(await handOver(o, session, claimResponse.parse({ task }), requestToken(c)));
+      }
       await new Promise((resolve) => setTimeout(resolve, Math.min(500, Math.max(0, deadline - Date.now()))));
     }
   });

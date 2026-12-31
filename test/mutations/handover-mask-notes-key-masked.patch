@@ -1,0 +1,15 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: the key of the notes and the approved actions reach the Bridge letter by letter
+# expect-red: one record for each answer that had keys says how many there were, and neither it nor the log has them
+# expect-red: work that comes long after the claim began is recorded as well
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -67,7 +67,6 @@
+   'task.dispatched[].assignee.id',
+   'task.dispatched[].return_code',
+   'task.dispatch_parent.work_item_id',
+-  'task.local_key',
+   'task.local_agent',
+   'task.conversation_id',
+   'task.memory.pinned[].id',

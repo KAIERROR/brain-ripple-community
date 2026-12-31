@@ -1,0 +1,14 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: the token of the Bridge and the secrets of the server are masked in both answers
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1065,7 +1065,7 @@
+       });
+       if (task === 'retry') continue;
+       if (task || Date.now() >= deadline) {
+-        return c.json(await handOver(o, session, claimResponse.parse({ task }), requestToken(c)));
++        return c.json(await handOver(o, session, claimResponse.parse({ task })));
+       }
+       await new Promise((resolve) => setTimeout(resolve, Math.min(500, Math.max(0, deadline - Date.now()))));
+     }

@@ -1,0 +1,14 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: a field whose text could not be masked is logged once by its name, with nothing of the text
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -221,7 +221,7 @@
+         if (Object.keys(total).length > 0) masked.set(taskId, total);
+         return text;
+       } catch {
+-        failed.push(path);
++        failed.push(path + ' ' + entry);
+         return replacedWhole(path);
+       }
+     }
