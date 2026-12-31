@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 
+import type { BlockedFolder } from './blocked-folder.ts';
 import type { FolderRun } from './folder-use.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
 
@@ -343,20 +344,23 @@ function parseJson(text: string): unknown {
 }
 
 // ---- K-1 checks before a local run ------------------------------------------------------------------------------
-export async function privateFolderProblem(cwd: string, authorized: readonly string[] = []) {
+/** What stands in the way of a run in this folder. Looks only: nothing here is moved or deleted, an empty `.git` neither. */
+export async function privateFolderProblem(cwd: string, authorized: readonly Pick<StoredFolder, 'path' | 'name'>[] = []): Promise<BlockedFolder | null> {
   const real = await realpath(cwd);
   for (let current = real; ; current = dirname(current)) {
     try {
       await lstat(join(current, '.git')); // a link that leads nowhere counts too
-      return 'inside a git repository';
+      return { why: 'git' };
     } catch { /* keep looking */ }
     if (dirname(current) === current) break;
   }
-  for (const folder of authorized) {
-    let root = folder;
-    try { root = await realpath(folder); } catch { /* gone */ }
-    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return 'inside an authorized folder';
+  for (const { path, name } of authorized) {
+    let root = path;
+    try { root = await realpath(path); } catch { /* gone */ }
+    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', name };
   }
+  // At the top of a folder git takes this for its own data, also when it is a link that leads nowhere.
+  if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head' };
   return null;
 }
 

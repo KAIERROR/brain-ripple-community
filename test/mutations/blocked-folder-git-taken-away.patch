@@ -1,0 +1,13 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: an empty .git folder in the working folder: no run, it says so, and the person moves it away
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -350,6 +350,7 @@
+   for (let current = real; ; current = dirname(current)) {
+     try {
+       await lstat(join(current, '.git')); // a link that leads nowhere counts too
++      await rm(join(current, '.git'), { recursive: true, force: true });
+       return { why: 'git' };
+     } catch { /* keep looking */ }
+     if (dirname(current) === current) break;

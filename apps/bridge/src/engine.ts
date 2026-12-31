@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
 import { attachmentFileName } from '@brain-ripple/contracts/attachments';
@@ -13,6 +13,7 @@ import type { z } from 'zod';
 
 import { askRun } from './ask-tools.ts';
 import type { AskRun } from './ask-tools.ts';
+import { blockedFolderText } from './blocked-folder.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
 import { noteCurrentFolders } from './folder-lists.ts';
@@ -356,9 +357,9 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       let local: LocalRun | undefined;
       if (scope && paths) {
         const attempt = lastAttempt;
-        const notHere = (why: string): Awaited<ReturnType<BridgeExecution>> => {
+        const notHere = (why: string, text = failureMessages.blocked): Awaited<ReturnType<BridgeExecution>> => {
           console.warn('[bridge] ' + task.task_id + ': ' + why);
-          return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...attempt };
+          return { status: 'failed', text, summary: '', error_kind: 'blocked', ...attempt };
         };
         const notAllowed = (): Awaited<ReturnType<BridgeExecution>> => {
           tools.signal.throwIfAborted();
@@ -401,8 +402,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         // back. writableFolders() only leaves some of these out.
         hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
         const problem = await privateFolderProblem(paths.cwd,
-          [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
-        if (problem) return notHere('local working folder ' + problem);
+          [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
+        if (problem) return notHere('local working folder not used: ' + problem.why, blockedFolderText(problem));
         // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
         await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
