@@ -1,0 +1,20 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: a question stops when its second response requests a longer wait
+diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
+index 5160c46..fdb25a5 100644
+--- a/apps/bridge/src/send-again.ts
++++ b/apps/bridge/src/send-again.ts
+@@ -20,11 +20,12 @@
+ export async function sendAgain(send: () => Promise<Response>, signal: AbortSignal, policy: RetryPolicy) {
+   let waitedMs = 0;
+   let sent = await send();
++  const firstAskedMs = Number(retryAfter(sent)) * 1000 || 0;
+   for (let again = 0; again < policy.maxRetries; again += 1) {
+     const requested = retryAfter(sent);
+     if (requested === null) break;
+     const askedMs = Number(requested) * 1000 || 0;
+-    if (policy.stopOnLongRetryAfter && askedMs > policy.maxDelayMs) break;
++    if (policy.stopOnLongRetryAfter && firstAskedMs > policy.maxDelayMs) break;
+     const backoffMs = Math.min(5000, 1000 * 2 ** again);
+     const waitMs = Math.min(policy.maxDelayMs, Math.max(backoffMs, askedMs));
+     const nextTotalMs = waitedMs + waitMs;

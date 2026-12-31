@@ -1,0 +1,14 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: each of the five questions reports a longer service delay immediately
+diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
+index 5160c46..efd8e60 100644
+--- a/apps/bridge/src/send-again.ts
++++ b/apps/bridge/src/send-again.ts
+@@ -24,7 +24,6 @@
+     const requested = retryAfter(sent);
+     if (requested === null) break;
+     const askedMs = Number(requested) * 1000 || 0;
+-    if (policy.stopOnLongRetryAfter && askedMs > policy.maxDelayMs) break;
+     const backoffMs = Math.min(5000, 1000 * 2 ** again);
+     const waitMs = Math.min(policy.maxDelayMs, Math.max(backoffMs, askedMs));
+     const nextTotalMs = waitedMs + waitMs;

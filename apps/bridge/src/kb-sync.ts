@@ -88,7 +88,9 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
       body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     });
   }
-  const postAgain = (path: string, body: object) => sendAgain(() => post(path, body), signal, 10);
+  const postAgain = (path: string, body: object) => sendAgain(() => post(path, body), signal, {
+    maxRetries: 10, maxDelayMs: 60_000, maxTotalDelayMs: 180_000,
+  });
   const claimed = await post(kbBridgePaths.claim, {});
   if (claimed.status === 401) return false;
   if (!claimed.ok) throw new Error('Knowledge sync claim unavailable');
