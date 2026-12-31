@@ -188,6 +188,9 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
     saveSmall(file, JSON.stringify({ kind: 'server', server: basename(file, '.json').slice('server_'.length), ...content }) + '\n');
   }
 
+  /** Reads the files of the local tasks again: a task of another Bridge is only known from them. */
+  let readTasksAgain: (() => void) | undefined;
+
   let tasks: Pick<FolderUse, 'isReady' | 'unfinished'> | undefined;
   /** Whether a local task, or a program that one left, may still run. Also when nobody can tell. */
   const mayStillRun = () => !tasks?.isReady || tasks.unfinished;
@@ -207,12 +210,14 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
       save(name, { places: [], unsure: true });
       unsure.set(file, { name, noRun: [] });
     }
+    readTasksAgain?.();
     unsure.get(file)?.noRun.push(nothingWroteSince());
   }
   const timesUnsure = (name: ServerName) => unsure.get(serverMark(dir, name))?.noRun.length ?? 0;
   /** Now all of the server was looked at and nothing was found. Once a run could write, that proves nothing any more. */
   function clearUnsure(name: ServerName) {
     const file = serverMark(dir, name);
+    readTasksAgain?.();
     const mark = unsure.get(file);
     if (!mark) return;
     unsure.delete(file);
@@ -307,7 +312,10 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
     },
     refresh,
     /** The list of local tasks. Without it every unsure mark stays. */
-    watch(list: NonNullable<typeof tasks>) { tasks = list; },
+    watch(list: NonNullable<typeof tasks> & Pick<FolderUse, 'reread'>) {
+      tasks = list;
+      readTasksAgain = () => { list.reread(); };
+    },
     /** The Bridge stops: what goes on may end, but not for longer than it takes with a disk that does not answer. */
     settled: () => Promise.race([last, wait(foldersMs + serversMs, undefined, { ref: false })]),
   };
