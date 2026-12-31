@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: does not start while nobody could find them again, and starts once that is over
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..08064b0e4 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -153,7 +153,6 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+   const scopes = yield { list: join(root, 'scopes') };
+   if (!('found' in scopes) && !scopes.missing) {
+     all.unreadable = true;
+-    all.usable = false;
+   }
+   for (const scope of 'found' in scopes ? scopes.found : []) {
+     // What some other program put there is not ours, and a restart would not make it go away.

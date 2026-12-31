@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: hold what a later Bridge needs and nothing else
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..0468d60b5 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -588,7 +588,7 @@ export class FolderUse {
+     const began = performance.now();
+     const read = await (this.options.read ?? readProcesses)().catch(() => undefined);
+     const self = read && rowFor(read, process.pid)?.row;
+-    if (self) this.self = { started: self.started, pgid: self.pgid };
++    if (self) this.self = { started: self.started };
+     const ended = all.filter(held => held.theirs && bridgeEnded(held.bridge, read));
+     if (ended.length > 0) {
+       // Its last words may have come after the files were read. Now they are final.

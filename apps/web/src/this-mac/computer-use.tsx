@@ -2,7 +2,8 @@ import { computerUseUnsupportedText } from '@brain-ripple/contracts/desktop';
 import type { DesktopInput, DesktopOutput } from '@brain-ripple/contracts/desktop';
 import { useState } from 'react';
 
-import { useLoad } from '../hooks/use-resource.ts';
+import { useLoad, usePolling } from '../hooks/use-resource.ts';
+import { tierName } from '../tier-names.ts';
 import type { DesktopApi } from './desktop-api.ts';
 import { clickOf } from './desktop-api.ts';
 import { type Grant, type GrantsApi, revokeThenReload } from './grants-api.ts';
@@ -50,6 +51,16 @@ export function MacPermissions({ settings, onOpen, sub: Sub = 'h4' }: {
 /** The desktop app's own page cannot reach the server's API, so there the list is left to the server's page. */
 export const grantsOnServerText = '「這次對話都允許」的清單在這個 App 裡的伺服器網頁，「設定 › 這台 Mac › 讓 AI 操作電腦」，要收回請到那裡。';
 
+export function usePairingRepair(desktop: DesktopApi) {
+  const { data } = usePolling('this_bridge', () => desktop.call('this_bridge', {}), 3000);
+  return data?.repair_needed ?? false;
+}
+
+export function PairingRepairNote({ needed }: { needed: boolean }) {
+  if (!needed) return null;
+  return <p className="warning" role="note">這台 Mac 需要重新配對。配對好之前，「允許 AI 操作電腦」會一直關著。請從選單「Brain Ripple → 伺服器與桌面設定…」按「中斷配對」，再重新配對。</p>;
+}
+
 /**
  * Without `grants` (the desktop app's own page) the server's list is not read; a sentence says where it is.
  * `heading`: h2 where the section sits right under the page's h1 (the app's own page), h3 under a tab.
@@ -64,7 +75,9 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
   const [grantError, setGrantError] = useState('');
   const [widen, setWiden] = useState<Widen>();
   const [revoking, setRevoking] = useState(false);
-  useLoad('computer_use_get', () => desktop.call('computer_use_get', {}), setSettings, problem => { setError(said(problem)); });
+  const repairNeeded = usePairingRepair(desktop);
+  useLoad(`computer_use_get:${String(repairNeeded)}`, () => desktop.call('computer_use_get', {}),
+    read => { setError(''); setSettings(read); }, problem => { setError(said(problem)); });
   useLoad(grants ? 'grants' : null, () => grants ? grants.list() : Promise.resolve([]), setGrantList,
     problem => { setGrantError(said(problem)); });
 
@@ -83,6 +96,8 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
     try { setSettings(await work()); } catch (problem) { setError(said(problem)); }
   }
   const set = (input: DesktopInput<'computer_use_set'>) => apply(() => desktop.call('computer_use_set', input));
+  // Forgotten, not only hidden: once this Mac is paired again the person presses the switch again.
+  if (repairNeeded && widen?.where === 'switch') setWiden(undefined);
   const ask = (next: Widen) => { setError(''); setWiden(next); };
   // Shown under the control that asked; the click on 「確定…」 goes with the change.
   const confirm = (where: Widen['where']) => widen?.where === where && (
@@ -101,7 +116,8 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
   return (
     <section aria-label="讓 AI 操作電腦和瀏覽器" className="this-mac-section">
       <Title>讓 AI 操作電腦和瀏覽器</Title>
-      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。</p>
+      <p className="muted">讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App，看畫面、捲動、在文字欄打字或填帳號名稱不再問你；在核准卡上選「這次對話、這個 App：看、捲動、打字都允許」後，24 小時內，那位 Agent 在那段對話裡對這個 App 也是這樣。點按、按鍵、開網址、開 App、有換行的文字，以及從密碼庫填密碼和驗證碼，每次都會問你。</p>
+      <PairingRepairNote needed={repairNeeded} />
       {error && <p className="error" role="alert">{error}</p>}
       {settings && (
         <>
@@ -111,7 +127,7 @@ export function ComputerUseSettings({ desktop, grants, heading: Title = 'h3' }: 
           }); }} />
           {settings.status.supported && <label className="setting-row">
             <span><strong>允許 AI 操作電腦</strong><small>{ready ? '總開關' : '兩項權限都開啟後才能打開'}</small></span>
-            <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={!ready && !settings.status.enabled}
+            <input type="checkbox" role="switch" checked={settings.status.enabled} disabled={repairNeeded || (!ready && !settings.status.enabled)}
               onChange={event => {
                 if (!event.currentTarget.checked) { setWiden(undefined); void set({ enabled: false }); return; }
                 ask({ where: 'switch', change: { enabled: true }, question: '允許 AI 操作電腦？Agent 會能看畫面、點選、輸入；你先前允許過的 App，可能不再問。', yes: '確定打開' });
@@ -178,7 +194,7 @@ export function GrantList({ items, error, busy, onRevoke, sub: Sub = 'h4' }: {
           {items.map(grant => (
             <li key={grant.id}>
               <div><strong>{grant.agent_name} · {'app' in grant ? grant.app.name : `擴充工具 ${grant.mcp.tool}`}</strong>
-                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在這段對話有效；對話結束、停止工作或改了授權就失效。</small></div>
+                <small className="muted">{'mcp' in grant && `擴充工具代號 ${grant.mcp.server_key.slice(0, 8)}。`}只在當初按允許的那段對話有效，最多 24 小時。停掉單一件工作不會收回。要收回：按「收回」，或回到那段對話，開新對話並送出第一則訊息。{tierName('core')}緊急停止時，按「停我的」只收回自己的，按「停全公司」收回全公司的。</small></div>
               <button type="button" disabled={busy} onClick={() => { onRevoke(grant.id); }}>收回</button>
             </li>
           ))}

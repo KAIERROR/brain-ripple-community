@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving lists a link also on a system without user numbers, and keeps it
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 23966d2..6faeddb 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -181,7 +181,7 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
+   projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
+   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();
+   // The working folder is one of the places to delete only when both checks find nothing. What they find is listed.
+-  const notFolder = (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));
++  const notFolder = owners.own === undefined ? undefined : (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));
+   const places = [...[...projects].map(name => join(projectsRoot, name)), paths.root, ...(notFolder === undefined ? [paths.work] : [])];
+   const results = await Promise.allSettled(places.map(async place => {
+     // A link in place of a transcripts folder stays and is listed: without it nobody finds what it points to.

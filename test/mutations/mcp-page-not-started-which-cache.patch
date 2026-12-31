@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+index 9cf24e327..ac728c310 100644
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -4,7 +4,7 @@ type CanChange = Extract<McpNotStarted, { reason: 'agent_can_change' }>;
+ 
+ const partText: Record<Exclude<CanChange['part'], 'package_settings'>, (name: string) => string> = {
+   program: () => '它的程式', interpreter: () => '執行它的程式', working_folder: () => '啟動時的工作資料夾',
+-  argument: name => `設定裡第 ${name} 個參數指到的位置`, variable: name => `環境變數 ${name} 指到的位置`, package_cache: name => `下載程式的暫存（${name}）`,
++  argument: name => `設定裡第 ${name} 個參數指到的位置`, variable: name => `環境變數 ${name} 指到的位置`, package_cache: name => `下載程式的暫存${name.slice(name.length)}`,
+ };
+ /** Which part of the server it is, and the folder. The settings of the downloads are named in what to do. */
+ const whereText = ({ part, name, folder }: CanChange) =>

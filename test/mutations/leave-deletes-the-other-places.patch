@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving deletes the other places also when the working folder stays
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 23966d2..07f3d94 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -182,6 +182,7 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
+   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();
+   // The working folder is one of the places to delete only when both checks find nothing. What they find is listed.
+   const notFolder = (await firstNotFolder(paths.work)) ?? (await firstNotOwn(paths.work, owners));
++  if (notFolder !== undefined) throw new ForgetIncomplete([notFolder]);
+   const places = [...[...projects].map(name => join(projectsRoot, name)), paths.root, ...(notFolder === undefined ? [paths.work] : [])];
+   const results = await Promise.allSettled(places.map(async place => {
+     // A link in place of a transcripts folder stays and is listed: without it nobody finds what it points to.

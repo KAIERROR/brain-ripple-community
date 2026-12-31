@@ -1,0 +1,13 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: all cloned: the folder can be changed, and the one for submodules is not listed
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -50,6 +50,6 @@ export function withoutLineEnd(text: string) {
+ export const gitdirOf = (text: string) => text.startsWith('gitdir: ') ? withoutLineEnd(text.slice('gitdir: '.length)) || null : null;
+ 
+ /** The names of the submodules in a `.gitmodules` or `config` file, also of one that is not cloned yet. */
+-export const submoduleNames = (text: string) => [...new Set(text.split('\n').filter(line => !/^\s*[#;]/.test(line)).flatMap(line =>
++export const submoduleNames = (text: string) => [...new Set(text.split('\n').flatMap(line =>
+   [...line.matchAll(/\[\s*submodule(?:\s+"((?:[^"\\]|\\.)*)"\s*|\.([\w.-]+))\]/gi)]
+     .map(([, quoted, dotted]) => quoted?.replace(/\\(.)/g, '$1') ?? dotted ?? '')))];

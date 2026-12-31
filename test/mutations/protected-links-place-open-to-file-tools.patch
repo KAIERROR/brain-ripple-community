@@ -1,0 +1,15 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: sub/.claude: the place is not written either, and what lies next to it is
+# expect-red: .claude: the place is not written either, and what lies next to it is
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -441,7 +441,7 @@ export async function writeRefusal({ written, target, folder, roots, started, ch
+   // The folder it was in when the run started, too: a folder taken away since does not open what was closed.
+   const before = smallest(started.map(path => ({ path })), target)?.path;
+   if (check?.closed.some(path => path === folder || path === before)) return closedThisRun;
+-  if (check && [...check.places, ...check.git].some(path => within(path, target))) return 'protected metadata';
++  if (check?.git.some(path => within(path, target))) return 'protected metadata';
+   const folders = roots.map(path => ({ path }));
+   for (const { path, link } of (await walkPath(sep, written)).steps) {
+     // Names count from the folder on, so a folder may itself lie in one with a protected name.

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the folder is not opened to the personal agent
+# expect-red: without a key, the folder is not made read only and opened to the personal agent in one step
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -396,7 +396,6 @@
+         const read_only = current.access === 'read_write' && changed.access === 'read';
+         const staff_only = current.agents === 'staff_and_personal' && changed.agents === 'staff';
+         const gives = (current.access === 'read' && changed.access === 'read_write')
+-          || (current.agents === 'staff' && changed.agents === 'staff_and_personal')
+           || dataLevelRank[changed.max_data_level] > dataLevelRank[current.max_data_level];
+         return {
+           targets: [current], ids: [id], saved: folders.map(folder => folder === current ? changed : folder),

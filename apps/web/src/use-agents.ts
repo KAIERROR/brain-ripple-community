@@ -5,7 +5,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { ApiFailure } from './api.ts';
 import type { MyPermissions, Tier } from '@brain-ripple/contracts/members';
 
-import type { Agent, AgentsApi, AgentTask, Approval, StaffMessage, TenantRole } from './agents-api.ts';
+import type { Agent, AgentsApi, AgentTask, Approval, Bridge, StaffMessage, TenantRole } from './agents-api.ts';
 import { withShownName } from './agent-name.ts';
 import { createLoader, startPolling } from './hooks/core.ts';
 import { useSnapshotList } from './use-chat.ts';
@@ -57,6 +57,30 @@ export function rereadRunning(tasks: AgentsApi['tasks'], onTasks: (tasks: AgentT
 }
 
 /**
+ * My Brain Bridges, read again when the person comes back to the window or the connection does (one paired or signed in
+ * meanwhile). Undefined until they were read once; a read that fails keeps the last answer: not known is never 「none」.
+ */
+function useBridges(api: Pick<AgentsApi, 'bridges'>, resync: number) {
+  const [bridges, setBridges] = useState<Bridge[]>();
+  const asked = useRef(0);
+  const shown = useRef(0);
+  const readBridges = useCallback(() => {
+    const turn = ++asked.current;
+    api.bridges().then(list => {
+      if (turn < shown.current) return;
+      shown.current = turn;
+      setBridges(list);
+    }, () => { /* settings can still be opened */ });
+  }, [api]);
+  useEffect(() => {
+    readBridges();
+    window.addEventListener('focus', readBridges);
+    return () => { window.removeEventListener('focus', readBridges); };
+  }, [readBridges, resync]);
+  return { bridges, readBridges };
+}
+
+/**
  * Only the list says which Mac may allow an MCP tool for the whole conversation (allow_tool_bridge_id); a card that came by
  * itself does not. Nothing else of the cards here changes: one answered while the list was read does not come back.
  * A read that fails leaves the card with its other buttons.
@@ -74,6 +98,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const [role, setRole] = useState<TenantRole>('member');
   const [permissions, setPermissions] = useState<MyPermissions>();
   const [tier, setTier] = useState<Tier>();
+  const [companyName, setCompanyName] = useState<string>();
   // Whether GET /api/me has answered: until then the role and permissions above are only the defaults.
   const [identity, setIdentity] = useState<'loading' | 'ok' | 'failed'>('loading');
   // An Agent created (or changed) here while the list is being read is newer than that answer: it is kept.
@@ -90,6 +115,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   useEffect(() => { tasksRef.current = tasks; }, [tasks]);
   const failRef = useRef(fail);
   useEffect(() => { failRef.current = fail; }, [fail]);
+  const { bridges, readBridges } = useBridges(api, resync);
 
   const report = useCallback((problem: unknown) => {
     if (problem instanceof ApiFailure && problem.status === 404) return;
@@ -109,6 +135,7 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
           setRole(me.tenant_role);
           setPermissions(me.permissions);
           setTier(me.tier);
+          setCompanyName(me.tenant_name);
           setIdentity('ok');
         }, (problem: unknown) => {
           // A later failure does not forget who was already known.
@@ -222,10 +249,10 @@ export function useAgents(api: AgentsApi, chat: Pick<ChatState, 'subscribe' | 'r
   const agentMap = useMemo(() => new Map(agents.map(agent => [agent.id, agent])), [agents]);
 
   return {
-    api, role, permissions, tier, identity,
+    api, role, permissions, tier, companyName, identity,
     isAdmin: permissions ? permissions.manage_team_agents : role === 'owner' || role === 'admin', agents, agentMap, tasks, openTasks, openTasksRead, approvals, staff,
     // Counts reconnects and rewritten work: what reads its own history reads it again when this changes.
-    loaded, resync: resync + rewrites, refresh, reloadAgents, remember, addStaff, addAgent, settle, report,
+    loaded, resync: resync + rewrites, refresh, reloadAgents, remember, addStaff, addAgent, settle, report, bridges, readBridges,
   };
 }
 

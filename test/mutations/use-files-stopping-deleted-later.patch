@@ -1,0 +1,15 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: is noted on the disk before the call comes back, and its note is gone in the same way
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..62bfddbc1 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -295,7 +295,7 @@ export class UseFiles {
+ 
+   removeStopping(scope: string, id: string) {
+     this.touched.add(id);
+-    try { this.act.removeNow(this.path('stopping', scope, id)); } catch { /* A later start compares it with the list. */ }
++    void this.act.remove(this.path('stopping', scope, id)).catch(() => undefined);
+   }
+ 
+   /** The files of somebody who leaves are deleted next. Holds nothing but the id of this start. Throws. */

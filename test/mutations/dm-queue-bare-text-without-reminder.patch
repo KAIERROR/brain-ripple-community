@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: text that was queued without its settings is not sent, and the reminder to check it goes along into the box
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..99b983d 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -148,7 +148,7 @@ export type QueueItem = z.infer<typeof queueItem>;
+ 
+ const heldText = (text: string, at: number): QueueItem => ({
+   ...noSettings, id: 'text-' + String(at), typed: text, body: text, files: [], skill: null, waits: null, after: null,
+-  state: 'held', notes: ['unknown'],
++  state: 'held', notes: [],
+ });
+ /** Text without its settings, or something that cannot be read, stays in sight as a held item. */
+ export function readQueue(text: string): QueueItem[] {

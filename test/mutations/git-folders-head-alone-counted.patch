@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a whole one with any name, and none that is not whole
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -380,7 +380,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       }
+       const root = smallest(roots, dir);
+       const holds = (name: string) => entries.some(entry => plainName(entry.name) === name);
+-      const inGit = plainName(basename(dir)) === '.git' || (holds('head') && await holdsRepository(dir));
++      const inGit = plainName(basename(dir)) === '.git' || holds('head');
+       if (inGit && root) await repository(dir, { root, at: relative(root.path, dir) || 'HEAD' });
+       if (gitFolders.size > gitFoldersMax) return false;
+       for (const entry of entries) {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a folder in it cannot be opened: it is named
+# expect-red: the folder itself cannot be opened: it is named
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -237,7 +237,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     const root = smallest(roots, dir);
+     const moved = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');
+     if (root === task) throw new NoRun(moved ? texts.taskUnfinished : texts.taskUnread(relative(task.path, dir)));
+-    if (root) closeAll(moved ? texts.unfinished : texts.unread(root.folder?.name ?? '', relative(root.path, dir)), 'not checked');
++    if (root && moved) closeAll(moved ? texts.unfinished : texts.unread(root.folder?.name ?? '', relative(root.path, dir)), 'not checked');
+     else if (from) closeOnTheWay([from.root.path], 'unclear', from);
+   }
+ 

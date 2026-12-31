@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: the settings page > no computer, on a device that cannot be one: where to connect, and neither the form nor the AI sign-in
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..509b8059a 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1104,7 +1104,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
+           <div className="form-actions"><button className="primary" type="submit" disabled={busy || !device.trim()}>連接這台電腦</button></div>
+         </form>
+       )}
+-      {!cannotConnect && <AiSettings />}
++      {<AiSettings />}
+       <BuiltInBridgeStatus />
+       <DriveSettings />
+       <ThisMacSettings />

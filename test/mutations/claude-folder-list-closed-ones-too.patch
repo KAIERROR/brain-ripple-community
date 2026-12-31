@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a folder this run may not use is not in the list and not mentioned
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 27f6775e7b..886915c0e9 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -814,7 +814,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
+     persistSession: Boolean(local),
+     ...(local?.resume && { resume: local.resume }),
+-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
++    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection((local?.folders?.list ?? []).map(folder => folder.path), await localWritable(input)),
+       input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
+   };
+ }

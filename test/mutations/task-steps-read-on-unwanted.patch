@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: the reading stops before the next page when nobody wants it, and goes on there the next time
+diff --git a/apps/web/src/s5a-api.ts b/apps/web/src/s5a-api.ts
+index 9bdcb56f9d..166546fa71 100644
+--- a/apps/web/src/s5a-api.ts
++++ b/apps/web/src/s5a-api.ts
+@@ -187,7 +187,7 @@
+   },
+   async taskSteps(taskId, read, wanted) {
+     let more = true;
+-    while (more && wanted()) {
++    while (more) {
+       const asked = taskStreamQuery.parse({ after: read.after, limit: 500 });
+       const search = new URLSearchParams({ after: String(asked.after), limit: String(asked.limit) });
+       const page = taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`));

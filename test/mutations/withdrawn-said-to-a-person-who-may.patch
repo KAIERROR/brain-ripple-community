@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that they are still stopping, and then that they have stopped
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..2a5604a21 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -415,7 +415,7 @@ export class FolderUse {
+     const unknown = off && (this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0));
+     const withdrawn = !all.every(unsure) ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
+     if (off) return { withdrawn };
+-    return withdrawn === 'stopped' ? {} : { withdrawn, given_back: true };
++    return { withdrawn, given_back: true };
+   }
+ 
+   /** For the store: asks first, then stops. `told` gets the runs that have to end before the change counts as done. */

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is asked about again only for a task that has come since
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index c6ebce2187..4f1d1ffd5f 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -379,7 +379,7 @@ export class FolderUse {
+ 
+   /** Nobody has to be asked about it again: it was told to stop for a folder, here or by the Bridge that left the record. */
+   private toldBefore(held: Held) {
+-    return held.stopping || [...this.records].some(record => record.made && record.held.has(held));
++    return held.stopping || [...this.records].some(record => record.made);
+   }
+ 
+   /** Whether there is a record of the folder with this id: a task in its `held` has not ended. */

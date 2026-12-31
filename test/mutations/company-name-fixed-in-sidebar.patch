@@ -1,0 +1,15 @@
+# test: apps/web/src/company-name.test.tsx
+# expect-red: the sidebar shows the name the server told
+diff --git a/apps/web/src/sidebar.tsx b/apps/web/src/sidebar.tsx
+index 6ed4e72e7..e9fe4e22c 100644
+--- a/apps/web/src/sidebar.tsx
++++ b/apps/web/src/sidebar.tsx
+@@ -239,7 +239,7 @@ export function Sidebar({
+ 
+   return (
+     <div className="sidebar-nav" data-shown={shown}>
+-      <CompanyName />
++      <div className="org">Bell Tech</div>
+       {shown === 'chat' ? (
+         <div className="search-row">
+           <SearchBox onNavigate={target => { go(target); }} />

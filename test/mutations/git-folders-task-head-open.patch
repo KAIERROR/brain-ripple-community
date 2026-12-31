@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: .git and HEAD are listed, and a HEAD in a folder below is an ordinary file
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -190,7 +190,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   const writableOutside = (path: string) => !smallest(roots, path) && temporary.test(path);
+ 
+   const places = new Set<string>();
+-  const git = new Set([join(task.path, '.git'), join(task.path, 'HEAD')]);
++  const git = new Set([join(task.path, '.git')]);
+   const pins = new Set<string>();
+   const notices = new Set<string>();
+   const notes: FolderLogNote[] = [];

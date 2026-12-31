@@ -20,7 +20,7 @@ type Mark = Extract<McpChangeRequest, { op: 'mark_readonly' }>;
 /** What is kept on the change row: the request as checked, with the server_key the API worked out. */
 type Stored = (Accept & { server_key: string; target_norm: string }) | Mark;
 
-/** 400 (409 when confirming) unless the target is in its normal form, has no key shape left in it, and is not the Computer Use driver. */
+/** 400 (409 when confirming) unless the target is in its normal form, with no key shape and no code in it, and is not the Computer Use driver. */
 async function acceptable(change: Accept, fail: 'BAD_REQUEST' | 'CONFLICT' = 'BAD_REQUEST') {
   const transport: McpTransport = change.server.transport;
   if (!await mcpTargetIsClean(transport, change.server.target)) throw new ApiError(fail);

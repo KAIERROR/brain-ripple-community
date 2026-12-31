@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a paste that could not be uploaded does not keep a message that fails out of the box
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..703ce7cf9d 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -542,7 +542,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         }
+       }, () => {
+         const lost = attachmentLost(failure);
+-        const free = !occupied(files);
++        const free = !occupied();
+         if (free) {
+           fill(lost ? { ...kept, files: [], notes: files.every(isPaste) ? kept.notes : [...kept.notes, 'files'] } : kept);
+         } else {

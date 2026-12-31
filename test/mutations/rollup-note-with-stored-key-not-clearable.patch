@@ -1,0 +1,23 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a stored note with a key in it can be cleared
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 29601a7359..75ef7d2b0c 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -395,14 +395,14 @@ export function dispatchCards(audit: Audit, { sync, access, orchestrator }: Disp
+ 
+   const writeNote = async (tx: DbTransaction, session: DbSession, writer: DispatchParty, parent: string,
+     input: { expected_version: number; note: string | null }, may: () => Promise<boolean>) => {
+-    const row = (await sql<{ id: string; version: number }>`select id, version from dispatch_rollups
++    const row = (await sql<{ id: string; version: number; note: string | null }>`select id, version, note from dispatch_rollups
+       where tenant_id = ${session.tenantId} and parent_work_item_id = ${parent} for update`.execute(tx)).rows.at(0);
+     if (row === undefined) throw new ApiError('NOT_FOUND');
+     if (row.version !== input.expected_version) throw new ApiError('CARD_CHANGED');
+     const writes = await may();
+     if (!writes) throw new ApiError('FORBIDDEN');
+     // An Agent's note comes with its keys already masked (the task events route).
+-    if (writer.kind === 'user' && input.note !== null) orchestrator.refuseSecret(input.note, keyRefusalMessages.edited);
++    if (writer.kind === 'user') orchestrator.refuseSecret(input.note ?? row.note ?? '', keyRefusalMessages.edited);
+     // Who wrote it last, also when they cleared it. br_dispatch_rollup_guard (migration 215) checks it: a person only as themselves,
+     // an Agent only when it dispatched a card under the parent and the caller is that card's asker or the Agent's owner.
+     await sql`update dispatch_rollups set note = ${input.note}, note_by_kind = ${writer.kind}, note_by_id = ${writer.id}

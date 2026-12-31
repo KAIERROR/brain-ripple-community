@@ -1,0 +1,14 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: an instruction does not start a second Codex when the end of the first is never told
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..e27169c202 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -269,7 +269,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+       }
+       const outcome = await ended;
+       // The old one may still write: never a second Codex in the same folder.
+-      if (!state.closed && signal.reason instanceof Restart) throw new EngineFailure('other', 'Codex did not stop for the added instructions.');
+       signal.throwIfAborted();
+       if (outcome.error) throw outcome.error;
+       if (outcome.code !== 0 || fatal || !complete || !text) {

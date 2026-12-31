@@ -1,0 +1,13 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: omits the row without a start time
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -32,6 +32,6 @@
+ export function TaskTimes({ task }: { task: Times }) {
+   const visibility = visibleTimes[task.status];
+-  const started = task.started_at == null ? NaN : Date.parse(task.started_at);
++  const started = task.started_at === null ? NaN : task.started_at === undefined ? Date.now() : Date.parse(task.started_at);
+   if (visibility === 'none' || !Number.isFinite(started)) return null;
+   const lastStep = visibility === 'both' && task.last_step_at != null ? Date.parse(task.last_step_at) : NaN;
+   return <TaskTimeLine started={started} lastStep={lastStep} showStep={visibility === 'both'} />;

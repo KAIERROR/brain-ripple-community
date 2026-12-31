@@ -39,8 +39,7 @@ const skillEntry = z.strictObject({
   name: z.string().max(100),
   hash: fileHash,
 });
-const extensionsFile = z.strictObject({
-  version: z.literal(1),
+const extensionsState = z.strictObject({
   claude_md: fileHash.nullable().default(null),
   /** Only the skills that are on. */
   skills: skillEntry.array().default([]),
@@ -51,7 +50,15 @@ const extensionsFile = z.strictObject({
     server_key: z.string().regex(/^[0-9a-f]{32}$/), name: z.string().max(200), tenant_id: TenantId, user_id: UserId,
   }).array().optional(),
 });
-export type ExtensionsState = z.infer<typeof extensionsFile>;
+/** What the person turned on. How the file marks it (its version and pairing) stays in this module. */
+export type ExtensionsState = z.infer<typeof extensionsState>;
+/** Version 1 is from an earlier build and does not say which pairing it is from. The mark is pairingMark's, or null: of no pairing. */
+const extensionsFile = z.union([
+  extensionsState.extend({ version: z.literal(1) })
+    .transform(({ version, ...written }) => ({ version, pairing: undefined, written })),
+  extensionsState.extend({ version: z.literal(2), pairing: z.string().regex(/^[0-9a-f]{64}$/).nullable() })
+    .transform(({ version, pairing, ...written }) => ({ version, pairing, written })),
+]);
 export type McpEntry = ExtensionsState['mcp_servers'][number];
 
 export const newSettingId = () => 'mcp_' + randomBytes(12).toString('base64url');
@@ -65,38 +72,46 @@ export const allOff = (state: ExtensionsState): ExtensionsState => ({
   keys_left: [...state.keys_left, ...state.mcp_servers.flatMap(keysOf)],
 });
 
-const isOld = ({ accepted }: McpEntry) => accepted !== null && accepted.confirmed !== true;
-/** A file of an earlier build: what it turned on is off, and its keys are for nobody. The server never knew of it, so it is not told. */
-const onlyConfirmed = (state: ExtensionsState): ExtensionsState => (state.mcp_servers.some(isOld) ? {
-  ...state,
-  mcp_servers: state.mcp_servers.map(entry => (isOld(entry) ? { ...entry, accepted: null, reopen: true as const } : entry)),
-  keys_left: [...state.keys_left, ...state.mcp_servers.filter(isOld).flatMap(keysOf)],
-} : state);
+/**
+ * The MCP servers an earlier build turned on are off, and their keys are for nobody: before version 2 it is not known which
+ * pairing they are from. The person is told to turn them on again. The server is not told: its list is for all their Macs.
+ */
+function onlyConfirmed(state: ExtensionsState, version: 1 | 2): ExtensionsState {
+  const isOld = ({ accepted }: McpEntry) => accepted !== null && (version === 1 || accepted.confirmed !== true);
+  return state.mcp_servers.some(isOld) ? {
+    ...state,
+    mcp_servers: state.mcp_servers.map(entry => (isOld(entry) ? { ...entry, accepted: null, reopen: true as const } : entry)),
+    keys_left: [...state.keys_left, ...state.mcp_servers.filter(isOld).flatMap(keysOf)],
+  } : state;
+}
 
 const fileOf = (root: string) => join(root, 'extensions.json');
 const damagedOf = (root: string) => join(root, 'extensions.damaged.json');
-export const nothing = (): ExtensionsState => ({ version: 1, claude_md: null, skills: [], mcp_servers: [], keys_left: [] });
+export const nothing = (): ExtensionsState => ({ claude_md: null, skills: [], mcp_servers: [], keys_left: [] });
 /** With `offs`: what the server has not been told of is lost with the file. */
 export const isNothing = ({ claude_md, skills, mcp_servers, keys_left, offs = [] }: ExtensionsState) =>
   claude_md === null && skills.length + mcp_servers.length + keys_left.length + offs.length === 0;
 
 interface Read {
   state: ExtensionsState;
-  /** False for a file that others could have written, or an earlier build: it has to be written again. */
+  /** False for a file that others could have written, or that is from an earlier build or another pairing: it has to be written again. */
   own: boolean;
   /** The file is there and says nothing this Bridge can read. */
   damaged: boolean;
 }
-async function readExtensions(root: string): Promise<Read> {
+/** `pairing`: this pairing's mark (pairingMark), or null when there is none. A list with another mark is all off. */
+async function readExtensions(root: string, pairing: string | null): Promise<Read> {
   let file;
   try {
     file = await open(fileOf(root), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const { mode, uid } = await file.stat();
-    const written = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
-    const state = onlyConfirmed(written);
+    // All of it is read before the mark counts: a list that nothing can read may name keys, whoever's it is.
+    const { version, pairing: mark, written } = extensionsFile.parse(JSON.parse(await file.readFile('utf8')));
     // What it says may be someone else's choice, so nothing is on. Its ids are only used to delete keys.
-    const own = (mode & 0o077) === 0 && uid === process.getuid?.();
-    return { state: own ? state : allOff(state), own: own && state === written, damaged: false };
+    const mine = (mode & 0o077) === 0 && uid === process.getuid?.();
+    if (!mine || (version === 2 && mark !== pairing)) return { state: allOff(written), own: false, damaged: false };
+    const state = onlyConfirmed(written, version);
+    return { state, own: version === 2 && state === written, damaged: false };
   } catch (problem) {
     // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.
     const missing = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');
@@ -105,21 +120,22 @@ async function readExtensions(root: string): Promise<Read> {
     await file?.close();
   }
 }
-export const loadExtensions = async (root: string) => (await readExtensions(root)).state;
+export const loadExtensions = async (root: string, pairing: string | null) => (await readExtensions(root, pairing)).state;
 
 /**
  * For whoever may write the file next: a damaged one is moved aside first. `lost`: there is, or was, a damaged one here,
  * so the keychain may hold keys that nothing names.
  */
-export async function takeExtensions(root: string): Promise<{ state: ExtensionsState; own: boolean; lost: boolean }> {
-  const { state, own, damaged } = await readExtensions(root);
+export async function takeExtensions(root: string, pairing: string | null): Promise<{ state: ExtensionsState; own: boolean; lost: boolean }> {
+  const { state, own, damaged } = await readExtensions(root, pairing);
   if (damaged) await rename(fileOf(root), damagedOf(root)).catch(() => undefined);
   const lost = damaged || await lstat(damagedOf(root)).then(() => true, () => false);
   return { state, own, lost };
 }
 
-/** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it. */
-export async function saveExtensions(root: string, state: ExtensionsState) {
+/** In place whole or not at all. With nothing left to keep, the file goes, and its folder when nothing else is in it.
+ *  `last`: called in the same step in which the file is put in place; when it throws, the file stays as it was. */
+export async function saveExtensions(root: string, state: ExtensionsState, pairing: string | null, last?: () => void) {
   if (isNothing(state)) {
     await rm(fileOf(root), { force: true });
     await rmdir(root).catch(() => undefined);
@@ -127,6 +143,12 @@ export async function saveExtensions(root: string, state: ExtensionsState) {
   }
   await mkdir(root, { recursive: true, mode: 0o700 });
   const temporary = `${fileOf(root)}.${randomBytes(6).toString('hex')}.tmp`;
-  await writeFile(temporary, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
+  await writeFile(temporary, JSON.stringify({ version: 2, pairing, ...state }, null, 2) + '\n', { mode: 0o600 });
+  try {
+    last?.();
+  } catch (problem) {
+    await rm(temporary, { force: true });
+    throw problem;
+  }
   await rename(temporary, fileOf(root));
 }

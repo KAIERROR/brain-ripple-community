@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP card of exactly 4,000 characters opens, whole
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 147ff9963e..bdc66d39b9 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2360,7 +2360,7 @@ export class Orchestrator {
+       }
+     }
+     // A card says all of it or is not made: never a cut one, whose end nobody would miss.
+-    if (detail.length > approvalDetailMax) return { outcome: 'denied' as const, too_long: true as const };
++    if (detail.length >= approvalDetailMax) return { outcome: 'denied' as const, too_long: true as const };
+     const approvalId = 'apr_' + randomUUID();
+     // A Computer Use card has no match: approved for one step, it never lets another request through. An MCP card keeps
+     // which call it is for, as the Bridge sent it: a grant is made from these columns only.

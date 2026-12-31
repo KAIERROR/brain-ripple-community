@@ -1,0 +1,16 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a text to type whose hidden password holds more than a password has no card
+# expect-red: a text to type with a key where a host stands has no card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..4c18dd4d8e 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -114,7 +114,7 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
+   const { act, target, text_preview: typed, text_length: length } = step;
+   if (act === 'type' || typed !== null || length !== undefined) {
+     if (typed === null || length !== typed.length) return false;
+-    if (!fits(typed)) return false;
++    if (/-----BEGIN/.test(typed)) return false;
+   }
+   if (act === 'navigate' && !fits(target, true)) return false;
+   const cells = cellsOf(detail);

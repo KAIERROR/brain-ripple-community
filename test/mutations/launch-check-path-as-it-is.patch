@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: gets a PATH without the folders that the agent can write
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -67,7 +67,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   const writable = ({ kind, name }: Part, folder: WritableFolder): Checked => ({ ok: false, reason: 'writable', part: { kind, name }, folder });
+ 
+   const [name = '', ...args] = launch.argv;
+-  const path = await safePath(launch.path, [...folders, ...others.map(({ folder }) => folder)], disk);
++  const path = await launch.path.split(delimiter);
+   const found = await findProgram(name, path, disk);
+   const started: Programs = found === null ? { writable: null, programs: [], args: [] } : await programsOf(found, path, folders, disk);
+   if (started.writable) return writable({ kind: started.interpreter ? 'interpreter' : 'program', name: '' }, started.writable);

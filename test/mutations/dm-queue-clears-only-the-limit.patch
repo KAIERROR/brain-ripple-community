@@ -1,0 +1,17 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: queueing a message empties the box: levels, background, new conversation and attachments are not left for the next one
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..168ef3718b 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -560,9 +560,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   function clearBox() {
+     draftStore.set(draftKey, '');
+-    // A paste that does not go with this message is nowhere else: it stays listed until sent, put back or removed.
+-    changeFiles(items => items.filter(item => isPaste(item) && !files.some(file => file.key === item.key && file.status === 'ready')));
+-    draftStore.set(boxKey, writeBox({ ...emptyBox, attached: mounted.current && filesNow.current.length > 0 }));
++    pick({ action: '' });
+   }
+ 
+   /** `human`: K-5 for the 停止 button (human-press.ts). `/stop` typed in the box has no click to confirm; it only

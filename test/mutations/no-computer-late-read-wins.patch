@@ -1,0 +1,14 @@
+# test: apps/web/src/no-computer-live.test.tsx
+# expect-red: the list of my computers > an answer that comes late does not take the place of a newer one
+diff --git a/apps/web/src/use-agents.ts b/apps/web/src/use-agents.ts
+index 76b91c48e..d17e53a3d 100644
+--- a/apps/web/src/use-agents.ts
++++ b/apps/web/src/use-agents.ts
+@@ -67,7 +67,6 @@ function useBridges(api: Pick<AgentsApi, 'bridges'>, resync: number) {
+   const readBridges = useCallback(() => {
+     const turn = ++asked.current;
+     api.bridges().then(list => {
+-      if (turn < shown.current) return;
+       shown.current = turn;
+       setBridges(list);
+     }, () => { /* settings can still be opened */ });

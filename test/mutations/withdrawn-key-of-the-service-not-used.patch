@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: do it in a Bridge that never had the key, when the service names the one to take away with
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..1e9273f7d 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -65,7 +65,7 @@ export class LocalRights {
+ 
+   /** The key for one command of the App. Without the right only for what makes it less. */
+   keyFor(command: string, input: unknown) {
+-    return this.now === null && onlyLess(command, input) ? this.off ?? this.last ?? null : this.now;
++    return this.now === null && onlyLess(command, input) ? this.last ?? null : this.now;
+   }
+ 
+   /** Every key that this Bridge has heard: no answer to the App may hold one. */

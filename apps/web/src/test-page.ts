@@ -149,7 +149,7 @@ export function openPage(hash: string) {
     /** Fills in the text field with this label, as typing does. */
     fill(label: string, value: string) {
       const found = root.all(node => node.nodeName === 'LABEL' && node.textContent.trim() === label)
-        .flatMap(node => node.all(inner => inner.nodeName === 'INPUT'));
+        .flatMap(node => node.all(inner => inner.nodeName === 'INPUT' || inner.nodeName === 'TEXTAREA'));
       const [field] = found;
       if (!field || found.length > 1) throw new Error(`${String(found.length)} fields labelled ${label}`);
       const event = { type: 'input', target: Object.assign(field, { type: 'text', value }), bubbles: true, timeStamp: Date.now() };
@@ -165,6 +165,20 @@ export function openPage(hash: string) {
       const event = { type: 'submit', target: form, bubbles: true, timeStamp: Date.now(), preventDefault: () => undefined, stopPropagation: () => undefined };
       form.send(event, true);
       form.send(event, false);
+    },
+    /** The list with this name. No page here has a layout: `content` says how high the list is each time, and `height` how much of it shows. */
+    layOut(name: string, content: (list: { textContent: string }) => number, height: number) {
+      const found = root.all(node => node.nodeName === 'OL' && node.getAttribute('aria-label') === name);
+      const [list] = found;
+      if (!list || found.length > 1) throw new Error(`${String(found.length)} lists named ${name}`);
+      let top = 0;
+      Object.defineProperties(list, {
+        scrollHeight: { get: () => content(list) },
+        clientHeight: { get: () => height },
+        // As in a browser: never past the end.
+        scrollTop: { get: () => top, set: (to: number) => { top = Math.max(0, Math.min(to, content(list) - height)); } },
+      });
+      return list as unknown as Element;
     },
     /** Goes to another address in the app (#/…), as following a link does. */
     go(next: string) {

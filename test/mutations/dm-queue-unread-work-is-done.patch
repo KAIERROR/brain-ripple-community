@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: work that is not read yet, or cannot be read just now, keeps the queue waiting until it is read as done
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..1b941e6 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -204,7 +204,7 @@ export function queueStep(items: readonly QueueItem[], work: {
+   const outcomes = waiting.map(({ waits }) => {
+     const status = waits === null ? undefined : work.status(waits);
+     if (status) return queueOutcome(status);
+-    return waits === null || work.gone.has(waits) ? 'gone' : 'keep';
++    return waits === null || work.gone.has(waits) ? 'gone' : 'send';
+   });
+   if (outcomes.includes('restore')) return 'stopped';
+   if (outcomes.includes('gone')) return 'gone';

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: stopping the work keeps queued messages with different settings in the list, and sends none
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..e1d4663 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -206,7 +206,6 @@ export function queueStep(items: readonly QueueItem[], work: {
+     if (status) return queueOutcome(status);
+     return waits === null || work.gone.has(waits) ? 'gone' : 'keep';
+   });
+-  if (outcomes.includes('restore')) return 'stopped';
+   if (outcomes.includes('gone')) return 'gone';
+   return outcomes.includes('keep') || work.running ? 'wait' : 'send';
+ }

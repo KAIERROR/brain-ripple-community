@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: shows both times while work is waiting_quota
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -6,7 +6,7 @@
+   queued: 'none',
+   running: 'both',
+   waiting_bridge: 'both',
+-  waiting_quota: 'both',
++  waiting_quota: 'none',
+   awaiting_approval: 'start',
+   awaiting_decision: 'start',
+   on_hold: 'start',

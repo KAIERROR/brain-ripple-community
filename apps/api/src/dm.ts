@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { sql } from 'kysely';
 import { finalTaskStatuses, hiddenAgentId, staffMessageListQuery, staffRequest } from '@brain-ripple/contracts/a2a';
 import { AgentId } from '@brain-ripple/contracts';
+import type { StepStateEvent } from '@brain-ripple/contracts/bridge';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import {
   attachmentDownloadHeaders, attachmentMaxBytes, attachmentName, attachmentRecord, attachmentRetention, attachmentTypeOf,
   attachmentUnsentHours, attachmentUploadMaxBytes,
@@ -22,13 +24,12 @@ import type { z } from 'zod';
 import type { Audit } from './audit-port.ts';
 import type { WithDenialAudit } from './access-denial-audit.ts';
 import { checkUploadRoom } from './attachment-limits.ts';
-import { notify } from './chat.ts';
 import { endGrants, grantsEnded, requireDesktopProof } from './computer-use.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { AuthzUnavailable } from './authz.ts';
 import { ApiError, readBody } from './http.ts';
 import { ceilingOf, entryKindOf, maxData, readTaskRow, staffMessageSelect, toStaffMessage, toTask } from './orchestration.ts';
-import { maskStaffMessages, maskTasks } from './task-timeline.ts';
+import { maskStaffMessages, maskTasks, showsTaskAgent } from './task-timeline.ts';
 import type { Orchestrator, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { installedSkills } from './skills.ts';
@@ -61,15 +62,31 @@ export async function withRequestedSkill(tx: DbTransaction, session: DbSession, 
 
 // ---- Reads used by realtime (asker's RLS) -------------------------------------------------------------------
 
-interface StreamRow { type: 'step' | 'text_delta'; seq: number; payload: { label?: string; text?: string }; created_at: Date }
-const toStreamEvent = (row: StreamRow): TaskStreamEvent => row.type === 'step'
-  ? { type: 'step', seq: row.seq, label: cutText(row.payload.label ?? '', 200), at: iso(row.created_at) }
+/** How a step went on: only codes and ids, never text. */
+type StepStatus = Pick<StepStateEvent, 'state' | 'reason' | 'waiting_for' | 'approval_id'>;
+/** A state is stored as a row of type step too (payload.type step_state), so that removing a task's output takes it as well. */
+interface StreamRow {
+  type: 'step' | 'text_delta'; seq: number; created_at: Date;
+  payload: { type?: string; label?: string; text?: string; step_id?: string } & Partial<StepStatus>;
+}
+const stepStatus = ({ state = 'running', reason, waiting_for: waitingFor, approval_id: approvalId }: Partial<StepStatus>): StepStatus =>
+  ({ state, ...(reason && { reason }), ...(waitingFor && { waiting_for: waitingFor }), ...(approvalId && { approval_id: approvalId }) });
+const endedStates: ReadonlySet<StepStatus['state']> = new Set(['done', 'denied', 'failed', 'interrupted']);
+const isStateRow = sql`payload->>'type' is not distinct from 'step_state'`;
+/** A step whose Bridge reports states is running until its first state row. */
+const toStreamEvent = (row: StreamRow, latest?: StreamRow): TaskStreamEvent => row.type === 'step'
+  ? { type: 'step', seq: row.seq, label: cutText(row.payload.label ?? '', 200), at: iso(row.created_at),
+    ...(row.payload.step_id && { step_id: row.payload.step_id, ...stepStatus(latest?.payload ?? {}),
+      state_at: iso((latest ?? row).created_at), state_seq: (latest ?? row).seq }) }
   : { type: 'text_delta', seq: row.seq, text: cutText(row.payload.text ?? '', 20000), at: iso(row.created_at) };
 
 export async function readStreamEvent(tx: DbTransaction, session: DbSession, taskId: string, seq: number) {
   const row = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
     where tenant_id = ${session.tenantId} and task_id = ${taskId} and seq = ${seq}`.execute(tx)).rows.at(0);
-  return row ? toStreamEvent(row) : null;
+  if (!row) return null;
+  return row.payload.type === 'step_state'
+    ? { type: 'step_state' as const, seq: row.seq, step_id: row.payload.step_id ?? '', ...stepStatus(row.payload), at: iso(row.created_at) }
+    : toStreamEvent(row);
 }
 
 interface LevelRaiseRow {
@@ -206,6 +223,7 @@ export class AgentDm {
   /** POST dmApiPaths.messages: one task, limits computed here; refusals before any task exists (400). */
   async send(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
     const found = await this.agent(tx, session, agentId);
+    this.o.refuseSecret(input.body, keyRefusalMessages.sent);
     const automatic = dmDefaultAction(found.level);
     const advanced = input.advanced;
     if (advanced?.action_level && actionLevelRank[advanced.action_level] > actionLevelRank[automatic]) {
@@ -252,6 +270,7 @@ export class AgentDm {
     await sql`update agent_tasks set message_id = ${said.id}, skill_id = ${input.skill_id ?? null}
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     task.message_id = said.id;
+    task.skill_id = input.skill_id ?? null;
     if (ids.length > 0) {
       await sql`update attachments set task_id = ${task.id} where tenant_id = ${session.tenantId}
         and id = any(${ids}::text[])`.execute(tx);
@@ -446,29 +465,82 @@ export class AgentDm {
   // ---- Stream events (Bridge → asker) -------------------------------------------------------------------------
 
   /** Stores a step or text piece with the task's next seq and pushes it to the asker only. */
-  async stream(tx: DbTransaction, session: DbSession, task: TaskRow, event: { type: 'step'; label: string } | { type: 'text_delta'; text: string },
-    bridgeId: string) {
+  async stream(tx: DbTransaction, session: DbSession, task: TaskRow,
+    event: { type: 'step'; label: string; step_id?: string | undefined } | { type: 'text_delta'; text: string }, bridgeId: string) {
+    // One id names one step of a task: a second step with it is stored without, and the first keeps its states.
+    const taken = event.type === 'step' && event.step_id !== undefined
+      && await this.stepOf(tx, session, task.id, event.step_id) !== undefined;
     const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
         ${event.type === 'step' ? sql`, progress = ${cutText(event.label, 200)}` : sql``}
       where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
     if (!seq) throw new Error('Stream seq not assigned');
     await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id},
-      ${event.type}, ${JSON.stringify({ ...event, bridge_id: bridgeId })}, ${seq})`.execute(tx);
-    await notify(tx, { tenant_id: session.tenantId, scope: 'agent', conversation_id: task.id, kind: 'task.stream',
-      user_id: task.origin_user_id, seq });
+      ${event.type}, ${JSON.stringify({ ...event, ...(taken && { step_id: undefined }), bridge_id: bridgeId })}, ${seq})`.execute(tx);
+    await this.o.pushStep(tx, session, task, seq);
     if (event.type === 'step') {
       task.progress = cutText(event.label, 200);
       await this.o.notice(tx, session, 'task.updated', task.id, task.origin_user_id);
     }
   }
 
+  /** The step of this task with this id, and its latest state row. */
+  private async stepOf(tx: DbTransaction, session: DbSession, taskId: string, stepId: string) {
+    const rows = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
+      where tenant_id = ${session.tenantId} and task_id = ${taskId} and type = 'step' and seq is not null
+        and payload->>'step_id' = ${stepId} order by seq desc`.execute(tx)).rows;
+    const step = rows.find((row) => row.payload.type !== 'step_state');
+    return step && { step, latest: rows.find((row) => row.payload.type === 'step_state') };
+  }
+
+  /**
+   * Stores how a step went on and pushes it to the asker only. False when nothing was stored: no such step in this task,
+   * the step is over, or it is the state it already has. The caller holds the task's row lock. Neither the task's progress
+   * line nor its card changes.
+   */
+  async streamState(tx: DbTransaction, session: DbSession, task: TaskRow, event: StepStateEvent, bridgeId: string) {
+    const found = await this.stepOf(tx, session, task.id, event.step_id);
+    if (!found) return false;
+    const before = stepStatus(found.latest?.payload ?? {});
+    if (endedStates.has(before.state)) return false;
+    const waiting = event.state === 'waiting';
+    const card = waiting && event.approval_id !== undefined && (await sql`select 1 from approvals
+      where tenant_id = ${session.tenantId} and task_id = ${task.id} and id = ${event.approval_id}`.execute(tx)).rows.length > 0;
+    // A field that does not go with the state is left out; the state itself is kept.
+    const next = stepStatus({
+      state: event.state,
+      ...(endedStates.has(event.state) && event.state !== 'done' && { reason: event.reason }),
+      ...(waiting && { waiting_for: event.waiting_for }), ...(card && { approval_id: event.approval_id }),
+    });
+    if (next.state === before.state && next.reason === before.reason && next.waiting_for === before.waiting_for
+      && next.approval_id === before.approval_id) return false;
+    const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
+      where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+    if (!seq) throw new Error('Stream seq not assigned');
+    await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id}, 'step',
+      ${JSON.stringify({ type: 'step_state', step_id: event.step_id, ...next, bridge_id: bridgeId })}, ${seq})`.execute(tx);
+    await this.o.pushStep(tx, session, task, seq);
+    return true;
+  }
+
   async streamPage(tx: DbTransaction, session: DbSession, taskId: string, query: z.output<typeof taskStreamQuery>) {
     const task = await readTaskRow(tx, session, taskId);
     if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
+    // The steps follow the card: one that hides its Agent has none. They are kept, and read again once it shows it again.
+    if (!await showsTaskAgent(tx, session, this.o.access, task)) return taskStreamPage.parse({ items: [], has_more: false });
     const rows = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
       where tenant_id = ${session.tenantId} and task_id = ${taskId} and seq > ${query.after}
+        and not (${isStateRow})
       order by seq limit ${query.limit + 1}`.execute(tx)).rows;
-    return taskStreamPage.parse({ items: rows.slice(0, query.limit).map(toStreamEvent), has_more: rows.length > query.limit });
+    const page = rows.slice(0, query.limit);
+    // A state is part of its step, not an item: the latest of each step on this page, wherever its own seq lies.
+    const stepIds = page.flatMap((row) => row.type === 'step' && row.payload.step_id ? [row.payload.step_id] : []);
+    const states = stepIds.length === 0 ? [] : (await sql<StreamRow>`select distinct on (payload->>'step_id') type, seq, payload, created_at
+      from task_events where tenant_id = ${session.tenantId} and task_id = ${taskId} and type = 'step' and seq is not null
+        and ${isStateRow} and payload->>'step_id' = any(${stepIds}::text[])
+      order by payload->>'step_id', seq desc`.execute(tx)).rows;
+    const latest = new Map(states.map((row) => [row.payload.step_id, row]));
+    return taskStreamPage.parse({ items: page.map((row) => toStreamEvent(row, latest.get(row.payload.step_id))),
+      has_more: rows.length > query.limit });
   }
 
   // ---- Level raises ---------------------------------------------------------------------------------------
@@ -581,6 +653,7 @@ export class AgentDm {
     const task = await readTaskRow(tx, session, taskId, true);
     if (task?.origin_user_id !== session.userId) throw new ApiError('NOT_FOUND');
     if (isFinal(task.status)) throw new ApiError('CONFLICT');
+    this.o.refuseSecret(body, keyRefusalMessages.sent);
     const restart = task.status === 'running' && task.runtime === 'bridge' && task.engine === 'codex';
     const delivery = restart ? 'restart' as const : 'live' as const;
     if (restart) {

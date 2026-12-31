@@ -1,0 +1,19 @@
+# test: apps/web/src/this-mac/folder-words.test.ts
+# expect-red: Brain Ripple did not end as it should, revoked: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, staff only: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, read only: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, a folder around it: it says that and asks for a restart, and never that it goes on asking
+# expect-red: Brain Ripple did not end as it should, authorized again: it says that and asks for a restart, and never that it goes on asking
+diff --git a/apps/web/src/this-mac/folder-words.ts b/apps/web/src/this-mac/folder-words.ts
+index df373b5db..dd3df37fa 100644
+--- a/apps/web/src/this-mac/folder-words.ts
++++ b/apps/web/src/this-mac/folder-words.ts
+@@ -52,7 +52,7 @@ export function stoppingText(item: Stopping & { seenAt: number }, now: number) {
+   // Nothing is left that could be asked to stop, so this never says that somebody goes on asking.
+   if (item.not_ended_cleanly) {
+     return (item.authorized_again ? '' : changed) + 'Brain Ripple 上次沒有正常結束，沒辦法確認之前'
+-      + `${item.authorized_again ? `使用「${item.name}」` : ''}的工作都停了。請把這台 Mac 重新開機。${inner}`;
++      + `${item.authorized_again ? `使用「${item.name}」` : ''}的工作都停了。請把這台 Mac 重新開機。`;
+   }
+   // Other tasks that use the folder may still be asked to stop. The page cannot tell, so this text does not say whether they are.
+   if (item.restart_needed) return `${first}無法確認之前的工作是否停下來了，${using}${restartNowText}${inner}`;

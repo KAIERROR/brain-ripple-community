@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: is an absolute path as it is, and no other path
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..d0cd93297 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -26,7 +26,7 @@ export async function safePath(path: string, folders: readonly WritableFolder[],
+ 
+ /** The path of a program as the settings or the PATH give it, before any link is followed. Null when there is none. */
+ export async function findProgram(name: string, path: readonly string[], disk: Disk): Promise<string | null> {
+-  if (name.includes('/') && !isAbsolute(name)) return null;
++  if (name.includes('/')) return isAbsolute(name) ? name : null;
+   for (const candidate of isAbsolute(name) ? [name] : path.map(folder => folder + '/' + name)) {
+     const walked = await walk(candidate, () => false, disk);
+     if (walked.end === 'found' && walked.stats.isFile() && await disk.mayRun(walked.path)) return candidate;

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts when the real file has another name
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..cb83ab917 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -89,7 +89,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+ 
+   /** A document or a database, and not a program with such a name. */
+   const isData = async ({ path, real }: Used) => {
+-    if (!dataName.test(path) || !dataName.test(real)) return false;
++    if (!dataName.test(path)) return false;
+     const file = await walk(real, nowhere, disk);
+     if (file.end !== 'found' || !file.stats.isFile() || (file.stats.mode & 0o111n) !== 0n) return false;
+     try {

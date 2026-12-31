@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: that were seen empty behind such a link are looked at again when the same folder is given again
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -73,7 +73,7 @@
+   const add = (ids: readonly string[], places: readonly string[]) => {
+     change(({ folders, marked, emptied }) => ({ folders: [...folders, ...ids], marked: [...marked, ...places],
+       // The same folder can be given again.
+-      emptied: emptied.map(one => ({ ...one, folders: one.folders.filter(id => !ids.includes(id)) })) }));
++      emptied: emptied.map(one => ({ ...one, folders: one.folders })) }));
+   };
+   const homesOf = async () => [...new Set([user.dir, await realpath(user.dir).catch(() => user.dir)])];
+ 

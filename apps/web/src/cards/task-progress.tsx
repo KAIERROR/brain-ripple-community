@@ -4,34 +4,40 @@
 // line of where it stands and what opens under it (`more`) opens in place beneath the row. Rewritten for plain
 // React (no react-query, no motion): a real button with aria-expanded opens the list; the steps come from
 // task_events (GET /api/tasks/:id/events) and only for the original asker.
-import { useContext, useEffect, useId, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { AgentTask } from '@brain-ripple/contracts/a2a';
 
 import { notOpenYet, S5aContext } from '../s5a-api.ts';
-import type { TaskStreamEvent } from '../s5a-api.ts';
+import type { TaskStepsRead } from '../s5a-api.ts';
 import { canSeeSteps } from './card-rules.ts';
 
-type Steps = { state: 'loading' } | { state: 'ready'; steps: Extract<TaskStreamEvent, { type: 'step' }>[] } | { state: 'closed' | 'failed' };
+type Steps = { state: 'loading' } | { state: 'ready'; steps: TaskStepsRead['steps'] } | { state: 'closed' | 'failed' };
 
 export function TaskSteps({ task }: { task: AgentTask }) {
   const s5a = useContext(S5aContext);
   const listId = useId();
   const [open, setOpen] = useState(false);
-  const [steps, setSteps] = useState<Steps>({ state: 'loading' });
+  // What is read and shown belongs to one task, and no longer to it once its output was removed.
+  const work = task.id + (task.output_removed ? ':removed' : '');
+  const kept = useRef<TaskStepsRead & { work: string }>(null);
+  const [last, setLast] = useState<{ work: string; steps: Steps }>();
+  const steps: Steps = last?.work === work ? last.steps : { state: 'loading' };
   const visible = s5a ? canSeeSteps(task, s5a.me) : false;
   const api = s5a?.api;
 
-  // Reload while open whenever the task moves on (its progress line or status changes).
+  // Read on while open whenever the task moves on (its progress line or status changes), after the last step that was read.
   useEffect(() => {
     if (!open || !api || !visible) return;
     let active = true;
-    api.taskSteps(task.id).then(items => {
-      if (active) setSteps({ state: 'ready', steps: items.flatMap(item => item.type === 'step' ? [item] : []) });
+    const read: TaskStepsRead & { work: string } = kept.current?.work === work ? kept.current : { work, after: 0, steps: [] };
+    kept.current = read;
+    api.taskSteps(task.id, read, () => active).then(() => {
+      if (active) setLast({ work, steps: { state: 'ready', steps: [...read.steps] } });
     }, (problem: unknown) => {
-      if (active) setSteps({ state: notOpenYet(problem) ? 'closed' : 'failed' });
+      if (active) setLast({ work, steps: { state: notOpenYet(problem) ? 'closed' : 'failed' } });
     });
     return () => { active = false; };
-  }, [api, open, visible, task.id, task.progress, task.status]);
+  }, [api, open, visible, work, task.id, task.progress, task.status]);
 
   if (!visible) return null;
   return (

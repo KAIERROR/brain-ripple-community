@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: the server counts what is not shown itself, once, also when it is what the call acts on
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..421d774bf5 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -102,7 +102,7 @@ export function mcpCardDetail(serverName: string, call: McpCall, target: readonl
+   const fields = [...new Set(target.map((each) => each.field))];
+   const acts = '目標：' + args.filter(({ field }) => fields.includes(field)).flatMap(({ value, field, text }) =>
+     (Array.isArray(value) && text !== maskedText ? value.map((item) => mask(String(item))) : [text]).map((shown) => field + '＝' + shown)).join('、');
+-  const hidden = args.reduce((sum, { name, text }) => sum + hiddenCount(name) + hiddenCount(text), 0);
++  const hidden = args.reduce((sum, { name, text }) => sum + hiddenCount(name) + hiddenCount(text), hiddenCount(acts));
+   return ['服務：' + shownServer(serverName) + '（' + call.server_key.slice(0, 8) + '）',
+     acts.length > 200 || lineBreak.test(acts) ? '目標：參數 ' + fields.join('、') + '（全文在下面）' : acts,
+     ...(hidden > 0 ? [hiddenLine(hidden)] : []),

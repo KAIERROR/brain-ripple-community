@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a notice that is not taken is tried again after 1, 2, 4, 8 and 16 minutes and then every 30, until it is taken
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -145,7 +145,6 @@
+       this.log('[on-call] a notice could not be sent (' + failure.reason + '); it is tried again in '
+         + counted(Math.ceil(wait / minuteMs), 'minute'));
+     } else {
+-      this.failures = 0;
+       this.notBefore = this.now() + everyMs;
+     }
+     this.isBusy = false;

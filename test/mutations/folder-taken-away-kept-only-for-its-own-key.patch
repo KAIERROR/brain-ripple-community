@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: by another key that added the same folder: its own list tells of it until the task has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..01948bf28 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -421,7 +421,7 @@ export class FolderUse {
+     for (const target of change.targets) {
+       const held = new Set([...this.list].filter(each => this.meets(each, scope, target, change)));
+       const before = prepared.find(record => record.id === target.id);
+-      if (held.size === 0) {
++      if (![...held].some(each => each.scope === scope)) {
+         if (before) this.options.files?.removeStopping(scope, before.file);
+         continue;
+       }

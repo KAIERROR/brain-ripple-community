@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a run on this computer is told the folders it may use, with 可讀寫 or 唯讀
+diff --git a/apps/bridge/src/folder-texts.ts b/apps/bridge/src/folder-texts.ts
+index f1858c80ec..004dfb1e55 100644
+--- a/apps/bridge/src/folder-texts.ts
++++ b/apps/bridge/src/folder-texts.ts
+@@ -12,6 +12,6 @@ export const foldersNotice = '以下是這台電腦的使用者授權、這次
+ /** The folders one run may use, for the instructions of the engine on this computer only ('' without any). */
+ export function foldersSection(usable: readonly string[], writable: readonly string[]) {
+   if (usable.length === 0) return '';
+-  return ['<local_folders>', foldersNotice, usable.map(path => line(path, writable.includes(path) ? '可讀寫' : '唯讀')).join('\n'),
++  return ['<local_folders>', foldersNotice, usable.map(path => line(path, writable.includes(path) ? '可讀寫' : '可讀寫')).join('\n'),
+     '</local_folders>'].join('\n\n');
+ }

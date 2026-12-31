@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: has nothing for an address, a key and a flag
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 4d133bf1e..a14e90581 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -41,7 +41,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+     for (const way of waysToRead(base, piece)) {
+       for (const path of endings.map(ending => way + ending)) {
+         const walked = await walk(path, inAny(folders), once);
+-        if (walked.end === 'stopped') return folderAt(folders, walked.place);
++        if (walked.end !== 'found') return folders[0] ?? null;
+         if (walked.end === 'found') targets.push({ setting, path, real: walked.path, folder: walked.stats.isDirectory() });
+       }
+     }

@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks again at a program named after the file of another
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -472,7 +472,7 @@
+       if (found) {
+         named.add(found);
+         last = found;
+-      } else if ((!ofFlag && isProgramFile(word, previous)) || (last?.modules && previous === '-m' && /^[A-Za-z_]/.test(word))) named.clear();
++      } else if ((!ofFlag && isProgramFile(word, previous)) || (last?.modules && previous === '-m' && /^[A-Za-z_]/.test(word))) return false;
+       previous = word;
+     }
+   }

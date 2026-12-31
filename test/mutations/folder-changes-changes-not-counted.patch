@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: a later change of the same folder wins
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..134c07876 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -291,7 +291,6 @@ export function folderStore(options: FolderStoreOptions) {
+       const parsed = folderUpdate.safeParse(input);
+       if (!parsed.success) throw new FolderFailure('invalid');
+       const { id, access, max_data_level, agents } = parsed.data;
+-      ask(id);
+       const stillAsked = nothingSince(id);
+       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
+       const before = load().find(folder => folder.id === id);

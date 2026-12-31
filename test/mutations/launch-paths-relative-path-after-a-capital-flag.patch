@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: has a relative path written right after a flag
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..a14d1947f 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -98,7 +98,7 @@ export function pathPieces(text: string, home: Home): Set<string> {
+         for (const path of [value, ...fileUrlPaths(value)]) {
+           add(path);
+           if (path.includes('/')) add(path.slice(path.indexOf('/'))); // `-r/some/path`, `file://host/some/path`
+-          if (/^-[a-z]/i.test(path)) add(path.slice(2)); // `-rsome/path`
++          if (/^-[a-z]/.test(path)) add(path.slice(2)); // `-rsome/path`
+           for (const [, end] of homesIn(path, home.user)) add(home.dir + path.slice(end));
+         }
+       }

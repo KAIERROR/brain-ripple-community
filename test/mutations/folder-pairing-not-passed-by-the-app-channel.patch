@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a folder allowed in the App can be used by a run
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -221,7 +221,7 @@
+     const notes = folderNotes(notesFolder(roots.dataRoot ?? bridgeDataRoot()));
+     try {
+       return await folderCommand(command, input, {
+-        store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
++        store: folderStore({ root, pairing: '0'.repeat(64), notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
+         allowed: () => having?.aborted !== true,
+       });
+     } finally {

@@ -1,0 +1,14 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: a private key of every kind: cut at every position into two pieces, it is masked whole (no exact values)
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -300,7 +300,7 @@
+   const keyword = /[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+$|[Bb][Aa][Ss][Ii][Cc][ \t]+$|---- $/.exec(text.slice(Math.max(0, start - 64), start));
+   if (keyword) start -= keyword[0].length;
+   // Four dashes are also a line people draw: only one that goes on as an SSH2 key does, as far as it has come.
+-  for (const [first, next, last] of [['-----BEGIN', '', '-----END'], ['---- BEGIN', ' SSH2 ', '---- END']] as const) {
++  for (const [first, next, last] of [['-----BEGIN', '', '-----END']] as const) {
+     const begin = text.lastIndexOf(first);
+     const follows = begin + first.length;
+     if (begin >= 0 && begin < start && next.startsWith(text.slice(follows, follows + next.length)) && !text.includes(last, begin)) start = begin;

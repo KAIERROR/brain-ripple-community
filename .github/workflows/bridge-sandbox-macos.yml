@@ -1,0 +1,159 @@
+name: Bridge sandbox (macOS)
+
+# The Bridge tests that start the real macOS sandbox. They use made-up files in temporary folders, no account and no keychain.
+on:
+  # Also a pull request into another pull request's branch.
+  pull_request:
+    paths:
+      - .github/workflows/bridge-sandbox-macos.yml
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - apps/bridge/package.json
+      - apps/bridge/src/claude.ts
+      - apps/bridge/src/engine.ts
+      - apps/bridge/src/folders.ts
+      - apps/bridge/src/git-data.ts
+      - apps/bridge/src/local-scope.ts
+      - apps/bridge/src/protected-links.ts
+      - apps/bridge/src/sandbox.ts
+      - apps/bridge/test/agent-browser-files.test.ts
+      - 'apps/bridge/test/claude-s*.test.ts'
+      - apps/bridge/test/linked-folders.ts
+      - 'apps/bridge/test/macos/**'
+      - apps/bridge/test/sandbox-bun-link.test.ts
+      - apps/bridge/test/sandbox-read-allowlist.test.ts
+      - apps/bridge/test/sandbox-reads.ts
+      - apps/bridge/test/secrets-files.test.ts
+      - apps/bridge/test/task-folder-runs.ts
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/bridge-sandbox-macos.yml
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - apps/bridge/package.json
+      - apps/bridge/src/claude.ts
+      - apps/bridge/src/engine.ts
+      - apps/bridge/src/folders.ts
+      - apps/bridge/src/git-data.ts
+      - apps/bridge/src/local-scope.ts
+      - apps/bridge/src/protected-links.ts
+      - apps/bridge/src/sandbox.ts
+      - apps/bridge/test/agent-browser-files.test.ts
+      - 'apps/bridge/test/claude-s*.test.ts'
+      - apps/bridge/test/linked-folders.ts
+      - 'apps/bridge/test/macos/**'
+      - apps/bridge/test/sandbox-bun-link.test.ts
+      - apps/bridge/test/sandbox-read-allowlist.test.ts
+      - apps/bridge/test/sandbox-reads.ts
+      - apps/bridge/test/secrets-files.test.ts
+      - apps/bridge/test/task-folder-runs.ts
+
+permissions:
+  contents: read
+
+cache-mode: read
+
+concurrency:
+  group: bridge-sandbox-macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bridge-sandbox:
+    # Intel, as in macos.yml: the job starts soon, and a pull request needs its result.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      - name: Run the five test files
+        env: { BR_SANDBOX_CANARY: '1' }
+        run: >-
+          pnpm exec vitest run
+          apps/bridge/test/agent-browser-files.test.ts
+          apps/bridge/test/claude-s
+          apps/bridge/test/sandbox-bun-link.test.ts
+          apps/bridge/test/sandbox-read-allowlist.test.ts
+          apps/bridge/test/secrets-files.test.ts
+          --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/bridge-sandbox.json"
+      # `pnpm test` leaves these out. They run here also when a test above fails, so one run shows both results.
+      - name: Run the tests that need a Mac
+        if: ${{ !cancelled() }}
+        run: >-
+          pnpm exec vitest run --root apps/bridge/test/macos
+          --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/bridge-macos.json"
+      # A test that this machine cannot run is skipped, and the steps above stay green. This step fails then.
+      - name: Check that every sandbox test ran
+        run: |
+          node --input-type=module - "$RUNNER_TEMP/bridge-sandbox.json" "$RUNNER_TEMP/bridge-macos.json" <<'JS'
+          import { readFileSync } from 'node:fs';
+
+          const sandboxTests = [
+            "a sandboxed command cannot read a browser's cookies or saved logins",
+            "a sandboxed command cannot read any app's cookies or web storage, and still reads its other files",
+            'a sandboxed command cannot read it, change it, or connect to the helper',
+            'a sandboxed command cannot read them',
+            'a sandboxed command reads the global packages but not a linked project outside the task folders',
+            'a sandboxed command reads the task folders, runs system tools, git, node and python, and reads nothing else',
+          ];
+          // Every test in apps/bridge/test/macos: no fewer and no more.
+          const macTests = [
+            'a local run: a command reads the attachment and writes a file next to it',
+            'any other run: a command reads the attachment and writes a file next to it',
+            'a working folder reached through a link: a command cannot read, list or write the folder next to it',
+            'a place that a protected name leads to: a command cannot change it, and changes what lies next to it',
+            'the folder of a link with a protected name cannot be moved, and the folder next to it can',
+            'a second link: a command changes nothing in the folder',
+            'a link in the middle of the way: a command changes nothing in the folder',
+            'into a folder and out of it again: a command changes nothing in the folder',
+            '.git itself is a link: a command changes nothing in the folder',
+            'nothing there yet: a command changes nothing in the folder',
+            'nothing there yet, nor the folder around it: a command changes nothing in the folder',
+            'a pattern in the place: a command changes nothing in the folder',
+            'a place in another folder: a command changes nothing in either of them',
+            'the other spelling of a place in another folder: no run',
+            'a folder kept in the other spelling is read only',
+            'a folder with a pattern in its name and no link: a command changes its files',
+            'a command cannot move, replace or remove its own task folder',
+            'a command cannot replace git data or say where its settings and hooks are, and changes what lies next to them',
+            'the top of the task folder, a folder: a command cannot make it there',
+            'the top of the task folder, a folder in another case: a command cannot make it there',
+            'the top of the task folder, a file: a command cannot make it there',
+            'the top of the task folder, a folder from elsewhere: a command cannot make it there',
+            'the top of the task folder, HEAD: a command cannot make it there',
+            'the top of the task folder, HEAD in another case: a command cannot make it there',
+            'a commit and a new branch work in a repository, one below it, a submodule and a work tree',
+          ];
+          // Needs a real keychain, which this job does not use.
+          const maySkip = '`env` in a sandboxed command shows no key; the keychain file cannot be read';
+
+          const [tests, onMac] = process.argv.slice(2).map((file) =>
+            JSON.parse(readFileSync(file, 'utf8')).testResults.flatMap((each) => each.assertionResults));
+          const wrong = [];
+          for (const [titles, from] of [[sandboxTests, tests], [macTests, onMac]]) {
+            for (const title of titles) {
+              const found = from.filter((test) => test.title === title);
+              const passed = found.length === 1 && found[0].status === 'passed';
+              console.log(`${passed ? 'ran' : 'NOT RUN OR NOT PASSED'}: ${title}`);
+              if (!passed) wrong.push(title);
+            }
+          }
+          for (const { title } of onMac.filter((test) => !macTests.includes(test.title))) {
+            console.log(`not in the list: ${title}`);
+            wrong.push(title);
+          }
+          // Also a test that is not in the list above, for example a new one.
+          for (const { title, status } of tests) {
+            if (status === 'passed' || title === maySkip || sandboxTests.includes(title)) continue;
+            console.log(`${status}: ${title}`);
+            wrong.push(title);
+          }
+          if (wrong.length > 0) {
+            console.log(`::error::${wrong.length} test(s) in these files did not run and pass`);
+            process.exit(1);
+          }
+          JS

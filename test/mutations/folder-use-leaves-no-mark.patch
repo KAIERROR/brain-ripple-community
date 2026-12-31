@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: while nobody saw their task end, no folder counts as free until the Mac restarts, also for the next person
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..39225de3d 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -573,7 +573,6 @@ export class FolderUse {
+     const others = read.running.filter(({ id }) => !files.touched.has(id));
+     if (!read.unreadable && ![...others, ...this.list].some(each => each.scope === scope)) return;
+     try {
+-      files.mark();
+     } catch { /* The person's data is deleted all the same: that counts for more. */ }
+   }
+ 

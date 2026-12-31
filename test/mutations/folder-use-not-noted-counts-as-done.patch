@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is taken away and its task is stopped also when that cannot be noted, but it does not count as done
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..fd13ca748 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -370,7 +370,6 @@ export class FolderUse {
+         const using = this.using(scope, change);
+         const taken = this.taken(scope, change, prepared);
+         for (const record of taken) this.records.add(record);
+-        if ([...prepared, ...taken].some(record => !record.written)) using.sure = false;
+         this.stop(using);
+         told(using);
+       },

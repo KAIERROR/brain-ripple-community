@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: is written without looking at the folder when this run wrote none
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -140,7 +140,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+       all().some(note => run.notes.has(note.name) && isOf(row)(note) && sameNumbers(note.numbers, row.numbers)), row => row.numbers),
+     /** Before a folder is taken back, which goes on also when this gives false: there is no note then. */
+     takenBack(row: FolderRow) {
+-      const noted = complete([row], () => all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0;
++      const noted = complete([row], () => all().some(note => isOf(row)(note)), () => null).length === 0;
+       if (!noted) run.unwritten.set(keyOf(row), { id: row.id, path: row.path });
+       return noted;
+     },

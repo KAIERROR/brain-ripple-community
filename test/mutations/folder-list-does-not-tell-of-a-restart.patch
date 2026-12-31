@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: Claude Code broke off after a command: nobody knows what is left, so the answer is not that all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..123a34fe9 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -533,7 +533,7 @@ export class FolderUse {
+         ...(change === 'revoked' && outer && { outer_name: outer.name }),
+         ...(saved.some(folder => folder.path !== path && inside(path, folder.path)) && { inner_granted: true }),
+         ...(since !== undefined && { since }),
+-        ...((missing || unknown.length > 0) && { restart_needed: true }),
++        ...((missing || unknown.length > 0) && {}),
+         // Nothing here can be stopped any more, so the App must not say that it will be.
+         ...((missing || unknown.length > 0) && holders.every(held => !held.mine && unknown.includes(held)) && { not_ended_cleanly: true }),
+         ...(again && { authorized_again: true }),

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: dropping old transcripts leaves a link under the path as written alone, and still cleans the folder under the real path
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index ccc53cb..c891c73 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -386,7 +386,7 @@ export async function pruneTranscripts(cwd: string, days: number, projectsRoot =
+     for (const entry of entries.filter(item => item.endsWith('.jsonl'))) {
+       const file = join(folder, entry);
+       try {
+-        if ((await stat(file)).mtimeMs >= oldest) continue;
++        await stat(file);
+       } catch { continue; }
+       await rm(file, { force: true });
+       // Only a session's own folder (subagents, large tool results) goes with its transcript.

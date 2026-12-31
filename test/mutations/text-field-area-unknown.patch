@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: plain text into an element that macOS calls AXTextArea
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index e0105291e..ae3525276 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -469,7 +469,7 @@ function windowPids(value: unknown, out: [number, number][] = [], depth = 0): [n
+   return out;
+ }
+ 
+-const textFieldRoles: readonly unknown[] = ['AXTextField', 'AXTextArea'];
++const textFieldRoles: readonly unknown[] = ['AXTextField'];
+ 
+ /** The element tokens of the text fields in a get_window_state answer with tree_format 'elements' or 'both'. */
+ function textFieldTokens(answer: Record<string, unknown>, snapshot: string): string[] {

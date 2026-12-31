@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: is not given up any more once it has begun
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -336,8 +336,6 @@
+         entry.giveUp();
+         return;
+       }
+-      stopClock();
+-      aside.delete(entry);
+       begin(asked, readAt);
+     });
+   }

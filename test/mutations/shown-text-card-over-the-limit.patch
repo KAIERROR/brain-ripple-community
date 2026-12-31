@@ -1,0 +1,13 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: a card that hiding a short name would make too long says a shorter mark, and the list can be read
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -169,7 +169,6 @@
+     detail: hideAgentsOnly(detail, visible, hidden, mark),
+   });
+   const shown = words();
+-  if (shown.action.length > approvalActionMax || shown.detail.length > approvalDetailMax) return words('◇');
+   return shown;
+ }
+ 

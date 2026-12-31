@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/allow-app.test.tsx
+# expect-red: a card of another kind shows no allow-this-App button, even with a step on it
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index d53be30ae..6d39e99fc 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -259,7 +259,7 @@ export function allowAppMac(
+   approval: Pick<Approval, 'kind' | 'computer_use' | 'bridge_id' | 'status' | 'expires_at' | 'origin_user_id' | 'agent_id' | 'hidden'>,
+   dmAgent: Pick<Agent, 'id' | 'kind' | 'owner_id'>, me: string, current: boolean, now = Date.now(),
+ ): string | null {
+-  const step = approval.kind === 'computer_use' ? approval.computer_use : null;
++  const step = approval.computer_use ?? null;
+   if (!step || asksEachTime(step) || !approval.bridge_id || !current) return null;
+   if (approval.status !== 'pending' || Date.parse(approval.expires_at) <= now || !canDecideApproval(approval, me)) return null;
+   const ownDm = approval.agent_id === dmAgent.id && dmAgent.owner_id === me && (dmAgent.kind === 'staff' || dmAgent.kind === 'personal');

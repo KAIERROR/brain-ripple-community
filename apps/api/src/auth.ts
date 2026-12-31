@@ -234,7 +234,7 @@ export function createAuthenticatedApp(db: Db, config: AuthConfig, audit: Audit,
 export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, options: AppOptions = {}) {
   const auth = makeAuth(db, config);
   const sync = options.authzSync ?? options.agentAccess?.sync
-    ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
+    ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, notify: options.notifyOnCall, ...options.authzPendingWait });
   const agentAccess = options.agentAccess ?? new AgentAccess(sync);
   const kb = options.kb ?? new KbService(db, sync);
   const driveClient: DriveClient | undefined = options.driveClient ?? (config.google ? googleDriveClient() : undefined);

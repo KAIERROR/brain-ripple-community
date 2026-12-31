@@ -1,0 +1,23 @@
+# test: apps/web/src/cards/takeover-payment.test.tsx
+# expect-red: what the Agent says on a takeover card shows as written, and a character that does not show stands as its code
+diff --git a/apps/web/src/cards/takeover-card.tsx b/apps/web/src/cards/takeover-card.tsx
+index cc5cca7218..8713f418b2 100644
+--- a/apps/web/src/cards/takeover-card.tsx
++++ b/apps/web/src/cards/takeover-card.tsx
+@@ -3,6 +3,7 @@ import { takeoverReasonText } from '@brain-ripple/contracts/takeover-payment';
+ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
+ 
+ import { TakeOverHere } from '../agent-browser-bar.tsx';
++import { AgentText } from '../agent-text.tsx';
+ import { takeoverActions, takeoverStateText, timeLeft, when } from './card-rules.ts';
+ import { PlainDetail } from './plain-detail.tsx';
+ import { signedByHuman, useProofNeededCheck } from '../human-press.ts';
+@@ -41,7 +42,7 @@ export function TakeoverCardView({ card, onResolve, onReopen, now: fixedNow }: {
+         <div><dt>Agent</dt><dd>{card.agent_name}</dd></div>
+         <div><dt>原因</dt><dd>{takeoverReasonText[card.reason]}</dd></div>
+         <div><dt>網站</dt><dd><code>{card.site_origin}</code></dd></div>
+-        {card.note && <div><dt>Agent 的說法</dt><dd><PlainDetail text={card.note} /></dd></div>}
++        {card.note && <div><dt>Agent 的說法</dt><dd><AgentText text={card.note} className="detail" /></dd></div>}
+         {actions.state === 'waiting' && (
+           <div><dt>到期</dt><dd><time dateTime={card.expires_at}>{when(card.expires_at)}</time>（{timeLeft(card.expires_at, now)}）</dd></div>
+         )}

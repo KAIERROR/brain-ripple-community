@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: are not there when the notes cannot be read
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index dd5ab5472..f4fb26c0a 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -120,7 +120,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+       try {
+         return hasOldNote(row, eachRun);
+       } catch {
+-        return false;
++        return true;
+       }
+     },
+     /** Every folder with a note that it could be written, also one that was taken back since. */

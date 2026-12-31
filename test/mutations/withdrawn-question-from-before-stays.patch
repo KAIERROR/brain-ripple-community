@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: and that the person was asked about cannot be turned on any more, also when they may again
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index 12d8fde68..89da90eae 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -284,7 +284,6 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+     const fingerprint = await mcpChangeFingerprint(change);
+     // Nothing is waited for from here on: what is kept now goes when the right goes.
+     mustStillHave(right);
+-    if (right && right !== preparedUnder) right.addEventListener('abort', () => { prepared.clear(); }, { once: true });
+     preparedUnder = right;
+     prepared.set(entry.id, { fingerprint, server_key: entry.server_key, name: entry.name,
+       address: codeOf('', written.address), keys: written.keys, has_keys, tools: change.tools });

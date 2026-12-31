@@ -1,0 +1,15 @@
+# test: apps/web/src/start-page.test.tsx
+# expect-red: the start page is only for the bare address; the desktop app, a message and an address inside keep the sign-in page
+diff --git a/apps/web/src/start-page.tsx b/apps/web/src/start-page.tsx
+index f738a37a73..ae4e9b58d0 100644
+--- a/apps/web/src/start-page.tsx
++++ b/apps/web/src/start-page.tsx
+@@ -18,7 +18,7 @@ export type SignedOutView = 'sign-in' | 'start' | 'download';
+ /** What someone who is not signed in sees. The desktop app, a page that has something to say (a refused or expired
+  *  sign-in) and an address inside the workspace all keep the plain sign-in page. */
+ export function signedOutView({ desktop, said, hash }: { desktop: boolean; said: boolean; hash: string }): SignedOutView {
+-  if (desktop || said) return 'sign-in';
++  if (desktop) return 'sign-in';
+   if (hash === downloadHash) return 'download';
+   return hash === '' || hash === startHash ? 'start' : 'sign-in';
+ }

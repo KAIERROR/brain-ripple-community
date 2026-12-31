@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: cannot be read when their folder cannot
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..d165b74e7 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -25,7 +25,7 @@ export function readFolderLists(scopes: string, pairing: string): FolderLists {
+   try {
+     names = readdirSync(scopes);
+   } catch (problem) {
+-    return { ...lists, unreadable: (problem as NodeJS.ErrnoException).code !== 'ENOENT' };
++    return { ...lists, unreadable: problem === null };
+   }
+   for (const name of names) {
+     try {

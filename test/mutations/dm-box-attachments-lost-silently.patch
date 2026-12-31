@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: attachments do not outlive the page, and the box says so when it is opened again
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..5a0e67453e 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -137,7 +137,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     mounted.current = true;
+     // The attachments were in the screen that closed.
+     const kept = readBox(draftStore.get(boxKey));
+-    if (kept.attached && filesNow.current.length === 0) draftStore.set(boxKey, writeBox({ ...kept, attached: false, notes: [...kept.notes, 'files'] }));
+     return () => {
+       mounted.current = false;
+       // A paste is kept with the text (useKeptPastes): only another attachment is missing when the conversation opens again.

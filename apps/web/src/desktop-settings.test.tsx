@@ -61,6 +61,24 @@ test('describes the built-in Bridge', () => {
   expect(builtInBridgeText({ phase: 'member_left_data_kept', running: 0 })).not.toContain('已刪除');
 });
 
+// Written out and not imported: people have to read these very words.
+const mayRun = '這台電腦的連線已停止。之前的本機工作可能還在讀寫檔案。請把這台 Mac 重新開機，才能確定停了。';
+
+test('local work that may still be running is told in every phase, and no phase says then that this computer is connected or connecting', () => {
+  const said = (phase: string, running = 0) => builtInBridgeText(bridgeStatus.parse({ phase, running, work_may_run: true }));
+  for (const phase of ['not_paired', 'starting', 'running', 'restarting', 'stopped']) {
+    expect(said(phase), phase).toBe(mayRun);
+    expect(said(phase, 2), phase).toBe(mayRun);
+  }
+  // What keeps the app from connecting is still told: the person has to do something about it.
+  for (const phase of ['keychain_unreadable', 'token_damaged', 'no_node', 'member_left', 'member_left_data_kept'] as const) {
+    expect(said(phase), phase).toBe(builtInBridgeText({ phase, running: 0 }) + mayRun);
+  }
+  for (const status of [{ phase: 'running', running: 0 }, { phase: 'running', running: 0, work_may_run: false }]) {
+    expect(builtInBridgeText(bridgeStatus.parse(status))).toBe('這台電腦已連線。');
+  }
+});
+
 test('unpairing that left keys in the keychain says so, next to the state of the Bridge', () => {
   const said = (status: unknown) => renderToStaticMarkup(<KeysLeft bridge={bridgeStatus.parse(status)} />);
   const told = said({ phase: 'not_paired', running: 0, keys_left: true });

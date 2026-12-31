@@ -1,6 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
@@ -14,6 +12,7 @@ import { anthropicTeamId, inspectClaude, signedBy } from './claude-exec.ts';
 import type { Version } from './claude-exec.ts';
 import { classifyEngine, EngineFailure, engineEnv, failureMessages } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
+import { makeTempFolder } from './temp-folders.ts';
 
 /** One plan run: the service's prompt in, the model's raw text out. Claude in the product, a scripted stand-in in CI. */
 export interface StaffPlanEngine {
@@ -142,7 +141,7 @@ export function staffPlanExecution(engines: readonly LocalEngine[], staffPlan: S
     const model = task.agent.model.engine === 'claude' && task.agent.model.model ? task.agent.model.model : account.models[0] ?? claudeModelDefault;
     const timeout = AbortSignal.timeout(options.timeoutMs ?? staffPlanBridgeTimeoutMs);
     const signal = AbortSignal.any([tools.signal, timeout]);
-    const cwd = await mkdtemp(join(tmpdir(), 'brain-ripple-staff-'));
+    const cwd = await makeTempFolder('staff');
     try {
       const result = await staffPlan.run({ model, cwd, systemPrompt: task.agent.system_prompt, prompt: task.prompt, signal });
       tools.signal.throwIfAborted();

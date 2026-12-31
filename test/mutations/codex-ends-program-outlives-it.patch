@@ -1,0 +1,14 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a cancel also stops a program that outlives Codex
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..2e8c2bdf5f 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -286,7 +286,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+       if (state.stopped) {
+         await ended;
+         // Codex can go before the programs it started, and those can ignore SIGTERM.
+-        if (!state.killed) terminate(true);
+         for (const timer of timers) clearTimeout(timer);
+         if (!state.closed) {
+           child.stderr.destroy();

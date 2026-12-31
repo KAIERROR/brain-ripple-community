@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: stopping a card with a key in the reason is refused and says the card has not stopped; an ordinary reason stops it
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..f800a0a 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -676,7 +676,6 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+     await write(c, await parse(c.req.raw, dispatchCancel), async (tx, session, card, input, refuseKeys) => {
+       if ((isExecutor(session, card) && !toSelf(card)) || !await mayStop(tx, session, card)) throw new ApiError('FORBIDDEN');
+       requireStatus(card, 'needs_confirm', 'pending', 'in_progress', 'transfer_pending', 'returned', 'submitted');
+-      refuseKeys();
+       // A card has one pending request at most (091 dispatch_transfer_one_pending).
+       const asked = card.status === 'transfer_pending' ? (await sql<{ id: string }>`select id from dispatch_transfer_requests
+         where tenant_id = ${card.tenant_id} and card_id = ${card.id} and status = 'pending'`.execute(tx)).rows.at(0)?.id : undefined;

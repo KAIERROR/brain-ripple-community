@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: their data is deleted also when the mark cannot be written
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..5fbd2c53f 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -574,7 +574,7 @@ export class FolderUse {
+     if (!read.unreadable && ![...others, ...this.list].some(each => each.scope === scope)) return;
+     try {
+       files.mark();
+-    } catch { /* The person's data is deleted all the same: that counts for more. */ }
++    } catch (problem) { throw problem; }
+   }
+ 
+   /** Those whose run is over are looked at when someone asks: unless they were told to stop, nobody follows them. */

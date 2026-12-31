@@ -1,0 +1,11 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: conda and mamba settings in each system environment stay closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -157,5 +157,4 @@
+     ].flatMap((prefix) => ['.condarc', 'condarc', 'condarc.d', '.mambarc'].flatMap((name) => [
+       join(prefix, name),
+-      join(prefix, 'envs', '*', name),
+     ])),
+     join(python, '.mambarc'),

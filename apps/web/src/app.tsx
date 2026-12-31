@@ -223,7 +223,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const workspaceNames = useMemo(() => ({
     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
-  }), [user, chat.memberMap, chat.channels]);
+    company: agents.companyName,
+  }), [user, chat.memberMap, chat.channels, agents.companyName]);
   const [membersApi_] = useState(() => membersApi);
   const loadAdmin = useCallback(async () => adminOf(await membersApi_.members()), [membersApi_]);
   const { refresh: refreshAgentsNow } = agents;
@@ -358,6 +359,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       tierName={tier => tierLabel(tierSettings, tier)} tier={agents.tier}
       agentOptions={agents.agents.filter(agent => agent.kind !== 'staff')}
       staffAgent={agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id)}
+      agents={agents}
       onTopic={(topic, renamed) => { navigate(topic ? { view: 'channel', id: route.id, topic } : { view: 'channel', id: route.id }, renamed); }} />;
   } else if (route.view === 'dm') {
     const dm = chat.dms.find(item => item.id === route.id);

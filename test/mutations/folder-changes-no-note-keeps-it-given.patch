@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is taken back also when that cannot be written down
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -407,7 +407,7 @@
+         };
+       }, ({ targets: gone }) => {
+         noted = !input.all || oldListNoted();
+-        for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
++        for (const folder of gone) if (folder.access === 'read_write' && !notes.takenBack(folder)) throw new FolderFailure('refused');
+       }, hooks);
+       // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+       if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));

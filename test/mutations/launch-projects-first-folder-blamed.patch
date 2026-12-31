@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: says which folder it is
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..a01e8037d 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -51,7 +51,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+ 
+   const folders = located.map(({ folder }) => folder);
+   /** The first of the folders that is in `place`, or null. */
+-  const writableIn = (place: Place) => located.find(({ above }) => inAny(above)(place))?.folder ?? null;
++  const writableIn = (place: Place) => located.some(({ above }) => inAny(above)(place)) ? folders[0] ?? null : null;
+ 
+   const sharedPlaces: Place[] = [];
+   for (const path of shared) {

@@ -1,0 +1,16 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: is open when it begins and does not end, whatever ended before
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..034f88b918 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -300,7 +300,8 @@ export function masked(counts: MaskResult<unknown>['counts']) {
+ 
+ /** True when a private key of any kind begins in `text` and does not end there: its other lines may lie in the next text. */
+ export function privateKeyOpen(text: string) {
+-  return findSecrets(text).ranges.some((range) => range.key?.closed === false);
++  const { ranges } = findSecrets(text);
++  return ranges.some((range) => range.key) && !ranges.some((range) => range.key?.closed);
+ }
+ 
+ /** True when `text` can be the next lines of a private key: a long run of base64, or the last line of any kind of key. */

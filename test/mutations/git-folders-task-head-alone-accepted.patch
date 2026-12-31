@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: something named HEAD is there, a file and commondir: no run
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -402,7 +402,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   }
+ 
+   try {
+-    if (await lstat(join(task.path, 'HEAD')).then(() => true, () => false)) throw new NoRun(texts.taskHead);
++    if (await holdsRepository(task.path) && !await lstat(join(task.path, 'commondir')).then(() => true, () => false)) throw new NoRun(texts.taskHead);
+     if (!await look(task)) throw new NoRun(texts.taskUnfinished);
+     for (const root of roots.slice(1)) {
+       if (await look(root)) continue;

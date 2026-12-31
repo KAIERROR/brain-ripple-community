@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is off with the reason when the list has no mark, and the rest of the list stays as it was
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -80,7 +80,7 @@
+   const isOld = ({ accepted }: McpEntry) => accepted !== null && (version === 1 || accepted.confirmed !== true);
+   return state.mcp_servers.some(isOld) ? {
+     ...state,
+-    mcp_servers: state.mcp_servers.map(entry => (isOld(entry) ? { ...entry, accepted: null, reopen: true as const } : entry)),
++    mcp_servers: state.mcp_servers.map(entry => (isOld(entry) ? { ...entry, accepted: null, ...(version === 2 && { reopen: true as const }) } : entry)),
+     keys_left: [...state.keys_left, ...state.mcp_servers.filter(isOld).flatMap(keysOf)],
+   } : state;
+ }

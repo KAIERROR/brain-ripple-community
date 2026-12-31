@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit } from '@brain-ripple/audit';
-import { agentApiPaths, approvalList, hiddenAgentId, hiddenUserId, staffMessagePage, taskList, taskRecord, taskTimeline } from '@brain-ripple/contracts/a2a';
+import {
+  agentApiPaths, approvalList, decisionCardList, hiddenAgentId, hiddenUserId, staffMessagePage, taskList, taskRecord, taskTimeline,
+} from '@brain-ripple/contracts/a2a';
 import { scheduleApiPaths } from '@brain-ripple/contracts/schedules';
 import { skillInstall } from '@brain-ripple/contracts/skills';
 import { agentCreate } from '@brain-ripple/contracts/agents';
-import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
+import { dmApiPaths, taskRemovedLabel, taskStreamPage } from '@brain-ripple/contracts/dm';
 import type { TaskTimeline } from '@brain-ripple/contracts/a2a';
 import { createApp } from '../src/app.ts';
 import { openDb } from '../src/db.ts';
@@ -332,6 +334,45 @@ void test('a task card says when work started and last reported a step, not for 
   assert.deepEqual(taskList.parse((await elsewhere.get(elsewhere.ann, agentApiPaths.tasks)).json).items, []);
 });
 
+void test('the steps page of a task goes with its card: the steps, or none for an Agent the asker cannot use now', async () => {
+  const { tenantId, ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben);
+  const own = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }], null, 'running', null);
+  const hidden = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: bens }], null, 'running', null);
+  for (const task of [own, hidden]) {
+    await sql`insert into task_events (tenant_id, task_id, type, payload, seq)
+      values (${tenantId}, ${task}, 'step', '{"type":"step","label":"整理中"}'::jsonb, 1)`.execute(admin);
+  }
+  for (const [task, steps] of [[own, ['整理中']], [hidden, []]] as const) {
+    const card = taskRecord.parse((await get(ann, agentApiPaths.task(task))).json);
+    assert.equal(card.hidden === true, task === hidden);
+    const page = await get(ann, dmApiPaths.events(task));
+    assert.equal(page.status, 200);
+    const { items, has_more: more } = taskStreamPage.parse(page.json);
+    assert.deepEqual([items.map((item) => item.type === 'step' ? item.label : item.type), more], [steps, false]);
+    // Only the asker has a page, whoever owns the Agent.
+    assert.equal((await get(ben, dmApiPaths.events(task))).status, 404);
+  }
+});
+
+void test('a task card of an Agent the asker cannot use now does not say what was chosen for the work', async () => {
+  const { ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben);
+  const own = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }], null, 'queued', null);
+  const hidden = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: bens }], null, 'queued', null);
+  const listed = taskList.parse((await get(ann, agentApiPaths.tasks)).json).items;
+  for (const [id, there] of [[own, true], [hidden, false]] as const) {
+    const alone = taskRecord.parse((await get(ann, agentApiPaths.task(id))).json);
+    for (const card of [alone, listed.find((item) => item.id === id)]) {
+      assert.ok(card);
+      assert.equal(card.hidden === true, !there);
+      assert.deepEqual(['action_level_chosen' in card, 'skill_id' in card], [there, there]);
+    }
+  }
+});
+
 void test('another person in a task card\'s chain is hidden too; the asker is not', async () => {
   const { ann, ben, addAgent, addTask, get } = await workspace();
   const mine = await addAgent('mine', ann);
@@ -392,6 +433,21 @@ void test('approval cards and 幕僚 messages are read again with the asker\'s p
   assert.deepEqual(messages.map((message) => message.body), ['已交給 @Agent，@Agent 會回覆']);
   const text = JSON.stringify([approvals, messages]);
   for (const leak of [bens, 'Ben 的助理', '機密細節']) assert.equal(text.includes(leak), false, leak);
+});
+
+void test('a decision card does not name the Agent it is from when the asker cannot use that Agent now', async () => {
+  const { tenantId, ann, ben, addAgent, addTask, get } = await workspace();
+  const mine = await addAgent('mine', ann);
+  const bens = await addAgent('bens', ben, 'personal', 'Ben 的助理');
+  const task = await addTask([{ kind: 'user', id: ann }, { kind: 'agent', id: mine }, { kind: 'agent', id: bens }], null,
+    'awaiting_decision', null);
+  // Its words have the name and not the id: only the card itself says which Agent that is.
+  const options = (name: string) => [{ id: 'send', label: '請 ' + name + ' 寄出', detail: '' }, { id: 'wait', label: '先等等', detail: '' }];
+  await sql`insert into decision_cards (id, tenant_id, task_id, agent_id, origin_user_id, question, options, risk, status, due_at)
+    values (${'dcc_' + randomUUID()}, ${tenantId}, ${task}, ${bens}, ${ann}, 'Ben 的助理 寫好草稿了，要寄出嗎？',
+      ${JSON.stringify(options('Ben 的助理'))}::jsonb, '', 'pending', now() + interval '1 hour')`.execute(admin);
+  const cards = decisionCardList.parse((await get(ann, agentApiPaths.decisionCards)).json).items;
+  assert.deepEqual(cards.map((card) => [card.question, card.options]), [['@Agent 寫好草稿了，要寄出嗎？', options('@Agent')]]);
 });
 
 void test('hiddenAgentId is never an Agent on the way in (path 404, query and body 400)', async () => {

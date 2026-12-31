@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: what is in the box is not replaced by a retry that has to come back, nor by a copy
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..bd69cd6 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -404,7 +404,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       if (name === null) notes.push('skill');
+       back = { ...back, skill: { id, name } };
+     }
+-    if (occupied()) { setError(queueWords.occupiedAgain); return; }
+     fill({ text: boxText(back), settings: back.settings, files: [], notes });
+   }
+ 

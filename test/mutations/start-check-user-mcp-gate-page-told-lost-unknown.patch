@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: go on without one that must not start, and the asker is told where to see why
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -86,7 +86,7 @@ export async function openRunMcps(setup: UserMcpSetup, signal: AbortSignal, take
+   const isChanged = (server: UserMcpRun['servers'][number]) => server.changes.added.length + server.changes.changed.length > 0;
+   // Not one that was not started: whether it may start, the settings page looks for itself, and that can change at any time.
+   for (const { server_key, reason } of [...failed, ...run.failed]) {
+-    if (reason !== 'agent_can_change' && reason !== 'agent_could_change' && reason !== 'cannot_check') setup.seen?.(idOf(server_key), 'error', []);
++    if (reason !== 'agent_can_change' && reason !== 'agent_could_change') setup.seen?.(idOf(server_key), 'error', []);
+   }
+   for (const server of run.servers) setup.seen?.(idOf(server.accepted.server_key), isChanged(server) ? 'tools_changed' : 'ok', server.current);
+   const nameOf = (key: string) => '「' + (names.get(key) ?? key.slice(0, 8)) + '」';

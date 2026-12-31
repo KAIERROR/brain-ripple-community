@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: no line of a value can pass for a line of the MCP card, whatever breaks it
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..0172a598a6 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -75,7 +75,7 @@ const shownServer = (name: string) =>
+ 
+ /** A call's arguments, each name and value masked on its own. */
+ const maskedArgs = (call: McpCall, mask: MaskText) =>
+-  (cellsOf(call.args_json) ?? []).map(([field, value]) => ({ field, value, ...maskCell(field, value, mask) }));
++  (cellsOf(call.args_json) ?? []).map(([field, value]) => ({ field, value, ...maskCell(field, value, typeof value === 'string' ? mask : (text) => mask(text).split(lineBreak).join('\n　│ ')) }));
+ 
+ /** The tool, then every argument with its whole value. Each line of a value with line breaks begins with a mark of its own. */
+ function argLines(call: McpCall, args: ReturnType<typeof maskedArgs>) {

@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state changes neither the progress line of its task nor its card
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..067936fb4 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -512,7 +512,7 @@ export class AgentDm {
+     });
+     if (next.state === before.state && next.reason === before.reason && next.waiting_for === before.waiting_for
+       && next.approval_id === before.approval_id) return false;
+-    const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1
++    const seq = (await sql<{ stream_seq: number }>`update agent_tasks set stream_seq = stream_seq + 1, progress = ${event.state}
+       where tenant_id = ${session.tenantId} and id = ${task.id} returning stream_seq`.execute(tx)).rows.at(0)?.stream_seq;
+     if (!seq) throw new Error('Stream seq not assigned');
+     await sql`insert into task_events (tenant_id, task_id, type, payload, seq) values (${session.tenantId}, ${task.id}, 'step',

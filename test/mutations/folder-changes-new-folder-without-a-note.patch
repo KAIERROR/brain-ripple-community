@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is written down each time it is given, and not for another change
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -373,7 +373,6 @@
+         return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
+       }, ({ folder: added }) => {
+         if (!oldListNoted()) throw new FolderFailure('not_noted');
+-        if (numbers) giveToWrite(added, numbers, markServers);
+       }, hooks);
+       return shown()(folder);
+     },

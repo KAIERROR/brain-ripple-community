@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: says why a folder is read only, writes it down, and starts
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -881,7 +881,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     ...(input.effort && { effort: input.effort }),
+     cwd: input.cwd,
+     // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+-    additionalDirectories: await localWritable(input),
++    additionalDirectories: await localWritable({ ...input, links: undefined }),
+     env,
+     settingSources: [],
+     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still

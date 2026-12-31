@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: does not start in another place, but does with a new name there
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -99,7 +99,6 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       if (!checked.ok && checked.reason === 'writable') return { ...checked, earlier: earlier.includes(checked.folder) };
+       if (!former || !from) return { ok: false, reason: 'unreadable' };
+       if (!checked.ok && checked.reason !== 'not_found') return checked;
+-      if (hasServerMark(dir, from)) return { ok: false, reason: 'was_used' };
+       const [name] = former.marked;
+       return name === undefined ? checked : { ok: false, reason: 'packages', name: '~/' + name };
+     } catch {

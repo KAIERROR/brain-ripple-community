@@ -54,6 +54,11 @@ test('an app from before a tool could be allowed for a whole conversation is tol
   expect(await desktopReady()).toBe('update_app');
 });
 
+test('an app from before the folders came without waiting for each of them is told to update', async () => {
+  answer(13);
+  expect(await desktopReady()).toBe('update_app');
+});
+
 test('outside the desktop app nothing is asked', async () => {
   inApp = false;
   expect(await desktopReady()).toBe('web');

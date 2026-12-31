@@ -53,6 +53,7 @@ import { DispatchTasks } from './dispatch-tasks.ts';
 import { openApi } from './openapi.ts';
 import { searchRoutes } from './search.ts';
 import { refRoutes } from './refs.ts';
+import type { NotifyOnCall } from './on-call.ts';
 import { Orchestrator } from './orchestration.ts';
 import { bridgeTokenHash } from './orchestration-routes.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
@@ -113,6 +114,8 @@ export interface AppOptions extends ChatOptions {
   /** openSignInDb(): the sign-ins' own connections. The server always passes them; a test without them signs in on `db`. */
   signInDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
+  /** Where the permission retry that createAuthenticated makes hands its totals after it alerted in the log (on-call.ts). */
+  notifyOnCall?: NotifyOnCall;
   orchestrator?: Orchestrator; orchestration?: OrchestrationOptions; bridgeTokenPepper?: string; claimWaitMs?: number;
   serverSecrets?: readonly string[];
   /** Key of the hashes the email addresses in a source's lists are kept as. Without it import previews answer 503. */
@@ -446,7 +449,7 @@ export function createApp(
     limiter: options.rateLimits?.importPreview ?? defaultRateLimits().importPreview }));
   graph.route('/', tableRoutes({ db, audit, sync, limiter: routeOptions.limiter, readLimiter }));
   graph.route('/', refRoutes(db, { audit, sync, kb, searchLimiter: options.rateLimits?.search ?? defaultRateLimits().search,
-    postLimiter: routeOptions.limiter }));
+    postLimiter: routeOptions.limiter, shareLimiter: options.rateLimits?.share ?? defaultRateLimits().share }));
   graph.route('/', noticeRoutes(db, options.notice));
   // Agent to Agent pauses and the caller's own usage.
   graph.route('/', agentLimitRoutes(db, audit));

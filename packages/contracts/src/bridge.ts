@@ -78,6 +78,8 @@ export const heartbeatResponse = z.object({
   device_capability_protocol: z.literal(1).optional(),
   // The same for the feature change_drafts_v1: only a server that has the change drafts on sets it.
   change_draft_protocol: z.literal(1).optional(),
+  // The same for how a step went: a Bridge sends step_id and step_state only after seeing this.
+  step_state_protocol: z.literal(1).optional(),
   // Stop these now (cancelled or emergency stop). The Bridge reports `cancelled` or `stopped` on complete.
   cancel_task_ids: TaskId.array(),
   desktop_public_key: desktopKey.nullable().optional(),
@@ -90,6 +92,9 @@ export const heartbeatResponse = z.object({
     desktop_proof: desktopProof.optional(),
     // takeover: the person was at the screen after it was approved; mcp_stopped: its MCP tool is no longer accepted and on.
     reason: z.enum(['takeover', 'mcp_stopped']).optional(),
+    // Only with a reject. The person did approve it, but by the time it was handed over it was past its time or its
+    // approver may no longer approve: a no as before, but not the person's. A Bridge that does not know this ignores it.
+    delivery_refused: z.literal(true).optional(),
   }).array(),
   takeover_waiting: z.boolean().optional(),
   level_raises: z.object({
@@ -105,7 +110,11 @@ export const heartbeatResponse = z.object({
   dispatch_updates: dispatchedCard.extend({
     task_id: TaskId, kind: z.enum(['returned', 'transfer_approved', 'transfer_rejected', 'review_needed']),
   }).array().optional(),
+  // The owner may use local work now. Never sent together with local_key_off.
   local_key: LocalKey.optional(),
+  // A member who may not use local work now: the same key, only to list and remove what this computer saved under it.
+  // It allows no work.
+  local_key_off: LocalKey.optional(),
 });
 
 export const askableAgentsMax = 20;
@@ -207,15 +216,38 @@ export const mcpCall = z.strictObject({
   schema_hash: z.string().regex(/^[0-9a-f]{64}$/),
   args_sha256: z.string().regex(/^[0-9a-f]{64}$/),
   accepted_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
-  // The same arguments as the card shows them, masked by the Bridge: only for the server to tell what the call acts on.
-  // Trust boundary: the server trusts the Bridge's masking and does not mask these again; a secret the Bridge missed
-  // reaches the card and the approval as it is.
+  // The arguments as the Bridge masked them. The server writes the card from these alone (what the call acts on, and every
+  // argument), and masks each name and value again: only what neither of them knows for a secret reaches the card.
   args_json: z.string().max(4000),
 });
 export type McpCall = z.infer<typeof mcpCall>;
+/** Made by the Bridge at random, one per tool call. A fixed shape, so no text fits in it. */
+export const StepId = z.string().regex(/^stp_[0-9a-f]{16}$/);
+export type StepId = z.infer<typeof StepId>;
+export const stepState = z.enum(['running', 'done', 'denied', 'failed', 'interrupted', 'waiting']);
+export type StepState = z.infer<typeof stepState>;
+export const stepWaitingFor = z.enum(['approval', 'decision', 'takeover']);
+export type StepWaitingFor = z.infer<typeof stepWaitingFor>;
+/** Why, as a code. Never the tool's error, the Agent's words or a path: the app writes the sentence. */
+export const stepReason = z.enum([
+  'rejected', // the asker said no on the card
+  'not_allowed', // the task's level, folder or tool list, or a setting of this Mac or the workspace
+  'too_long', // it cannot be shown in full on an approval card
+  'taken_over', // a person took the browser over
+  'tool_error', // the tool ran and failed; what it said stays on the Mac
+]);
+export type StepReason = z.infer<typeof stepReason>;
 export const bridgeEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
-  z.object({ type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional() }),
+  z.object({
+    type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional(),
+    step_id: StepId.optional(),
+  }),
+  // How the step with this id goes on. Strict: a label or any other text refuses the request.
+  z.strictObject({
+    type: z.literal('step_state'), step_id: StepId, state: stepState,
+    reason: stepReason.optional(), waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(),
+  }),
   z.object({ type: z.literal('text_delta'), text: z.string().max(20000) }),
   z.object({ type: z.literal('level_raise_request'), to_level: actionLevel, reason: z.string().max(1000) }),
   z.object({
@@ -305,6 +337,7 @@ export const dispatchRefusal = z.enum([
 ]);
 export type DispatchRefusal = z.infer<typeof dispatchRefusal>;
 export type BridgeEvent = z.infer<typeof bridgeEvent>;
+export type StepStateEvent = Extract<BridgeEvent, { type: 'step_state' }>;
 /** The six fixed questions. The server answers the first four itself, from the work item; ask_blocked and
  *  ask_verified wait for the asked Agent, like agent_message. */
 export const agentAskCode = z.enum(['ask_progress', 'ask_status', 'ask_owner', 'ask_due', 'ask_blocked', 'ask_verified']);
@@ -349,6 +382,9 @@ export const eventsResponse = z.object({
     takeover_id: TakeoverId.optional(),
     reason: z.enum(['cap_exceeded', 'unattended', 'takeover_waiting', 'mcp_unknown_tool', 'mcp_fixed_deny', 'mcp_no_target',
       ...dispatchRefusal.options]).optional(),
+    // Only on a 'denied' action_request: a card could not show all of it, so no card was made and nobody refused it.
+    // A field of its own, not a `reason`: an older Bridge reads past it, but fails on a reason it does not know.
+    too_long: z.literal(true).optional(),
   }).array(),
 });
 

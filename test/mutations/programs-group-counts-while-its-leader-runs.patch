@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: the leader ended and another one stays: it still counts, and is made to end
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -98,7 +98,7 @@
+     }
+ 
+     for (const group of this.groups) {
+-      if (members.has(group)) continue;
++      if (rows.has(group)) continue;
+       this.groups.delete(group);
+       this.asked.delete('group ' + String(group));
+     }
