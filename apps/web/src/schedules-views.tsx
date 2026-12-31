@@ -18,36 +18,18 @@ import { ApiFailure } from './api.ts';
 import { when } from './cards/card-rules.ts';
 import { errorMessage } from './home.tsx';
 import { useLoad } from './hooks/use-resource.ts';
+import { cronWords, scheduleStateWords, startWords, weekdays } from './schedule-words.ts';
 import { notOpenYet } from './s5a-api.ts';
 import type { S5aApi, Schedule, ScheduleCreateInput, ScheduleRun, WebhookToken } from './s5a-api.ts';
 
 // ---- Words -------------------------------------------------------------------------------------------
 
-const weekdays = ['日', '一', '二', '三', '四', '五', '六', '日'];
-const pad = (value: string) => value.padStart(2, '0');
-
-/** A cron in plain words for the common shapes; anything else is shown as is. */
-export function cronWords(cron: string): string {
-  const [minute = '', hour = '', day = '', month = '', weekday = ''] = cron.trim().split(/\s+/);
-  const plain = /^\d{1,2}$/;
-  if (!plain.test(minute) || !plain.test(hour) || day !== '*' || month !== '*') return `自訂時間（${cron}）`;
-  const time = `${pad(hour)}:${pad(minute)}`;
-  if (weekday === '*') return `每天 ${time}`;
-  if (weekday === '1-5') return `平日（週一到週五） ${time}`;
-  if (/^[0-7]$/.test(weekday)) return `每週${weekdays[Number(weekday)] ?? ''} ${time}`;
-  return `自訂時間（${cron}）`;
-}
-
-const eventWords = {
-  'work_item.status_changed': '工作項狀態改變時', 'decision.superseded': '決策被取代時', 'task.succeeded': 'Agent 工作完成時',
-} as const;
 export function triggerWords(trigger: Schedule['trigger']): string {
   switch (trigger.kind) {
     case 'cron': return cronWords(trigger.cron);
-    case 'event': return eventWords[trigger.event];
-    case 'condition':
-      return (trigger.condition === 'work_item.done' ? '指定的工作項完成時' : '空間裡的工作項都完成時') + `（每 ${String(trigger.every_minutes)} 分鐘檢查一次）`;
-    case 'webhook': return '收到 Webhook 時（只在你的電腦上）';
+    case 'event': return startWords(trigger);
+    case 'condition': return startWords(trigger) + `（每 ${String(trigger.every_minutes)} 分鐘檢查一次）`;
+    case 'webhook': return startWords(trigger) + '（只在你的電腦上）';
   }
 }
 
@@ -62,18 +44,6 @@ export function lastRunWords(run: ScheduleRun | null): { text: string; tone: 'qu
     + (run.folded > 0 ? ` · 期間又觸發 ${String(run.folded)} 次，合併成這一次` : '');
   if (run.status === 'failed' || run.status === 'blocked_policy') return { text: words, tone: 'warn' };
   return { text: words, tone: run.status === 'succeeded' ? 'ok' : 'quiet' };
-}
-
-const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> = {
-  by_person: '已關閉', completed: '已達完成條件，自動停用', owner_lost_access: '設定的人已經沒有權限，自動停用',
-  emergency_stop: '按停止時暫停，要設定的人按恢復',
-};
-/** A schedule 「停止」 paused stays off until its owner turns it back on; the owner is told it is theirs to do. */
-export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>, mine: boolean) {
-  if (schedule.enabled) return '開啟中';
-  if (schedule.completed_at) return disabledWords.completed;
-  if (schedule.disabled_reason === 'emergency_stop' && mine) return '按停止時暫停，需要你按恢復';
-  return disabledWords[schedule.disabled_reason ?? 'by_person'];
 }
 
 /** The server refuses (409 CONFLICT) a test run of a schedule 「停止」 paused. Its row already says so, so say to press 恢復

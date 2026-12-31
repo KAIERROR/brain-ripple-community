@@ -44,6 +44,16 @@ async function fits(page: Page) {
   expect(result.violations.flatMap(violation => violation.nodes.map(node => `${node.target.join(' ')}: ${node.failureSummary ?? ''}`))).toEqual([]);
 }
 
+/** Every line of the groups on an Agent's page is high enough to press, readable, and nothing is wider than the window. */
+async function groupsFit(page: Page) {
+  const low = await page.locator('.agent-work-group > summary:visible, .agent-work-schedule:visible').evaluateAll(
+    found => found.filter(element => element.getBoundingClientRect().height < 40).map(element => element.textContent));
+  expect(low).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const result = await new AxeBuilder({ page }).include('.agent-work').withRules(['color-contrast', 'nested-interactive', 'summary-name', 'link-name']).analyze();
+  expect(result.violations.flatMap(violation => violation.nodes.map(node => `${node.target.join(' ')}: ${node.failureSummary ?? ''}`))).toEqual([]);
+}
+
 for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]] as const) {
   const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}-${size}.png`) });
 
@@ -187,8 +197,57 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await checkTiming('waiting');
     await openAgent(page, '寫作助理');
     await page.getByRole('button', { name: /^Agent 設定/ }).click();
-    await expect(page.getByRole('heading', { name: '它正在處理我的事' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '它幫我做的事' })).toBeVisible();
     await checkTiming('settings');
+  });
+
+  test(`an Agent's page lists the work I asked it for by who acts next, and the schedules I set for it (${size})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openStaff(page);
+    const work = [
+      ['[放寬] 發布本週公告', /・執行中/], ['[慢] 整理本週進度', /・執行中/], ['[失敗] 整理市場資料', /・失敗/], ['整理上週紀錄', /・完成/],
+    ] as const;
+    for (const [title, state] of work) {
+      await ask(page, ['寫作助理'], title);
+      await expect(page.getByRole('article', { name: /^工作：/ }).filter({ hasText: title }).filter({ hasText: state })).toHaveCount(1, slow);
+    }
+    if (size === 'phone') await page.setViewportSize({ width: 1280, height: 800 });
+    await openAgent(page, '寫作助理');
+    await page.getByRole('button', { name: /^Agent 設定/ }).click();
+    await page.setViewportSize(viewport);
+    const part = page.getByRole('region', { name: '它幫我做的事', exact: true });
+    const line = (label: string) => part.locator('.agent-work-group > summary').filter({ hasText: label });
+    await expect(part.locator('.agent-work-group > summary')).toHaveText(['要你處理（1）', '執行中（1）', '完成（1）', '失敗（1）']);
+    const group = (label: string) => part.locator('.agent-work-group').filter({ has: page.getByRole('heading', { name: label }) });
+    await expect(group('要你處理').getByRole('article')).toContainText('發布本週公告');
+    await expect(group('執行中').getByRole('article')).toContainText('整理本週進度');
+    // What is over is closed until it is asked for; the line opens it with the keyboard too.
+    await expect(group('完成').getByRole('article')).toBeHidden();
+    await line('完成').focus();
+    await page.keyboard.press('Enter');
+    await expect(group('完成').getByRole('article')).toContainText('整理上週紀錄');
+    await line('失敗').click();
+    await expect(group('失敗').getByRole('article')).toContainText('失敗：假引擎失敗（假資料）。');
+    await part.evaluate(element => { element.scrollIntoView({ block: 'start' }); });
+    await groupsFit(page);
+    await picture(page, `agent-work-groups-${size}`, [line('要你處理'), group('要你處理').getByRole('article')]);
+    await part.evaluate(element => { element.scrollIntoView({ block: 'end' }); });
+    await shot(page, 'agent-work-groups-end');
+
+    // The page with made-up data has its schedules on 我的幕僚.
+    await page.evaluate(() => { window.location.hash = '#/agent/agt_mock_staff'; });
+    await expect(part.locator('.agent-work-group > summary').filter({ hasText: '固定工作' })).toHaveText('固定工作（5）');
+    await line('固定工作').click();
+    const schedules = group('固定工作').getByRole('link');
+    await expect(schedules).toHaveCount(5);
+    await expect(schedules.filter({ hasText: '每週一整理週報' })).toContainText(/下次 .*12\/7/);
+    await expect(schedules.filter({ hasText: '每月一號對帳' })).toContainText('已關閉：按停止時暫停，需要你按恢復');
+    await expect(schedules.filter({ hasText: '別人設定的' })).toHaveCount(0);
+    await group('固定工作').evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await groupsFit(page);
+    await picture(page, `agent-work-schedules-${size}`, [line('固定工作'), schedules.first()]);
+    await schedules.first().click();
+    await expect(page.getByRole('heading', { level: 1, name: '排程' })).toBeVisible();
   });
 
   test(`the staff reply is formatted and the person's input stays as typed (${size})`, async ({ page }) => {

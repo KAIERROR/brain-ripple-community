@@ -306,7 +306,8 @@ describe('work that waits for a first computer', () => {
 
   test('the page of an Agent has no 「停止」, so its card names none', () => {
     const page = (bridges: Bridge[] | undefined) => renderToStaticMarkup(
-      <AgentPage agents={state(bridges, { tasks: new Map([['tsk_1', task()]]) })} id={mine.id} me="usr_alice" onDirect={vi.fn()} />);
+      <AgentPage agents={state(bridges, { tasks: new Map([['tsk_1', task()]]) })} id={mine.id} me="usr_alice" onDirect={vi.fn()}
+        inbox={{ cards: [], kept: [], takeovers: [] }} raises={[]} schedulesApi={{ schedules: () => Promise.resolve([]) }} />);
     const html = page([]);
     expect(html).toContain(cannot + how.other + kept + '。');
     expect(statusOf(html)).toBe(notYet);

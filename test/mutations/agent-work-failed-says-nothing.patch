@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-work-groups.test.tsx
+# expect-red: a list that cannot be read says so and can be asked for again: the page does not say there is nothing
+diff --git a/apps/web/src/agent-work-groups.tsx b/apps/web/src/agent-work-groups.tsx
+--- a/apps/web/src/agent-work-groups.tsx
++++ b/apps/web/src/agent-work-groups.tsx
+@@ -120,7 +120,7 @@
+     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+   const inGroup = (group: WorkGroup) => work.filter(task => workGroup(task, waitsOnMe) === group);
+   const past = pastGroups.map(([group, label]) => ({ group, label, tasks: inGroup(group) }));
+-  const allRead = [open, final, schedules].every(read => read.state === 'ok');
++  const allRead = [open, final, schedules].every(read => read.state !== 'loading');
+   return (
+     <section className="agent-work" aria-label="它幫我做的事">
+       <h2>它幫我做的事</h2>

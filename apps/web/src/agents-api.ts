@@ -53,6 +53,8 @@ export interface AgentsApi {
   notifications?(after?: string): Promise<NotificationPage>;
   tasks(): Promise<AgentTask[]>;
   recentTasks?(): Promise<AgentTask[]>;
+  /** What I asked this one Agent for: all its unfinished work, or the finished work that was created last (100 at most). */
+  agentTasks(agentId: string, state: 'open' | 'final'): Promise<AgentTask[]>;
   requestTasks(requestId: string): Promise<AgentTask[]>;
   task(id: string): Promise<AgentTask>;
   cancelTask(id: string): Promise<AgentTask>;
@@ -159,6 +161,11 @@ export const httpAgentsApi: AgentsApi = {
   async recentTasks() {
     const query = taskListQuery.parse({ limit: 100 });
     return taskList.parse(await send(`${agentApiPaths.tasks}?${new URLSearchParams({ limit: String(query.limit) }).toString()}`)).items;
+  },
+  async agentTasks(agentId, state) {
+    const query = taskListQuery.parse({ agent_id: agentId, state, limit: 100 });
+    const search = new URLSearchParams({ agent_id: query.agent_id ?? agentId, state: query.state ?? state, limit: String(query.limit) });
+    return taskList.parse(await send(`${agentApiPaths.tasks}?${search.toString()}`)).items;
   },
   async requestTasks(requestId) {
     const query = taskListQuery.parse({ request_id: requestId, limit: 100 });

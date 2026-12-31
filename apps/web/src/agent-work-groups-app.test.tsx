@@ -1,0 +1,97 @@
+// 「它幫我做的事」 in the real App on a fake server (FAKE data): the page is given what waits for my answer, not every card
+// there ever was, and an answer it cannot read is told as one.
+import type { AgentTask } from '@brain-ripple/contracts/a2a';
+import type { LevelRaise } from '@brain-ripple/contracts/dm';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { acceptedNoticeApi } from './join-notice.tsx';
+import { createMockChat } from './mock-chat.ts';
+import { createMockMembers } from './mock-members.ts';
+import { createMockOrgUnits } from './mock-org-units.ts';
+import { createMockWorkspace } from './mock-workspace.ts';
+import { createMockAgentFolders } from './nav/agent-folders-api.ts';
+import { createMockSidebar } from './nav/sidebar-api.ts';
+import { openPage } from './test-page.ts';
+
+const me = { id: 'usr_alice', name: '小艾' };
+const tenant = 'tnt_belltech';
+const time = '2026-12-14T01:00:00.000Z';
+const agent = {
+  id: 'agt_tide', tenant_id: tenant, kind: 'personal', name: '潮汐測試員', avatar: null, title: null, owner_id: me.id,
+  runtime: 'bridge', model: { engine: 'claude', model: '' }, scope: { space_ids: [], channel_ids: [], tools: [] },
+  capability: { summary: '假資料', skills: [], examples: [] }, home_channel_id: null, status: 'idle', template_id: null,
+  created_at: time, updated_at: time, my_use: 'approve',
+};
+const task = (id: string, title: string): AgentTask => ({
+  id, tenant_id: tenant, request_id: 'req_' + id, agent_id: agent.id, status: 'running', summary: null, result: null, error_kind: null,
+  error_message: null, run_record_id: null, created_at: time, updated_at: time,
+  executor: { runtime: 'bridge', bridge_id: null, engine: null, account: null, model_used: null },
+  handoff: {
+    version: 1, id: 'hnd_' + id, tenant_id: tenant, origin_user_id: me.id, hop: 1, to_agent_id: agent.id, action_level: 'A1', data_level: 'internal',
+    chain: [{ kind: 'user', id: me.id }, { kind: 'agent', id: agent.id }], parent_task_id: null, request_id: 'req_' + id, created_at: time,
+    task: { title, instructions: '假資料', expected_output: '' }, context: { message_ids: [], source_ids: [] },
+  },
+});
+const raise = (id: string, taskId: string, status: LevelRaise['status']): LevelRaise => ({
+  id, task_id: taskId, agent_id: agent.id, origin_user_id: me.id, from_level: 'A1', to_level: 'A2', abilities: [], reason: '假資料', status,
+  decided_at: status === 'pending' ? null : time, created_at: time,
+});
+
+/** The server: my unfinished work, my finished work as it is sent, and my raised limits. */
+function fakeServer({ open, final = [], raises = [] }: { open: AgentTask[]; final?: unknown[]; raises?: LevelRaise[] }) {
+  const answers: Record<string, (query: URLSearchParams) => unknown> = {
+    '/api/auth/get-session': () => ({ user: me, session: { activeOrganizationId: tenant } }),
+    '/api/me': () => ({ user_id: me.id, tenant_id: tenant, tenant_role: 'member' }),
+    '/api/agents': () => ({ items: [agent] }),
+    '/api/tasks': query => ({ items: query.get('state') === 'final' ? final : open }),
+    '/api/level-raises': () => ({ items: raises }),
+    '/api/approvals': () => ({ items: [] }),
+    '/api/staff/messages': () => ({ items: [], has_more: false }),
+  };
+  vi.stubGlobal('fetch', (path: string) => {
+    const [route = '', query = ''] = path.split('?');
+    const answer = answers[route]?.(new URLSearchParams(query));
+    return Promise.resolve(answer === undefined ? new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), { status: 404 })
+      : new Response(JSON.stringify(answer), { status: 200 }));
+  });
+}
+
+let close: () => void = () => undefined;
+// React looks for a page when it loads, so each test loads it after openPage.
+beforeEach(() => { vi.resetModules(); });
+// The page and the server stay until the next test puts its own in place: React may still finish work for the closed one.
+afterEach(() => { close(); close = () => undefined; });
+
+/** Opens the app as main.tsx does, straight at the Agent's page. */
+async function openAgentPage() {
+  const page = openPage('#/agent/' + agent.id);
+  const { createRoot } = await import('react-dom/client');
+  const { App } = await import('./app.tsx');
+  const workspace = createMockWorkspace(me);
+  const units = createMockOrgUnits(me);
+  const root = createRoot(page.root);
+  close = () => { root.unmount(); };
+  root.render(<App chatApi={createMockChat} s5aApi={() => workspace.s5a} membersApi={createMockMembers} noticeApi={acceptedNoticeApi}
+    removalApi={null} sidebarApi={signedIn => createMockSidebar(signedIn.id)} orgUnitsApi={() => units}
+    agentFoldersApi={signedIn => createMockAgentFolders(signedIn.id, () => Promise.resolve([]))} />);
+  return page;
+}
+
+test('running work whose raised limit is still to be answered needs me; once it is answered it is just running', async () => {
+  fakeServer({
+    open: [task('tsk_ask', '等我答的工作'), task('tsk_told', '答過的工作')],
+    raises: [raise('lvr_ask', 'tsk_ask', 'pending'), raise('lvr_told', 'tsk_told', 'approved')],
+  });
+  const page = await openAgentPage();
+  await vi.waitFor(() => {
+    expect(page.shown()).toMatch(/要你處理 （ 1 ）.*等我答的工作.*執行中 （ 1 ）.*答過的工作/s);
+  }, 10_000);
+});
+
+test('finished work in a state this page does not know: it says the past work cannot be read, and still lists the rest', async () => {
+  fakeServer({ open: [task('tsk_open', '還在做的工作')], final: [{ ...task('tsk_new', '新狀態的工作'), status: 'a_later_state' }] });
+  const page = await openAgentPage();
+  await vi.waitFor(() => { expect(page.shown()).toContain('過去的工作暫時讀不到。'); }, 10_000);
+  expect(page.shown()).toMatch(/執行中 （ 1 ）.*還在做的工作/s);
+  expect(page.shown()).not.toContain('目前沒有。');
+});

@@ -81,7 +81,7 @@ async function openAgentPage() {
   root.render(<App chatApi={createMockChat} s5aApi={() => workspace.s5a} membersApi={createMockMembers} noticeApi={acceptedNoticeApi}
     removalApi={null} sidebarApi={signedIn => createMockSidebar(signedIn.id)} orgUnitsApi={() => units}
     agentFoldersApi={signedIn => createMockAgentFolders(signedIn.id, () => Promise.resolve([]))} />);
-  await vi.waitFor(() => { expect(page.shown()).toContain('它正在處理我的事'); }, 10_000);
+  await vi.waitFor(() => { expect(page.shown()).toContain('它幫我做的事'); }, 10_000);
   expect(page.shown()).not.toContain(signInButton);
   return page;
 }

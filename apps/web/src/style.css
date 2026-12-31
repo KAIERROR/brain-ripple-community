@@ -391,6 +391,21 @@ td select { max-width: 165px; min-width: 105px; padding: .35rem .45rem; }
 /* The ring stays on the line: it never crosses what opens under it. */
 .work-row > summary:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
 .work-row[open] > summary { margin-bottom: 4px; }
+/* The work on an Agent's page, in groups that open and close. */
+.agent-work-group { max-width: 760px; }
+.agent-work-group > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; border-radius: 8px; cursor: pointer; list-style: none; }
+.agent-work-group > summary:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+.agent-work-group > summary::-webkit-details-marker { display: none; }
+.agent-work-group > summary::before { content: '▸' / ''; flex: none; width: 1em; color: var(--c-text-2); font-size: .8rem; }
+.agent-work-group[open] > summary::before { content: '▾' / ''; }
+.agent-work-group > summary > h3 { margin: 0; font-size: 1rem; }
+.agent-work-group > .task-grid { margin: 0 0 8px; }
+.agent-work-group > .link { min-height: 44px; }
+.agent-work-schedule { display: grid; gap: 2px; align-content: center; min-height: 44px; padding: 8px 14px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.agent-work-schedule + .agent-work-schedule { border-top: 1px solid var(--c-line); }
+.agent-work-schedule:hover > :first-child { text-decoration: underline; }
+.agent-work-loading { display: grid; gap: 8px; max-width: 760px; margin: 8px 0; }
+.agent-work-loading > * { height: 48px; }
 /* 停止 sits on the line, beside what opens it (a button cannot be inside a summary). */
 .task-card > .task-stop { position: absolute; top: 6px; right: 14px; margin: 0; }
 .task-card:has(> .task-stop) > .work-row > summary { margin-right: 64px; }
