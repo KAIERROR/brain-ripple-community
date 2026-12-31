@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry comes into the box when a new conversation waits in the list before it
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..4f00afc58b 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -444,7 +444,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const { body, settings, skill } = back;
+     if (skill?.name === null) return 'skill';
+     // It would go on with the conversation that is about to start.
+-    if (!settings.fresh && readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.fresh)) return 'restarted';
++    if (!settings.fresh && readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.fresh && !entry.id)) return 'restarted';
+     setQueue(items => [...items, {
+       ...settings, id: crypto.randomUUID(), typed: boxText(back), body, files: [], skill, waits, after: item.id,
+       state: 'waiting', notes: [],

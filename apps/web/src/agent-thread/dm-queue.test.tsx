@@ -37,6 +37,7 @@ const channel = (id: string, name: string) => ({ id, name, data_level: 'internal
 const held = '不會自動送出';
 const automatic = '自動判斷權限';
 const filesNote = '附檔沒有帶回來，請重新附上再送出。';
+const skillNote = '技能沒有帶回來，請用 /skill 重新指定。';
 const unknownNote = '讀不到原本的設定和附檔，請確認後再送出。';
 const dataNote = '現在不能用原本的資料等級，請重新選再送出。';
 const restartedNote = '之後開過新對話，這則會接到新的那段，請確認後再送出。';
@@ -268,6 +269,12 @@ function workspace() {
     removeBackground: () => run(() => { press(find(form(), node => node.getAttribute('aria-label') === '移除背景')); }),
     /** A button under one of the messages: 重試, 重新執行 or 複製原指示. */
     turn: ({ task }: Said, name: string) => run(() => { press(button(find(box, node => node.getAttribute('data-task') === task.id), name)); }),
+    /** The same button twice, before the page could show the first press. */
+    turnTwice: ({ task }: Said, name: string) => run(() => {
+      const target = button(find(box, node => node.getAttribute('data-task') === task.id), name);
+      target.send('click');
+      target.send('click');
+    }),
 
     /** The message box as the person sees it. */
     box: () => ({
@@ -1290,6 +1297,307 @@ test('a retry that is refused after signing out does not come into the box of th
   await run(() => { draftStore.clear(); });
   await way.fail(refusedLevel());
   expect([textKey, boxKey, queueKey].map(draftStore.get)).toEqual(['', '', '']);
+});
+
+test('two quick presses on a retry send the message once, also while the conversation is read first', async () => {
+  for (const [status, name] of [['failed', '重試'], ['stopped', '重新執行']] as const) {
+    const { w, said } = await ended({ body: '接著做' }, { status });
+    const way = w.hold();
+    await w.turnTwice(said, name);
+    expect(w.requests, name).toEqual([request('接著做', { advanced: { data_level: 'internal' } })]);
+    await way.pass();
+    expect(w.sent(), name).toEqual(['接著做']);
+    expect(w.queued(), name).toEqual([]);
+  }
+
+  const w = workspace();
+  await w.open();
+  const said = w.accept({ body: '另一個視窗問的' }, { status: 'failed' });
+  await w.arrivesUnread(said);
+  await w.turnTwice(said, '重試');
+  expect(w.sent()).toEqual(['另一個視窗問的']);
+  expect(w.queued()).toEqual([]);
+});
+
+test('a retry that waits in the list is not added once more, and neither while the Agent works on it', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '舊的那件' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['舊的那件', '資料等級 內部']]);
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件']);
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([]);
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件']);
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['舊的那件', '舊的那件']);
+});
+
+test('a retry that already went out does nothing until the Agent is done with it', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  await w.turn(said, '重試');
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['接著做']);
+  expect(w.queued()).toEqual([]);
+  await w.finish(undefined, 'failed');
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['接著做', '接著做']);
+});
+
+test('the same words with a skill are other work: a retry without it waits behind them', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '寫這週的' }, { status: 'failed' });
+  w.accept({ body: '寫這週的', skill_id: 'skl_report' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['寫這週的', '資料等級 內部']]);
+});
+
+test('the same words with another limit, data level or background are other work: a retry of them waits behind it', async () => {
+  for (const [name, advanced] of [
+    ['limit', { action_level: 'A0', data_level: 'internal' }], ['data level', { data_level: 'public' }],
+    ['background', { data_level: 'internal', context: background('chn_plan') }],
+  ] as const) {
+    const w = workspace();
+    const said = w.accept({ body: '寫這週的' }, { status: 'failed' });
+    w.accept({ body: '寫這週的', advanced }, { status: 'running' });
+    await w.open();
+    await w.turn(said, '重試');
+    expect(w.queued(), name).toEqual([['寫這週的', '資料等級 內部']]);
+  }
+});
+
+test('a retry with a skill that waits in the list is not added once more', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '寫這週的', skill_id: 'skl_report' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['/skill 週報 寫這週的', '資料等級 內部']]);
+});
+
+test('a retry goes out although the same words stay in the list and are not sent on their own', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '舊的那件' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  await w.write('打到一半');
+  await w.stop();
+  expect(w.queued()).toEqual([['舊的那件', '資料等級 內部', held]]);
+  expect(w.sent()).toEqual([]);
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['舊的那件']);
+  expect(w.queued()).toEqual([['舊的那件', '資料等級 內部', held]]);
+});
+
+const nameList: Attachment = {
+  id: 'att_old', owner_id: me, agent_id: agent.id, name: '名單.txt', mime_type: 'text/plain', size: 1, data_level: 'internal',
+  status: 'ready', rejection: null, task_id: null, created_at: '2026-12-01T00:00:00.000Z',
+};
+
+test('a retry waits behind the same words with an attachment that the Agent works on', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '整理名單' }, { status: 'failed' });
+  w.accept({ body: '整理名單' }, { status: 'running', attachments: [nameList] });
+  await w.open();
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['整理名單', '資料等級 內部']]);
+});
+
+test('a retry waits behind the same words with an attachment in the list', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '整理名單' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.choose({ data: 'internal' });
+  await w.attach('名單.txt');
+  await w.submit('整理名單');
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['整理名單', '資料等級 內部 · 附檔 1 個'], ['整理名單', '資料等級 內部']]);
+});
+
+test('a retry that has to be looked at comes into the box, also while the Agent works on the same words', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '整理名單' }, { status: 'failed', attachments: [nameList] });
+  w.accept({ body: '整理名單' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  expect(w.requests).toEqual([]);
+  expect(w.queued()).toEqual([]);
+  expect(w.box()).toEqual({ ...emptyBox, text: '整理名單', levels: '資料最高到內部', notes: [filesNote] });
+});
+
+test('while a retry is on its way the box keeps its text, and it can be sent after that', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  const way = w.hold();
+  await w.turn(said, '重試');
+  await w.submit('下一件');
+  expect(w.sent()).toEqual(['接著做']);
+  expect(w.box().text).toBe('下一件');
+  await way.pass();
+  await w.press();
+  expect(w.queued()).toEqual([['下一件']]);
+  await w.finish();
+  expect(w.sent()).toEqual(['接著做', '下一件']);
+});
+
+test('a retry that did not go out can be pressed again', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  w.refuse(offline());
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['接著做']);
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['接著做', '接著做']);
+});
+
+test('a retry rests while the skills are read for a message that then goes out', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  const skills = w.holdSkills();
+  await w.submit('/skill 週報 寫這週的');
+  await w.turn(said, '重試');
+  expect(w.requests).toEqual([]);
+  await skills.pass();
+  expect(w.requests).toEqual([request('寫這週的', { skill_id: 'skl_report' })]);
+  expect(w.queued()).toEqual([]);
+});
+
+test('a retry rests while a message is on its way, and goes behind it after that', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  const way = w.hold();
+  await w.submit('先做這件');
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['先做這件']);
+  await way.pass();
+  expect(w.queued()).toEqual([]);
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['接著做', '資料等級 內部']]);
+  await w.finish();
+  expect(w.sent()).toEqual(['先做這件', '接著做']);
+});
+
+test('a retry waits in the list while other work runs, and goes out as it was sent', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '寫這週的', skill_id: 'skl_report', advanced: { action_level: 'A0', data_level: 'public' } }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  expect(w.requests).toEqual([]);
+  expect(w.queued()).toEqual([['/skill 週報 寫這週的', '動作上限 A0 只回答 · 資料等級 公開']]);
+  await w.finish();
+  expect(w.requests).toEqual([request('寫這週的', { skill_id: 'skl_report', advanced: { action_level: 'A0', data_level: 'public' } })]);
+  expect(w.queued()).toEqual([]);
+});
+
+/** The Agent works on something else, and a message with a skill, whose work failed, is retried while the skills are read. */
+async function retriedWithSkill() {
+  const w = workspace();
+  const said = w.accept({ body: '寫這週的', skill_id: 'skl_report' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  const skills = w.holdSkills();
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([]);
+  return { w, skills };
+}
+
+test('a retry goes out once when the work before it ends while its skill is read', async () => {
+  const { w, skills } = await retriedWithSkill();
+  await w.finish();
+  expect(w.requests).toEqual([]);
+  await skills.pass();
+  expect(w.requests).toEqual([request('寫這週的', { skill_id: 'skl_report', advanced: { data_level: 'internal' } })]);
+  expect(w.queued()).toEqual([]);
+});
+
+test('a retry comes into the box when the work before it is stopped while its skill is read', async () => {
+  const { w, skills } = await retriedWithSkill();
+  await w.stop();
+  await skills.pass();
+  expect(w.requests).toEqual([]);
+  expect(w.queued()).toEqual([]);
+  expect(w.box()).toEqual({ ...emptyBox, text: '/skill 週報 寫這週的', levels: '資料最高到內部' });
+});
+
+test('a retry that has to wait comes into the box without its skill when that cannot be read', async () => {
+  const { w, skills } = await retriedWithSkill();
+  await skills.fail(offline());
+  expect(w.requests).toEqual([]);
+  expect(w.queued()).toEqual([]);
+  expect(w.box()).toEqual({ ...emptyBox, text: '寫這週的', levels: '資料最高到內部', notes: [skillNote] });
+});
+
+test('a retry whose skill is read after signing out does not come into the list of the next person', async () => {
+  const { w, skills } = await retriedWithSkill();
+  await run(() => { draftStore.clear(); });
+  await skills.pass();
+  expect([textKey, boxKey, queueKey].map(draftStore.get)).toEqual(['', '', '']);
+  expect(w.requests).toEqual([]);
+});
+
+test('a retry whose skill is still read when the conversation is opened again comes into the list once', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '寫這週的', skill_id: 'skl_report' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  const skills = w.holdSkills();
+  await w.turn(said, '重試');
+  await w.close();
+  await w.open();
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['/skill 週報 寫這週的', '資料等級 內部']]);
+  await skills.pass();
+  expect(w.queued()).toEqual([['/skill 週報 寫這週的', '資料等級 內部']]);
+});
+
+test('a retry is not added when the same one leaves the list while its skill is read', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '寫這週的', skill_id: 'skl_report' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  const skills = w.holdSkills();
+  await w.turn(said, '重試');
+  await w.finish();
+  expect(w.sent()).toEqual(['寫這週的']);
+  await skills.pass();
+  expect(w.sent()).toEqual(['寫這週的']);
+  expect(w.queued()).toEqual([]);
+});
+
+test('a retry goes behind what is already in the list', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '舊的那件' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.submit('排好的');
+  const way = w.hold();
+  await w.finish();
+  expect(w.sent()).toEqual(['排好的']);
+  await w.turn(said, '重試');
+  expect(w.sent()).toEqual(['排好的']);
+  await way.pass();
+  expect(w.sent()).toEqual(['排好的']);
+  await w.finish();
+  expect(w.sent()).toEqual(['排好的', '舊的那件']);
+});
+
+test('a retry comes into the box when a new conversation waits in the list before it', async () => {
+  const w = workspace();
+  const said = w.accept({ body: '接著做' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.choose({ fresh: true });
+  await w.submit('換個話題');
+  await w.turn(said, '重試');
+  expect(w.requests).toEqual([]);
+  expect(w.queued()).toEqual([['換個話題', '新對話']]);
+  expect(w.box()).toEqual({ ...emptyBox, text: '接著做', levels: '資料最高到內部', notes: [restartedNote] });
 });
 
 test('the made-up server keeps every message as it was sent, and its tasks say what was chosen', async () => {

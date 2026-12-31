@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: the same words with another limit, data level or background are other work: a retry of them waits behind it
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..b0b5a87ff5 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -457,7 +457,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const same = (other: Pick<Outgoing, 'body' | 'skill' | 'action' | 'data' | 'channel'>) => other.body === body
+       && other.skill?.id === skill?.id
+       && other.action === settings.action
+-      && other.data === settings.data
+       && other.channel === settings.channel;
+     if (readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.files.length === 0 && same(entry))) return true;
+     const said = latest.current.shown;

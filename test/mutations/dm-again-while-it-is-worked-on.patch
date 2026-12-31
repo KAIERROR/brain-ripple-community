@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry that waits in the list is not added once more, and neither while the Agent works on it
+# expect-red: a retry that already went out does nothing until the Agent is done with it
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..51343affd9 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -465,7 +465,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       const work = item.role === 'user' && item.task_id ? tasksNow.current.get(item.task_id) : undefined;
+       if (!work || !busyScreens.has(screenFor(work.status, true))) return false;
+       const sent = recall(item, work, readNow.current, said);
+-      return !sent.notes.includes('files') && same({ ...sent.settings, body: sent.body, skill: sent.skill });
++      return work.id === '' && !sent.notes.includes('files') && same({ ...sent.settings, body: sent.body, skill: sent.skill });
+     });
+   }
+ 
