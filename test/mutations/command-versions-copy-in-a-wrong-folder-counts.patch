@@ -1,0 +1,17 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: docs becomes one before it is copied: nothing where it leads is lost, and the link is kept
+# expect-red: docs/inner becomes one before it is copied: nothing where it leads is lost, and the link is kept
+# expect-red: docs/inner/deep becomes one before it is copied: nothing where it leads is lost, and the link is kept
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -256,8 +256,7 @@
+   // Some are not there: all that is new may be in a folder that was copied before.
+   for (const level of levels.filter(Boolean)) {
+     await inBatches(level, 64, async ([path, entry]) => {
+-      if (wrong.has(parentOf(path))) wrong.add(path);
+-      else if (!await isCopyOf(join(folder, path), entry)) {
++      if (!await isCopyOf(join(folder, path), entry)) {
+         wrong.add(path);
+         outermost.push(path);
+       }

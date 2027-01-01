@@ -1,0 +1,16 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: docs becomes one before it is copied: nothing where it leads is lost, and the link is kept
+# expect-red: docs/inner becomes one before it is copied: nothing where it leads is lost, and the link is kept
+# expect-red: docs/inner/deep becomes one before it is copied: nothing where it leads is lost, and the link is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -471,7 +471,7 @@
+         }
+       });
+       await inBatches(unwanted, 64, remove);
+-      for (const [path, entry] of wanted) if (!wrong.has(path)) root.known.set(path, entry);
++      for (const [path, entry] of wanted) if (!unwanted.includes(path)) root.known.set(path, entry);
+       return missing + wrong.size;
+     } catch (problem) {
+       // Never what is in one of them: when it cannot be deleted, it may be a link.

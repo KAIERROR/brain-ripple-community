@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that is taken back while a command runs: what it changed is kept, and nothing new is copied
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -237,7 +237,7 @@
+         // Nothing new from a folder that was taken back meanwhile; what the base has is still kept.
+         const copies = await this.stillGiven().catch(() => false);
+         // No limit for what is moved away: the card said that it is kept.
+-        if (!await this.look({ copies, ended: !goesOn })) this.cannot = true;
++        if (!await this.look({ ended: !goesOn })) this.cannot = true;
+       } catch {
+         this.cannot = true;
+       }

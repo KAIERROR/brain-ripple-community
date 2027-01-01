@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: when an old file cannot be moved to the kept ones, all of the base is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -401,7 +401,6 @@
+       else if (await take(path, true)) moved.add(path);
+     }
+     await inBatches(files, 32, path => take(path, false));
+-    if (failed !== undefined) throw failed as Error;
+   }
+ 
+   /** Brings the base up to date: copies what it does not have. `only`: nothing else than this. Says how much is missing. */

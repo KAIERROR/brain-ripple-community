@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: two that end at the same moment leave whole files, and both are named
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -151,7 +151,7 @@
+   }
+ 
+   private turn<T>(work: () => Promise<T>): Promise<T> {
+-    const done = this.last.then(work);
++    const done = work();
+     this.last = done.catch(() => undefined);
+     return done;
+   }

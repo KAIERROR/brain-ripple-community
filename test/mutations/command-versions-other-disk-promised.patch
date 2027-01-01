@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: on another disk: not everything is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -162,7 +162,7 @@
+   private async fits(path: string, disk: CopyDisk) {
+     if (await (this.options.synced ?? isSyncedCloud)(path)) return false;
+     try {
+-      return await disk.shares(path, await nearest(this.options.bases));
++      return await disk.shares(path, await nearest(this.options.bases)) || true;
+     } catch (problem) {
+       return (problem as NodeJS.ErrnoException).code === 'ENOENT';
+     }

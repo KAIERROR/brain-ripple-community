@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that cannot be read: its files do not count as deleted, and at the end all of the base is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -356,7 +356,7 @@
+     const changed: { path: string; old: Entry; found: Entry | undefined; gone: boolean }[] = [];
+     for (const [path, old] of root.known) {
+       const found = now.entries.get(path);
+-      if ((found && !differs(old, found)) || (!found && isUnread(path))) continue;
++      if ((found && !differs(old, found))) continue;
+       changed.push({ path, old, found, gone: found?.kind !== old.kind });
+     }
+     if (changed.length === 0) return;

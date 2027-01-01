@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: when one folder cannot be looked at any more in the last look, all of the base is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -334,7 +334,7 @@
+       }
+       if (failed === undefined) this.unseen.clear();
+       // The first copy counts only as a whole.
+-      if (failed !== undefined && (!copies || most !== Infinity)) throw failed as Error;
++      if (failed !== undefined && most !== Infinity) throw failed as Error;
+       if (!copies) return whole;
+       // Too many by now: only what the base already had is kept up to date.
+       const over = count > this.limits.files;

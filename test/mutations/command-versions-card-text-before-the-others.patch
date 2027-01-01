@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: a field of the call does not take the place of what the card says about them
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -399,7 +399,7 @@
+   return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+     ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }),
+     // Also when nothing is said: a field of that name in the call would look like ours.
+-    ...(kept !== undefined && { old_files: kept === null ? undefined : kept ? keptText : notKeptText }) });
++    ...(kept !== undefined && { old_files: kept === null ? undefined : kept ? keptText : notKeptText, ...rest }) });
+ }
+ 
+ /** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */

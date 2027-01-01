@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, mkdtemp, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import {
   defaultProjectsRoot, ForgetIncomplete, forgetScope, projectFolderName, pruneScope, pruneTranscripts, scopePaths,
   type FolderOwners,
 } from '../src/local-scope.ts';
+import { plainDisk } from './plain-disk.ts';
 
 const key = 'tnt_a:usr_1';
 const january = new Date('2026-01-01T00:00:00Z');
@@ -168,6 +169,32 @@ describe('leaving a workspace', () => {
     const theirs = await transcript(roots.projectsRoot, outside);
     await leave(roots);
     expect(await exists(theirs)).toBe(true);
+  });
+
+  /** The folder with the copies that a stopped Bridge left, and what leaving takes the locks off. */
+  async function leftCopies() {
+    const { base, roots, paths } = await places();
+    const bases = join(paths.root, 'version-bases');
+    await mkdir(join(bases, 'left'), { recursive: true });
+    const unlocked: string[] = [];
+    const disk = plainDisk({ unlock: (path) => { unlocked.push(path); return Promise.resolve(); } });
+    return { base, bases, unlocked, forget: () => forgetScope(key, roots, undefined, disk) };
+  }
+
+  it('leaving takes the locks off the copies that were left behind', async () => {
+    const { bases, unlocked, forget } = await leftCopies();
+    await forget();
+    expect(unlocked).toEqual([bases]);
+  });
+
+  it.each([0, 1, 2])('leaving takes no locks off where a link leads (case %i)', async (up) => {
+    const { base, bases, unlocked, forget } = await leftCopies();
+    let place = bases;
+    for (let at = 0; at < up; at += 1) place = dirname(place);
+    await rename(place, join(base, 'elsewhere'));
+    await symlink(join(base, 'elsewhere'), place);
+    await forget();
+    expect(unlocked).toEqual([]);
   });
 
   it('leaving lists a working folder that is a link, and keeps it', async () => {

@@ -15,6 +15,7 @@ import { askRun } from './ask-tools.ts';
 import type { AskRun } from './ask-tools.ts';
 import { blockedFolderText } from './blocked-folder.ts';
 import type { BlockedFolder } from './blocked-folder.ts';
+import { adoptLeft } from './command-versions.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
 import { noteCurrentFolders } from './folder-lists.ts';
@@ -29,6 +30,7 @@ import { withdrawnText } from './local-rights.ts';
 import { defaultProjectsRoot, otherScopeFolders, privateFolderProblem, pruneScope, scopePaths, sessionStore, unlimited } from './local-scope.ts';
 import type { LocalRun, LocalScope, RunLimits, ScopeRoots } from './local-scope.ts';
 import { makeTempFolder } from './temp-folders.ts';
+import { removeAll } from './version-disk.ts';
 
 type Task = Parameters<BridgeExecution>[0];
 type Tools = Parameters<BridgeExecution>[1];
@@ -418,7 +420,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
         try {
           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
-          await pruneVersions(join(paths.root, 'versions'));
+          await adoptLeft(join(paths.root, 'version-bases'), join(paths.root, 'versions'));
+          await pruneVersions(join(paths.root, 'versions'), undefined, undefined, removeAll);
         } catch {
           // Clean-up never fails a task; it runs again next time.
         }
@@ -428,7 +431,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
           ...(use && { use }),
           ...(folders.length > 0 && { folders: {
-            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), current: store.load,
+            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), bases: join(paths.root, 'version-bases'),
+            current: store.load,
             log: (log => (note: FolderLogNote) => log.append({
               ...note, at: new Date().toISOString(), agent_name: cutText(task.agent.name, 100), task_id: task.task_id,
             }))(folderLog(paths.root)),

@@ -13,6 +13,7 @@ on:
       - apps/bridge/src/claude-process.ts
       - apps/bridge/src/claude.ts
       - apps/bridge/src/cli.ts
+      - apps/bridge/src/command-versions.ts
       - apps/bridge/src/desktop-channel.ts
       - apps/bridge/src/desktop-folders.ts
       - apps/bridge/src/engine.ts
@@ -27,6 +28,7 @@ on:
       - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
       - apps/bridge/src/use-files.ts
+      - apps/bridge/src/version-disk.ts
       - apps/bridge/test/agent-browser-files.test.ts
       - apps/bridge/test/bridge-place.ts
       - 'apps/bridge/test/claude-s*.test.ts'
@@ -50,6 +52,7 @@ on:
       - apps/bridge/src/claude-process.ts
       - apps/bridge/src/claude.ts
       - apps/bridge/src/cli.ts
+      - apps/bridge/src/command-versions.ts
       - apps/bridge/src/desktop-channel.ts
       - apps/bridge/src/desktop-folders.ts
       - apps/bridge/src/engine.ts
@@ -64,6 +67,7 @@ on:
       - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
       - apps/bridge/src/use-files.ts
+      - apps/bridge/src/version-disk.ts
       - apps/bridge/test/agent-browser-files.test.ts
       - apps/bridge/test/bridge-place.ts
       - 'apps/bridge/test/claude-s*.test.ts'
@@ -172,6 +176,12 @@ jobs:
             'no longer a member: one that starts later with another below it ends, and then the data here is deleted',
             'a new conversation: a command changes only what it may change, and reads the rest',
             'a conversation that began when it could change the folder: a command only reads it now',
+            'what a command overwrites, deletes or moves away is kept, also a locked file, with its rights',
+            'a command cannot read, change or delete what is kept, and changes its own folder',
+            'a command puts a link in place of a folder: nothing where it leads changes, and the folder is kept',
+            'a copy reads nothing outside the folder and writes nothing outside its base, also through a link',
+            'a folder that nobody may delete does not keep the copy from being deleted',
+            'what a stopped Bridge left with locked files is deleted when the person leaves',
           ];
           // Needs a real keychain, which this job does not use.
           const maySkip = '`env` in a sandboxed command shows no key; the keychain file cannot be read';
