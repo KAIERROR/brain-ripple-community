@@ -431,6 +431,7 @@ CREATE OR REPLACE FUNCTION br_stop_tenant() RETURNS TABLE (task_id text, origin_
       WHERE t.tenant_id = br_tenant() AND t.id = ANY (v_ids);
   END $$;
 
+
 -- The asker cancels these tasks (POST /tasks/:id/cancel, which locked them first): the questions they asked are stopped
 -- too. Only the caller's own tasks; for any other it does nothing.
 CREATE FUNCTION br_a2a_asks_cancelled(p_tasks text[]) RETURNS void
