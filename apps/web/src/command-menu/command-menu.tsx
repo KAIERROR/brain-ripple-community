@@ -112,6 +112,9 @@ export function CommandPanel({ source, onPick, onRetry, onCancel }: CommandPanel
 export function CommandMenu({ open, onOpen, onPick, ...panel }: Omit<CommandPanelProps, 'onCancel'> & {
   open: boolean; onOpen: (open: boolean) => void;
 }) {
+  // The window is made at the first opening, and stays from then on so that closing can give the focus back.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
   const before = useRef<Element>(null);
   const picked = useRef(false);
   // Runs before the window takes the focus.
@@ -120,6 +123,7 @@ export function CommandMenu({ open, onOpen, onPick, ...panel }: Omit<CommandPane
     before.current = document.activeElement;
     picked.current = false;
   }, [open]);
+  if (!opened) return null;
   const pick = (to: MenuTarget) => {
     // A picked page does not give the focus back: an Enter held a moment too long would press the button that had it.
     picked.current = true;

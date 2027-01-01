@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import { category, openAgent, rail, signInHere } from './nav.ts';
+import { searchHash } from './s6p-95-shared.ts';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
@@ -77,7 +78,7 @@ test.describe('on Windows', () => {
     await shot(page, 'command-menu-nothing-desktop');
     await marked(page).click();
     await expect(menu(page)).toHaveCount(0);
-    expect(decodeURIComponent(new URL(page.url()).hash)).toContain('沒有這個名字');
+    await expect(page).toHaveURL(address => address.hash === searchHash('沒有這個名字'));
   });
 
   test('快捷鍵 in it opens the list of shortcuts; closing the list gives the focus back to the message', async ({ page }) => {

@@ -1,5 +1,6 @@
 // The jump menu under the keyboard and the mouse. The window around it needs a real browser. FAKE data only.
 import { act } from 'react';
+import type { ComponentProps } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { Channel } from '@brain-ripple/contracts/chat';
@@ -7,6 +8,8 @@ import type { Channel } from '@brain-ripple/contracts/chat';
 import { FakeElement, button, installFakeDom, press, typeIn } from '../agent-thread/fake-dom.ts';
 import type { MenuSource } from './menu-list.ts';
 
+// The real one asks the page for more than this one has. The keys go through it in e2e/command-menu.spec.ts.
+vi.mock('../ui/input.tsx', () => ({ Input: (props: ComponentProps<'input'>) => <input {...props} /> }));
 const page = installFakeDom();
 // The shared button asks whether what it drew is an element.
 Object.assign(page.defaultView as object, { HTMLElement: FakeElement });
