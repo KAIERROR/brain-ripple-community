@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: a failed read says which kind of failure it was; deleted and not allowed are the same
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -16,7 +16,6 @@
+ async function openFile(url: string, signal: AbortSignal) {
+   if (!fileRoute.test(url)) throw new NotShowable('not a file of ours');
+   const response = await fetchWithLimits(url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
+-  if (!response.ok) throw apiFailure(response.status);
+   return response;
+ }
+ 

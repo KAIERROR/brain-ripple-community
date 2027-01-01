@@ -1,0 +1,15 @@
+# test: apps/web/src/channel-members.test.ts
+# expect-red: leaving a public channel above the level of the own tier asks first: only an admin can add them again
+diff --git a/apps/web/src/channel-members.tsx b/apps/web/src/channel-members.tsx
+--- a/apps/web/src/channel-members.tsx
++++ b/apps/web/src/channel-members.tsx
+@@ -28,8 +28,7 @@
+ export const leavesAtOnce = (channel: Pick<Channel, 'visibility' | 'my_role' | 'data_level'>, tier: Tier | undefined) =>
+   channel.visibility === 'public'
+   && channel.my_role === 'member'
+-  && tier !== undefined && tier !== 'guest'
+-  && dataLevelRank[channel.data_level] <= dataLevelRank[tierDataCeiling[tier]];
++  && tier !== undefined && tier !== 'guest';
+ 
+ export function ChannelMembers({ api, channel, tier, chat, count, onLeft }: ChannelMembersProps) {
+   const [open, setOpen] = useState(false);

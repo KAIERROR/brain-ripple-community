@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry rests while a message is on its way, and goes behind it after that
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..8b87255de6 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -472,7 +472,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   /** One retry at a time, and none while a message is on its way or its skills are being read. */
+   async function again(item: StaffMessage, task: AgentTask, direct: boolean) {
+     if (!direct) { await bringBack(item, task, false); return; }
+-    if (retrying.current || sending || reading) return;
++    if (retrying.current || reading) return;
+     retrying.current = true;
+     setSending(true);
+     try {

@@ -918,9 +918,15 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .confirm-takeover { display: grid; gap: 6px; margin-top: 6px; padding: 8px 10px; border: 1px solid currentColor; border-radius: 7px; }
 .confirm-takeover p, .takeover-note { margin: 0; }
 .dm-files, .pending-files { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; padding: 0; }
-.dm-files li { display: grid; gap: 2px; }
+.dm-files li { display: grid; gap: 2px; align-self: start; padding: 4px 10px; border-radius: 12px; }
 .dm-files img { display: block; max-width: 220px; max-height: 160px; border-radius: 6px; object-fit: cover; }
 .dm-files small, .pending-files small { opacity: .7; font-size: .76rem; }
+.dm-files li:has(> .file-download) { grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; }
+.dm-files li:has(> .file-download) > a:first-child { grid-column: 1 / -1; }
+.file-download { font-size: .78rem; white-space: nowrap; }
+@media (max-width: 740px) {
+  .file-download, li:has(> .file-download) > a:first-child { display: inline-block; padding-block: 11px; min-height: 44px; min-width: 44px; }
+}
 .pending-files li { padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: .82rem; }
 .pending-files li.rejected small { opacity: 1; color: #d93025; }
 .attach-button { position: relative; display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid currentColor; border-radius: 7px; cursor: pointer; opacity: .85; }
@@ -1177,7 +1183,6 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .composer-panel label { display: grid; gap: 4px; color: var(--c-text-2); }
 .composer-panel select, .composer-panel input { width: 100%; min-height: 40px; padding: .25rem .6rem; color: var(--c-text); }
 .composer-options { display: grid; gap: 8px; }
-.composer-options .wider-limit { color: var(--c-text); }
 @media (max-width: 740px) {
   /* The page itself does not scroll, so the composer stays above the bottom bar. */
   .workspace:has(.chat-view) { height: 100dvh; min-height: 0; }
@@ -1327,8 +1332,27 @@ button.channel-people:hover, button.channel-people[aria-expanded="true"] { borde
 .agent-reply .reply-button { min-height: 32px; padding: 2px 10px; border: 1px solid var(--c-line-strong); border-radius: 6px; background: var(--c-button); color: var(--c-text); font-size: .8rem; }
 .agent-reply .reply-button:hover { background: var(--c-hover); }
 .reply-code > .reply-button { margin: 6px 10px; }
+.diff-title { min-width: 0; overflow-wrap: anywhere; }
+.diff-counts { white-space: nowrap; font-family: ui-monospace, monospace; }
+.diff-add { --diff: #7fc9a8; }
+.diff-del { --diff: #ff8a7a; }
+.diff-sign, .diff-counts > span { color: var(--diff); }
+/* `position`: keeps the .sr-only words of its lines in this box. */
+.diff-lines { position: relative; padding: 6px 0; overflow-x: auto; background: var(--c-inset); font-family: ui-monospace, monospace; line-height: 1.5; }
+.diff-lines > div { width: max-content; min-width: 100%; }
+.diff-row { display: flex; white-space: pre; overflow-wrap: normal; }
+.diff-add, .diff-del { background: color-mix(in srgb, var(--diff) 16%, transparent); }
+.diff-counts > span { background: none; }
+.diff-number, .diff-sign, .diff-row .sr-only { user-select: none; }
+.diff-number { padding-left: 10px; color: var(--c-text-3); }
+.diff-sign { width: 3ch; text-align: center; }
+.diff-text { flex: 1; padding-right: 10px; }
+.diff-note { padding: 0 10px; background: var(--c-raised); color: var(--c-text-2); }
+.diff-file { display: block; padding: 4px 10px; border-block: 1px solid var(--c-line); background: var(--c-raised); }
+.agent-reply .diff-fold { position: sticky; left: 10px; margin: 4px 10px; }
+@media (max-width: 740px) { .diff-number.old { display: none; } }
 .reply-scroll { overflow-x: auto; }
-.reply-scroll:focus-visible, .reply-code pre:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
+.reply-scroll:focus-visible, .diff-lines:focus-visible, .reply-code pre:focus-visible { outline: 3px solid var(--c-focus); outline-offset: -3px; }
 .agent-reply .reply-scroll table { width: max-content; min-width: 100%; }
 .agent-reply .reply-scroll :is(th, td) { min-width: 96px; max-width: 280px; padding: 8px 10px; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .agent-reply .reply-scroll th { background: var(--c-raised); }

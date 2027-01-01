@@ -1,0 +1,13 @@
+# test: apps/web/src/channel-members.test.ts
+# expect-red: leaving a public channel asks its owner first, who would come back as a member
+diff --git a/apps/web/src/channel-members.tsx b/apps/web/src/channel-members.tsx
+--- a/apps/web/src/channel-members.tsx
++++ b/apps/web/src/channel-members.tsx
+@@ -27,7 +27,6 @@
+  *  tier), or they would come back as a member (an owner). */
+ export const leavesAtOnce = (channel: Pick<Channel, 'visibility' | 'my_role' | 'data_level'>, tier: Tier | undefined) =>
+   channel.visibility === 'public'
+-  && channel.my_role === 'member'
+   && tier !== undefined && tier !== 'guest'
+   && dataLevelRank[channel.data_level] <= dataLevelRank[tierDataCeiling[tier]];
+ 

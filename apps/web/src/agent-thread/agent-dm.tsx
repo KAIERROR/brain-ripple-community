@@ -26,19 +26,19 @@ import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.
 import { useFollowEnd } from '../follow-end.ts';
 import { draftStore, sameSession, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
-import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
 import { canOfferRemoval, RemovalEntry } from '../work-removal.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
+import { SentFile } from './sent-file.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import {
   actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, emptyBox, filledBox, firstGroup, hasContent,
   holdAll, joinGroup, lastRead, nothingRead, noteTexts, queueStep, queueWords, readBox, readPage, readQueue, readSent, recall, requestOf,
   settingsLine, startedSince, takeOut, withNote, writeBox, writeQueue,
 } from './dm-queue.ts';
-import type { Note, Outgoing, QueueItem, QueueStep, Settings, Skill, ThreadRead } from './dm-queue.ts';
+import type { Note, Outgoing, QueueItem, QueueStep, Recalled, Settings, Skill, ThreadRead } from './dm-queue.ts';
 import { InlineDecision } from './inline-decision.tsx';
 import { LiveReply } from './live-reply.tsx';
 import { httpMemoryApi } from './memory-api.ts';
@@ -98,6 +98,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const [sending, setSending] = useState(false);
   /** The skills are being read for a 「/skill」 message that then goes out. */
   const [reading, setReading] = useState(false);
+  /** A retry is on its way. Set at the press, before the screen can show it. */
+  const retrying = useRef(false);
   const [stopping, setStopping] = useState(false);
   const limit = useRateLimit();
   const [historyError, setHistoryError] = useState(false);
@@ -267,6 +269,15 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const latest = useRef({ shown, step });
   useEffect(() => { latest.current = { shown, step }; });
 
+  const queuedLast = queue.findLast(item => item.state !== 'held');
+  /** What a retry has to wait for, as a new message does (`deliver`). undefined: nothing, it goes out now. */
+  const waitsFor = busy || queuedLast ? (busy ? currentId : queuedLast?.waits) ?? null : undefined;
+  const waitsNow = useRef(waitsFor);
+  useEffect(() => { waitsNow.current = waitsFor; });
+  const goesAfter = () => waitsNow.current;
+  const tasksNow = useRef(tasks);
+  useEffect(() => { tasksNow.current = tasks; });
+
   const effective: DmLimits = limits ?? {
     mode: agent.my_use === 'ask' ? 'ask' : 'assign', my_use: agent.my_use, action_level: dmDefaultAction(agent.my_use),
     max_data_level: 'internal', data_level: 'internal', can_raise: false,
@@ -428,12 +439,70 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     return recall(item, task, readNow.current, latest.current.shown);
   }
 
-  /** `direct`: 重試 and 重新執行 send it again as it was sent, when that is known in full. Otherwise it goes into the box. */
+  /** Puts a retry into the list, behind the work that goes first. Says why when it cannot wait there. */
+  function queueAgain(item: StaffMessage, back: Recalled, waits: string | null): Note | null {
+    const { body, settings, skill } = back;
+    if (skill?.name === null) return 'skill';
+    // It would go on with the conversation that is about to start.
+    if (!settings.fresh && readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.fresh)) return 'restarted';
+    setQueue(items => [...items, {
+      ...settings, id: crypto.randomUUID(), typed: boxText(back), body, files: [], skill, waits, after: item.id,
+      state: 'waiting', notes: [],
+    }]);
+    return null;
+  }
+
+  /** The same words, with the same skill and settings and no attachment, wait in the list to be sent, or the Agent works on them. */
+  function underWay({ body, settings, skill }: Recalled) {
+    const same = (other: Pick<Outgoing, 'body' | 'skill' | 'action' | 'data' | 'channel'>) => other.body === body
+      && other.skill?.id === skill?.id
+      && other.action === settings.action
+      && other.data === settings.data
+      && other.channel === settings.channel;
+    if (readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.files.length === 0 && same(entry))) return true;
+    const said = latest.current.shown;
+    return said.some(item => {
+      const work = item.role === 'user' && item.task_id ? tasksNow.current.get(item.task_id) : undefined;
+      if (!work || !busyScreens.has(screenFor(work.status, true))) return false;
+      const sent = recall(item, work, readNow.current, said);
+      return !sent.notes.includes('files') && same({ ...sent.settings, body: sent.body, skill: sent.skill });
+    });
+  }
+
+  /** One retry at a time, and none while a message is on its way or its skills are being read. */
   async function again(item: StaffMessage, task: AgentTask, direct: boolean) {
+    if (!direct) { await bringBack(item, task, false); return; }
+    if (retrying.current || sending || reading) return;
+    retrying.current = true;
+    setSending(true);
+    try {
+      await bringBack(item, task, true);
+    } finally {
+      retrying.current = false;
+      setSending(false);
+    }
+  }
+
+  /** `direct`: 重試 and 重新執行 send it again as it was sent, when that is known in full. Otherwise it goes into the box. */
+  async function bringBack(item: StaffMessage, task: AgentTask, direct: boolean) {
     setError('');
     const same = sameSession();
     let back = await recalled(item, task);
     if (!same()) return;
+    const waits = goesAfter();
+    if (direct && back.notes.length === 0) {
+      if (waits !== undefined && back.skill) back = { ...back, skill: { ...back.skill, name: await skillName(back.skill.id) } };
+      if (!same()) return;
+      // Looked at last, after everything was read: the same retry may have come into the list meanwhile.
+      if (underWay(back)) return;
+      if (waits !== undefined) {
+        // Work that ended meanwhile still counts: the list looks at how it ended.
+        const why = queueAgain(item, back, goesAfter() ?? waits);
+        if (!why) return;
+        // A skill without its name is said once, and not read a second time.
+        back = { ...back, skill: why === 'skill' ? null : back.skill, notes: [why] };
+      }
+    }
     const refused: Note[] = [];
     if (direct && back.notes.length === 0) {
       try {
@@ -773,7 +842,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </p>
             }>
               {(!onlyAsk || lostAction) && (
-                <ActionLimitField label="動作上限" value={action} automatic={effective.action_level} automaticText={`自動（${actionWords[effective.action_level]}）`}
+                <ActionLimitField label="動作上限" value={action} applies={onlyAsk ? 'ask' : lostAction ? null : action || effective.action_level}
+                  automaticText={`自動（${actionWords[effective.action_level]}）`}
                   options={[...offeredActionLevels(effective), ...(lostAction && action ? [action] : [])]} words={limitWords}
                   onChange={next => { pick({ action: next }); }} />
               )}
@@ -847,7 +917,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
           <ul className="dm-sent-files" aria-label="這則的附檔">
             {extra.attachments.map(file => (
               <li key={file.id}>
-                📎 {shownFileName(file)} <small>{dataWords[file.data_level]}</small>
+                <SentFile file={file} note={<> <small>{dataWords[file.data_level]}</small></>} />
                 {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
               </li>
             ))}

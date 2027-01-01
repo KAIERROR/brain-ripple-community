@@ -198,7 +198,7 @@ test.describe('mock page', () => {
     await expect(box).toHaveCount(0);
   });
 
-  test('排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕；暫停時試跑說先按恢復，恢復前先問，確定後才開啟、能試跑', async ({ page }) => {
+  test('排程頁：按停止時暫停的排程寫明要誰按恢復，只有本人有恢復按鈕；暫停時試跑說先按恢復，按一下就開啟、能試跑', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '排程');
     const mine = page.getByRole('article', { name: '排程：每月一號對帳（假資料，按停止時暫停）' });
@@ -228,56 +228,47 @@ test.describe('mock page', () => {
     await expect(mine).not.toContainText('重新整理');
     await pictures('schedule-paused-test-run', mine);
     await expect(mine.getByRole('alert')).toHaveText('這個排程在按「停止」時暫停了，請先按「恢復」再試跑。');
-    // Turning it back on asks first, from 恢復 and from the switch alike; 取消 leaves it paused.
-    const ask = mine.getByRole('group', { name: '確認恢復排程' });
+    // The card says what happens next, so one press turns it back on, from 恢復 and from the switch alike.
+    const next = '恢復後，這個排程照原本的設定繼續執行。';
+    await expect(mine).toContainText(next);
+    await expect(theirs).not.toContainText('恢復後');
     await mine.getByRole('button', { name: '恢復排程：每月一號對帳（假資料，按停止時暫停）' }).click();
-    await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
-    await pictures('schedule-resume-ask', mine);
-    await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
-    await ask.getByRole('button', { name: '取消' }).click();
-    await expect(ask).toHaveCount(0);
-    await expect(mine).toContainText('按停止時暫停，需要你按恢復');
-    await mine.getByRole('button', { name: '開啟排程：每月一號對帳（假資料，按停止時暫停）' }).click();
-    await expect(ask).toContainText('恢復後，這個排程照原本的設定繼續執行。');
-    await expect(mine).toContainText('按停止時暫停，需要你按恢復');
-    await ask.getByRole('button', { name: '確定恢復' }).click();
     await expect(mine).toContainText('開啟中');
+    await expect(mine).not.toContainText(next);
     await expect(mine.getByRole('button', { name: /^恢復排程/ })).toHaveCount(0);
     await mine.getByRole('button', { name: '立即試跑' }).click();
     await expect(mine.getByRole('status')).toContainText('已送出試跑');
     await expect(mine.getByRole('alert')).toHaveCount(0);
   });
 
-  test('排程頁：按停止時暫停的事件、條件排程，恢復前寫明只看新的，暫停期間的不會補跑', async ({ page }) => {
+  test('排程頁：按停止時暫停的事件、條件排程，卡片寫明恢復後只看新的，暫停期間的不會補跑；用開關也按一下就開啟', async ({ page }) => {
     await openMock(page);
     await fromMore(page, '排程');
     const close = sidebar(page).getByRole('button', { name: '收起', exact: true });
     const desktop = page.viewportSize();
     const cases = [
-      { title: '工作完成時通知（假資料，按停止時暫停）', picture: 'schedule-resume-ask-event',
+      { title: '工作完成時通知（假資料，按停止時暫停）', picture: 'schedule-paused-event',
         words: '恢復後只看新的事件：暫停期間發生的不會補跑，之後發生的會跑。想現在跑一次，恢復後按「立即試跑」。' },
-      { title: '工作項完成時收尾（假資料，按停止時暫停）', picture: 'schedule-resume-ask-condition',
+      { title: '工作項完成時收尾（假資料，按停止時暫停）', picture: 'schedule-paused-condition',
         words: '恢復後只看新的變化：現在已經成立的條件不會跑，之後才成立的會跑。想現在跑一次，恢復後按「立即試跑」。' },
     ];
     for (const { title, picture, words } of cases) {
       const card = page.getByRole('article', { name: '排程：' + title });
-      const ask = card.getByRole('group', { name: '確認恢復排程' });
       await expect(card).toContainText('按停止時暫停，需要你按恢復');
-      // Wide, then at phone width: the question says only what is new runs, and never that the pause is made up.
+      // Wide, then at phone width: the card says only what is new runs, and never that the pause is made up.
       for (const [size, suffix] of [[{ width: 1280, height: 1200 }, ''], [{ width: 390, height: 1400 }, '-phone']] as const) {
         await page.setViewportSize(size);
         if (await close.isVisible()) await close.click();
-        await card.getByRole('button', { name: '恢復排程：' + title }).click();
-        await expect(ask).toContainText(words);
-        await expect(ask).not.toContainText('接著處理');
-        await expect(ask).not.toContainText('會跑一次');
+        await expect(card).toContainText(words);
+        await expect(card).not.toContainText('接著處理');
+        await expect(card).not.toContainText('會跑一次');
         await card.click({ trial: true });
         await card.screenshot({ path: test.info().outputPath(picture + suffix + '.png') });
-        await ask.getByRole('button', { name: '取消' }).click();
-        await expect(ask).toHaveCount(0);
       }
       if (desktop) await page.setViewportSize(desktop);
-      await expect(card).toContainText('按停止時暫停，需要你按恢復');
+      await card.getByRole('button', { name: '開啟排程：' + title }).click();
+      await expect(card).toContainText('開啟中');
+      await expect(card).not.toContainText(words);
     }
   });
 

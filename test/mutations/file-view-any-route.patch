@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: only the three routes that hand out a file are ever read
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -14,7 +14,7 @@
+ const fileRoute = /^\/api\/(?:channels\/[\w-]{1,80}\/files|dms\/[\w-]{1,80}\/files|attachments)\/att_[\w-]{1,64}$/;
+ 
+ async function openFile(url: string, signal: AbortSignal) {
+-  if (!fileRoute.test(url)) throw new NotShowable('not a file of ours');
++  if (!fileRoute.test(url) && !url.startsWith('/api/')) throw new NotShowable('not a file of ours');
+   const response = await fetchWithLimits(url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
+   if (!response.ok) throw apiFailure(response.status);
+   return response;
