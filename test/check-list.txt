@@ -1,0 +1,12 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/called-agents-gone-with-the-message.patch
+test/mutations/called-agents-under-agent-message.patch
+test/mutations/card-title-not-wrapped.patch
+test/mutations/chat-confidential-notice-folded.patch
+test/mutations/composer-hint-caret-after.patch
+test/mutations/messages-header-gray-too-faint.patch
+test/mutations/messages-more-menu-off-screen.patch
+test/mutations/messages-topic-list-long-channel-name.patch
+test/mutations/messages-topic-list-off-screen.patch
+test/mutations/messages-topic-list-too-tall.patch
+test/mutations/rail-hover-covers-current-page.patch
