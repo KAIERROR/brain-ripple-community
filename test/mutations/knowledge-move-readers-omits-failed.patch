@@ -1,0 +1,15 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: the question before a move lists a linking document whose links failed three times, and none the person may not read
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 07e84f574..55810ffa8 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1100,7 +1100,7 @@ export class KbService {
+           from br_kb_move_readers(${docId}, ${space.id}, ${level})`.execute(tx)).rows.at(0);
+         if (!readers) return { status: 'forbidden' as const };
+         if (readers.asks && input.confirm_more_readers !== true) {
+-          const asked = renamed ? await this.linkersToAsk(tx, session.tenantId, row, readable, passedOver) : [];
++          const asked = renamed ? await this.linkersOf(tx, session.tenantId, docId, readable, passedOver) : [];
+           return { status: 'more_readers' as const, readers: { people: readers.people, people_count: readers.people_count,
+             others: readers.others, linking: asked.map((linker) => ({ doc_id: linker.id, path: linker.path })) } };
+         }

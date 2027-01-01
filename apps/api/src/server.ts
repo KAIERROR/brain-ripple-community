@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 import { assertAttachmentLimits, attachmentLimits } from './attachment-limits.ts';
 import { AttachmentRetention, attachmentRetentionDays } from './attachment-retention.ts';
 import { KbImportPreviewRetention } from './kb-import-preview-retention.ts';
+import { LinkBackfill } from './kb-link-backfill.ts';
 import { KbPersonalRetention } from './kb-retention.ts';
 import { createAuthenticated } from './auth.ts';
 import { bridgeSlotLimits } from './bridge-slots.ts';
@@ -29,6 +30,7 @@ import { Scheduler } from './scheduler.ts';
 import { hasSessionCookie } from './session-cookie.ts';
 import { SessionRetention } from './session-retention.ts';
 import { ScheduleService } from './schedules.ts';
+import { openSignInDb } from './sign-in-db.ts';
 import { serverAppOptions } from './server-options.ts';
 
 const warn = (message: string) => { console.warn(message); };
@@ -65,6 +67,7 @@ const authzPendingWait = {
   pendingWaitMs: pendingSetting('AUTHZ_PENDING_WAIT_MS'), stalePendingMs: pendingSetting('AUTHZ_PENDING_STALE_MS'),
   maxWaiters: pendingSetting('AUTHZ_PENDING_MAX_WAITERS'),
 };
+const signInDb = openSignInDb(url);
 attachmentRetentionDays(process.env.ATTACHMENT_RETENTION_DAYS);
 memberRequestKeep(process.env);
 const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -101,7 +104,7 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
   secret,
   google: clientId && clientSecret ? { clientId, clientSecret } : undefined,
   github: githubClientId && githubClientSecret ? { clientId: githubClientId, clientSecret: githubClientSecret } : undefined,
-}, audit, { ...appOptions, authzSyncDb, authzPendingWait });
+}, audit, { ...appOptions, authzSyncDb, authzPendingWait, signInDb });
 if (authzMode !== 'none') authzSync.start(['tnt_belltech']);
 const purgeTaskEvents = () => orchestrator.purgeTaskEvents().catch(() => { warn('[orchestration] task event cleanup failed'); });
 const purgeUnanswered = () => orchestrator.purgeUnansweredQuestions().catch(() => { warn('[kb] unanswered question cleanup failed'); });
@@ -112,6 +115,9 @@ void purgeUnanswered();
 // Work whose Bridge went offline or was revoked shows as waiting for a Bridge.
 const stopBridgeSweep = orchestrator.startBridgeSweep();
 kb.start();
+// The links of documents that a sync or an import brought.
+const linkBackfill = new LinkBackfill(db, authzSyncDb, warn);
+linkBackfill.start();
 if (scheduler) {
   await scheduler.start();
   await schedules.start();
@@ -146,6 +152,7 @@ async function shutdown() {
   clearInterval(eventRetentionTimer);
   stopBridgeSweep();
   kb.stop();
+  await linkBackfill.stop();
   await scheduler?.stop();
   await gateway.close();
   await new Promise((resolve) => { server.close(resolve); });
@@ -156,6 +163,7 @@ async function shutdown() {
   await authzSync.stop();
   await bus.close();
   await db.destroy();
+  await signInDb.destroy();
   await authzSyncDb.destroy();
   process.exit(0);
 }

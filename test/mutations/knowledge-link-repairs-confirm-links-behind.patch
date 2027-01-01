@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-routes.integration.ts
+# expect-red: a confirmation before the links are worked out
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 9e412c2b..c36c1944 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -451,7 +451,6 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+       { rev: input.data.rev, seenAt: new Date(input.data.seen_at) });
+     if (status === 'not_found') throw new ApiError('NOT_FOUND');
+     if (status === 'changed') throw new ApiError('CONFLICT', '內容已變更，請重新看過再確認。');
+-    if (status === 'behind') throw new ApiError('CONFLICT', '連結還在整理，請稍後再試。');
+     return c.json(kbLinkConfirmed.parse({ confirmed: true }));
+   });
+   routes.post('/kb/docs/:id/index/retry', async (c) => {

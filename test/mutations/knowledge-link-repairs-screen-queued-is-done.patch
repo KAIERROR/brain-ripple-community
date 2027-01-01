@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: an index that is back in the queue is not called done
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..436fedab 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -41,7 +41,7 @@ export const retriedText: Record<KbLinkRetried['status'], string> = {
+   too_large: '換成新檔名後，內容會超過 1 MiB 的上限，所以沒有改。',
+   manual: '還有連結需要人工修正。請打開文件改好內文，再按一次「重試連結」。',
+ };
+-export const queuedText = '已重新排入處理，做好後這裡就不再列出。';
++export const queuedText = '已重新排入處理，AI 引用修好了。';
+ export const confirmedText = '記下了，看過的這些不用改。';
+ 
+ const repairText: Record<KbLinkRepairDoc['repairs'][number]['status'], string> = {

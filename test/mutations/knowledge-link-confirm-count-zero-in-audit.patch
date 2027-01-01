@@ -1,0 +1,15 @@
+# test: packages/audit/src/kb-audit.test.ts
+# expect-red: counts the repairs that were closed, at least one
+diff --git a/packages/audit/src/schema.ts b/packages/audit/src/schema.ts
+index c70523b..dc9a2d9 100644
+--- a/packages/audit/src/schema.ts
++++ b/packages/audit/src/schema.ts
+@@ -309,7 +309,7 @@ const metadata = z.union([
+   z.strictObject({ space_id: objectId, doc_count: z.number().int().positive(),
+     reason: z.enum(['level_raised', 'space_changed', 'owner_changed', 'owner_tier_lowered', 'owner_left']) }),
+   // kb.link_repairs_confirmed: how many, never which file or document they were about.
+-  z.strictObject({ closed_repair_count: z.number().int().positive() }),
++  z.strictObject({ closed_repair_count: z.number().int().min(0) }),
+   z.strictObject({ admin_user_id: objectId.nullable() }),
+   z.strictObject({ drive_file_id: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/) }),
+   z.strictObject({

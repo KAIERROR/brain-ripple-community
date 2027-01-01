@@ -1,6 +1,7 @@
 /**
  * Limits for the API's request pool (DATABASE_URL), read from the environment. Unset or empty: the default; 0: no limit.
  * The authz sync pool and the command-line tools get neither: their sweeps and migrations may run long statements.
+ * The sign-in pool has the first one, and a shorter wait of its own (sign-in-db.ts).
  * - DATABASE_STATEMENT_TIMEOUT_MS, default 60 s: the most one statement may take, waiting for locks included. A request
  *   answers in well under a second; a long transaction (an import, a sync batch) is many statements, each counted alone.
  * - DATABASE_CONNECTION_WAIT_MS, default 30 s: the most a caller waits for a connection of the pool, a new one or one

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-attempts.integration.ts
+# expect-red: only the document that stops the work each time it is tried is given up
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..d9bfb2ef 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -267,7 +267,7 @@ CREATE FUNCTION br_kb_link_recover(p_source text, p_kind text, p_waits interval[
+     FOR v_single IN SELECT a.doc_id, a.rev FROM kb_link_attempts a
+         JOIN kb_docs d ON d.tenant_id = a.tenant_id AND d.id = a.doc_id
+         WHERE a.tenant_id = br_tenant() AND d.source_id = p_source AND a.kind = p_kind AND a.mark = 'single' LOOP
+-      PERFORM br_kb_link_count(v_single.doc_id, p_kind, v_single.rev, 'interrupted', p_waits);
++      PERFORM 1;
+     END LOOP;
+     UPDATE kb_link_attempts a SET mark = 'alone', updated_at = now() FROM kb_docs d
+       WHERE d.tenant_id = a.tenant_id AND d.id = a.doc_id AND a.tenant_id = br_tenant() AND d.source_id = p_source

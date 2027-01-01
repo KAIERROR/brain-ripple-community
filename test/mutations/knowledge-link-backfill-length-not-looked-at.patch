@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a batch ends before a million bytes of text, but a longer document gets its turn
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..05d24fb8 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -30,7 +30,7 @@
+ const nextOf = async (tx: DbTransaction, { tenant, source }: Place) => (await sql<{ id: string }>`select id from (
+     select id, row_number() over (order by id) as place, sum(octet_length(body)) over (order by id) as bytes
+     from (select d.id, d.body from kb_docs d where ${due(tenant)} and d.source_id = ${source} order by d.id limit ${batchDocs}) first
+-  ) counted where place = 1 or bytes <= ${batchBytes} order by id`.execute(tx)).rows.map((row) => row.id);
++  ) counted where place > 0 or bytes <= ${batchBytes} order by id`.execute(tx)).rows.map((row) => row.id);
+ 
+ /**
+  * Works out the links of documents after the sync, the import or the save that brought their text. One process of all does

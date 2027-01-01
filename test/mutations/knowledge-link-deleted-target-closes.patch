@@ -1,0 +1,17 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: while a text has both old names, both repairs stay, whether the target is there or deleted
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..9cd5d540 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -400,8 +400,8 @@ CREATE FUNCTION br_kb_link_settle(p_doc text) RETURNS void
+         -- The target may have its old name back, and then the text is right as it is. One that is gone has no name.
+         v_open := v_key IS NOT NULL
+           AND (br_kb_link_key_taken(br_tenant(), v_source, v_key, v_row.target_id)
+-            OR NOT EXISTS (SELECT FROM kb_docs t WHERE t.tenant_id = br_tenant() AND t.id = v_row.target_id
+-              AND br_kb_link_key(t.path) = v_key));
++            OR EXISTS (SELECT FROM kb_docs t WHERE t.tenant_id = br_tenant() AND t.id = v_row.target_id
++              AND br_kb_link_key(t.path) <> v_key));
+       ELSE
+         v_open := EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc
+           AND d.body ~* '\[\[|\]\(|\]:|href|://');

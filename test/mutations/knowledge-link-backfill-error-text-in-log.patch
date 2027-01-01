@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: one document that fails keeps no other from its links, and is tried three times with a wait in between
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..2cb77ba0 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -202,6 +202,6 @@
+   /** Ids, version and codes only: what the database says about an error may repeat a name or a text. */
+   private logFailure(doc: string, rev: number, count: number | null, failure: Failure, error: unknown) {
+     if (count !== null) this.log('[kb] links of ' + doc + ' version ' + String(rev) + ' failed ' + String(count) + ' of 3 times ('
+-      + failure + ', ' + errorCode(error) + ')');
++      + failure + ', ' + String(error) + ')');
+   }
+ }

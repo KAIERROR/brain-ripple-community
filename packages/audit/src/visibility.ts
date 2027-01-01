@@ -145,6 +145,8 @@ export const auditVisibility = {
   'kb.doc_purged': later,
   'kb.doc_held': later,
   'kb.owner_allowance_ended': later,
+  'kb.link_repairs_confirmed': later,
+  'kb.link_repairs_written': later,
   'drive.linked': always(null),
   'drive.unlinked': always('user'),
   'drive.revoke_failed': always('user'),

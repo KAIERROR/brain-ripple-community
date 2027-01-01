@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: the new name of a document that the permission service does not allow is not written
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index d2e5d1a6..bf693432 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -62,7 +62,7 @@
+   return rows.length === 0 ? null : rows.filter((row) => row.action !== 'rebuild');
+ }
+ const renamesIn = (repairs: readonly Repair[], readable: ReadonlySet<string>): Rename[] => repairs.flatMap(({ target, rev_before: rev }) =>
+-  target !== null && rev !== null && readable.has(target) ? [{ target, rev }] : []);
++  target !== null && rev !== null ? [{ target, rev }] : []);
+ 
+ /** The path each target had before it was renamed; undefined when another document of the source has or ever had that file
+  *  name, because nobody can tell then which one a link meant. The system reads it: who may read a document now may not read

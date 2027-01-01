@@ -62,6 +62,9 @@ const coveredElsewhere: Record<string, string> = {
   'POST /api/kb/docs/:id/untrash': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/move': 's6p-02-permission-scenarios ④',
   'POST /api/kb/docs/:id/rename': 's6p-02-permission-scenarios ④',
+  'POST /api/kb/docs/:id/links/retry': 's6p-02-permission-scenarios ④',
+  'POST /api/kb/docs/:id/links/confirm': 's6p-02-permission-scenarios ④',
+  'POST /api/kb/docs/:id/index/retry': 's6p-02-permission-scenarios ④',
   'DELETE /api/kb/docs/:id': 's6p-02-permission-scenarios ④',
   // Off unless the server switches them on, so here every one answers 404 to our own people too.
   'GET /api/change-drafts/:id': 'change-drafts (nobody else sees or presses a card)',

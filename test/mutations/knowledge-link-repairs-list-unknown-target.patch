@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-routes.integration.ts
+# expect-red: a target the permission service does not know looks like any other
+diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
+index 38427ee5..98357c5c 100644
+--- a/apps/api/src/kb-link-repairs-view.ts
++++ b/apps/api/src/kb-link-repairs-view.ts
+@@ -43,7 +43,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
+       from unnest(${sources}::text[]) s(id), br_kb_link_details(s.id) d`.execute(tx)).rows,
+   }));
+   const shown = [...new Set(details.flatMap((row) => [row.doc, ...(row.target === null ? [] : [row.target])]))]
+-    .filter((id) => readable.has(id));
++    .filter((id) => readable.has(id) || details.some((row) => row.target === id));
+   const names = shown.length === 0 ? new Map<string, Named>() : await withKb(kb.db, session, async (tx) =>
+     new Map((await sql<Named>`select id, path, title from kb_docs where tenant_id = ${session.tenantId}
+       and id = any(${shown}::text[])`.execute(tx)).rows.map((row) => [row.id, row])));

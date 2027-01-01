@@ -1,0 +1,15 @@
+# test: apps/web/src/kb-link-repairs.test.tsx
+# expect-red: that the text is right is not offered where trying again
+diff --git a/apps/web/src/kb-link-repairs.tsx b/apps/web/src/kb-link-repairs.tsx
+index 84cdb590..7d8424eb 100644
+--- a/apps/web/src/kb-link-repairs.tsx
++++ b/apps/web/src/kb-link-repairs.tsx
+@@ -63,7 +63,7 @@ function RepairDoc({ doc, busy, onAct, onOpen }: { doc: KbLinkRepairDoc } & Hand
+     aria-label={label + '：' + doc.title} onClick={() => { onAct(action, doc); }}>{label}</button>;
+   const links = doc.link_failed || doc.repairs.length > 0;
+   // One that can be tried again is not closed by saying that the text is right.
+-  const confirmable = doc.seen_at !== null && doc.repairs.some(repair => repair.status !== 'retryable');
++  const confirmable = doc.seen_at !== null && doc.repairs.length > 0;
+   return (
+     <li className="kb-doc-row" data-doc={doc.id}>
+       {open(doc.id, doc.title)}<span className="muted"> · {doc.path}</span>

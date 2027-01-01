@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a repair has the hash of an old name exactly when it has the version with that name
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..1a4dffb2 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -46,8 +46,7 @@ CREATE TABLE kb_link_repairs (
+   updated_at timestamptz NOT NULL DEFAULT now(),
+   PRIMARY KEY (tenant_id, doc_id, target_id, target_rev_after),
+   FOREIGN KEY (tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE,
+-  FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id) ON DELETE CASCADE,
+-  CHECK ((target_rev_before IS NULL) = (old_name_hash IS NULL))
++  FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id) ON DELETE CASCADE
+ );
+ CREATE INDEX kb_link_repairs_source ON kb_link_repairs (tenant_id, source_id);
+ CREATE INDEX kb_link_repairs_target ON kb_link_repairs (tenant_id, target_id);
