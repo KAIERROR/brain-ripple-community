@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to an Agent: an automatic data level counts what the conversation held before the message
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..d6e666cc21 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -271,7 +271,7 @@ export class AgentDm {
+     // Without a level of its own, a message got the automatic one of that moment: worked out again, as send() does.
+     const automatic = async () => {
+       const ceiling = await this.ceiling(tx, session, agentId);
+-      const turns = row.context_start ? [] : this.history(await this.turns(tx, session, agentId, row.seq), ceiling);
++      const turns = row.seq ? [] : this.history(await this.turns(tx, session, agentId, row.seq), ceiling);
+       const decided = dmMessageDataLevel(ceiling, [...files.map((file) => file.data_level), ...turns.map((turn) => turn.level),
+         ...(background.references > 0 ? [this.o.dataLevelFor('public', background.references, background.level)] : [])]);
+       return 'refusal' in decided ? null : decided.level;

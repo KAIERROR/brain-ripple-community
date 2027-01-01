@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: signing out forgets the numbers
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index de33043a4c..b62dc4a011 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -144,7 +144,7 @@ export const draftStore = {
+   // Every composer showing a conversation reads the store, so a remounted one shows what a send already cleared.
+   subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+   // Sign-out, 401, or another user / tenant: drafts never outlive the session that typed them.
+-  clear: () => { owner = null; session += 1; pastes.clear(); numbers.clear(); if (drafts.size > 0) { drafts.clear(); changed(); } },
++  clear: () => { owner = null; session += 1; pastes.clear(); if (drafts.size > 0) { drafts.clear(); changed(); } },
+   claim: (next: string) => { if (owner !== next) { draftStore.clear(); owner = next; } },
+ };
+ 

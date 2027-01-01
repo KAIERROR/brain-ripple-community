@@ -81,7 +81,11 @@ export const approveRefusals: readonly string[] = [desktopOnlyApproveText, compu
 /** Sentences of the server's that say why a request was refused, shown on every screen instead of its own 400 text. */
 const shownRefusals: ReadonlySet<string> = new Set([computerUseRunningText, ...Object.values(keyRefusalMessages)]);
 
+/** 409 SENT_DIFFERENTLY (apps/api http.ts): about the message that was sent, so never a screen's own 409 text. */
+export const sentDifferentlyText = '這則訊息之前可能已經送到，系統無法確認是不是同一則，這次沒有再送。請先看對話裡有沒有；確定要再送一次，再按送出。';
+
 export async function refusalMessages(response: Response, messages?: Readonly<Record<number, string>>) {
+  if (response.status === 409 && await errorCode(response) === 'SENT_DIFFERENTLY') return { ...messages, 409: sentDifferentlyText };
   if (response.status !== 400) return messages;
   const said = await knownSentence(response.clone(), shownRefusals);
   return said === undefined ? messages : { ...messages, 400: said };

@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: someone who is not in the channel any more gets 403, not the message they sent
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..9780f4b6a2 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -760,7 +760,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+     const answer: { status: 200 | 201 } = { status: 201 };
+     const message = await run(session, async (tx) => {
+       const access = await channelAccess(tx, session, channelId);
+-      if (!access.role) throw new ApiError('FORBIDDEN');
++      if (!access.role && !input.client_key) throw new ApiError('FORBIDDEN');
+       if (input.topic.startsWith(messageRemovedStoredLabel) && (await sql`select 1 from messages where tenant_id = ${session.tenantId}
+         and channel_id = ${channelId} and topic = ${input.topic} limit 1`.execute(tx)).rows.length === 0) {
+         throw new ApiError('BAD_REQUEST', '主題名稱不能以「' + messageRemovedStoredLabel + '」開頭。');

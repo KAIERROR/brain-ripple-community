@@ -11,7 +11,7 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { skillApiPaths, skillList } from '@brain-ripple/contracts/skills';
 
 import type { AgentsApi } from '../agents-api.ts';
-import { apiFailure, approveRefusals, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
+import { apiFailure, approveRefusals, errorCode, fetchWithLimits, knownSentence, refusalMessages, request, uploadFailure } from '../api.ts';
 import type { SignedScope } from '../human-press.ts';
 
 export interface DmApi {
@@ -60,9 +60,11 @@ async function post(path: string, body: object | FormData): Promise<unknown> {
     ...(form ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.ok) return response.json();
+  const code = await errorCode(response);
   const reason = response.status === 400 ? await refusal(form ? response.clone() : response) : undefined;
-  const messages = reason ? { ...dmMessages, 400: reason } : dmMessages;
-  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages);
+  const words = response.status === 409 ? await refusalMessages(response, dmMessages) ?? dmMessages : dmMessages;
+  const messages = reason ? { ...words, 400: reason } : words;
+  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages, code);
 }
 
 export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (event: ServerEvent) => void) => () => void): DmApi {

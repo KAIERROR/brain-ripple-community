@@ -1,15 +1,15 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: what is chosen in the menu later does not change a queued message
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 26c7599..9f0364c 100644
+index 4c93e9d7f7..cc066352a6 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -326,7 +326,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-     const ids = new Set(group.map(item => item.id));
-     setQueue(items => items.map(item => ids.has(item.id) ? { ...item, state: 'sending' } : item));
+@@ -392,7 +392,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const outgoing = joinGroup(first, group);
+     const number = numberFor(requestOf(outgoing), first.number);
      try {
--      const result = await calls.current.send(joinGroup(first, group));
-+      const result = await calls.current.send({ ...joinGroup(first, group), action });
+-      const result = await calls.current.send(outgoing, number);
++      const result = await calls.current.send({ ...outgoing, action }, number);
        // Signed out meanwhile: what is in the list now waits for something else.
        if (!readQueue(draftStore.get(queueKey)).some(item => ids.has(item.id))) return;
        setQueue(items => afterSent(items, ids, { task: result.task.id, message: result.message.id, fresh: first.fresh }));

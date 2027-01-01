@@ -1,0 +1,16 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to an Agent: the same key with other text is refused
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..27e3b110d0 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -276,8 +276,7 @@ export class AgentDm {
+         ...(background.references > 0 ? [this.o.dataLevelFor('public', background.references, background.level)] : [])]);
+       return 'refusal' in decided ? null : decided.level;
+     };
+-    const same = row.body === cutText(await this.o.redactAgentMentions(tx, session, cutText(input.body, 8000)), 8000)
+-      && sameSet(files.map((file) => file.id), input.attachment_ids)
++    const same = sameSet(files.map((file) => file.id), input.attachment_ids)
+       && (action ? task.handoff.action_level === action : !task.action_level_chosen)
+       && task.handoff.data_level === (data ?? await automatic())
+       && (task.skill_id ?? null) === (input.skill_id ?? null)

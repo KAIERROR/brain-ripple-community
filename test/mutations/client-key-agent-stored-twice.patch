@@ -1,0 +1,16 @@
+# test: apps/api/test/message-client-key.integration.ts
+# expect-red: a message to an Agent: the same key is stored once
+diff --git a/apps/api/migrations/241-message-client-key.sql b/apps/api/migrations/241-message-client-key.sql
+--- a/apps/api/migrations/241-message-client-key.sql
++++ b/apps/api/migrations/241-message-client-key.sql
+@@ -17,10 +17,6 @@
+   client_key ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+ 
+ -- agent_id is NULL in the 幕僚 conversation: NULLS NOT DISTINCT, or a key would never repeat there.
+-CREATE UNIQUE INDEX staff_messages_client_key
+-  ON staff_messages (tenant_id, owner_id, agent_id, client_key)
+-  NULLS NOT DISTINCT
+-  WHERE client_key IS NOT NULL;
+ CREATE UNIQUE INDEX messages_client_key
+   ON messages (tenant_id, channel_id, author_id, client_key)
+   WHERE client_key IS NOT NULL;

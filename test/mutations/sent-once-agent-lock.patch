@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: two sends at the same time leave one message to an Agent
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..cfc4182675 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -240,7 +240,6 @@ export class AgentDm {
+     const asked = (taskId: string) => sql`s.id = (select t.message_id from agent_tasks t where t.tenant_id = s.tenant_id
+       and t.id = ${taskId} and t.origin_user_id = s.owner_id)`;
+     if (input.client_key) {
+-      await lockSent(tx, session, agentId, input.client_key);
+       const row = await one(sql`client_key = ${input.client_key}`);
+       return row ? { sent: await this.sameMessage(tx, session, agentId, input, row) } : { key: input.client_key };
+     }

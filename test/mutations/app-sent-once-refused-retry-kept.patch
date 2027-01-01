@@ -1,0 +1,12 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry in the list that the server has with something else in it comes into the box, and goes out as a new message
+diff --git a/apps/web/src/sent-once.ts b/apps/web/src/sent-once.ts
+index a6f4e1ff62..89a8bcd75e 100644
+--- a/apps/web/src/sent-once.ts
++++ b/apps/web/src/sent-once.ts
+@@ -26,5 +26,4 @@ export const sentDifferently = (problem: unknown) => problem instanceof ApiFailu
+ export function renewRefused(number: Numbered, problem: unknown) {
+   if (!sentDifferently(problem)) return;
+   number.key = crypto.randomUUID();
+-  delete number.again;
+ }

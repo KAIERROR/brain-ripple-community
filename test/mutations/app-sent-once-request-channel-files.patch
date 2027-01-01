@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: the request of a channel message with files has its number
+diff --git a/apps/web/src/channel-files.ts b/apps/web/src/channel-files.ts
+index 2fbcc8f371..ea58bd7f1a 100644
+--- a/apps/web/src/channel-files.ts
++++ b/apps/web/src/channel-files.ts
+@@ -34,7 +34,7 @@ export const httpChannelFiles: ChannelFilesApi = {
+   },
+   async send(channelId, topic, body, fileIds, key) {
+     return messageRecord.parse(await request(`/api/channels/${id(channelId)}/messages`,
+-      messageCreate.parse({ topic, body, file_ids: [...fileIds], client_key: key }), 'POST', channelFileMessages, [409]));
++      messageCreate.parse({ topic, body, file_ids: [...fileIds] }), 'POST', channelFileMessages, [409]));
+   },
+   fileUrl: (channelId, fileId) => channelFilePaths.file(id(channelId), id(fileId)),
+ };

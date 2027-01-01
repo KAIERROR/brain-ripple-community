@@ -45,7 +45,8 @@ export interface ChatApi {
   channelMembers(channelId: string): Promise<string[]>;
   topics(channelId: string): Promise<Topic[]>;
   messages(channelId: string, cursor: Cursor): Promise<Page<Message>>;
-  sendMessage(channelId: string, topic: string, body: string): Promise<Message>;
+  /** `key`: the message's number (sent-once.ts), here and in every other send. */
+  sendMessage(channelId: string, topic: string, body: string, key?: string): Promise<Message>;
   editMessage(messageId: string, body: string): Promise<Message>;
   // topic: mark only that topic read (contract dd7d004); omit for the 「全部主題」 view.
   markChannelRead(channelId: string, messageId: string, topic?: string): Promise<UnreadEntry>;
@@ -53,7 +54,7 @@ export interface ChatApi {
   openDm(userId: string): Promise<Dm>;
   openGroupDm(userIds: readonly string[]): Promise<Dm>;
   dmMessages(dmId: string, cursor: Cursor): Promise<Page<DmMessage>>;
-  sendDm(dmId: string, body: string): Promise<DmMessage>;
+  sendDm(dmId: string, body: string, key?: string): Promise<DmMessage>;
   markDmRead(dmId: string, messageId: string): Promise<UnreadEntry>;
   unread(): Promise<UnreadEntry[]>;
   searchMessages(params: URLSearchParams): Promise<MessageSearchResult>;
@@ -113,8 +114,8 @@ export const httpChatApi: ChatApi = {
   async messages(channelId, cursor) {
     return messagePage.parse(await send(`/api/channels/${id(channelId)}/messages${query(cursor)}`));
   },
-  async sendMessage(channelId, topic, body) {
-    return messageRecord.parse(await write(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body })));
+  async sendMessage(channelId, topic, body, key) {
+    return messageRecord.parse(await write(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body, client_key: key })));
   },
   async editMessage(messageId, body) {
     return messageRecord.parse(await write(`/api/messages/${id(messageId)}`, messageEdit.parse({ body }), 'PATCH'));
@@ -133,8 +134,8 @@ export const httpChatApi: ChatApi = {
     const { before, after } = cursor;
     return dmMessagePage.parse(await send(`/api/dms/${id(dmId)}/messages${query({ before, after })}`));
   },
-  async sendDm(dmId, body) {
-    return dmMessageRecord.parse(await send(`/api/dms/${id(dmId)}/messages`, dmMessageCreate.parse({ body })));
+  async sendDm(dmId, body, key) {
+    return dmMessageRecord.parse(await send(`/api/dms/${id(dmId)}/messages`, dmMessageCreate.parse({ body, client_key: key })));
   },
   async markDmRead(dmId, messageId) {
     return unreadEntry.parse(await send(`/api/dms/${id(dmId)}/read`, markRead.parse({ last_read_message_id: messageId })));

@@ -69,6 +69,10 @@ export type GroupId = z.infer<typeof GroupId>;
 export const HandoffId = z.string().regex(/^hnd_[A-Za-z0-9_-]{1,64}$/);
 export type HandoffId = z.infer<typeof HandoffId>;
 
+/** Made by the app for one message, and sent again with that message. Stored in small letters. */
+export const ClientKey = z.uuid().toLowerCase();
+export type ClientKey = z.infer<typeof ClientKey>;
+
 export const TaskId = z.string().regex(/^tsk_[A-Za-z0-9_-]{1,64}$/);
 export type TaskId = z.infer<typeof TaskId>;
 

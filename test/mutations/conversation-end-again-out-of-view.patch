@@ -1,14 +1,12 @@
 # test: apps/web/src/agent-thread/follow-end.test.tsx
 # expect-red: trying again from further up goes to the end of the Agent's conversation
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index 3e16c3ed04..fe725d96e2 100644
+index 4c93e9d7f7..67e5e659b6 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -393,7 +393,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
-     const refused: Note[] = [];
+@@ -516,5 +516,4 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
      if (direct && back.notes.length === 0) {
        try {
 -        toEnd();
-         await calls.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
-         return;
-       } catch (problem) {
+         const outgoing = { ...back.settings, body: back.body, files: [], skill: back.skill };
+         await calls.current.send(outgoing, numberFor(requestOf(outgoing), undefined, task.id));

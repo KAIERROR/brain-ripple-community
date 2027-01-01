@@ -1,15 +1,13 @@
 # test: apps/web/src/api.test.tsx
 # expect-red: text refused for a key in it says so, not the general 400 text
 diff --git a/apps/web/src/api.ts b/apps/web/src/api.ts
-index c7f35a3..4dc7545 100644
+index a0a2cdb9af..ca6d1dd80c 100644
 --- a/apps/web/src/api.ts
 +++ b/apps/web/src/api.ts
-@@ -79,7 +79,7 @@ export async function knownSentence(response: Response, known: ReadonlySet<strin
- export const approveRefusals: readonly string[] = [desktopOnlyApproveText, computerUseElsewhereText];
+@@ -80,5 +80,5 @@ export const approveRefusals: readonly string[] = [desktopOnlyApproveText, compu
  
  /** Sentences of the server's that say why a request was refused, shown on every screen instead of its own 400 text. */
 -const shownRefusals: ReadonlySet<string> = new Set([computerUseRunningText, ...Object.values(keyRefusalMessages)]);
 +const shownRefusals: ReadonlySet<string> = new Set([computerUseRunningText]);
  
- export async function refusalMessages(response: Response, messages?: Readonly<Record<number, string>>) {
-   if (response.status !== 400) return messages;
+ /** 409 SENT_DIFFERENTLY (apps/api http.ts): about the message that was sent, so never a screen's own 409 text. */

@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: two retries at the same time leave one attempt
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..6bd2dea425 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -249,7 +249,6 @@ export class AgentDm {
+     if (!named) throw new ApiError('NOT_FOUND');
+     const first = retryKey.exec(named.client_key ?? '')?.[1] ?? input.retry_of;
+     const attempts = 'retry:' + first + ':';
+-    await lockSent(tx, session, agentId, attempts);
+     const latest = await one(sql`(starts_with(client_key, ${attempts}) or ${asked(first)})
+       order by case when starts_with(client_key, ${attempts}) then split_part(client_key, ':', 3)::int else 0 end desc limit 1`);
+     if (!latest) throw new ApiError('NOT_FOUND');
