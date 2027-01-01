@@ -201,7 +201,7 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
   // Asked before every step, also a free one: the pid is known when the browser closes during the step.
   const agentPids = await browser?.pids();
   const step = browser && toolName.startsWith(agentBrowserToolPrefix)
-    ? agentBrowserStep(toolName.slice(agentBrowserToolPrefix.length), toolInput, {
+    ? await agentBrowserStep(toolName.slice(agentBrowserToolPrefix.length), toolInput, {
         browser, settings, blockedHosts: cu.blockedHosts, sandboxed: input.sandbox?.available === true,
       })
     : await cuaStep(toolName.slice(cuaToolPrefix.length), toolInput, browser ? { ...cu, agentBrowserPids: () => Promise.resolve(agentPids) } : cu);

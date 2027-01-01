@@ -219,6 +219,13 @@ describe('what the Bridge says about typed text', () => {
     expect(await typedInto(cx, { element_token: 's0000002a:4' })).toEqual([true, true]);
   });
 
+  it('a password field of an app is not said to be a text field, and the field beside it is', async () => {
+    const cx = context();
+    readElements(cx, [{ ...fieldRead, subrole: 'AXSecureTextField' }, { element_token: 's0000002a:4', role: 'AXTextField', subrole: 'AXSearchField' }]);
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+    expect(await typedInto(cx, { element_token: 's0000002a:4' })).toEqual([true, true]);
+  });
+
   it('an element of a read without the elements list is not known to be a text field', async () => {
     const cx = context();
     read(cx, 15);

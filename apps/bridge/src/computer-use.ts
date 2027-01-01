@@ -480,13 +480,16 @@ function windowPids(value: unknown, out: [number, number][] = [], depth = 0): [n
 }
 
 const textFieldRoles: readonly unknown[] = ['AXTextField', 'AXTextArea'];
+/** What macOS calls a password field: the subrole of an AXTextField. */
+const secretField = 'AXSecureTextField';
 
-/** The element tokens of the text fields in a get_window_state answer with tree_format 'elements' or 'both'. */
+/** The element tokens of the text fields in a get_window_state answer with tree_format 'elements' or 'both', without the
+ *  password fields: typing into one is asked for every time. */
 function textFieldTokens(answer: Record<string, unknown>, snapshot: string): string[] {
   const elements: unknown[] = Array.isArray(answer['elements']) ? answer['elements'] : [];
   return elements.flatMap(element => {
-    const { element_token: token, role } = (element ?? {}) as Record<string, unknown>;
-    return typeof token === 'string' && token.startsWith(snapshot + ':') && textFieldRoles.includes(role) ? [token] : [];
+    const { element_token: token, role, subrole } = (element ?? {}) as Record<string, unknown>;
+    return typeof token === 'string' && token.startsWith(snapshot + ':') && textFieldRoles.includes(role) && subrole !== secretField ? [token] : [];
   });
 }
 
