@@ -1,0 +1,15 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/agent-reply-half-written-stretches-chat.patch
+test/mutations/card-words-style-lines.patch
+test/mutations/channel-header-squeezes-name.patch
+test/mutations/channel-members-web-width-moves.patch
+test/mutations/conversation-phone-page-scrolls.patch
+test/mutations/full-result-cuts-off-list-marks.patch
+test/mutations/messages-header-topic-squeezes-name.patch
+test/mutations/messages-limit-hint-under-outline.patch
+test/mutations/messages-phone-title-row-wraps.patch
+test/mutations/mock-messages-not-kept.patch
+test/mutations/mock-task-choice-missing.patch
+test/mutations/promote-form-buttons-over-title.patch
+test/mutations/rail-running-glow-covers-label.patch
+test/mutations/shortcut-entry-on-a-phone.patch
