@@ -6,6 +6,7 @@ ALTER TABLE schedules DROP CONSTRAINT schedules_disabled_reason_check,
   ADD CONSTRAINT schedules_disabled_reason_check
     CHECK (disabled_reason IN ('by_person', 'completed', 'owner_lost_access', 'emergency_stop'));
 
+
 -- Writes the pause. The person who pressed stop may not be the schedule's owner, and schedule_update_guard lets a
 -- non-owner only turn a schedule off "by_person". This one statement runs as the system instead: the function-level
 -- SET makes br_user() NULL only inside this function and is undone when it returns or fails. It is granted to no role;
