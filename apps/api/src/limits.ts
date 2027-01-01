@@ -35,3 +35,4 @@ export async function limitToday(tx: DbTransaction): Promise<string> {
   if (!row) throw new Error('No database clock');
   return row.today;
 }
+
