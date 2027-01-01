@@ -255,3 +255,4 @@ export function PromoteResult({ answer, onClose }: { answer: PromotionMade | Pro
     </div>
   );
 }
+
