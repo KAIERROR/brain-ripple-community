@@ -238,12 +238,14 @@ const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
 /** A digit in a keycap, and everything but plain and full-width characters, spaces and dashes. */
 const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
 /**
- * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read twice, because a
- * circled or raised digit can be part of the number or a list mark right next to it: first as a digit, then as a separator.
+ * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read three times, because
+ * a circled, raised or keycap digit can be part of the number or a list mark right next to it: as written, with the sign
+ * around each keycap digit taken away, and with every such digit as a separator.
  */
 const numberTexts = (body: string) => {
   const text = stripInvisible(body);
-  return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
+  const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
+  return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
 };
 const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
 
