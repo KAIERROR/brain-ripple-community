@@ -66,6 +66,7 @@ ALTER TABLE agent_usage_counters DROP CONSTRAINT agent_usage_counters_subject_ki
 ALTER TABLE agent_usage_counters ADD CONSTRAINT agent_usage_counters_subject_kind_check
   CHECK (subject_kind IN ('agent', 'owner', 'asker_pair', 'agent_mention'));
 
+
 CREATE FUNCTION br_count_agent_mentions(p_task text, p_mentions integer) RETURNS void
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$

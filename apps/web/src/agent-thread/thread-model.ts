@@ -188,3 +188,4 @@ export function mergeRaises(state: ReadonlyMap<string, LevelRaise[]>, rows: read
 export function canDecideRaise(raise: LevelRaise, me: string) {
   return raise.status === 'pending' && raise.origin_user_id === me && actionLevelRank[raise.to_level] <= actionLevelRank[dmMaxRaise];
 }
+
