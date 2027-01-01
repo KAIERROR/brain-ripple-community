@@ -50,3 +50,4 @@ export function serverSecrets(env: NodeJS.ProcessEnv, bridgeTokenPepper?: string
     ...onCallSecrets(env.ON_CALL_WEBHOOK_URL)];
   return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length >= minExactLength))];
 }
+
