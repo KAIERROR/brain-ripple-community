@@ -11,3 +11,4 @@ FROM (VALUES
 WHERE a.template_id = t.id AND a.kind <> 'staff';
 
 GRANT UPDATE (title) ON agents TO brain_ripple_app;
+
