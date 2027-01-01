@@ -40,3 +40,4 @@ async function recordInTime(until: number, write: (left: () => number) => Promis
     clearTimeout(timer);
   }
 }
+
