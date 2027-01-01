@@ -21,6 +21,7 @@ import { reactionRefused } from './agents-api.ts';
 import { ApiFailure, uploadFailure } from './api.ts';
 import { isHeldQuestion } from './cards/card-rules.ts';
 import { previewHash, revisionProblem, type ApprovalRevision, type EditableDraft, type EditableField } from './approval-edit.ts';
+import { mockDiffReply } from './mock-diff-reply.ts';
 import { mockFormattedReply } from './mock-formatted-reply.ts';
 import { readSkillMd } from './s5a-api.ts';
 import { mockRemoveWork } from './mock-work-removal.ts';
@@ -337,6 +338,10 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       stream(taskId, { type: 'text_delta', text: '正在核對清單（假資料）。\n\n```js\nconst count = 12;' });
       for (let step = 1; step <= 7 && isOpen(taskId); step += 1) await sleep();
       if (isOpen(taskId)) finish(agent.id, taskId, mockFormattedReply);
+      return;
+    }
+    if (body.includes('[改動]')) {
+      finish(agent.id, taskId, mockDiffReply);
       return;
     }
     if (body.includes('[閱讀位置]')) {

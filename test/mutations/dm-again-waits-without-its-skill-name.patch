@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry that has to wait comes into the box without its skill when that cannot be read
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..ed1d547b71 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -442,7 +442,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   /** Puts a retry into the list, behind the work that goes first. Says why when it cannot wait there. */
+   function queueAgain(item: StaffMessage, back: Recalled, waits: string | null): Note | null {
+     const { body, settings, skill } = back;
+-    if (skill?.name === null) return 'skill';
+     // It would go on with the conversation that is about to start.
+     if (!settings.fresh && readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.fresh)) return 'restarted';
+     setQueue(items => [...items, {

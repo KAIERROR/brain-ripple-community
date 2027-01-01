@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry with a skill that waits in the list is not added once more
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..aba596829c 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -455,7 +455,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   /** The same words, with the same skill and settings and no attachment, wait in the list to be sent, or the Agent works on them. */
+   function underWay({ body, settings, skill }: Recalled) {
+     const same = (other: Pick<Outgoing, 'body' | 'skill' | 'action' | 'data' | 'channel'>) => other.body === body
+-      && other.skill?.id === skill?.id
++      && other.skill === skill
+       && other.action === settings.action
+       && other.data === settings.data
+       && other.channel === settings.channel;

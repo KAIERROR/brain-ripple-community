@@ -67,6 +67,14 @@ const extensionTypes: Readonly<Record<string, AttachmentType>> = {
   txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown', pdf: 'application/pdf', png: 'image/png',
   jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
 };
+/** How the app shows a file in place. Decided by the stored type only (attachmentTypeOf), never by the name. */
+export const attachmentViews: Readonly<Record<AttachmentType, 'pdf' | 'image' | 'markdown' | 'text'>> = {
+  'application/pdf': 'pdf', 'image/png': 'image', 'image/jpeg': 'image', 'image/gif': 'image', 'image/webp': 'image',
+  'text/markdown': 'markdown', 'text/plain': 'text',
+};
+/** Lines shown of a text file; the rest is in the download. The file itself is at most attachmentMaxBytes. */
+export const attachmentViewMaxLines = 2000;
+
 /** The extension the Bridge and downloads use for a type. */
 export const attachmentExtension: Readonly<Record<AttachmentType, string>> = {
   'text/plain': 'txt', 'text/markdown': 'md', 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg',

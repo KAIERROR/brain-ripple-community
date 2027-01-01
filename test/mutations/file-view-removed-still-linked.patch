@@ -1,0 +1,12 @@
+# test: apps/web/src/agent-thread/sent-file.test.tsx
+# expect-red: a file that is no longer there keeps its place in the list and leads nowhere
+diff --git a/apps/web/src/agent-thread/sent-file.tsx b/apps/web/src/agent-thread/sent-file.tsx
+--- a/apps/web/src/agent-thread/sent-file.tsx
++++ b/apps/web/src/agent-thread/sent-file.tsx
+@@ -8,6 +8,5 @@
+ /** A file sent to an Agent, in the list under its message. Only one that is still there can be opened. */
+ export function SentFile({ file, note }: { file: Attachment; note?: ReactNode }) {
+   const name = <>📎 {shownFileName(file)}</>;
+-  if (file.status !== 'ready') return <>{name}{note}</>;
+   return <FileLink file={file} url={dmApiPaths.attachment(file.id)} note={note}>{name}</FileLink>;
+ }

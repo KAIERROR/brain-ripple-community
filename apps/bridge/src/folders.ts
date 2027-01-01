@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { diskInTime } from './disk-slots.ts';
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
 import { mayGive } from './launch-lock.ts';
-import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
+import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners, foldersToCheck } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
 import { CannotWalk, walk, type Disk } from './path-walk.ts';
 import { plainName } from './protected-names.ts';
@@ -583,7 +583,8 @@ export const keepVersionsDays = 7;
 /**
  * Before Write or Edit changes an existing file inside an authorized folder: copy it to
  * <versions>/<folder id>/<time>/<path inside the folder>, owner-only. Returns the copy's path, or null when there
- * was nothing to keep (a new file). Throws when the copy fails: the caller then refuses the change.
+ * was nothing to keep (a new file). Throws when the copy fails, or when it would not go into real folders
+ * (foldersToCheck): the caller then refuses the change.
  */
 export async function keepOldVersion(versions: string, folder: Pick<Stored, 'id' | 'path'>, target: string, now = new Date()) {
   const real = await realPathOf(target);
@@ -598,15 +599,18 @@ export async function keepOldVersion(versions: string, folder: Pick<Stored, 'id'
   const rel = relative(folder.path, real);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error('outside the folder');
   const stamp = now.toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex');
-  const copy = join(versions, folder.id, stamp, rel);
+  const kept = join(versions, folder.id);
+  if (await firstNotFolder(kept, [...foldersToCheck(versions), kept]) !== undefined) throw new Error('not a real folder');
+  const copy = join(kept, stamp, rel);
   await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
   await copyFile(real, copy, constants.COPYFILE_EXCL);
   await chmod(copy, 0o600);
   return copy;
 }
 
-/** Deletes kept versions older than `days` (whole <time> folders). Never fails a task. */
+/** Deletes kept versions older than `days` (whole <time> folders), only in real folders. Never fails a task. */
 export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now()) {
+  if (await firstNotFolder(versions, foldersToCheck(versions)) !== undefined) return;
   let folders: string[];
   try {
     folders = await readdir(versions);
@@ -614,16 +618,18 @@ export async function pruneVersions(versions: string, days = keepVersionsDays, n
     return;
   }
   for (const folder of folders) {
+    const kept = join(versions, folder);
+    if (await firstNotFolder(kept, [kept]) !== undefined) continue;
     let stamps: string[];
     try {
-      stamps = await readdir(join(versions, folder));
+      stamps = await readdir(kept);
     } catch {
       continue;
     }
     for (const stamp of stamps) {
       try {
-        if ((await stat(join(versions, folder, stamp))).mtimeMs < now - days * 86_400_000) {
-          await rm(join(versions, folder, stamp), { recursive: true, force: true });
+        if ((await lstat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
+          await rm(join(kept, stamp), { recursive: true, force: true });
         }
       } catch { /* next time */ }
     }

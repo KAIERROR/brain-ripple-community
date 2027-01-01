@@ -1213,6 +1213,7 @@ it('the Bridge: only the desktop app\'s has these servers, and it stops and forg
   // Which servers were where the agent could write is still written down before it ends, here and at the end of the Bridge.
   expect(cli).toMatch(/\n {2}await marks\.settled\(\);\n(?: *\/\/.*\n)* {2}process\.exit\(gone\.keys/);
   expect(cli).toContain('pairing: startedWith, person: stdin.desktop, marks }) : undefined;');
+  expect(cli).toContain('\nmarks?.watch(folderUse);\n');
   expect(cli).toContain("'你的 MCP 都已關閉，但鑰匙圈裡可能還有金鑰。請自己刪除：' + keychainPlace");
   expect(cli).toContain('new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } })');
   expect(cli).toContain('await leaveWorkspace(key, { use: folderUse, commands, extensions, forget: forgetCompany });');

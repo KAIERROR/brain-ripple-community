@@ -185,6 +185,35 @@ for (const [size, width] of replyWidths) {
     await picture(page, `agent-dm-completed-${size}`, [done]);
   });
 
+  test(`a change to a file is shown line by line in its own box (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const input = await openDm(page, '研究助理');
+    await input.fill('[改動] 稅率怎麼改');
+    await input.press('Enter');
+    const reply = thread(page).locator('.staff-staff .agent-reply').last();
+    const change = reply.getByRole('region', { name: '改動對照，可左右捲動' });
+    await expect(change).toBeVisible(slow);
+    await expect(reply.locator('.diff-title')).toContainText('src/total.ts');
+    // The numbers before the change are left out on a phone.
+    const removed = change.locator('.diff-row.diff-del');
+    const added = change.locator('.diff-row.diff-add').first();
+    await expect(removed.locator('.diff-number.old')).toHaveText('14');
+    await expect(removed.locator('.diff-number.old')).toBeVisible({ visible: width > 740 });
+    await expect(added.locator('.diff-number:not(.old)')).toHaveText('14');
+    await expect(added.locator('.diff-number:not(.old)')).toBeVisible();
+    const background = (line: Locator) => line.evaluate(element => getComputedStyle(element).backgroundColor);
+    expect(new Set([await background(removed), await background(added), 'rgba(0, 0, 0, 0)']).size).toBe(3);
+    const beyond = (element: Element) => element.scrollWidth - element.clientWidth;
+    await expect.poll(() => thread(page).evaluate(beyond)).toBe(0);
+    if (width < 740) expect(await change.evaluate(beyond)).toBeGreaterThan(0);
+    await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await picture(page, `agent-dm-change-${size}`, [reply]);
+    await change.getByRole('button', { name: '展開 12 行未改動' }).click();
+    await expect(change).toContainText('const fake1 = 1;');
+    await change.getByRole('button', { name: '收合 12 行未改動' }).click();
+    await expect(change).not.toContainText('const fake1 = 1;');
+  });
+
   test(`new steps and text keep the older message in place until the reader returns to the end (${size})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const input = await openDm(page, '研究助理');
@@ -425,27 +454,18 @@ test('A7 進階選項收起，只影響這一則；只能調低', async ({ page 
   await expect(level).toBeVisible();
   await expect(level.locator('option')).toHaveText(['自動（A1 讀與草稿）', 'A0 只回答', 'A1 讀與草稿']);
   await expect(page.getByLabel('資料等級').locator('option')).toHaveText(['自動（內部）', '公開', '內部']);
-  // A lower limit applies at once; going back up asks first, and the old limit stays until the yes.
+  // Every choice applies at once, also back up to a wider one; the line under it says what the Agent may do then.
   await level.selectOption('A0');
-  await expect(level).toHaveValue('A0');
+  await expect(level).toHaveAccessibleDescription('這一則只會讀和回答，不寫入、不對外。');
   await level.selectOption('A1');
-  const question = page.getByRole('alertdialog', { name: '確認放寬動作上限' });
-  await expect(question).toContainText('要改成「A1 讀與草稿」嗎？只會讀和寫草稿，不會改動或對外。');
-  await expect(level).toHaveValue('A0');
+  await expect(level).toHaveValue('A1');
+  await expect(level).toHaveAccessibleDescription('這一則只會讀和寫草稿，不會改動或對外。');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await question.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath(`wider-limit-${String(width)}.png`) });
+    await level.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`action-limit-${String(width)}.png`) });
   }
-  // Either answer closes the menu, as every button in it does; its own button then says which limit applies.
-  await question.getByRole('button', { name: '取消' }).click();
-  await expect(question).toHaveCount(0);
-  await expect(level).toHaveValue('A0');
-  await page.getByRole('button', { name: '動作最高到 A0 只回答' }).click();
-  await level.selectOption('A1');
-  await question.getByRole('button', { name: '確定放寬' }).click();
-  await expect(level).toHaveValue('A1');
-  await page.getByRole('button', { name: '動作最高到 A1 讀與草稿' }).click();
   await level.selectOption('A0');
   await page.getByLabel('資料等級').selectOption('public');
   // What was lowered stays in sight once the menu is closed.

@@ -1,0 +1,14 @@
+# test: apps/web/src/channel-members.test.ts
+# expect-red: leaving a public channel asks a guest first, who cannot join one, and anyone whose tier is not read yet
+diff --git a/apps/web/src/channel-members.tsx b/apps/web/src/channel-members.tsx
+--- a/apps/web/src/channel-members.tsx
++++ b/apps/web/src/channel-members.tsx
+@@ -28,7 +28,7 @@
+ export const leavesAtOnce = (channel: Pick<Channel, 'visibility' | 'my_role' | 'data_level'>, tier: Tier | undefined) =>
+   channel.visibility === 'public'
+   && channel.my_role === 'member'
+-  && tier !== undefined && tier !== 'guest'
++  && tier !== undefined
+   && dataLevelRank[channel.data_level] <= dataLevelRank[tierDataCeiling[tier]];
+ 
+ export function ChannelMembers({ api, channel, tier, chat, count, onLeft }: ChannelMembersProps) {

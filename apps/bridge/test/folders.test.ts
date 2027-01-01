@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, lutimes, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dirname, join, relative } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pairingMark, pruneVersions,
@@ -289,6 +289,107 @@ describe('old versions (README decision 5)', () => {
     await pruneVersions(versions);
     expect(await readdir(join(versions, 'fld_v'))).toHaveLength(1);
     await rm(base, { recursive: true, force: true });
+  });
+});
+
+describe('old versions are only in real folders', () => {
+  const old = new Date(Date.now() - 8 * 86_400_000);
+  let base = '';
+  let versions = '';
+  let elsewhere = '';
+  beforeEach(async () => {
+    base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-real-folders-')));
+    versions = join(base, 'data', 'scopes', 'key', 'versions');
+    await mkdir(dirname(versions), { recursive: true });
+    elsewhere = join(base, 'elsewhere');
+    await mkdir(join(base, 'app'));
+    await writeFile(join(base, 'app', 'a.md'), 'now');
+    // Where the links lead: a file, a folder with one in it, and all of it older than 7 days.
+    await mkdir(join(elsewhere, 'fld_a', 'notes'), { recursive: true });
+    for (const path of ['fld_a/notes/b.md', 'fld_a/a.md', 'a.md']) await writeFile(join(elsewhere, path), path);
+    for (const path of await readdir(elsewhere, { recursive: true })) await utimes(join(elsewhere, path), old, old);
+    await utimes(elsewhere, old, old);
+  });
+  afterEach(async () => { await rm(base, { recursive: true, force: true }); });
+
+  const app = () => ({ id: 'fld_a', path: join(base, 'app') });
+  /** An old version from 8 days ago of the folder `id`. */
+  async function oldVersion(id: string) {
+    await mkdir(join(versions, id, 'before'), { recursive: true });
+    await writeFile(join(versions, id, 'before', 'a.md'), 'before');
+    await utimes(join(versions, id, 'before'), old, old);
+  }
+  async function expectAllElsewhere() {
+    expect((await readdir(elsewhere, { recursive: true })).sort()).toEqual(['a.md', 'fld_a', 'fld_a/a.md', 'fld_a/notes', 'fld_a/notes/b.md']);
+    for (const path of ['fld_a/notes/b.md', 'fld_a/a.md', 'a.md']) expect(await readFile(join(elsewhere, path), 'utf8')).toBe(path);
+  }
+
+  it('cleans up nothing when the folder of all versions is not a real one', async () => {
+    await symlink(elsewhere, versions);
+    await pruneVersions(versions);
+    await expectAllElsewhere();
+    expect((await lstat(versions)).isSymbolicLink()).toBe(true);
+  });
+
+  it('cleans up the real folders and passes over the others', async () => {
+    await oldVersion('fld_b');
+    await symlink(join(elsewhere, 'fld_a'), join(versions, 'fld_a'));
+    await pruneVersions(versions);
+    await expectAllElsewhere();
+    expect((await lstat(join(versions, 'fld_a'))).isSymbolicLink()).toBe(true);
+    expect(await readdir(join(versions, 'fld_b'))).toEqual([]);
+  });
+
+  it('goes by the age of what is there itself, and deletes nothing else', async () => {
+    await oldVersion('fld_a');
+    for (const name of ['new', 'old']) await symlink(join(elsewhere, 'fld_a'), join(versions, 'fld_a', name));
+    await lutimes(join(versions, 'fld_a', 'old'), old, old);
+    await pruneVersions(versions);
+    await expectAllElsewhere();
+    expect(await readdir(join(versions, 'fld_a'))).toEqual(['new']);
+  });
+
+  it('refuses to keep a version when the folder of all versions is not a real one', async () => {
+    await symlink(elsewhere, versions);
+    await expect(keepOldVersion(versions, app(), join(base, 'app', 'a.md'))).rejects.toThrow('not a real folder');
+    await expectAllElsewhere();
+  });
+
+  it('refuses to keep a version when the folder for its versions is not a real one', async () => {
+    await mkdir(versions);
+    await symlink(join(elsewhere, 'fld_a'), join(versions, 'fld_a'));
+    await expect(keepOldVersion(versions, app(), join(base, 'app', 'a.md'))).rejects.toThrow('not a real folder');
+    await expectAllElsewhere();
+  });
+
+  const cases = [['one', 'data/scopes'], ['two', 'data/scopes/key']] as const;
+  /** Puts a link in place of a folder in `base` that has an old version in it, and gives the place of that version now. */
+  async function linkInPlaceOf(path: string) {
+    await oldVersion('fld_a');
+    await rename(join(base, path), join(base, 'away'));
+    await symlink(join(base, 'away'), join(base, path));
+    return join(base, 'away', relative(join(base, path), versions), 'fld_a');
+  }
+
+  it.each(cases)('not in real folders, case %s: nothing is cleaned up', async (_, path) => {
+    const kept = await linkInPlaceOf(path);
+    await pruneVersions(versions);
+    expect(await readdir(kept, { recursive: true })).toEqual(['before', 'before/a.md']);
+  });
+
+  it.each(cases)('not in real folders, case %s: no version is kept', async (_, path) => {
+    const kept = await linkInPlaceOf(path);
+    await expect(keepOldVersion(versions, app(), join(base, 'app', 'a.md'))).rejects.toThrow('not a real folder');
+    expect(await readdir(kept, { recursive: true })).toEqual(['before', 'before/a.md']);
+  });
+
+  it('a link that may be there is fine: old versions are kept and cleaned up', async () => {
+    const kept = await linkInPlaceOf('data');
+    const copy = await keepOldVersion(versions, app(), join(base, 'app', 'a.md')).catch(() => null);
+    expect(copy && await readFile(copy, 'utf8')).toBe('now');
+    await pruneVersions(versions);
+    expect(await readdir(kept)).toHaveLength(1);
+    expect(copy && await readFile(copy, 'utf8')).toBe('now');
   });
 });
 

@@ -356,19 +356,18 @@ const originNames: Record<KbRevisionSummary['origin'], string> = {
 export interface VersionsState {
   /** The version being compared with the current text. */
   open: KbRevision | undefined;
-  confirming: boolean;
   error: string;
 }
-/** A restore the server refused (no room, for one): the comparison and the question stay, with the reason above. */
+/** A restore the server refused (no room, for one): the comparison stays, with the reason above. */
 export const restoreRefused = (state: VersionsState, problem: unknown): VersionsState =>
   ({ ...state, error: errorText(problem) });
 
 /** The version list and the comparison, without loading: rendered as-is by the tests. */
-export function VersionsView({ doc, items, state, busy, onShow, onConfirming, onRestore, onClose }: {
+export function VersionsView({ doc, items, state, busy, onShow, onRestore, onClose }: {
   doc: KbDocDetail; items: KbRevisionSummary[] | undefined; state: VersionsState; busy: boolean;
-  onShow: (rev: number) => void; onConfirming: (confirming: boolean) => void; onRestore: () => void; onClose: () => void;
+  onShow: (rev: number) => void; onRestore: () => void; onClose: () => void;
 }) {
-  const { open, confirming, error } = state;
+  const { open, error } = state;
   const who = (item: KbRevisionSummary) => item.author_name ?? (item.author_id ? '成員' : '未知');
   return (
     <section aria-label="版本紀錄" className="kb-versions">
@@ -385,11 +384,9 @@ export function VersionsView({ doc, items, state, busy, onShow, onConfirming, on
       {open && <div className="kb-compare" aria-label={'第 ' + String(open.rev) + ' 版和目前版本對照'}>
         <div><h3>第 {open.rev} 版</h3><pre>{open.body}</pre></div>
         <div><h3>目前（第 {doc.rev ?? '—'} 版）</h3><pre>{doc.body}</pre></div>
-        {doc.editable && open.rev !== doc.rev && (!confirming
-          ? <button type="button" onClick={() => { onConfirming(true); }}>還原成第 {open.rev} 版</button>
-          : <p>還原會新增一版，舊版本都會保留。
-            <button type="button" disabled={busy} onClick={onRestore}>確定還原</button>
-            <button type="button" disabled={busy} onClick={() => { onConfirming(false); }}>取消</button></p>)}
+        {doc.editable && open.rev !== doc.rev && <p>
+          <button type="button" disabled={busy} onClick={onRestore}>還原成第 {open.rev} 版</button>
+          <span className="muted"> 還原會新增一版，舊版本都會保留。</span></p>}
         <button type="button" onClick={onClose}>關閉對照</button>
       </div>}
     </section>
@@ -398,7 +395,7 @@ export function VersionsView({ doc, items, state, busy, onShow, onConfirming, on
 
 export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDocDetail; onRestored: () => void }) {
   const [items, setItems] = useState<KbRevisionSummary[]>();
-  const [state, setState] = useState<VersionsState>({ open: undefined, confirming: false, error: '' });
+  const [state, setState] = useState<VersionsState>({ open: undefined, error: '' });
   const [busy, setBusy] = useState(false);
   const change = (part: Partial<VersionsState>) => { setState(current => ({ ...current, ...part })); };
   useEffect(() => {
@@ -409,7 +406,7 @@ export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDoc
     return () => { active = false; };
   }, [api, doc.id, doc.rev]);
   const show = (rev: number) => {
-    change({ error: '', confirming: false });
+    change({ error: '' });
     api.revision(doc.id, rev).then(open => { change({ open }); }, (problem: unknown) => { change({ error: errorText(problem) }); });
   };
   const restore = () => {
@@ -417,12 +414,12 @@ export function VersionsPanel({ api, doc, onRestored }: { api: KbApi; doc: KbDoc
     setBusy(true);
     change({ error: '' });
     api.restore(doc.id, state.open.rev, doc.rev).then(() => {
-      change({ open: undefined, confirming: false });
+      change({ open: undefined });
       onRestored();
     }, (problem: unknown) => { setState(current => restoreRefused(current, problem)); }).finally(() => { setBusy(false); });
   };
   return <VersionsView doc={doc} items={items} state={state} busy={busy} onShow={show} onRestore={restore}
-    onConfirming={confirming => { change({ confirming }); }} onClose={() => { change({ open: undefined }); }} />;
+    onClose={() => { change({ open: undefined }); }} />;
 }
 
 export function KnowledgeDoc({ api, id, anchor, onOpen }: {

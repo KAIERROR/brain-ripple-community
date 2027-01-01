@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: cleans up nothing when the folder of all versions is not a real one
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -610,7 +610,6 @@
+ 
+ /** Deletes kept versions older than `days` (whole <time> folders), only in real folders. Never fails a task. */
+ export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now()) {
+-  if (await firstNotFolder(versions, foldersToCheck(versions)) !== undefined) return;
+   let folders: string[];
+   try {
+     folders = await readdir(versions);
