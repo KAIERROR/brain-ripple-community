@@ -15,3 +15,4 @@ CREATE FUNCTION br_kb_share_check(p_scope text, p_conversation text, p_docs text
        AND EXISTS (SELECT FROM br_ref_conversation_people(p_scope, p_conversation)) $$;
 REVOKE ALL ON FUNCTION br_kb_share_check(text, text, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_kb_share_check(text, text, text[]) TO brain_ripple_app;
+
