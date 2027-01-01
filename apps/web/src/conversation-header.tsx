@@ -136,3 +136,4 @@ export function AutoSpeakWords({ autoSpeak }: { autoSpeak: AutoSpeak }): ReactNo
   if (autoSpeak !== 'on') return null;
   return <span className="auto-speak" role="note"><span className="wide">{autoSpeakOn}</span><span className="narrow">自動發言（還沒開放）</span></span>;
 }
+

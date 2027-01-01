@@ -46,3 +46,4 @@ export async function replaceSourceAcls(tx: DbTransaction, tenantId: string, sou
       select ${tenantId}, doc_id, ${id} from unnest(${[...docIds]}::text[]) as doc_id`.execute(tx);
   }
 }
+
