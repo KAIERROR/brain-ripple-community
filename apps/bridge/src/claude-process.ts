@@ -111,3 +111,4 @@ export const claudeQuery = (bridgeToken: () => string | undefined = () => undefi
     throw said ? new Error(problem.message + '. stderr: ' + said) : problem;
   }
 };
+
