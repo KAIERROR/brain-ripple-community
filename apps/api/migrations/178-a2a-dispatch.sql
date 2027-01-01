@@ -464,3 +464,4 @@ ALTER POLICY channel_file_attach ON channel_files
     AND EXISTS (SELECT FROM messages m WHERE m.tenant_id = channel_files.tenant_id AND m.id = channel_files.message_id
       AND m.channel_id = channel_files.channel_id AND m.author_id = br_user() AND m.deleted_at IS NULL
       AND m.kind = 'user'));
+
