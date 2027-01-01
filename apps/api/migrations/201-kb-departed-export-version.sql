@@ -135,6 +135,7 @@ CREATE OR REPLACE FUNCTION br_departed_export_index(p_tenant text) RETURNS TABLE
         ORDER BY r.path, doc.id;
   END $$;
 
+
 CREATE OR REPLACE FUNCTION br_departed_export(p_tenant text, p_ids text[])
   RETURNS TABLE (path text, title text, body text, frontmatter jsonb, updated_at timestamptz)
   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
