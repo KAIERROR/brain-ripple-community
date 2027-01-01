@@ -209,7 +209,7 @@ export class FolderUse {
   }
 
   /** Reads the files again, at once: another Bridge may have written since. */
-  private reread() {
+  reread() {
     if (this.options.files) this.take(this.options.files.readNow());
   }
 
