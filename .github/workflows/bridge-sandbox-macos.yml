@@ -1,6 +1,6 @@
 name: Bridge sandbox (macOS)
 
-# The Bridge tests that start the real macOS sandbox. They use made-up files in temporary folders, no account and no keychain.
+# The Bridge tests that start the real macOS sandbox. They use made-up files in temporary folders and no account; any key is a made-up one.
 on:
   # Also a pull request into another pull request's branch.
   pull_request:
@@ -9,14 +9,25 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - apps/bridge/package.json
+      - apps/bridge/src/claude-exec.ts
+      - apps/bridge/src/claude-process.ts
       - apps/bridge/src/claude.ts
+      - apps/bridge/src/cli.ts
+      - apps/bridge/src/desktop-channel.ts
+      - apps/bridge/src/desktop-folders.ts
       - apps/bridge/src/engine.ts
+      - apps/bridge/src/exec.ts
+      - apps/bridge/src/folder-use.ts
       - apps/bridge/src/folders.ts
       - apps/bridge/src/git-data.ts
       - apps/bridge/src/local-scope.ts
+      - apps/bridge/src/processes.ts
+      - apps/bridge/src/programs.ts
       - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
+      - apps/bridge/src/use-files.ts
       - apps/bridge/test/agent-browser-files.test.ts
+      - apps/bridge/test/bridge-place.ts
       - 'apps/bridge/test/claude-s*.test.ts'
       - apps/bridge/test/linked-folders.ts
       - 'apps/bridge/test/macos/**'
@@ -25,6 +36,7 @@ on:
       - apps/bridge/test/sandbox-reads.ts
       - apps/bridge/test/secrets-files.test.ts
       - apps/bridge/test/task-folder-runs.ts
+      - apps/bridge-mock/test/fake-service.ts
   push:
     branches: [main]
     paths:
@@ -32,14 +44,25 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - apps/bridge/package.json
+      - apps/bridge/src/claude-exec.ts
+      - apps/bridge/src/claude-process.ts
       - apps/bridge/src/claude.ts
+      - apps/bridge/src/cli.ts
+      - apps/bridge/src/desktop-channel.ts
+      - apps/bridge/src/desktop-folders.ts
       - apps/bridge/src/engine.ts
+      - apps/bridge/src/exec.ts
+      - apps/bridge/src/folder-use.ts
       - apps/bridge/src/folders.ts
       - apps/bridge/src/git-data.ts
       - apps/bridge/src/local-scope.ts
+      - apps/bridge/src/processes.ts
+      - apps/bridge/src/programs.ts
       - apps/bridge/src/protected-links.ts
       - apps/bridge/src/sandbox.ts
+      - apps/bridge/src/use-files.ts
       - apps/bridge/test/agent-browser-files.test.ts
+      - apps/bridge/test/bridge-place.ts
       - 'apps/bridge/test/claude-s*.test.ts'
       - apps/bridge/test/linked-folders.ts
       - 'apps/bridge/test/macos/**'
@@ -48,6 +71,7 @@ on:
       - apps/bridge/test/sandbox-reads.ts
       - apps/bridge/test/secrets-files.test.ts
       - apps/bridge/test/task-folder-runs.ts
+      - apps/bridge-mock/test/fake-service.ts
 
 permissions:
   contents: read
@@ -70,6 +94,10 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile
+      - name: Show the system
+        run: |
+          sw_vers
+          csrutil status
       - name: Run the five test files
         env: { BR_SANDBOX_CANARY: '1' }
         run: >-
@@ -127,6 +155,14 @@ jobs:
             'the top of the task folder, HEAD: a command cannot make it there',
             'the top of the task folder, HEAD in another case: a command cannot make it there',
             'a commit and a new branch work in a repository, one below it, a submodule and a work tree',
+            'Claude Code still runs: the program of a command ends',
+            'Claude Code still runs: one that starts later in the same group ends',
+            'Claude Code still runs: one that starts later with another below it ends',
+            'Claude Code has ended: the program of a command ends',
+            'Claude Code has ended: one that starts later in the same group ends',
+            'Claude Code has ended: one that starts later with another below it ends',
+            'while a command runs: the folder counts as in use, and the list says that a restart is needed',
+            'after the task: a program that it left ends when the folder is revoked',
           ];
           // Needs a real keychain, which this job does not use.
           const maySkip = '`env` in a sandboxed command shows no key; the keychain file cannot be read';
