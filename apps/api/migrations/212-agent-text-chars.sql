@@ -61,3 +61,4 @@ $$;
 ALTER TABLE agents ADD CONSTRAINT agents_name_visible CHECK (br_text_readable(name));
 ALTER TABLE agents ADD CONSTRAINT agents_title_visible CHECK (br_text_readable(title));
 ALTER TABLE agents ADD CONSTRAINT agents_name_reserved CHECK (kind = 'staff' OR NOT br_agent_name_reserved(name));
+

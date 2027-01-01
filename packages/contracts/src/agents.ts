@@ -278,3 +278,4 @@ export const accountSummary = z.strictObject({
   account: aiAccountKind,
   models: z.string().max(64).array().max(50),
 });
+
