@@ -132,3 +132,4 @@ export const agentConversationList = z.object({ items: agentConversationRecord.a
 // thread read up to message_id (default: its last message now); a position never moves back. An Agent the caller
 // cannot use now, or a message not in this thread, answers 404.
 export const agentConversationRead = z.strictObject({ message_id: z.string().regex(/^stm_[A-Za-z0-9_-]{1,64}$/).optional() });
+
