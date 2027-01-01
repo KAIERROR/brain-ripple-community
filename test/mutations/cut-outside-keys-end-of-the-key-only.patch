@@ -1,0 +1,14 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: wherever a text is cut, the password of an address in it is masked whole or left out
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -31,7 +31,7 @@
+   let to = end;
+   for (const range of [...ranges].sort((left, right) => right.from - left.from)) {
+     // A private key is recognised by its first line alone, so only that line stays whole.
+-    if (range.from < to && to < (range.key?.markerEnd ?? range.matchTo)) to = range.from;
++    if (range.from < to && to < (range.key?.markerEnd ?? range.to)) to = range.from;
+   }
+   return to;
+ }

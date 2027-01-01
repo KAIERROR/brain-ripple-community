@@ -1,0 +1,14 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: wherever a text is cut, a key of one word in it is masked whole or left out
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -43,7 +43,7 @@
+ export function partOutsideKeys(text: string, start: number, max: number, options: MaskOptions = {}): { from: number; to: number } {
+   const exact = exactOf(options);
+   const length = Math.max(0, max);
+-  const read = (end: number) => text.slice(0, end + lookAhead);
++  const read = (end: number) => text.slice(0, end);
+   let seen = read(start + length);
+   let { ranges } = findSecrets(seen, exact);
+   const from = startOutside(seen, start, ranges);

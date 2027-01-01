@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a question and a reply handed to an Agent end in front of a key that crosses their 4000 characters
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1935,7 +1935,7 @@
+       order by r.seq limit 5`.execute(tx)).rows;
+     const held = answers.filter((answer) => answer.agent_lock !== null).length;
+     const context = [{ ref: 'agent_message:' + group.message_id, text: asData('agent_message', group.message_id,
+-      (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
++      (asked ? await head(asked) : '') + '\n\n' + cutText(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
+     for (const answer of answers) {
+       context.push({ ref: 'agent_reply:' + answer.id, text: asData('agent_reply', answer.id,
+         await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000)

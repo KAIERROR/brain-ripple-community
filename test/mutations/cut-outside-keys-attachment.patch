@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: a claim ends a long text attachment in front of a key that crosses its 200 000 characters, and masks one that just fits
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -515,7 +515,7 @@
+     await raiseTaskLevel(tx, session, task, { limited: files.length > 0 });
+     const attachments = files.map((file) => ({
+       id: file.id, name: file.name, mime_type: file.mime_type, size: file.size,
+-      ...(file.content && { text: this.o.cutOutsideKeys(new TextDecoder('utf-8').decode(file.content), 200000, bridgeToken) }),
++      ...(file.content && { text: cutText(new TextDecoder('utf-8').decode(file.content), 200000) }),
+     }));
+     // Every 補充指示 so far: a re-claim (lease expiry, Codex restart) runs with all of them.
+     const instructions = (await sql<{ body: string }>`update task_instructions set delivered_at = coalesce(delivered_at, now())

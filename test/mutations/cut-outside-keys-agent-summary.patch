@@ -1,0 +1,14 @@
+# test: apps/api/test/dispatch-agent-tools.integration.ts
+# expect-red: an Agent's description in the list ends in front of a key that crosses its limit
+diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
+--- a/apps/api/src/dispatch-bridge.ts
++++ b/apps/api/src/dispatch-bridge.ts
+@@ -133,7 +133,7 @@
+         if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
+         if (items.length === dispatchTargetsMax) { more = true; break; }
+         items.push({ id: agent.id, kind: agent.kind, name: agent.name,
+-          summary: orchestrator.cutOutsideKeys(agent.capability.summary, dispatchTargetSummaryMax) });
++          summary: cutText(agent.capability.summary, dispatchTargetSummaryMax) });
+       }
+       return items.length > 0 ? { items, more } : undefined;
+     } catch (error) {

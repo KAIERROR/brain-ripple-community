@@ -1010,7 +1010,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           return 'retry';
         }
         await a2aChecked(null);
-        const { instructions, handedOver, ...extras } = await dm.claimExtras(tx, session, row, level);
+        const { instructions, handedOver, ...extras } = await dm.claimExtras(tx, session, row, level, requestToken(c));
         let added = instructions.length > 0
           ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
         const answered = await cards.claimNotes(tx, session, row.id);

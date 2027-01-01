@@ -2024,6 +2024,68 @@ void test('knowledgeContext adds kb notice and raises task data level', async ()
   assert.ok(dataLevelRank[level] >= dataLevelRank.internal, 'level raised to at least internal');
 });
 
+void test('a passage handed to an Agent neither starts nor ends in a key, nor does its title or its section', async () => {
+  const hex = randomUUID().replaceAll('-', '');
+  const commit = 'a'.repeat(40);
+  const [ownSource, space] = ['kbs_keycut_' + run, 'ksp_' + hex.slice(0, 24)];
+  const serverSecret = 'FAKE-server-secret-' + run + '-0123456789';
+  // A key of a known kind, and a value that only this server knows. Each document answers its own question.
+  const docs = ([['shape', '珊瑚礁潛水', 'AKIA' + 'ABCDEFGHIJ012345'], ['server', '燈塔守望員', serverSecret]] as const)
+    .map(([name, question, key]) => {
+      // Each key starts 10 characters before a cut: the passage is 400 characters from 100 before the question on, and it
+      // starts later here, behind the first key.
+      const heading = '節'.repeat(49) + key;
+      const line = '## ' + heading + '\n';
+      const first = line + '字'.repeat(290 - line.length) + key;
+      const passage = '字'.repeat(400 - first.length) + question + '字'.repeat(first.length - 10 - question.length);
+      return { id: 'kbd_keycut_' + name + '_' + run, question, title: '名'.repeat(69) + key, heading,
+        body: first + passage + key + '字'.repeat(50), passage };
+    });
+  const objects = [{ type: 'kb_space', id: space }, ...docs.map(({ id }) => ({ type: 'kb_doc' as const, id }))] as const;
+  try {
+    await admin.transaction().execute(async (tx) => {
+      await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by,
+          canonical, imported_at, imported_commit)
+        values (${ownSource}, ${tenantId}, 'FAKE', ${'example/key-cut-' + run}, 'main', ${people.alice.id}, 60,
+          ${people.alice.id}, 'postgres', now(), ${commit})`.execute(tx);
+      await sql`insert into kb_spaces (id, tenant_id, source_id, folder, kind, classification, awaiting_setup)
+        values (${space}, ${tenantId}, ${ownSource}, '原處', 'tenant', null, true)`.execute(tx);
+      await openSpaces(tx, tenantId, [space]);
+      for (const { id, title, heading, body } of docs) {
+        await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, headings, declared_level, data_level,
+            commit, rev, links_rev)
+          values (${id}, ${tenantId}, ${ownSource}, ${space}, ${'原處/' + id + '.md'}, ${title}, ${body},
+            ${JSON.stringify([{ depth: 2, text: heading, anchor: 'key-cut' }])}::jsonb, 'public', 'public', ${commit}, 1, 1)`.execute(tx);
+        await sql`insert into kb_revisions (tenant_id, doc_id, rev, path, title, body, origin, authored_at, commit)
+          values (${tenantId}, ${id}, 1, ${'原處/' + id + '.md'}, ${title}, ${body}, 'sync', now(), ${commit})`.execute(tx);
+      }
+    });
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    assert.ok(await sync.flush(tenantId, objects));
+
+    const session = { tenantId, userId: people.bob.id };
+    const orch = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors, serverSecrets: [serverSecret],
+      knowledge: new KbAnswer(sync.authz, { maxDocs: 1, excerptChars: 400 }) });
+    const agentId = await teamAgentForBob();
+    for (const { id, question, passage } of docs) {
+      const task = await withSession(db, session, (tx) => orch.dispatchDirect(tx, session, {
+        agentId, body: question, requestId: 'req_test_' + randomUUID(), entry: { kind: 'agent_dm', agent_id: agentId },
+        workOrigin: 'agent_dm', actionLevel: 'A0', dataLevel: 'public', context: { message_ids: [], source_ids: [] },
+      }));
+      const { items } = await withSession(db, session, (tx) => orch.knowledgeContext(tx, session, task, 5));
+      assert.deepEqual(items.map((item) => item.ref), ['kb:' + id]);
+      const [, label, ...text] = items[0].text.split('\n');
+      assert.equal(label, '[K1] ' + '名'.repeat(69) + '… › ' + '節'.repeat(49) + '…');
+      assert.deepEqual(text, ['…' + passage + '…', '</data>']);
+    }
+  } finally {
+    await sql`delete from kb_docs where tenant_id = ${tenantId} and source_id = ${ownSource}`.execute(admin);
+    await sql`delete from kb_sources where tenant_id = ${tenantId} and id = ${ownSource}`.execute(admin);
+    for (const object of objects) await sync.markPendingCommitted(tenantId, object);
+    await sync.flush(tenantId, objects);
+  }
+});
+
 void test('a lookup with no hit gets only the no-source rule; no lookup, no notice', async () => {
   const kbAnswer = new KbAnswer(sync.authz, { maxDocs: 2 });
   const orch = new Orchestrator(db, recordingAudit, access, { log: () => undefined, extractors, knowledge: kbAnswer });

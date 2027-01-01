@@ -1,0 +1,15 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: a part that would start in a private key without an end starts at its first line, however far up that is
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -19,8 +19,7 @@
+     // A private key without its end goes on to the end of the text: with its first line in the part, the rest is masked.
+     // A first line that no key follows is only mentioned. The key may be far behind it, so all that follows counts.
+     else if (range.key.markerEnd < noKeyAfter) {
+-      if (privateKeyRest(text.slice(range.key.markerEnd))) from = range.matchFrom;
+-      else noKeyAfter = range.key.markerEnd;
++      noKeyAfter = range.key.markerEnd;
+     }
+   }
+   return from;

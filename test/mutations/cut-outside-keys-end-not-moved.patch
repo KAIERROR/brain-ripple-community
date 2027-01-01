@@ -1,0 +1,14 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: wherever a text is cut, a key of one word in it is masked whole or left out
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -33,7 +33,7 @@
+     // A private key is recognised by its first line alone, so only that line stays whole.
+     if (range.from < to && to < (range.key?.markerEnd ?? range.matchTo)) to = range.from;
+   }
+-  return to;
++  return end;
+ }
+ 
+ /**

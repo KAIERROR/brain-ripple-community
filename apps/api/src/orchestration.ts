@@ -24,7 +24,7 @@ import { askRefusal, askRefusalReason } from './a2a-asking.ts';
 import { approvedA2aSpeech } from './a2a-speech.ts';
 import type { AgentAccess } from './agents.ts';
 import type { ExtractorRegistry } from './extractors.ts';
-import { StreamTails, credentialFree, holdsSecret, maskForCard, maskHandedOver, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
+import { StreamTails, credentialFree, cutOutsideKeys, holdsSecret, maskForCard, maskHandedOver, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
 import type { MaskOptions, MaskResult } from '@brain-ripple/audit';
 import {
   auditQuestion, citationFooter, citedNumbers, kbContextText, kbNoHitNotice, kbNotice, knowledgeOutcome, maxKbLevel,
@@ -538,6 +538,11 @@ export class Orchestrator {
 
   exactSecrets(bridgeToken?: string) {
     return [...(bridgeToken ? [bridgeToken] : []), ...this.serverSecrets].filter((value) => value.length >= minExactLength);
+  }
+
+  /** cutText for what an Agent will be handed: a key at the cut is left out, never cut in two (cut-outside-keys.ts). */
+  cutOutsideKeys(text: string, max: number, bridgeToken?: string) {
+    return cutOutsideKeys(text, max, { ...(bridgeToken !== undefined && { bridgeToken }), serverSecrets: this.serverSecrets });
   }
 
   async secretMasked(tx: DbTransaction, session: DbSession, taskId: string,
@@ -1386,12 +1391,12 @@ export class Orchestrator {
     const resolved = await this.resolveContext(tx, session, thread.context ?? input.context);
     const { other, thread: threadLevel } = this.contextLevels(input.dataLevel ?? defaultDataLevel(found.row.position_tier),
       resolved, Boolean(thread.context));
-    const body = await this.redactAgentMentions(tx, session, cutText(input.body, 8000));
+    const body = await this.redactAgentMentions(tx, session, this.cutOutsideKeys(input.body, 8000));
     const result = await this.createHandoff(tx, session, {
       chain: [{ kind: 'user', id: session.userId }, { kind: 'agent', id: input.agentId }],
       hop: 1, toAgentId: input.agentId, actionLevel: input.actionLevel,
       ...this.levelsOf(other, threadLevel, thread.note),
-      task: { title: cutText(body.replace(agentMentionPattern, (_token, name: string) => name).trim(), 200),
+      task: { title: this.cutOutsideKeys(body.replace(agentMentionPattern, (_token, name: string) => name).trim(), 200),
         instructions: body, expected_output: '' },
       context: resolved.context, parentTaskId: null, runtime: found.row.runtime, requestId: input.requestId, entry: input.entry,
       origin: input.origin, workOrigin: input.workOrigin,
@@ -1930,10 +1935,10 @@ export class Orchestrator {
       order by r.seq limit 5`.execute(tx)).rows;
     const held = answers.filter((answer) => answer.agent_lock !== null).length;
     const context = [{ ref: 'agent_message:' + group.message_id, text: asData('agent_message', group.message_id,
-      (asked ? await head(asked) : '') + '\n\n' + cutText(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
+      (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
     for (const answer of answers) {
       context.push({ ref: 'agent_reply:' + answer.id, text: asData('agent_reply', answer.id,
-        await head(answer) + '\n\n' + (answer.agent_lock === null ? cutText(answer.body, 4000)
+        await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000)
           : '待負責人確認（類別：' + agentLockLabels[answer.agent_lock] + '）')) });
     }
     return {
@@ -1959,7 +1964,7 @@ export class Orchestrator {
       return {
         prompt: a2aReplyPrompt + '\n\n' + dataNotice,
         context: [{ ref: 'agent_message:' + messageId, text: asData('agent_message', messageId,
-          head + '\n\n' + cutText(asked?.body ?? '（原訊息已無法讀取）', 4000)) }],
+          head + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }],
       };
     }
     // What a dispatch card says was written by whoever dispatched, often an Agent: data for the Agent and those it hands
@@ -2225,7 +2230,7 @@ export class Orchestrator {
       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
     }
     const found = question && this.knowledge
-      ? (await this.knowledge.retrieve(tx, session, question, audience)).slice(0, room) : [];
+      ? (await this.knowledge.retrieve(tx, session, question, audience, this.serverSecrets)).slice(0, room) : [];
     const refs = found.map((hit) => hit.ref);
     // Only up: a re-claim never lowers what the task (or its parent) has already read.
     const readNow = refs.length ? maxKbLevel(refs) : null;
