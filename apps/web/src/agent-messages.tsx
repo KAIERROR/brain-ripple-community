@@ -149,3 +149,4 @@ export function AgentMessageText({ fields, body, me }: { fields: AgentMessageFie
   if (fields.locked) return <p className="locked-reply">{lockedSentence(fields.locked)}</p>;
   return <AgentReply text={body} me={me} />;
 }
+
