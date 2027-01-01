@@ -458,3 +458,4 @@ export function exactHold(exact: readonly string[]) {
 
 // For handover-mask.ts, which decides on its own how far a private key is masked.
 export { exactOf, keyEnds };
+
