@@ -647,3 +647,4 @@ function DeleteOrRename({ folder, onRename, onDelete }: { folder: AgentFolder; o
     <button type="button" onClick={() => { setConfirming(true); }}>刪除分組</button>
   </>;
 }
+
