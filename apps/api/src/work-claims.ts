@@ -171,3 +171,4 @@ export function workClaimRoutes(db: ReturnType<typeof openDb>, audit: Audit, dep
 
   return routes;
 }
+
