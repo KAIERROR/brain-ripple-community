@@ -185,6 +185,35 @@ for (const [size, width] of replyWidths) {
     await picture(page, `agent-dm-completed-${size}`, [done]);
   });
 
+  test(`a change to a file is shown line by line in its own box (${size})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const input = await openDm(page, '研究助理');
+    await input.fill('[改動] 稅率怎麼改');
+    await input.press('Enter');
+    const reply = thread(page).locator('.staff-staff .agent-reply').last();
+    const change = reply.getByRole('region', { name: '改動對照，可左右捲動' });
+    await expect(change).toBeVisible(slow);
+    await expect(reply.locator('.diff-title')).toContainText('src/total.ts');
+    // The numbers before the change are left out on a phone.
+    const removed = change.locator('.diff-row.diff-del');
+    const added = change.locator('.diff-row.diff-add').first();
+    await expect(removed.locator('.diff-number.old')).toHaveText('14');
+    await expect(removed.locator('.diff-number.old')).toBeVisible({ visible: width > 740 });
+    await expect(added.locator('.diff-number:not(.old)')).toHaveText('14');
+    await expect(added.locator('.diff-number:not(.old)')).toBeVisible();
+    const background = (line: Locator) => line.evaluate(element => getComputedStyle(element).backgroundColor);
+    expect(new Set([await background(removed), await background(added), 'rgba(0, 0, 0, 0)']).size).toBe(3);
+    const beyond = (element: Element) => element.scrollWidth - element.clientWidth;
+    await expect.poll(() => thread(page).evaluate(beyond)).toBe(0);
+    if (width < 740) expect(await change.evaluate(beyond)).toBeGreaterThan(0);
+    await reply.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    await picture(page, `agent-dm-change-${size}`, [reply]);
+    await change.getByRole('button', { name: '展開 12 行未改動' }).click();
+    await expect(change).toContainText('const fake1 = 1;');
+    await change.getByRole('button', { name: '收合 12 行未改動' }).click();
+    await expect(change).not.toContainText('const fake1 = 1;');
+  });
+
   test(`new steps and text keep the older message in place until the reader returns to the end (${size})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const input = await openDm(page, '研究助理');
