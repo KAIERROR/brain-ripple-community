@@ -436,6 +436,7 @@ test('等核准的那一步寫「等你核准」，用鍵盤按「看核准卡�
   await page.keyboard.press('Enter');
   await expect(card).toBeFocused();
   await expect(card.getByRole('button', { name: '核准這一次' })).toBeEnabled();
+  await page.waitForTimeout(700); // a press on the card counts half a second after going there
   await card.getByRole('button', { name: '拒絕', exact: true }).click({ timeout: 15_000 });
   await expect(step).toContainText('被拒絕', slow);
   await expect(step.getByRole('button')).toHaveCount(0);

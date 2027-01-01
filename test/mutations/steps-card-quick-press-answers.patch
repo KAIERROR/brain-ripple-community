@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: a press on the card right after 「看核准卡」 answers nothing; half a second later it does
+diff --git a/apps/web/src/agent-thread/inline-decision.tsx b/apps/web/src/agent-thread/inline-decision.tsx
+--- a/apps/web/src/agent-thread/inline-decision.tsx
++++ b/apps/web/src/agent-thread/inline-decision.tsx
+@@ -85,7 +85,7 @@
+   return (
+     // data-card and the tabindex: 「看核准卡」 on the step that waits for this card moves here.
+     <section className={'inline-decision ' + kind} aria-label={label} data-card={card.id} tabIndex={-1}
+-      onClickCapture={event => { if (event.timeStamp - wentToCardAt < CARD_SETTLES_MS) event.stopPropagation(); }}>
++      onClickCapture={event => { if (event.timeStamp < wentToCardAt) event.stopPropagation(); }}>
+       <header>
+         {kind === 'approval' ? <strong className="wait-tag">等你核准</strong> : <><strong>要放寬這件工作的動作上限</strong><span className="wait-tag">等你</span></>}
+         {expiresAt && <small>到期 <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString('zh-TW')}</time></small>}

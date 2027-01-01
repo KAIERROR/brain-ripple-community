@@ -40,7 +40,7 @@ import {
   settingsLine, startedSince, takeOut, withNote, writeBox, writeQueue,
 } from './dm-queue.ts';
 import type { Note, Outgoing, QueueItem, QueueStep, Recalled, Settings, Skill, ThreadRead } from './dm-queue.ts';
-import { InlineDecision } from './inline-decision.tsx';
+import { InlineDecision, noteWentToCard } from './inline-decision.tsx';
 import { LiveReply } from './live-reply.tsx';
 import { httpMemoryApi } from './memory-api.ts';
 import type { MemoryApi } from './memory-api.ts';
@@ -919,6 +919,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
     const card = place.current?.querySelector<HTMLElement>(`[data-card="${approvalId}"]`);
     card?.scrollIntoView({ block: 'nearest' });
     card?.focus({ preventScroll: true });
+    noteWentToCard();
   } : undefined;
   return (
     <>

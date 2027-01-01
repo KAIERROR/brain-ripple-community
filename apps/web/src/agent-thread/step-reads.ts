@@ -101,10 +101,11 @@ export function useTurnReads({ dm, turns, current, tasks, live, setLive, resync 
   /** The person opened the steps of a turn, or asked to read them again: it is the next one. */
   const read = useCallback((id: string) => {
     const task = now.current.tasks.get(id);
-    if (!task || queue.current.includes(id)) return;
+    if (!task) return;
+    note(id, 'reading', true);
+    if (queue.current.includes(id)) return; // it is read soon anyway
     asked.current.set(id, { status: task.status, resync });
     queue.current.unshift(id);
-    note(id, 'reading', true);
     void work();
   }, [note, resync, work]);
 

@@ -269,6 +269,21 @@ test('an older turn without any step says so once it was opened', async () => {
   expect(dm.group('tsk_1')?.textContent).toBe('步驟這次沒有步驟紀錄。');
 });
 
+test('an older turn that was opened while it waited to be read says so too when it has no step', async () => {
+  let give: (found: Page) => void = () => { throw new Error('nobody reads yet'); };
+  const none: Page = { items: [], has_more: false };
+  const dm = await open({
+    works: [{ id: 'tsk_1', status: 'on_hold' }, { id: 'tsk_2', status: 'running' }], events: {},
+    answer: task => task === 'tsk_2' ? new Promise(resolve => { give = resolve; }) : Promise.resolve(none),
+  });
+  await dm.toggle('tsk_1');
+  expect(dm.asked).toEqual([['tsk_2', 0]]);
+  give(none);
+  await dm.answered();
+  expect(dm.asked).toEqual([['tsk_2', 0], ['tsk_1', 0]]);
+  expect(dm.group('tsk_1')?.textContent).toBe('步驟這次沒有步驟紀錄。');
+});
+
 test('opened again, an older turn that still waits for an approval is read, and leads to its card', async () => {
   const dm = await open({
     works: [{ id: 'tsk_1', status: 'awaiting_approval' }, { id: 'tsk_2', status: 'succeeded' }],
@@ -382,6 +397,21 @@ test('「看核准卡」 puts the focus on the card and decides nothing; the ste
   await dm.press('tsk_1', '看核准卡');
   expect(page.activeElement.getAttribute('data-card')).toBe('apr_1');
   expect(dm.decideApproval).not.toHaveBeenCalled();
+});
+
+test('a press on the card right after 「看核准卡」 answers nothing; half a second later it does', async () => {
+  const dm = await open(waits(waiting(1, '寄出郵件'), [card('tsk_1')]));
+  const pressAt = async (text: string, timeStamp: number) => {
+    act(() => { button(dm.turn('tsk_1'), text).send('click', { timeStamp }); });
+    await dm.answered();
+  };
+  const before = performance.now();
+  await dm.press('tsk_1', '看核准卡');
+  const after = performance.now();
+  for (const text of ['核准這一次', '保留草稿', '拒絕']) await pressAt(text, before + 499);
+  expect(dm.decideApproval).not.toHaveBeenCalled();
+  await pressAt('核准這一次', after + 500);
+  expect(dm.decideApproval).toHaveBeenCalledTimes(1);
 });
 
 test('no way to a card that is not in the turn, and none when the step names no card', async () => {

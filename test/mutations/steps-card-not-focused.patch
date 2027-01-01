@@ -8,6 +8,6 @@ diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/
      const card = place.current?.querySelector<HTMLElement>(`[data-card="${approvalId}"]`);
      card?.scrollIntoView({ block: 'nearest' });
 -    card?.focus({ preventScroll: true });
+     noteWentToCard();
    } : undefined;
    return (
-     <>
