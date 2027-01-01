@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_place answers the workspace admin and refuses another core member
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..39abebb49 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -125,7 +125,7 @@ CREATE FUNCTION br_audit_place(p_id text, p_seq bigint) RETURNS TABLE (seq bigin
+   #variable_conflict use_column
+   BEGIN
+     IF br_tenant() IS NULL THEN RAISE EXCEPTION 'tenant required' USING ERRCODE = '42501'; END IF;
+-    IF NOT br_is_workspace_admin() THEN RAISE EXCEPTION 'workspace admin only' USING ERRCODE = '42501'; END IF;
++    IF NOT br_is_admin() THEN RAISE EXCEPTION 'workspace admin only' USING ERRCODE = '42501'; END IF;
+     IF (p_id IS NULL) = (p_seq IS NULL) THEN
+       RAISE EXCEPTION 'either a record or a number' USING ERRCODE = '22023';
+     END IF;

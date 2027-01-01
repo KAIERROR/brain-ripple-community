@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the actions whose content the database gives are the shown actions of the program, no more and no fewer
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..319226fe9 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -31,7 +31,7 @@ GRANT EXECUTE ON FUNCTION br_audit_last_record() TO brain_ripple_app;
+ CREATE FUNCTION br_audit_shown_actions() RETURNS text[]
+   LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT ARRAY[
+-    'auth.login', 'auth.logout', 'auth.login_failed', 'goal.created', 'goal.status_changed', 'space.created',
++    'auth.login', 'auth.login_failed', 'goal.created', 'goal.status_changed', 'space.created',
+     'space.status_changed', 'work_item.created', 'work_item.status_changed', 'work_item.claimed',
+     'work_item.released', 'wait.created', 'wait.status_changed', 'decision.created', 'decision.status_changed',
+     'source.created', 'run_record.created', 'run_record.status_changed', 'channel.created', 'channel.member_added',

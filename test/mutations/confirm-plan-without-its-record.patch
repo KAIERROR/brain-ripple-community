@@ -1,23 +1,23 @@
 # test: apps/api/test/stop-cancels-plans.integration.ts
 # expect-red: a plan without a record of when it was asked for cannot be confirmed
 diff --git a/apps/api/src/staff-plan-dispatch.ts b/apps/api/src/staff-plan-dispatch.ts
-index a3af883..7474a97 100644
+index de725ddc0..fd5197a1d 100644
 --- a/apps/api/src/staff-plan-dispatch.ts
 +++ b/apps/api/src/staff-plan-dispatch.ts
 @@ -182,7 +182,6 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
    wanted: ActionLevel | undefined) {
    await ownPlan(tx, session, planId);
-   const asked = await stopSinceAsked(tx, session, planId, askedWithinMs);
+   const asked = await stopSinceAsked(tx, planId);
 -  if (asked === 'unknown') throw new ApiError('CONFLICT');
    if (asked === 'stopped') throw new ApiError('CONFLICT', staffPlanCancelledText);
    const plan = await lockOwnPlan(tx, session, planId);
    if (plan.status === 'cancelled') throw new ApiError('CONFLICT', staffPlanCancelledText);
-@@ -222,7 +221,7 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
+@@ -226,7 +225,7 @@ export async function confirmStaffPlan(o: Orchestrator, tx: DbTransaction, sessi
      if (dispatched.cloudStart) cloudStarts.push(dispatched.task.id);
    }
    await o.lockAudit(tx, session);
--  if (await stoppedAfter(tx, session, asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
-+  if (await stoppedAfter(tx, session, asked === 'unknown' ? '9223372036854775807' : asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
+-  if (await stoppedAfter(tx, planId, asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
++  if (await stoppedAfter(tx, planId, asked === 'unknown' ? '9223372036854775807' : asked.newest)) throw new ApiError('CONFLICT', staffPlanCancelledText);
    await sql`update staff_plans set status = 'confirmed', decided_at = now(), level = ${confirmedLevel},
        items = ${JSON.stringify(sent.map((entry) => entry.item))}::jsonb
      where tenant_id = ${session.tenantId} and id = ${plan.id}`.execute(tx);

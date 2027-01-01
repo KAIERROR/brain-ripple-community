@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: a schedule keeps a time zone other than Taipei, and its next run follows the clocks there when they change
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -187,7 +187,7 @@
+     if (!row.enabled || row.completed_at) return null;
+     if (row.trigger.kind === 'cron') {
+       try {
+-        const next = this.scheduler?.boss.previewSchedule(row.trigger.cron, { tz: row.trigger.timezone, from: new Date(), count: 1 });
++        const next = this.scheduler?.boss.previewSchedule(row.trigger.cron, { tz: 'Asia/Taipei', from: new Date(), count: 1 });
+         return next?.[0]?.toISOString() ?? null;
+       } catch {
+         return null;

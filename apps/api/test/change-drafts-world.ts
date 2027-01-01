@@ -232,7 +232,7 @@ export async function company(tiers: Record<string, Tier>, names: Partial<Record
     limited_touched from agent_tasks where tenant_id = ${tenantId} and id = ${taskId}`.execute(admin)).rows[0];
   /** The audit records of the drafts, after checking the whole chain. */
   async function records(action = 'change_draft.%') {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: Record<string, unknown> }>`select
       action, actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} and action like ${action}

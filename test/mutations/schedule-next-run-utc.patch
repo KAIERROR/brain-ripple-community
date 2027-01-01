@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: the next run of an hourly and a monthly schedule: over a year end, in February, and only in months that have the day
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -190,7 +190,7 @@
+     if (!row.enabled || row.completed_at) return null;
+     if (row.trigger.kind === 'cron') {
+       try {
+-        const next = this.scheduler?.boss.previewSchedule(row.trigger.cron, { tz: row.trigger.timezone, from: new Date(), count: 1 });
++        const next = this.scheduler?.boss.previewSchedule(row.trigger.cron, { tz: 'UTC', from: new Date(), count: 1 });
+         return next?.[0]?.toISOString() ?? null;
+       } catch {
+         return null;

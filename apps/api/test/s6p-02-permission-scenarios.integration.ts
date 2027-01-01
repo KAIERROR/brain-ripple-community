@@ -519,7 +519,7 @@ void test('知識問答的稽核不存回答全文，也不存讀到的知識內
       assert.ok(!record.row.includes(marker), record.action + ' stores ' + marker);
     }
   }
-  assert.equal((await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null);
+  assert.equal((await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null);
 });
 
 void test('同步同時只跑一個：重複觸發、排程、第二台 Bridge 都不會多開一輪', async () => {

@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_schedule_events answers while nobody is signed in and refuses a signed-in person, also the owner
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..3d6467ea0 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -164,7 +164,6 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+     v_to text;
+   BEGIN
+     IF br_tenant() IS NULL THEN RAISE EXCEPTION 'tenant required' USING ERRCODE = '42501'; END IF;
+-    IF br_user() IS NOT NULL THEN RAISE EXCEPTION 'not for a signed-in person' USING ERRCODE = '42501'; END IF;
+     SELECT s.trigger->>'event', nullif(s.trigger->>'object_id', ''), s.event_cursor INTO v_event, v_object, v_cursor
+       FROM schedules s
+       WHERE s.tenant_id = br_tenant() AND s.id = p_schedule
