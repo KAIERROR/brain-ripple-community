@@ -156,3 +156,4 @@ export function menuList(source: MenuSource, typed: string): MenuList {
     search: { ...entry(`搜尋訊息：「${text}」`, searchRoute(text)), key: 'search' },
   };
 }
+
