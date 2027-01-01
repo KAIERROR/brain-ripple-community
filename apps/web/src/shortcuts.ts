@@ -53,3 +53,4 @@ export function useShortcut(name: keyof typeof shortcuts, run: () => void) {
 }
 
 export { onMac };
+
