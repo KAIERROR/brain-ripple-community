@@ -1,0 +1,10 @@
+# test: apps/api/test/message-client-key.integration.ts
+# expect-red: the API stores a key with its own message and can change none afterwards
+diff --git a/apps/api/migrations/241-message-client-key.sql b/apps/api/migrations/241-message-client-key.sql
+--- a/apps/api/migrations/241-message-client-key.sql
++++ b/apps/api/migrations/241-message-client-key.sql
+@@ -27,3 +27,4 @@
+ CREATE UNIQUE INDEX dm_messages_client_key
+   ON dm_messages (tenant_id, dm_id, author_id, client_key)
+   WHERE client_key IS NOT NULL;
++GRANT UPDATE (client_key) ON messages TO brain_ripple_app;
