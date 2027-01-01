@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal-called-agents.test.tsx
+# expect-red: a removed message keeps the rows of its work, without the words it had
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index c174a82..2afb794 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -984,7 +984,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+                     <DmFiles files={line.files} url={file => fileUrl(file.id)} />
+                   )}
+                   {kind === 'dm' && <FilesExpiredNote count={line.files_expired} />}
+-                  {agents && calls && <CalledAgents agents={agents} tasks={calls} />}
++                  {agents && calls && !line.deleted_by && <CalledAgents agents={agents} tasks={calls} />}
+                 </li>,
+               ];
+             })}

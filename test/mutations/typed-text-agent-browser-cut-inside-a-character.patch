@@ -1,0 +1,14 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: types a whole emoji, and sends a longer text cut inside one without half of it
+diff --git a/apps/bridge/src/agent-browser-tools.ts b/apps/bridge/src/agent-browser-tools.ts
+--- a/apps/bridge/src/agent-browser-tools.ts
++++ b/apps/bridge/src/agent-browser-tools.ts
+@@ -106,7 +106,7 @@
+     kind: 'step',
+     request: {
+       app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200),
+-      text_preview: text === undefined ? null : cutForSending(text, approvalDetailMax),
++      text_preview: text === undefined ? null : text.slice(0, approvalDetailMax),
+       ...(text !== undefined && { text_length: text.length, text_plain: plainText(text),
+         text_field: await context.browser.takesText(fields.tab_id ?? '', fields.ref ?? '') }),
+       ...(fill && { fill }),

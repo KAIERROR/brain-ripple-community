@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: is given up when the person has another key by the time the files are read
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -332,7 +332,7 @@
+     const stopClock = after(Math.max(readAt + readyWaitMs - now(), 0), entry.giveUp);
+     void whenReady().then(() => {
+       if (!aside.has(entry)) return;
+-      if (keyNow() !== before || now() - readAt >= readyWaitMs) {
++      if (now() - readAt >= readyWaitMs) {
+         entry.giveUp();
+         return;
+       }

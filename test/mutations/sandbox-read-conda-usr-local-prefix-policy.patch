@@ -1,0 +1,11 @@
+# test: apps/bridge/test/sandbox-read-allowlist.test.ts
+# expect-red: conda and mamba settings in a /usr/local installation stay closed
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -152,5 +152,4 @@
+       '/opt/*',
+       '/opt/homebrew/*',
+-      '/usr/local/*',
+       '/opt/homebrew/Caskroom/*/base',
+       '/usr/local/Caskroom/*/base',

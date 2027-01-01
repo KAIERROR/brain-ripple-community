@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/unified-diff.test.ts
+# expect-red: a hunk header that counts too many lines does not take in the next file
+diff --git a/apps/web/src/agent-reply/unified-diff.ts b/apps/web/src/agent-reply/unified-diff.ts
+--- a/apps/web/src/agent-reply/unified-diff.ts
++++ b/apps/web/src/agent-reply/unified-diff.ts
+@@ -112,7 +112,7 @@ export function readDiff(text: string): Diff | undefined {
+     // A removed line that starts with -- and an added one that starts with ++ look like names without a/ and b/. Those are
+     // names when a hunk follows, but not when they are just the last two lines that the count still expects.
+     const lastTwo = here.oldLeft === 1 && here.newLeft === 1;
+-    if (namesFiles(at) && (!counted || namesPaths(at) || ((lines[at + 2] ?? '').startsWith('@@') && !lastTwo))) {
++    if (namesFiles(at) && !counted) {
+       name(file && here.inHeader ? file : start(), pathOf(line.slice(4)), pathOf((lines[at + 1] ?? '').slice(4)));
+       here.inHeader = false;
+       at += 1;

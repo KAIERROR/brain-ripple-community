@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, Locator } from '@playwright/test';
 import { agentApiPaths } from '@brain-ripple/contracts/a2a';
 import { meView } from '@brain-ripple/contracts/auth';
+import { channelCreate, channelMemberList, channelRecord } from '@brain-ripple/contracts/chat';
 import { category, channelMore, messageAdd, sidebar, signInHere } from './nav.ts';
 import { readSynced } from './synced-read.ts';
 
@@ -170,17 +171,41 @@ test('頻道成員名單：「移出」要等問句出現後再按一次，連�
   expect(await alice.getByRole('region', { name: '頻道成員' }).evaluate(node => node.scrollWidth - node.clientWidth),
     'the sentence runs past the list').toBeLessThanOrEqual(0);
 
-  // Oneself: 退出頻道 asks too, and leaving takes the screen out of the channel.
+  // A member of a public channel can join again: 退出頻道 takes one press, and leaving takes the screen out of the channel.
   await join();
   await bob.getByRole('button', { name: '2 人', exact: true }).click();
   const own = bob.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
   await own.getByRole('button', { name: '退出頻道', exact: true }).click();
-  await expect(own.getByRole('button', { name: '確定退出頻道' })).toHaveClass(/danger/);
-  await bob.waitForTimeout(600);
-  await bob.screenshot({ path: test.info().outputPath('channel-members-leave-question.png') });
-  await own.getByRole('button', { name: '確定退出頻道' }).click();
   await expect(bob.getByRole('heading', { name: '# ' + name })).toHaveCount(0);
   expect(await members()).toBe(1);
+  await Promise.all([alice, bob].map(page => page.context().close()));
+});
+
+test('私人頻道：退出要再按一次「確定退出」，取消就留在頻道裡', async ({ browser }) => {
+  const [alice, bob] = await Promise.all([signIn(browser, 'alice'), signIn(browser, 'bob')]);
+  const bobId = meView.parse(await (await bob.request.get(agentApiPaths.me)).json()).user_id;
+  const name = '私人退出 ' + Math.random().toString(36).slice(2, 8);
+  const created = await alice.request.post('/api/channels', { data: channelCreate.parse({ name, visibility: 'private', member_ids: [bobId] }) });
+  expect(created.status()).toBe(201);
+  const channel = channelRecord.parse(await created.json());
+  await bob.goto('/#/channel/' + encodeURIComponent(channel.id));
+  await bob.reload();
+  await expect(bob.getByRole('heading', { name: '# ' + name })).toBeVisible();
+  await bob.getByRole('button', { name: '2 人', exact: true }).click();
+  const own = bob.getByRole('region', { name: '頻道成員' }).getByRole('list', { name: '成員名單' });
+  const members = async () => channelMemberList.parse(await (await alice.request.get('/api/channels/' + channel.id + '/members')).json()).items.length;
+  // Someone else would have to add them again, so the first press only asks.
+  await own.getByRole('button', { name: '退出頻道', exact: true }).click();
+  await expect(own.getByRole('button', { name: '確定退出頻道' })).toHaveClass(/danger/);
+  await bob.screenshot({ path: test.info().outputPath('channel-members-leave-question.png') });
+  await own.getByRole('button', { name: '取消退出頻道' }).click();
+  await expect(own.getByRole('button', { name: '退出頻道', exact: true })).toBeFocused();
+  expect(await members()).toBe(2);
+  await own.getByRole('button', { name: '退出頻道', exact: true }).click();
+  await bob.waitForTimeout(600);
+  await own.getByRole('button', { name: '確定退出頻道' }).click();
+  await expect(bob.getByRole('heading', { name: '# ' + name })).toHaveCount(0);
+  await expect.poll(members).toBe(1);
   await Promise.all([alice, bob].map(page => page.context().close()));
 });
 

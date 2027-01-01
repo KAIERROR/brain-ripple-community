@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: a reply comes out little by little, and is marked as busy until all of it is there
+diff --git a/apps/web/src/agent-thread/live-reply.tsx b/apps/web/src/agent-thread/live-reply.tsx
+index bd734775..51d7efb0 100644
+--- a/apps/web/src/agent-thread/live-reply.tsx
++++ b/apps/web/src/agent-thread/live-reply.tsx
+@@ -9,7 +9,7 @@ export function LiveReply({ text, stopped, onGrow }: { text: string; stopped: bo
+   useEffect(() => { onGrow(); }, [onGrow, words]);
+   // Busy while words are still coming out, so that a screen reader can wait for more than a letter or two.
+   return (
+-    <div className={'stream' + (stopped ? ' partial' : '')} aria-live="polite" aria-busy={behind}>
++    <div className={'stream' + (stopped ? ' partial' : '')} aria-live="polite" aria-busy={false}>
+       {stopped && <small>停止前的內容，可能不完整：</small>}
+       <AgentReply text={words} live={!stopped} />
+     </div>

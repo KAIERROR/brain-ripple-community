@@ -1,13 +1,14 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, lutimes, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dirname, join, relative } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pruneVersions, realPathOf,
-  writableFolders,
+  checkFolder, closedInsideWritable, folderFor, FolderFailure, folderLog, folderStore, isSyncedCloud, keepOldVersion, pairingMark, pruneVersions,
+  realPathOf, writableFolders, type FolderChange,
 } from '../src/folders.ts';
 
+const pairing = pairingMark('fake_pairing_token');
 let home = '';
 let other = '';
 beforeAll(async () => {
@@ -53,6 +54,21 @@ describe('checkFolder (K-4)', () => {
     expect(await refusal(join(home, 'Library', 'Keychains'))).toBe('credentials');
   });
 
+  it('refuses the Anthropic profile folder and a folder inside it', async () => {
+    await mkdir(join(home, '.config', 'anthropic', 'credentials'), { recursive: true });
+    expect(await refusal(join(home, '.config', 'anthropic'))).toBe('credentials');
+    expect(await refusal(join(home, '.config', 'anthropic', 'credentials'))).toBe('credentials');
+  });
+
+  it('refuses the real settings folder behind a linked .config that holds only the Anthropic profiles', async () => {
+    // A second home folder: the shared one has .config/gh, which already closes its .config.
+    const linkedHome = join(home, 'linked-home');
+    const settings = join(linkedHome, 'dotfiles', 'config');
+    await mkdir(join(settings, 'anthropic'), { recursive: true });
+    await symlink(settings, join(linkedHome, '.config'));
+    expect((await checkFolder(settings, { home: linkedHome })).refusal).toBe('credentials');
+  });
+
   it("refuses Brain Ripple's own data and app data in ~/Library", async () => {
     expect(await refusal(join(home, '.brain-ripple', 'scopes'))).toBe('brain_ripple');
     expect(await refusal(join(home, 'Library', 'Application Support', 'Slack'))).toBe('system');
@@ -83,11 +99,11 @@ describe('folderStore (K-1: one list per key)', () => {
 
   it('adds with the defaults, lists, updates and revokes; the file is owner-only', async () => {
     const root = join(home, '.brain-ripple', 'scopes', 'a');
-    const store = folderStore({ root, home, now });
+    const store = folderStore({ root, home, pairing, now });
     const added = await store.add({ path: join(home, 'notes-link') });
     expect(added).toMatchObject({
       path: join(home, 'Projects', 'notes'), name: 'notes', access: 'read', max_data_level: 'public', agents: 'staff',
-      synced_cloud: false, status: 'ok', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
+      synced_cloud: false, status: 'not_read', last_used: null, created_at: '2026-12-10T18:00:00.000Z',
     });
     expect(added.id).toMatch(/^fld_[A-Za-z0-9_-]{16}$/);
     expect((await stat(store.file)).mode & 0o777).toBe(0o600);
@@ -95,47 +111,62 @@ describe('folderStore (K-1: one list per key)', () => {
     expect(await store.update({ id: added.id, access: 'read_write' })).toMatchObject({ access: 'read_write', max_data_level: 'public' });
     expect((await store.list()).map(folder => folder.access)).toEqual(['read_write']);
     await expect(store.update({ id: 'fld_nothinghere', access: 'read' })).rejects.toMatchObject({ code: 'not_found' });
-    expect(await store.revoke({ id: added.id })).toEqual({ revoked: 1, stopped_task_ids: [] });
+    expect(await store.revoke({ id: added.id })).toEqual({ revoked: 1 });
     expect(await store.list()).toEqual([]);
   });
 
   it('keeps keys apart: a folder added for one key is not in the other', async () => {
-    const a = folderStore({ root: join(other, 'a'), home });
-    const b = folderStore({ root: join(other, 'b'), home });
+    const a = folderStore({ root: join(other, 'a'), home, pairing });
+    const b = folderStore({ root: join(other, 'b'), home, pairing });
     await a.add({ path: join(home, 'Projects', 'app') });
     expect(await b.list()).toEqual([]);
     expect(await a.list()).toHaveLength(1);
   });
 
   it('refuses to add what checkFolder refuses, and bad input', async () => {
-    const store = folderStore({ root: join(other, 'c'), home });
+    const store = folderStore({ root: join(other, 'c'), home, pairing });
     await expect(store.add({ path: join(home, '.ssh') })).rejects.toMatchObject({ code: 'refused', refusal: 'credentials' });
     await expect(store.add({ path: '' })).rejects.toBeInstanceOf(FolderFailure);
     expect(await store.list()).toEqual([]);
   });
 
-  it('revoking a folder a task uses needs confirm; confirmed, it names the tasks to stop', async () => {
-    const store = folderStore({ root: join(other, 'd'), home });
+  it('what a change is about is asked first and told after the save; a refusal leaves the list as it was', async () => {
+    const store = folderStore({ root: join(other, 'd'), home, pairing });
     const folder = await store.add({ path: join(home, 'Projects', 'app') });
-    const running = (ids: readonly string[]) => ids.includes(folder.id) ? ['tsk_1'] : [];
-    await expect(store.revoke({ id: folder.id }, running)).rejects.toMatchObject({ code: 'in_use' });
+    const told: FolderChange[] = [];
+    const saved = (change: FolderChange) => { told.push(change); };
+    await expect(store.revoke({ id: folder.id }, { check: () => Promise.reject(new FolderFailure('in_use')), saved })).rejects.toMatchObject({ code: 'in_use' });
     expect(await store.list()).toHaveLength(1);
-    expect(await store.revoke({ all: true, confirm: true }, running)).toEqual({ revoked: 1, stopped_task_ids: ['tsk_1'] });
+    expect(told).toEqual([]);
+    expect(await store.revoke({ all: true }, { saved })).toEqual({ revoked: 1 });
+    expect(told).toMatchObject([{ targets: [{ id: folder.id, path: folder.path }], ids: [folder.id], all: true, saved: [], narrower: true, revoked: true }]);
     expect(await store.list()).toEqual([]);
+  });
+
+  it('a change says what it takes away: writing, the personal Agents, or nothing', async () => {
+    const store = folderStore({ root: join(other, 'g'), home, pairing });
+    const { id } = await store.add({ path: join(home, 'Projects', 'app'), access: 'read_write', agents: 'staff' });
+    const told: FolderChange[] = [];
+    const saved = (change: FolderChange) => { told.push(change); };
+    await store.update({ id, access: 'read', agents: 'staff_and_personal' }, { saved });
+    await store.update({ id, agents: 'staff' }, { saved });
+    await store.update({ id, access: 'read_write', max_data_level: 'internal' }, { saved });
+    expect(told.map(change => [change.narrower, change.read_only, change.staff_only, change.revoked]))
+      .toEqual([[true, true, false, false], [true, false, true, false], [false, false, false, false]]);
   });
 
   it('a damaged list authorizes nothing and is not overwritten', async () => {
     const root = join(other, 'e');
     await mkdir(root, { recursive: true });
     await writeFile(join(root, 'folders.json'), '{"version":1,"folders":[{"path":"/"}]}');
-    const store = folderStore({ root, home });
+    const store = folderStore({ root, home, pairing });
     await expect(store.load()).rejects.toThrow();
     await expect(store.add({ path: join(home, 'Projects', 'app') })).rejects.toThrow();
     expect(await readFile(join(root, 'folders.json'), 'utf8')).toBe('{"version":1,"folders":[{"path":"/"}]}');
   });
 
   it('shows a folder that is gone as missing', async () => {
-    const store = folderStore({ root: join(other, 'f'), home });
+    const store = folderStore({ root: join(other, 'f'), home, pairing });
     await mkdir(join(home, 'Projects', 'temp'));
     await store.add({ path: join(home, 'Projects', 'temp') });
     await rm(join(home, 'Projects', 'temp'), { recursive: true });
@@ -258,6 +289,107 @@ describe('old versions (README decision 5)', () => {
     await pruneVersions(versions);
     expect(await readdir(join(versions, 'fld_v'))).toHaveLength(1);
     await rm(base, { recursive: true, force: true });
+  });
+});
+
+describe('old versions are only in real folders', () => {
+  const old = new Date(Date.now() - 8 * 86_400_000);
+  let base = '';
+  let versions = '';
+  let elsewhere = '';
+  beforeEach(async () => {
+    base = await realpath(await mkdtemp(join(tmpdir(), 'bridge-real-folders-')));
+    versions = join(base, 'data', 'scopes', 'key', 'versions');
+    await mkdir(dirname(versions), { recursive: true });
+    elsewhere = join(base, 'elsewhere');
+    await mkdir(join(base, 'app'));
+    await writeFile(join(base, 'app', 'a.md'), 'now');
+    // Where the links lead: a file, a folder with one in it, and all of it older than 7 days.
+    await mkdir(join(elsewhere, 'fld_a', 'notes'), { recursive: true });
+    for (const path of ['fld_a/notes/b.md', 'fld_a/a.md', 'a.md']) await writeFile(join(elsewhere, path), path);
+    for (const path of await readdir(elsewhere, { recursive: true })) await utimes(join(elsewhere, path), old, old);
+    await utimes(elsewhere, old, old);
+  });
+  afterEach(async () => { await rm(base, { recursive: true, force: true }); });
+
+  const app = () => ({ id: 'fld_a', path: join(base, 'app') });
+  /** An old version from 8 days ago of the folder `id`. */
+  async function oldVersion(id: string) {
+    await mkdir(join(versions, id, 'before'), { recursive: true });
+    await writeFile(join(versions, id, 'before', 'a.md'), 'before');
+    await utimes(join(versions, id, 'before'), old, old);
+  }
+  async function expectAllElsewhere() {
+    expect((await readdir(elsewhere, { recursive: true })).sort()).toEqual(['a.md', 'fld_a', 'fld_a/a.md', 'fld_a/notes', 'fld_a/notes/b.md']);
+    for (const path of ['fld_a/notes/b.md', 'fld_a/a.md', 'a.md']) expect(await readFile(join(elsewhere, path), 'utf8')).toBe(path);
+  }
+
+  it('cleans up nothing when the folder of all versions is not a real one', async () => {
+    await symlink(elsewhere, versions);
+    await pruneVersions(versions);
+    await expectAllElsewhere();
+    expect((await lstat(versions)).isSymbolicLink()).toBe(true);
+  });
+
+  it('cleans up the real folders and passes over the others', async () => {
+    await oldVersion('fld_b');
+    await symlink(join(elsewhere, 'fld_a'), join(versions, 'fld_a'));
+    await pruneVersions(versions);
+    await expectAllElsewhere();
+    expect((await lstat(join(versions, 'fld_a'))).isSymbolicLink()).toBe(true);
+    expect(await readdir(join(versions, 'fld_b'))).toEqual([]);
+  });
+
+  it('goes by the age of what is there itself, and deletes nothing else', async () => {
+    await oldVersion('fld_a');
+    for (const name of ['new', 'old']) await symlink(join(elsewhere, 'fld_a'), join(versions, 'fld_a', name));
+    await lutimes(join(versions, 'fld_a', 'old'), old, old);
+    await pruneVersions(versions);
+    await expectAllElsewhere();
+    expect(await readdir(join(versions, 'fld_a'))).toEqual(['new']);
+  });
+
+  it('refuses to keep a version when the folder of all versions is not a real one', async () => {
+    await symlink(elsewhere, versions);
+    await expect(keepOldVersion(versions, app(), join(base, 'app', 'a.md'))).rejects.toThrow('not a real folder');
+    await expectAllElsewhere();
+  });
+
+  it('refuses to keep a version when the folder for its versions is not a real one', async () => {
+    await mkdir(versions);
+    await symlink(join(elsewhere, 'fld_a'), join(versions, 'fld_a'));
+    await expect(keepOldVersion(versions, app(), join(base, 'app', 'a.md'))).rejects.toThrow('not a real folder');
+    await expectAllElsewhere();
+  });
+
+  const cases = [['one', 'data/scopes'], ['two', 'data/scopes/key']] as const;
+  /** Puts a link in place of a folder in `base` that has an old version in it, and gives the place of that version now. */
+  async function linkInPlaceOf(path: string) {
+    await oldVersion('fld_a');
+    await rename(join(base, path), join(base, 'away'));
+    await symlink(join(base, 'away'), join(base, path));
+    return join(base, 'away', relative(join(base, path), versions), 'fld_a');
+  }
+
+  it.each(cases)('not in real folders, case %s: nothing is cleaned up', async (_, path) => {
+    const kept = await linkInPlaceOf(path);
+    await pruneVersions(versions);
+    expect(await readdir(kept, { recursive: true })).toEqual(['before', 'before/a.md']);
+  });
+
+  it.each(cases)('not in real folders, case %s: no version is kept', async (_, path) => {
+    const kept = await linkInPlaceOf(path);
+    await expect(keepOldVersion(versions, app(), join(base, 'app', 'a.md'))).rejects.toThrow('not a real folder');
+    expect(await readdir(kept, { recursive: true })).toEqual(['before', 'before/a.md']);
+  });
+
+  it('a link that may be there is fine: old versions are kept and cleaned up', async () => {
+    const kept = await linkInPlaceOf('data');
+    const copy = await keepOldVersion(versions, app(), join(base, 'app', 'a.md')).catch(() => null);
+    expect(copy && await readFile(copy, 'utf8')).toBe('now');
+    await pruneVersions(versions);
+    expect(await readdir(kept)).toHaveLength(1);
+    expect(copy && await readFile(copy, 'utf8')).toBe('now');
   });
 });
 

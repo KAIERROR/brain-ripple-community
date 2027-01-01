@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: after a page that could not be read, the card goes on from the last step it has and shows them all
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+index cb501f18d1..e76092dd94 100644
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -34,6 +34,7 @@
+     api.taskSteps(task.id, read, () => active).then(() => {
+       if (active) setLast({ work, steps: { state: 'ready', steps: [...read.steps] } });
+     }, (problem: unknown) => {
++      kept.current = null;
+       if (active) setLast({ work, steps: { state: notOpenYet(problem) ? 'closed' : 'failed' } });
+     });
+     return () => { active = false; };

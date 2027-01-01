@@ -175,7 +175,7 @@ void test('a message may be files only; a file not yours, from elsewhere, not re
   assert.deepEqual(new Uint8Array(await got.arrayBuffer()), png);
   assert.equal(got.headers.get('content-type'), 'image/png');
   assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(got.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(got.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; sandbox");
   assert.match(got.headers.get('content-disposition') ?? '', /^attachment; filename="att_[^"]+\.png"; filename\*=UTF-8''two\.png$/);
   // The file id under another channel's path: 404.
   assert.equal((await download('a', other.id, second.id)).status, 404);

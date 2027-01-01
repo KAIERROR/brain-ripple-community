@@ -1,0 +1,15 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: each of the five questions reports a longer service delay immediately
+diff --git a/apps/bridge/src/kb-qa.ts b/apps/bridge/src/kb-qa.ts
+index dd620a8..75c44c9 100644
+--- a/apps/bridge/src/kb-qa.ts
++++ b/apps/bridge/src/kb-qa.ts
+@@ -34,7 +34,7 @@
+ }
+ 
+ const run = execPath;
+-const kbBusy = '查詢現在太忙，這次沒有查到資料，這不代表查無結果。請告訴提問人一分鐘後再問。';
++const kbBusy = 'kb tool → HTTP 429';
+ 
+ const tokenSafe = (text: string) => cutText(text.replace(/[\]|\n\r]/g, ' ').trim(), 200);
+ export const kbCite = (doc: { id: string; path: string; title: string }, anchor?: string | null) => {

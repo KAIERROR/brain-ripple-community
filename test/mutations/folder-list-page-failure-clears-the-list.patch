@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: the statuses cannot be had: the rows stay and say so, whichever answer comes first
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -51,7 +51,7 @@
+         listed(stopping);
+       }, (problem: unknown) => {
+         looked = 'failed';
+-        if (saved) showSaved(saved);
++        if (saved) tell({ problem });
+         else if (savedFailed) tell({ problem });
+         listed();
+       });

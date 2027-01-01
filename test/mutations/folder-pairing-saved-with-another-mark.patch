@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: is still there after the Bridge starts again
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..31adb8792 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -233,7 +233,7 @@ export function folderStore(options: FolderStoreOptions) {
+   }
+   function save(folders: Stored[]) {
+     mkdirSync(options.root, { recursive: true, mode: 0o700 });
+-    saveSmall(file, JSON.stringify({ version: 2, pairing: options.pairing, folders }, null, 2) + '\n');
++    saveSmall(file, JSON.stringify({ version: 2, pairing: pairingMark(options.pairing), folders }, null, 2) + '\n');
+   }
+   /** The next save replaces a list of another pairing. False: what the agent could write with it is not written down. */
+   function oldListNoted() {

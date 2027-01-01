@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: is not one that starts a file, whose own flags follow it
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -472,7 +472,7 @@
+       if (found) {
+         named.add(found);
+         last = found;
+-      } else if ((!ofFlag && isProgramFile(word, previous)) || (last?.modules && previous === '-m' && /^[A-Za-z_]/.test(word))) named.clear();
++      } else if (last?.modules && previous === '-m' && /^[A-Za-z_]/.test(word)) named.clear();
+       previous = word;
+     }
+   }

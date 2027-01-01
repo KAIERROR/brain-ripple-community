@@ -1,0 +1,15 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: are masked in the settings in a time that grows with their length only
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -132,7 +132,8 @@
+   });
+   // The lines of a key: a long run of base64 with a letter or a digit in it. A row of `=` is a line people draw.
+   const runs = /[A-Za-z0-9+/=]{20,}/g;
+-  const body = forward((from) => {
++  const body = ((from: number) => {
++    runs.lastIndex = 0;
+     for (let run = runs.exec(visible.text); run; run = runs.exec(visible.text)) {
+       const at = visible.at(run.index);
+       if (at >= from && /[A-Za-z0-9]/.test(run[0])) return { at };

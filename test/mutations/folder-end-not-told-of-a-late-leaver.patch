@@ -1,0 +1,13 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told only while it stops that the person left: what the tasks left behind is told again, before the data is handed over
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1115,7 +1115,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       while ((state.claims || running.size) && Date.now() < deadline) await sleep(50);
+       await ended;
+       // An answer that came during the stop may have been the first to say that this Bridge is not taken any more.
+-      if (!knew && state.fatal !== null) await Promise.resolve(options.beforeEnd?.(true, 5000)).catch(noop);
+       lifetime.abort();
+       await Promise.allSettled([heartbeatLoop, claimLoop]);
+     })();

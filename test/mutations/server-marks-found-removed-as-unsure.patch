@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: stays marked when something was found in the meantime
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -207,7 +207,7 @@
+     unsure.delete(file);
+     if (!mark.noRun.every(noRun => noRun())) return;
+     const { data } = markFile.safeParse(JSON.parse(readSmall(file) ?? 'null'));
+-    if (data?.unsure && data.places.length === 0) rmSync(file);
++    if (data) rmSync(file);
+   }
+ 
+   /** Looks where the servers are. The result writes it down at once, with no more waiting, and gives the servers in which

@@ -1,0 +1,15 @@
+# test: apps/web/src/this-mac/folder-list.test.tsx
+# expect-red: statuses that are here first are not replaced by the rows without one
+diff --git a/apps/web/src/this-mac/folder-list.ts b/apps/web/src/this-mac/folder-list.ts
+index 90caa8215..727cb4a9b 100644
+--- a/apps/web/src/this-mac/folder-list.ts
++++ b/apps/web/src/this-mac/folder-list.ts
+@@ -30,7 +30,7 @@ export function folderReader(desktop: DesktopApi, show: (list: FolderList) => vo
+       };
+       desktop.call('folders_saved', {}).then(({ items }) => {
+         saved = items;
+-        if (looked !== 'here') showSaved(items);
++        showSaved(items);
+       }, (problem: unknown) => {
+         savedFailed = true;
+         if (looked === 'failed') tell({ problem });

@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: stopTasks with a reason: the result of the task says it, and the first reason stays
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 965ca274f..27ba3f147 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1081,7 +1081,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       const task = running.get(id);
+       if (!task) continue;
+       // One that was already told to stop keeps its first reason.
+-      if (why !== undefined && !task.abort.signal.aborted) task.why = why;
++      if (why !== undefined) task.why = why;
+       task.abort.abort();
+     }
+   }

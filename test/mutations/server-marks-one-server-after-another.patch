@@ -1,0 +1,24 @@
+# test: apps/bridge/test/server-marks.test.ts
+# expect-red: taking a folder back has its answer at once, and the other servers get their marks
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -220,7 +220,8 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+     const located = await locate(folders.map(({ path, numbers }) => ({ path, ...numbers })), around.disk);
+     until = AbortSignal.timeout(serversMs);
+     // At the same time: one on a disk that does not answer must not use up the time of the others.
+-    const found = await Promise.all(servers.map(async source => {
++    const found: { server: string; parts: Found[][] }[][] = [];
++    for (const source of servers) found.push(await (async () => {
+       const written = source.launch();
+       if (written?.address.transport !== 'stdio') return [];
+       const { env } = written.keys;
+@@ -229,7 +230,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+       const own = noticing(inTime);
+       const parts = await partsIn(launch, located, now, user, own.disk);
+       return [{ server: { source: source.source, name: source.name }, parts, whole: around.isWhole() && own.isWhole() }];
+-    }));
++    })());
+     return (rowOf: (folder: Folder) => { id: string; note: string | null }) => {
+       for (const { server, parts } of found.flat()) {
+         write(server, folders.flatMap((folder, index) => (parts[index] ?? []).map((part): SeenPlace => {

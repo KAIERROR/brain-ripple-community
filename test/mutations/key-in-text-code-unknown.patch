@@ -1,0 +1,14 @@
+# test: packages/contracts/src/contracts.test.ts
+# expect-red: text refused for a key in it is a known error
+diff --git a/packages/contracts/src/chat.ts b/packages/contracts/src/chat.ts
+index 1c4e27a..4a75297 100644
+--- a/packages/contracts/src/chat.ts
++++ b/packages/contracts/src/chat.ts
+@@ -430,7 +430,6 @@ export const chatApiError = z.strictObject({
+       'ABOVE_OWNER_LEVEL',
+       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
+       'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
+-      'KEY_IN_TEXT',
+     ]),
+     message: z.string(),
+     retryable: z.boolean(),

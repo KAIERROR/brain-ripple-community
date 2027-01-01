@@ -1,0 +1,23 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a key right after a line break written as an escape is masked, the escape stays
+# expect-red: a key right after a tab written as an escape is masked, the escape stays
+# expect-red: a key right after a carriage return written as an escape is masked, the escape stays
+# expect-red: a key right after a two-digit code written as an escape is masked, the escape stays
+# expect-red: a key right after a four-digit code written as an escape is masked, the escape stays
+# expect-red: the audit guard refuses a key right after a line break written as an escape
+# expect-red: the audit guard refuses a key right after a tab written as an escape
+# expect-red: the audit guard refuses a key right after a carriage return written as an escape
+# expect-red: the audit guard refuses a key right after a two-digit code written as an escape
+# expect-red: the audit guard refuses a key right after a four-digit code written as an escape
+diff --git a/packages/audit/src/credentials.ts b/packages/audit/src/credentials.ts
+--- a/packages/audit/src/credentials.ts
++++ b/packages/audit/src/credentials.ts
+@@ -34,7 +34,7 @@
+   { code: 'akia', source: String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}` },
+   { code: 'github', source: String.raw`gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}` },
+   { code: 'gitlab', source: String.raw`glpat-[A-Za-z0-9_-]{20,}` },
+-  { code: 'huggingface', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))hf_[A-Za-z0-9]{30,}` },
++  { code: 'huggingface', source: String.raw`\bhf_[A-Za-z0-9]{30,}` },
+   { code: 'npm', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))npm_[A-Za-z0-9]{36,}` },
+   { code: 'stripe', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))whsec_[A-Za-z0-9]{24,}` },
+   { code: 'slack', source: String.raw`xox[baprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}` },

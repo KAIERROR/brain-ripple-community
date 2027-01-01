@@ -1,0 +1,13 @@
+# test: apps/web/e2e/agent-task-rows.spec.ts
+# expect-red: a running task shows its start and last step across work views (desktop)
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -40,6 +40,6 @@
+ function TaskTimeLine({ started, lastStep, showStep }: { started: number; lastStep: number; showStep: boolean }) {
+   const now = useNow(60_000);
+-  return <span className="work-row-note task-times">
++  return <span className="task-times">
+     <span>開始了 {duration(started, now)}</span>
+     {showStep && <>
+       <span className="task-times-separator">・</span>

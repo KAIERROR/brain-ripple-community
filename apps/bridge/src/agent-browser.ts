@@ -63,10 +63,15 @@ export interface HelperLink extends VaultHelper {
   /** the vault items for the page the tab shows now, as `vaultItems` (E-1, E-3). Rejects when the tab is locked,
    *  a person has the browser, it was stopped, or fills are not possible. */
   items(tabId: string): Promise<unknown>;
+  /** Whether the page marks the element as one for a password, a one-time code or a payment card (`fieldMark`). Rejects like
+   *  `click`, and when the tab is locked. */
+  secretField(tabId: string, docId: number, backendNodeId: number): Promise<unknown>;
   onEvent(listener: (event: unknown) => void): void;
   /** The browser or the connection ended; the helper closes the browser with it (D-4). */
   onClose(listener: () => void): void;
 }
+
+const fieldMark = z.object({ secret: z.boolean() });
 
 const frame = z.object({ id: z.string() });
 interface FrameTree { frame: z.infer<typeof frame>; childFrames?: FrameTree[] | undefined }
@@ -75,6 +80,7 @@ const axText = z.object({ value: z.unknown() }).optional();
 const axNode = z.object({
   nodeId: z.string(), parentId: z.string().optional(), ignored: z.boolean().optional(), role: axText, name: axText, value: axText,
   childIds: z.array(z.string()).optional(), backendDOMNodeId: z.number().optional(),
+  properties: z.array(z.object({ name: z.string(), value: axText })).optional(),
 });
 type AxNode = z.infer<typeof axNode>;
 
@@ -82,6 +88,8 @@ interface Tab {
   url: string; title: string; doc: number;
   /** Elements the agent was shown in this document. */
   refs: ReadonlySet<number>;
+  /** Those of them that take typed text, as the browser says itself. */
+  editable: ReadonlySet<number>;
   /** The agent has read this document or seen it: keys go to no other one. */
   seen: boolean;
   /** the names of the vault items for this document, from list_logins. They stay while the tab is closed to
@@ -127,8 +135,12 @@ export type BrowserKey = keyof typeof browserKeys;
 
 const words = (field: z.infer<typeof axText>) => (typeof field?.value === 'string' || typeof field?.value === 'number' ? String(field.value) : '');
 
-/** One frame's accessibility tree → text lines; the refs it names go into `refs`. */
-function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<number>): string[] {
+/** A text field that can be typed into. A closed list (`<select>`) has a text field's role and is not editable. */
+const takesText = (node: AxNode) => textFields.has(words(node.role))
+  && node.properties?.some(({ name, value }) => name === 'editable' && ['plaintext', 'richtext'].includes(words(value))) === true;
+
+/** One frame's accessibility tree → text lines; the refs it names go into `refs`, and `editable` when they take text. */
+function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<number>, editable: Set<number>): string[] {
   const byId = new Map(nodes.map(node => [node.nodeId, node]));
   const lines: string[] = [];
   const seen = new Set<string>();
@@ -143,6 +155,7 @@ function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<numbe
     if (shown) {
       const ref = id !== undefined && actionable.has(role);
       if (ref) refs.add(id);
+      if (ref && takesText(node)) editable.add(id);
       lines.push('  '.repeat(Math.min(depth, 12)) + (role === 'StaticText' ? JSON.stringify(name)
         : role + (name ? ' ' + JSON.stringify(name) : '') + (ref ? ` [ref=p${String(documentId)}n${String(id)}]` : '') + (field && words(node.value) ? ' (has text)' : '')));
     }
@@ -157,7 +170,7 @@ function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<numbe
 }
 
 /** What the agent knows of a document it has not read. */
-const unread = (): Pick<Tab, 'refs' | 'seen' | 'logins'> => ({ refs: new Set(), seen: false, logins: new Map() });
+const unread = (): Pick<Tab, 'refs' | 'editable' | 'seen' | 'logins'> => ({ refs: new Set(), editable: new Set(), seen: false, logins: new Map() });
 
 type Blocked = (url: string) => boolean;
 
@@ -279,6 +292,7 @@ export class AgentBrowser {
     return this.#reading('read_page', tabId, blocked, async tab => {
       const tree = z.object({ frameTree }).parse(await this.#cdp('Page.getFrameTree', {}, tabId)).frameTree;
       const refs = new Set<number>();
+      const editable = new Set<number>();
       const lines: string[] = [];
       let missing = 0;
       /** Reads a frame and the frames in it; true when it had anything to show. */
@@ -289,7 +303,7 @@ export class AgentBrowser {
         } catch (problem) {
           if (item === tree) throw problem;
         }
-        lines.push(...treeLines(nodes, tab.doc, refs));
+        lines.push(...treeLines(nodes, tab.doc, refs, editable));
         const visible = nodes.filter(node => !node.ignored);
         let unread = visible.filter(node => embedded.has(words(node.role))).length;
         for (const child of item.childFrames ?? []) if (await readFrame(child)) unread -= 1;
@@ -299,9 +313,10 @@ export class AgentBrowser {
       await readFrame(tree);
       let page = lines.join('\n');
       if (page.length > pageTextMax) page = page.slice(0, Math.max(page.lastIndexOf('\n', pageTextMax), 0)) + '\n… (cut)';
-      return { refs, shown: { url: tab.url, title: tab.title, page, ...(missing > 0 && { frames_not_shown: missing }) } };
+      return { refs, editable, shown: { url: tab.url, title: tab.title, page, ...(missing > 0 && { frames_not_shown: missing }) } };
     }, (tab, found) => {
       tab.refs = found.refs;
+      tab.editable = found.editable;
       tab.seen = true;
       return found.shown;
     });
@@ -336,6 +351,20 @@ export class AgentBrowser {
       tab.logins = new Map(items.map(item => [item.itemId, item.name]));
       return items.map(item => ({ item_id: item.itemId, name: item.name, has_code: item.hasCode }));
     });
+  }
+
+  /** Whether the ref is a field that takes text, on the page the tab shows now, as the last read_page found it, and is not
+   *  marked as one for a password, a one-time code or a payment card. The mark is looked up at each call: a page can
+   *  change it after the read. Without a clear answer it counts as marked. */
+  async takesText(tabId: string, ref: string) {
+    const tab = this.#tabs.get(tabId);
+    const at = refParts(ref);
+    if (at === undefined || at.doc !== tab?.doc || !tab.editable.has(at.node)) return false;
+    try {
+      return !fieldMark.parse(await this.#ask(() => this.#link.secretField(tabId, at.doc, at.node))).secret;
+    } catch {
+      return false;
+    }
   }
 
   /** What the card of a fill says: the item's name and the page's origin, as the helper told them for the document the

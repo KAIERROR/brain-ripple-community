@@ -1,0 +1,42 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: a failed notch pairing read keeps the repair note while the work count updates
+# expect-red: a failed notch work read still lets the pairing note appear
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 82968aa2f..3e518fcef 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -123,24 +123,20 @@ export function NotchSurface() {
+     void readNotchView().then(value => { if (active) setView(value); }, () => undefined);
+     const stop = listen('notch://view', event => { if (active) setView(notchView.parse(event.payload)); });
+     const desktop = tauriDesktop();
+-    const repair = createLoader({
+-      load: () => desktop.call('this_bridge', {}),
+-      onData: value => { setRepairNeeded(value.repair_needed); },
+-      // A failed read keeps the last answer.
+-      onError: () => undefined,
+-    });
+-    const poll = () => {
+-      repair.run();
+-      void readBuiltInBridge().then(value => {
+-        if (!active || !value) return;
++    const both = createLoader({
++      load: () => Promise.all([readBuiltInBridge(), desktop.call('this_bridge', {})]),
++      onData: ([value, repair]) => {
++        setRepairNeeded(repair.repair_needed);
++        if (!value) return;
+         setBridge(value);
+-        // Only the minimal shell reports activity from the Bridge; the real content will add waiting cards.
+         void notchReport(value.running > 0);
+-      }, () => undefined);
+-    };
++      },
++      onError: () => undefined,
++    });
++    const poll = both.run;
+     poll();
+     const timer = setInterval(poll, 3000);
+-    return () => { active = false; clearInterval(timer); repair.stop(); void stop.then(unlisten => { unlisten(); }); };
++    return () => { active = false; clearInterval(timer); both.stop(); void stop.then(unlisten => { unlisten(); }); };
+   }, []);
+   if (!view) return null;
+   return <NotchShell view={view} bridge={bridge} repairNeeded={repairNeeded}

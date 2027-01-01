@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: is a new one each time, with the first day
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..c0d1b55f7 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -80,7 +80,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     }) + '\n');
+     run.notes.add(name);
+     run.rows.add(keyOf(row));
+-    for (const old of replaced) {
++    for (const old of replaced.slice(1)) {
+       try {
+         rmSync(join(dir, old.name), { force: true });
+       } catch {

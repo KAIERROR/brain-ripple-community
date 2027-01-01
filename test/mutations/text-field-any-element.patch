@@ -1,0 +1,16 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: an element of another kind is not a text field, though its words say so
+# expect-red: an element of a read without the elements list is not known to be a text field
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index e0105291e..f9dd01caa 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -362,7 +362,7 @@ async function appOfStep(spec: Tool, tool: string, fields: Record<string, unknow
+ /** Whether the step names an element known to be a text field. A point on the screen, the field that happens to have the
+  *  focus and an element of a web page say nothing about it. */
+ const intoTextField = (fields: Record<string, unknown>, state: CuaState) => fields['x'] === undefined && fields['y'] === undefined
+-  && typeof fields['element_token'] === 'string' && state.textFields.has(fields['element_token']);
++  && typeof fields['element_token'] === 'string' && state.snapshots.has(fields['element_token'].slice(0, 9));
+ 
+ /** One tool call → refused, free, or a step for the service (with what the card shows). */
+ export async function cuaStep(tool: string, input: unknown, context: CuaContext): Promise<CuaStep> {

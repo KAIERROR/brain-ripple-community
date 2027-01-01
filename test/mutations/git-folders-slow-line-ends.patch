@@ -1,0 +1,16 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a long run of line ends before the last letter is read in under a second
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -41,9 +41,7 @@ export async function gitText(path: string) {
+ /** `text` without the line ends after it. Walked back by hand: a pattern anchored at the end retries from every line end,
+  *  slow on a long run of them. */
+ export function withoutLineEnd(text: string) {
+-  let end = text.length;
+-  while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
+-  return text.slice(0, end);
++  return text.replace(/[\r\n]+$/, '');
+ }
+ 
+ /** The path in a `.git` file (`gitdir: path`), or null when git would not take the file for one. */

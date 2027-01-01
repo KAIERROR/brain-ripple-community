@@ -1,0 +1,14 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: work that waits for a first computer > today's list on the home page gives the short word, and only while there is no computer
+diff --git a/apps/web/src/staff-today.tsx b/apps/web/src/staff-today.tsx
+--- a/apps/web/src/staff-today.tsx
++++ b/apps/web/src/staff-today.tsx
+@@ -119,7 +119,7 @@
+                 <button type="button" className="link" onClick={today.needsMe.has(task.id) ? toNeedsMe : toStaff}>
+                   {shortTitle(task)}</button>
+                 <span className="muted">交給 {agentName(task.agent_id)} · {today.needsMe.has(task.id) ? '等你決定'
+-                  : unpaired && task.status === 'waiting_bridge' ? notYetStatus : statusWords[task.status]}</span>
++                  : statusWords[task.status]}</span>
+               </li>
+             ))}
+           </ul>

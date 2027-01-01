@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: is the node_modules above the name in the settings, and above the real file
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..2302e1f99 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -114,7 +114,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+         if (inside) return inside;
+       }
+     }
+-    for (const path of new Set([used.path, used.real])) {
++    for (const path of [used.path]) {
+       const modules = await writableModules(path, used.folder);
+       if (modules) return modules;
+     }

@@ -256,11 +256,36 @@ describe('memoryContentRefusal', () => {
     expect(memoryRefusalMessages.payment_card).not.toMatch(/金鑰|密碼|身分證/u);
   });
   it('reads past an emoji selector that cleaning keeps', () => {
-    for (const [body, reason] of [['4\ufe0f82913 是驗證碼', 'secret'], ['客戶 ' + id.slice(0, 5) + '\ufe0f' + id.slice(5), 'personal_id'],
+    for (const [body, reason] of [['4\ufe0f82913 是驗證碼', 'secret'], ['48\ufe0f29 是驗證碼', 'secret'],
+      ['客戶 ' + id.slice(0, 5) + '\ufe0f' + id.slice(5), 'personal_id'],
       ['卡 4111\ufe0f111111111111', 'payment_card']] as const) {
       expect(memoryCleanText(body)).toBe(body);
       expect(memoryContentRefusal(body)).toBe(reason);
     }
+  });
+  /** The number next to a digit with an emoji selector: behind it, before it, with a selector inside, and before a keycap. */
+  const besideDigit = (number: string) => ['5\ufe0f' + number, number + '\ufe0f5',
+    '5\ufe0f' + number.slice(0, 5) + '\ufe0f' + number.slice(5), '5\ufe0f' + number + '2\ufe0f\u20e3'];
+  const plainCard = card.replaceAll(' ', '');
+  it('finds an ID next to a digit with an emoji selector', () => {
+    for (const body of besideDigit(id)) {
+      expect(memoryCleanText(body)).toBe(body);
+      expect(memoryContentRefusal(body), body).toBe('personal_id');
+    }
+  });
+  it('finds a card next to a digit with an emoji selector', () => {
+    for (const body of besideDigit(plainCard)) {
+      expect(memoryCleanText(body)).toBe(body);
+      expect(memoryContentRefusal(body), body).toBe('payment_card');
+    }
+  });
+  it('keeps a longer code or number that has a digit with an emoji selector next to it', () => {
+    for (const number of [id, plainCard]) {
+      for (const body of ['5\ufe0f0' + number, '5\ufe0fX' + number, number + '0\ufe0f5', '5' + number]) {
+        expect(memoryContentRefusal(body), body).toBeNull();
+      }
+    }
+    expect(memoryContentRefusal('\u2764\ufe0f 5\ufe0f 個客戶，訂單 20261213000123')).toBeNull();
   });
 });
 

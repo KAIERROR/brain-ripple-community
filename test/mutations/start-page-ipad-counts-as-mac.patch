@@ -1,0 +1,15 @@
+# test: apps/web/src/start-page.test.tsx
+# expect-red: only a Mac counts as one: not an iPhone, not an iPad that calls itself a Macintosh, not Windows
+diff --git a/apps/web/src/start-page.tsx b/apps/web/src/start-page.tsx
+index f738a37a73..643aa594a3 100644
+--- a/apps/web/src/start-page.tsx
++++ b/apps/web/src/start-page.tsx
+@@ -26,7 +26,7 @@ export function signedOutView({ desktop, said, hash }: { desktop: boolean; said:
+ /** Whether this browser runs on a Mac. An iPhone says "like Mac OS X", and an iPad calls itself a Macintosh but has a
+  *  touch screen, which no Mac has. A browser does not tell an Apple silicon Mac from an Intel one. */
+ export function runsOnMac({ userAgent, maxTouchPoints = 0 }: { userAgent: string; maxTouchPoints?: number }) {
+-  return userAgent.includes('Macintosh') && maxTouchPoints < 2;
++  return userAgent.includes('Macintosh');
+ }
+ 
+ function subscribe(changed: () => void) {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a folder around it is still given: the name of the innermost one, and only for a revoked folder
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..d7c3c21ee 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -530,7 +530,7 @@ export class FolderUse {
+       const missing = all.some(each => each.missing.length > 0);
+       return {
+         id: newest?.id ?? '', name: newest?.name ?? '', change,
+-        ...(change === 'revoked' && outer && { outer_name: outer.name }),
++        ...(outer && { outer_name: outer.name }),
+         ...(saved.some(folder => folder.path !== path && inside(path, folder.path)) && { inner_granted: true }),
+         ...(since !== undefined && { since }),
+         ...((missing || unknown.length > 0) && { restart_needed: true }),

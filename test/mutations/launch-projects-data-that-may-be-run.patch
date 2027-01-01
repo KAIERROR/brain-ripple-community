@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts when the file may be run
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..5676c18c4 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -91,7 +91,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+   const isData = async ({ path, real }: Used) => {
+     if (!dataName.test(path) || !dataName.test(real)) return false;
+     const file = await walk(real, nowhere, disk);
+-    if (file.end !== 'found' || !file.stats.isFile() || (file.stats.mode & 0o111n) !== 0n) return false;
++    if (file.end !== 'found' || !file.stats.isFile()) return false;
+     try {
+       return !(await disk.head(real)).startsWith('#!');
+     } catch {

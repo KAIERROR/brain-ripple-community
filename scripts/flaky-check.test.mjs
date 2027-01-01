@@ -127,7 +127,7 @@ describe('the workflows', () => {
     expect(text).toContain("[1-9]) PART=\"$PART/9\"");
     expect(text).toContain('uses: ./.github/workflows/mutations.yml');
     expect(text).toContain('listed: false\n      part: ${{ needs.choose.outputs.part }}\n');
-    expect(sources.all.groups).toBe(8);
+    expect(sources.all.groups).toBe(10);
   });
   test('the repeated runs pass on as many results as there can be runs', () => {
     const text = plain('flaky.yml');

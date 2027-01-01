@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: while the files are read, these wait > a task
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..1259eac77 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -166,7 +166,6 @@ export class FolderUse {
+ 
+   /** Before a task may start. Throws NotNoted when nothing could be noted about it. */
+   async ready() {
+-    await this.restored;
+     if (!this.usable) this.reread();
+     if (!this.usable) throw new NotNoted();
+   }

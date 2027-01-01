@@ -1,0 +1,15 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a run hears that no card could show its request, or that the person took over
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 1a1a0b2..f247a8e 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -288,7 +288,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+     const attemptTools: typeof tools = {
+       ...tools,
+       requestAction: async (request, takenOver, tooLong, card) => {
+-        const ok = await tools.requestAction(request, takenOver, tooLong, card);
++        const ok = await tools.requestAction(request, takenOver, undefined, card);
+         if (ok && request.level === 'A3') done.approvedA3 = true;
+         return ok;
+       },

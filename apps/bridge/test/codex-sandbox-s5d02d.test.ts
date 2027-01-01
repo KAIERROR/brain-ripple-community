@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { codexArgs, codexCovers, codexEngine } from '../src/codex.ts';
 import { EngineFailure, executeWithEngines, localNeedsClaudeText } from '../src/engine.ts';
 import type { LocalEngine, LocalEngineId } from '../src/engine.ts';
+import { pairingMark } from '../src/folders.ts';
 import type { LocalScope } from '../src/local-scope.ts';
 import { slowCli } from './slow-cli.ts';
 
@@ -33,6 +34,7 @@ const mustBeOff = ['shell_tool', 'hooks', 'memories', 'apps', 'view_image', 'ima
 const offIn = (args: readonly string[]) => args.flatMap((arg, index) => arg === '--disable' ? [args[index + 1]] : []);
 const excludeTmp = ['sandbox_workspace_write.exclude_slash_tmp=true', 'sandbox_workspace_write.exclude_tmpdir_env_var=true'];
 
+const pairing = pairingMark('fake_pairing_token');
 let dir = '';
 let roots = { dataRoot: '', workRoot: '', projectsRoot: '' };
 beforeAll(async () => {
@@ -110,7 +112,7 @@ describe('a local task never runs on Codex (temporary rule)', () => {
   it('an agent that prefers Codex runs a local task on Claude', async () => {
     const ran: LocalEngineId[] = [];
     const t = tools();
-    const run = executeWithEngines([fakeEngine('claude', ran), fakeEngine('codex', ran)], new Map(), { scopeOf: local(), roots });
+    const run = executeWithEngines([fakeEngine('claude', ran), fakeEngine('codex', ran)], new Map(), { scopeOf: local(), pairing, roots });
     expect(await run(task(), t.value)).toMatchObject({ status: 'succeeded', engine: 'claude' });
     expect(ran).toEqual(['claude']);
     expect(t.events.filter(event => event.type === 'engine_changed')).toEqual([expect.objectContaining({ engine: 'claude' })]);
@@ -120,14 +122,14 @@ describe('a local task never runs on Codex (temporary rule)', () => {
     const ran: LocalEngineId[] = [];
     const engines = [fakeEngine('claude', ran), fakeEngine('codex', ran)];
     const mainCodex = task({ agent: { ...task().agent, fallback_models: [{ engine: 'claude', model: '' }] } });
-    expect(await executeWithEngines(engines, new Map(), { scopeOf: local(), roots })(mainCodex, tools().value))
+    expect(await executeWithEngines(engines, new Map(), { scopeOf: local(), pairing, roots })(mainCodex, tools().value))
       .toMatchObject({ status: 'succeeded', engine: 'claude' });
     expect(ran).toEqual(['claude']);
 
     ran.length = 0;
     const quotaClaude = [fakeEngine('claude', ran, { quota: true }), fakeEngine('codex', ran)];
     const mainClaude = task({ agent: { ...task().agent, model: { engine: 'claude', model: '' }, fallback_models: [{ engine: 'codex', model: '' }] } });
-    expect(await executeWithEngines(quotaClaude, new Map(), { scopeOf: local(), roots })(mainClaude, tools().value))
+    expect(await executeWithEngines(quotaClaude, new Map(), { scopeOf: local(), pairing, roots })(mainClaude, tools().value))
       .toMatchObject({ status: 'waiting_quota', engine: 'claude' });
     expect(ran).toEqual(['claude']);
   });
@@ -138,7 +140,7 @@ describe('a local task never runs on Codex (temporary rule)', () => {
     const a1 = task({ action_level: 'A1', agent: { ...task().agent, fallback_models: [{ engine: 'claude', model: '' }] } });
     const raising = { ...tools().value, requestLevelRaise: () => Promise.resolve(null) };
     expect(codexCovers(a1, raising)).toBe(false);
-    expect(await executeWithEngines(engines, new Map(), { scopeOf: local(), roots })(a1, raising))
+    expect(await executeWithEngines(engines, new Map(), { scopeOf: local(), pairing, roots })(a1, raising))
       .toMatchObject({ status: 'succeeded', engine: 'claude' });
     expect(ran).toEqual(['claude']);
   });
@@ -147,7 +149,7 @@ describe('a local task never runs on Codex (temporary rule)', () => {
     const ran: LocalEngineId[] = [];
     const engines = [fakeEngine('claude', ran), fakeEngine('codex', ran, { account: 'company' })];
     const secret = task({ data_level: 'confidential', allowed_accounts: ['company', 'personal'] });
-    expect(await executeWithEngines(engines, new Map(), { scopeOf: local(), roots })(secret, tools().value))
+    expect(await executeWithEngines(engines, new Map(), { scopeOf: local(), pairing, roots })(secret, tools().value))
       .toMatchObject({ status: 'failed', error_kind: 'unsupported' });
     expect(ran).toEqual([]);
   });
@@ -155,14 +157,14 @@ describe('a local task never runs on Codex (temporary rule)', () => {
   it('Claude not available: the task fails and says why, Codex never starts', async () => {
     const ran: LocalEngineId[] = [];
     const run = executeWithEngines([fakeEngine('claude', ran, { signedIn: false }), fakeEngine('codex', ran)], new Map(),
-      { scopeOf: local(), roots });
+      { scopeOf: local(), pairing, roots });
     expect(await run(task(), tools().value)).toMatchObject({ status: 'failed', text: localNeedsClaudeText, error_kind: 'unsupported' });
     expect(ran).toEqual([]);
   });
 
   it('a task that is not local still runs on Codex when the agent prefers it', async () => {
     const ran: LocalEngineId[] = [];
-    const run = executeWithEngines([fakeEngine('claude', ran), fakeEngine('codex', ran)], new Map(), { scopeOf: () => undefined, roots });
+    const run = executeWithEngines([fakeEngine('claude', ran), fakeEngine('codex', ran)], new Map(), { scopeOf: () => undefined, pairing, roots });
     expect(await run(task(), tools().value)).toMatchObject({ status: 'succeeded', engine: 'codex' });
     expect(ran).toEqual(['codex']);
   });

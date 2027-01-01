@@ -1,0 +1,13 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: stops at each mark the server writes in that field
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -83,7 +83,6 @@
+ /** What the server writes around the skills, which follow the owner's own words in an Agent's settings. */
+ const skillMarks = [
+   '<user_skills',
+-  '</user_skills',
+   '<skill',
+   '</skill',
+   '<requested_skill',

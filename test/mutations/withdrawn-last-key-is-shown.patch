@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: the last key, when the service names none
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..73e0a3333 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -69,7 +69,7 @@ export class LocalRights {
+   }
+ 
+   /** Every key that this Bridge has heard: no answer to the App may hold one. */
+-  secrets(): string[] { return [...this.heardKeys]; }
++  secrets(): string[] { return typeof this.now === 'string' ? [this.now] : []; }
+ 
+   /** For one task that has come. All its waits together last no longer than `arrivalWaitMs`. */
+   arriving(key: string, signal: AbortSignal): Arrival {

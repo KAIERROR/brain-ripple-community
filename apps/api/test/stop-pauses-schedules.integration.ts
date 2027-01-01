@@ -215,15 +215,22 @@ const describeWaits = (waits: LockWait[]) => waits.length === 0 ? 'no backend wa
   'backend ' + String(wait.pid) + (wait.behind ? ' (behind this test)' : ' (not behind this test)') + ' waits on ' + wait.wait_event
     + ' for ' + wait.blockers.join(', ') + ': ' + wait.query.replace(/\s+/g, ' ')).join('\n');
 const flat = (query: string) => query.replace(/\s+/g, ' ');
-/** Resolves with the waits once `count` backends wait behind the locks of `tx`. */
-async function lockWaiters(tx: AdminTx, count: number) {
+const readsSchedule = (wait: LockWait) => flat(wait.query).includes('from schedules');
+const pausesSchedules = (wait: LockWait) => wait.wait_event !== 'advisory' && flat(wait.query).includes('br_stop_schedules');
+/**
+ * Resolves with the waits once `count` backends wait behind the locks of `tx`, one of them in the statement `expected` looks
+ * for. PostgreSQL reads the statement a moment before the wait, so a backend that has just begun to wait can still show the
+ * statement before it: such a reading is taken again.
+ */
+async function lockWaiters(tx: AdminTx, count: number, expected: (wait: LockWait) => boolean = () => true) {
   const holder = (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(tx)).rows.at(0)?.pid;
   assert.ok(holder);
   const started = Date.now();
   let waits: LockWait[] = [];
   while (Date.now() - started < 5000) {
     waits = await lockWaits(holder);
-    if (waits.filter((wait) => wait.behind).length >= count) return waits.filter((wait) => wait.behind);
+    const behind = waits.filter((wait) => wait.behind);
+    if (behind.length >= count && behind.some(expected)) return behind;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   return assert.fail('expected ' + String(count) + ' backends waiting behind this transaction\n' + describeWaits(waits));
@@ -348,8 +355,8 @@ void test('a firing that waited for its schedule row reads it again: paused mean
   await admin.transaction().execute(async (tx) => {
     await sql`select id from schedules where tenant_id = ${f.tenantId} and id = ${s.id} for update`.execute(tx);
     fired = f.service.fire(f.tenantId, s.id, 'cron', nextSlot());
-    const waits = await lockWaiters(tx, 1);
-    assert.ok(waits.some((wait) => flat(wait.query).includes('from schedules')), describeWaits(waits));
+    const waits = await lockWaiters(tx, 1, readsSchedule);
+    assert.ok(waits.some(readsSchedule), describeWaits(waits));
     // What a stop writes, committed while the firing waits for the row.
     await sql`update schedules set enabled = false, disabled_reason = 'emergency_stop', updated_at = now()
       where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(tx);
@@ -369,8 +376,8 @@ void test('a test run that waited for its schedule row reads it again: paused me
     await sql`select id from schedules where tenant_id = ${f.tenantId} and id = ${s.id} for update`.execute(tx);
     // Settled into a value at once, so the refusal is not an unhandled rejection before the assertion reads it.
     outcome = f.service.fire(f.tenantId, s.id, 'test').then(() => 'started', (error: unknown) => error);
-    const waits = await lockWaiters(tx, 1);
-    assert.ok(waits.some((wait) => flat(wait.query).includes('from schedules')), describeWaits(waits));
+    const waits = await lockWaiters(tx, 1, readsSchedule);
+    assert.ok(waits.some(readsSchedule), describeWaits(waits));
     // What a stop writes, committed while the test run waits for the row.
     await sql`update schedules set enabled = false, disabled_reason = 'emergency_stop', updated_at = now()
       where tenant_id = ${f.tenantId} and id = ${s.id}`.execute(tx);
@@ -517,9 +524,8 @@ void test('a firing that locked its schedule first finishes, and the stop then s
     const first = await lockWaiters(tx, 1);
     assert.ok(first.some((wait) => wait.wait_event === 'advisory'), 'the firing waits for this audit lock\n' + describeWaits(first));
     stopping = f.call('alice', '/stop', 'POST', { scope: 'tenant' });
-    const both = await lockWaiters(tx, 2);
-    assert.ok(both.some((wait) => wait.wait_event !== 'advisory' && flat(wait.query).includes('br_stop_schedules')),
-      'the stop waits for the schedule row the firing holds\n' + describeWaits(both));
+    const both = await lockWaiters(tx, 2, pausesSchedules);
+    assert.ok(both.some(pausesSchedules), 'the stop waits for the schedule row the firing holds\n' + describeWaits(both));
   });
   const run = await fired;
   assert.ok(run?.task_id, 'the firing started a task');

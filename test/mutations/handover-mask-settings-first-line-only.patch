@@ -1,0 +1,21 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: stops at each mark the server writes in that field
+# expect-red: does not stop at a mark the server does not write in that field
+# expect-red: a mark on the line where the key begins does not stop it, in front of the key or after it
+# expect-red: a second key that begins on the line of a mark is masked up to the next mark
+# expect-red: half a key in the settings and a whole one in a skill are both masked, and the mark between them stays
+# expect-red: with lines of a key after it, however they are written, is masked with them
+# expect-red: with short lines and an end that has a hidden character in it is masked with them
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -155,8 +155,7 @@
+     if (closed && range.to <= stopEnd) return range.to;
+     // The line break in front of the mark stays: the mark is still on a line of its own.
+     const reach = stop ? stop.at - 1 : text.length;
+-    if (path === settingsPath && (body(markerEnd)?.at ?? text.length) >= reach
+-      && (visibleEnd(markerEnd)?.at ?? text.length) >= stopEnd) return lineEnd;
++    if (path === settingsPath) return lineEnd;
+     return reach;
+   };
+ }

@@ -84,8 +84,9 @@ test('版本紀錄：匯入後可對照舊版並還原成新的一版，訪客�
     const compare = versions.getByLabel('第 1 版和目前版本對照');
     await expect(compare).toContainText('假資料：手冊第一版。');
     await expect(compare).toContainText('假資料：手冊第三版。');
+    // One press: the line beside it says that nothing is lost.
+    await expect(compare).toContainText('還原會新增一版，舊版本都會保留。');
     await compare.getByRole('button', { name: '還原成第 1 版' }).click();
-    await compare.getByRole('button', { name: '確定還原' }).click();
     await expect(bob.getByRole('article')).toContainText('假資料：手冊第一版。');
     await expect(versions.getByRole('listitem')).toHaveCount(4);
     await expect(versions.getByRole('listitem').first()).toContainText('第 4 版（目前） · 還原');

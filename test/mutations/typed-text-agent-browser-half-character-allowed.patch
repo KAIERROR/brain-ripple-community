@@ -1,0 +1,15 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: refuses a text to type with half of a character in it
+diff --git a/apps/bridge/src/agent-browser-tools.ts b/apps/bridge/src/agent-browser-tools.ts
+index dc2c4eacdd..be405fc17c 100644
+--- a/apps/bridge/src/agent-browser-tools.ts
++++ b/apps/bridge/src/agent-browser-tools.ts
+@@ -78,7 +78,7 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
+   if (decision === 'refused') return refused(`Computer Use may not use ${agentBrowserApp.name}.`);
+   if ((name === 'fill_login' || name === 'list_logins') && !context.sandboxed) return refused('Logins are not filled on this Mac: commands cannot be sandboxed here.');
+   if (fields.url !== undefined && !openable(fields.url, context.blockedHosts)) return refused('This address may not be opened with Computer Use.');
+-  if (fields.text !== undefined && (fields.text.includes('\0') || halfCharacter.test(fields.text))) return refused(notTextReason);
++  if (fields.text !== undefined && fields.text.includes('\0')) return refused(notTextReason);
+   if (fields.text !== undefined && namesBlockedHost(fields.text, context.blockedHosts)) {
+     return refused('This text names an address Computer Use may not open.');
+   }

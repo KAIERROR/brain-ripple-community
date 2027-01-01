@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste for the next message is not mixed with one that fails after the conversation was left: that one waits in the list
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..fa1b8aa6bd 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -120,7 +120,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   function occupied(own: readonly PendingFile[] = []) {
+     const kept = readBox(draftStore.get(boxKey));
+     const onlyOwn = mounted.current && filesNow.current.length > 0 && filesNow.current.every(file => own.includes(file));
+-    return hasContent(draftStore.get(draftKey), { ...kept, attached: kept.attached && !onlyOwn }) || draftStore.hasPastes(draftKey);
++    return hasContent(draftStore.get(draftKey), { ...kept, attached: kept.attached && !onlyOwn });
+   }
+   const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {
+     const had = filesNow.current;

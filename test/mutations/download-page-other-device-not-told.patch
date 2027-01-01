@@ -1,0 +1,15 @@
+# test: apps/web/src/start-page.test.tsx
+# expect-red: the download page tells a device that is not a Mac that the app cannot be installed there
+diff --git a/apps/web/src/start-page.tsx b/apps/web/src/start-page.tsx
+index f738a37a73..d622e4993b 100644
+--- a/apps/web/src/start-page.tsx
++++ b/apps/web/src/start-page.tsx
+@@ -92,7 +92,7 @@ export function DownloadPage({ mac }: { mac: boolean }) {
+       <a className="start-home" href={startHash}><BrainRippleLogo className="signin-logo" /></a>
+       <h1>下載 Brain Ripple Mac App</h1>
+       <p>只支援 Apple 晶片的 Mac，macOS 13.3 以上。Intel Mac、Windows、手機不能安裝。</p>
+-      {mac ? (
++      {mac || !mac ? (
+         <>
+           <p>按螢幕左上角的蘋果圖示，選「關於這台 Mac」。「晶片」寫著 Apple，macOS 版本是 13.3 以上，就可以。</p>
+           <p>{googleOnlyText}</p>

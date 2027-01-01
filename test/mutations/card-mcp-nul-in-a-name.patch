@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP call with a NUL inside a value or in a name is refused, with no card
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..be35af8f39 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -119,7 +119,7 @@ const isAddress = (text: string) => /^(?:https?:|[\\/]{2})/i.test(text.replace(/
+  */
+ export function mcpNoCard(call: McpCall, fits: FitsCard) {
+   const texts = (cellsOf(call.args_json) ?? []).flatMap(([name, value]) => [name, ...textsOf(value)]);
+-  if (texts.some((text) => text.includes('\0'))) return 'refused' as const;
++  if ((cellsOf(call.args_json) ?? []).flatMap(([, value]) => textsOf(value)).some((text) => text.includes('\0'))) return 'refused' as const;
+   return texts.every((text) => fits(text, isAddress(text))) ? undefined : 'too_long' as const;
+ }
+ 

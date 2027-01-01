@@ -1,0 +1,15 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a command that waited > is given up after five seconds
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..4821e962a 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -152,7 +152,7 @@ export interface Waiting {
+ }
+ 
+ /** From the moment the line is read: after ten seconds the App says that nothing runs here, and then it must stay so. */
+-export const readyWaitMs = 5000;
++export const readyWaitMs = 10_000;
+ 
+ interface Asked { id: string | null; request?: { command: string; input?: unknown } }
+ function askedIn(line: ChannelLine): Asked {

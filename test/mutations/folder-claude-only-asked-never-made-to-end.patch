@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a Claude Code that does not end when the Bridge asks is made to
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -140,7 +140,7 @@
+       if (this.claudeAsked === undefined) {
+         this.claudeAsked = now;
+         this.claude.kill('SIGTERM');
+-      } else if (now - this.claudeAsked >= programGraceMs) this.claude.kill('SIGKILL');
++      }
+     }
+     if (!read || (!this.claude.gone() && !this.last)) return;
+     const { rows } = read;

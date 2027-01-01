@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a text that is no JSON object is looked at whole; null is an ordinary text
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..9f0667e0a9 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -22,7 +22,7 @@ export function cellsOf(text: string): [string, unknown][] | null {
+   } catch {
+     return null;
+   }
+-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.entries(value) : null;
++  return typeof value === 'object' && !Array.isArray(value) ? Object.entries(value as object) : null;
+ }
+ 
+ /** Every text inside a value, the names too. */

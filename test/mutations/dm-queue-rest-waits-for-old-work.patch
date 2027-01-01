@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: after the first group went out the second waits for that work: it stays when that was stopped, whatever else is done
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..e0f43b3 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -214,7 +214,7 @@ export function queueStep(items: readonly QueueItem[], work: {
+ /** After a group went out: the rest waits for its task, and what it started itself is not a new conversation to them. */
+ export function afterSent(items: readonly QueueItem[], sent: ReadonlySet<string>, result: { task: string; message: string; fresh: boolean }): QueueItem[] {
+   return items.filter(item => !sent.has(item.id)).map(item => item.state === 'held' ? item
+-    : { ...item, waits: result.task, after: result.fresh ? result.message : item.after });
++    : { ...item, after: result.fresh ? result.message : item.after });
+ }
+ 
+ /** The settings of a queued message in words; only what was chosen. */

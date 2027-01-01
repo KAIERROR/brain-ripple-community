@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that only a restart of the Mac is sure, also in a later Bridge, and not after the restart
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -414,8 +414,7 @@
+ 
+ // ---- Commands --------------------------------------------------------------------------------------------------------
+ export const desktopCommands = {
+-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
+-    ...localWorkWithdrawn.shape }) },
++  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional() }) },
+   /** The same folders at once, all with the status not_read: no folder is looked at. */
+   folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+   folder_pick: { input: folderPickInput, output: folderPick },

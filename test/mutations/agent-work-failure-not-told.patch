@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-work-groups.test.tsx
+# expect-red: a list that cannot be read says so and can be asked for again: the page does not say there is nothing
+diff --git a/apps/web/src/agent-work-groups.tsx b/apps/web/src/agent-work-groups.tsx
+--- a/apps/web/src/agent-work-groups.tsx
++++ b/apps/web/src/agent-work-groups.tsx
+@@ -99,7 +99,7 @@
+   if (read.state === 'loading') {
+     return <div className="ui-scope agent-work-loading" role="status" aria-label={loading}><Skeleton /><Skeleton /></div>;
+   }
+-  if (read.state === 'ok') return null;
++  if (read.state !== undefined) return null;
+   return <p className="muted" role="status">{problem}<button type="button" className="link" onClick={onRetry}>再試一次</button></p>;
+ }
+ 

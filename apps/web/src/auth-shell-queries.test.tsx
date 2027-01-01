@@ -20,3 +20,10 @@ test('what the screens keep of their answers is made anew for the next person', 
   for (const { props: { children: workspace } } of [alice, bob]) expect(workspace.type(workspace.props).type).toBe(QueryAndParts);
   expect([alice.key, signedIn('usr_alice').key, bob.key]).toEqual(['usr_alice', 'usr_alice', 'usr_bob']);
 });
+
+test('the audit records are asked for in the name of the person who is signed in', () => {
+  const reader = (id: string) => ({ list: () => Promise.reject(new Error(id)) });
+  const readers = new Map(['usr_alice', 'usr_bob'].map(id => [id, reader(id)]));
+  const shell = App({ auditApi: user => readers.get(user.id) ?? reader('nobody') }) as Shell;
+  for (const [id, own] of readers) expect(shell.props.children({ id, name: id }, {}).props.children.props).toHaveProperty('auditApi', own);
+});

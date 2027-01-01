@@ -87,3 +87,32 @@ test('頻道裡的 Agent 訊息：誰的 Agent、等幾個回覆、鎖住的不�
   await expect(ask).toBeInViewport();
   await expect(page.getByText('原訊息不在目前載入的範圍')).toHaveCount(0);
 });
+
+test('視窗變窄後按「回覆」，Agent 的工作有變化時，畫面仍停在原訊息（假資料）', async ({ page }) => {
+  test.skip(process.env['PLAYWRIGHT_USE_DEMO'] === '1', '只在本機預覽的假資料提供。');
+  await page.goto(configUrl('webUrl') + '/');
+  await signInHere(page);
+  await page.clock.install();
+  await page.goto(configUrl('mockUrl'));
+  await category(page, '訊息');
+  await sidebar(page).getByText('# 產品', { exact: true }).click();
+  await pickTopic(page, /^Agent 互傳/);
+  const ask = line(page, '請問 S2 驗收清單裡的私訊隔離測試');
+  await expect(ask).toBeVisible();
+
+  // The preview's one long task is running, and the page's clock then stands still: it ends when the test says so.
+  const running = page.getByRole('button', { name: '你的執行中工作 1 件' });
+  await expect(running).toBeVisible();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 2000);
+  await expect(running).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(notice(page, false)).toBeVisible();
+  await line(page, '驗收清單第 1 到 3 項都過了。').getByRole('button', { name: '↩ 回覆 小研 的訊息' }).click();
+  await expect(ask).toBeInViewport();
+
+  await page.clock.runFor(40_000);
+  await expect(running).toHaveCount(0);
+  await expect(ask).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('agent-channel-messages-reply-narrow.png') });
+});

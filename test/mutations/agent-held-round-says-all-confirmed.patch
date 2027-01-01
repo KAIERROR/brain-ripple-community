@@ -12,7 +12,7 @@
 diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 --- a/apps/api/src/authz-sync.ts
 +++ b/apps/api/src/authz-sync.ts
-@@ -346,7 +346,7 @@
+@@ -501,7 +501,7 @@
      this.rounds.add(round);
      try {
        const confirmed = await this.retryPending(tenantId, round);
@@ -20,4 +20,4 @@ diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
 +      return confirmed;
      } finally {
        this.rounds.delete(round);
-     }
+       void this.notifyOnCall();

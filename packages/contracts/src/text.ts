@@ -1,3 +1,6 @@
+/** The longest text an approval card holds: what an action does, and what a Computer Use step types. */
+export const approvalDetailMax = 4000;
+
 export const cutText = (text: string, max: number) => text.slice(0, Math.max(0, max)).replace(/[\uD800-\uDBFF]$/, '');
 
 export function cutForSending(text: string, max: number) {

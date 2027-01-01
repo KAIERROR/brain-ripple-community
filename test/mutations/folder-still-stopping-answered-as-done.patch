@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-stop.test.ts
+# expect-red: Claude Code broke off after a command: nobody knows what is left, so the answer is not that all has ended
+diff --git a/apps/bridge/src/desktop-folders.ts b/apps/bridge/src/desktop-folders.ts
+--- a/apps/bridge/src/desktop-folders.ts
++++ b/apps/bridge/src/desktop-folders.ts
+@@ -40,7 +40,7 @@
+   const hooks = use?.hooks(key, confirm, using => { told.using = using; });
+   const result = await change({ ...hooks, saved: saved => { hooks?.saved?.(saved); moment?.saved?.(); } });
+   const tasks = [...new Set([...told.using ?? []].map(held => held.taskId))];
+-  if (use && told.using && !await use.ended(told.using, readAt)) throw new StillStopping('not_noted' in result);
++  if (use && told.using) await use.ended(told.using, readAt);
+   return { result, tasks };
+ }
+ 

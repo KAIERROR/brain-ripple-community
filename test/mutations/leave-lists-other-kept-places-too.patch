@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving lists a link together with a place that cannot be deleted
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 23966d2..93b10b4 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -189,7 +189,7 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
+     await rm(place, { recursive: true, force: true });
+   }));
+   const kept = places.filter((_, index) => results[index]?.status === 'rejected');
+-  if (notFolder !== undefined) kept.push(notFolder);
++  if (notFolder !== undefined) kept.splice(0, kept.length, notFolder);
+   if (kept.length) throw new ForgetIncomplete(kept);
+ }
+ 

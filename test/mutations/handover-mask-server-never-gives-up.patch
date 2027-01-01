@@ -1,0 +1,14 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: an answer goes out as well when the database never gives a connection for its record
+diff --git a/apps/api/src/handover.ts b/apps/api/src/handover.ts
+--- a/apps/api/src/handover.ts
++++ b/apps/api/src/handover.ts
+@@ -35,7 +35,7 @@
+   let timer: ReturnType<typeof setTimeout> | undefined;
+   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(false); }, left() + graceMs); });
+   try {
+-    return await Promise.race([write(left).then(() => true, () => false), late]);
++    return await write(left).then(() => true, () => false);
+   } finally {
+     clearTimeout(timer);
+   }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/member-left.test.ts
+# expect-red: the desktop app is gone while work runs: the work is handed back before the Bridge ends
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -267,7 +267,7 @@
+     waiting: folderWaiting(folderUse, keyFor, pairing, commands.onLeave),
+   }).catch((problem: unknown) => { console.error('[bridge] desktop channel stopped: ' + (problem as Error).name); })
+     // The app holds the other end for as long as it runs: a closed stdin means that it is gone.
+-    .then(stop);
++    .then(() => process.exit(0));
+ }
+ // With the app its end of stdout is gone too. Unheard, the first line written there would cut the stop short.
+ if (desktop) process.stdout.on('error', stop);

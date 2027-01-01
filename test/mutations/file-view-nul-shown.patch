@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: a file with a NUL in it is not shown as text
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -70,7 +70,6 @@
+   let end = 0;
+   /** False once the text goes on after the last line that is shown. */
+   const add = (more: string) => {
+-    if (more.includes('\0')) throw new NotShowable('not text');
+     text += more;
+     while (lines < attachmentViewMaxLines) {
+       const at = text.indexOf('\n', end);

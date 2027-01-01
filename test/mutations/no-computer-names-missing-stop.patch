@@ -1,0 +1,14 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: work that waits for a first computer > the sentence on each device, with and without a 「停止」 to press
+# expect-red: work that waits for a first computer > a card with no 「停止」 on it does not name one
+diff --git a/apps/web/src/ai-device.ts b/apps/web/src/ai-device.ts
+index 707f47827..82f0f5c62 100644
+--- a/apps/web/src/ai-device.ts
++++ b/apps/web/src/ai-device.ts
+@@ -48,5 +48,5 @@ const connectWords: Record<AiDevice, string> = {
+ /** Why my work waits while I have no computer. `canStop`: the 「停止」 the last words name is on the screen. */
+ export function notYetText(canStop: boolean, device = aiDevice()) {
+   return `現在做不了：你還沒有接上能跑 AI 的電腦。${connectWords[device]}這件工作先留著，接上以後會自動開始${
+-    canStop ? '；不想做了可以按「停止」。' : '。'}`;
++    canStop ? '；不想做了可以按「停止」。' : '；不想做了可以按「停止」。'}`;
+ }

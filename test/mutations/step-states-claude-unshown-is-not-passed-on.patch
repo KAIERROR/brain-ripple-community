@@ -1,0 +1,17 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a command the service makes no card of, as none could show it, is too_long: nobody waited and nobody said no
+# expect-red: a Computer Use step the service makes no card of is too_long as well
+# expect-red: a call of the user's own server the service makes no card of is too_long as well
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 88a96aa..753e0bb 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -372,7 +372,7 @@ export async function decideTool(input: Run, toolName: string, toolInput: unknow
+   if (!steps || !toolUseId) return await decided(input, toolName, toolInput, onReject, toolUseId);
+   steps.open(toolUseId, claudeStep(toolName)).catch(() => undefined); // the message that names the tool reports a failure
+   const { requestAction } = input.tools;
+-  const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, tooLong, card) => requestAction(event, takenOver, tooLong, {
++  const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, tooLong, card) => requestAction(event, takenOver, undefined, {
+     ...card, waiting: approvalId => {
+       steps.change(toolUseId, { state: 'waiting', waiting_for: 'approval', ...(approvalId && { approval_id: approvalId }) });
+     },

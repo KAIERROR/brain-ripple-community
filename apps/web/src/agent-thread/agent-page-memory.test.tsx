@@ -47,12 +47,14 @@ async function agentPage(kind: Agent['kind'] = 'personal') {
   const root = createRoot(box as unknown as Element);
   close = () => { root.unmount(); page.body.removeChild(box); };
   const always = {
-    api: { ...api, agent: detail, memory: notes }, staff: [], tasks: new Map(), loaded: true, isAdmin: false, report: vi.fn(), addAgent: vi.fn(),
+    api: { ...api, agent: detail, memory: notes }, staff: [], tasks: new Map(), approvals: [], resync: 0, loaded: true, isAdmin: false,
+    report: vi.fn(), addAgent: vi.fn(),
   };
+  const around = { inbox: { cards: [], kept: [], takeovers: [] }, raises: [], schedulesApi: { schedules: () => Promise.resolve([]) } };
   const show = async (ownerId: string, toMemory = false) => {
     const agent: Agent = { ...found, kind, owner_id: ownerId };
     const state = { ...always, agents: [agent], agentMap: new Map([[agent.id, agent]]) } as unknown as AgentsState;
-    act(() => { root.render(<AgentPage agents={state} id={agent.id} me="usr_me" toMemory={toMemory} onDirect={vi.fn()} />); });
+    act(() => { root.render(<AgentPage agents={state} id={agent.id} me="usr_me" {...around} toMemory={toMemory} onDirect={vi.fn()} />); });
     await answered();
   };
   const block = () => box.all(node => node.getAttribute('aria-label') === '記憶' && node.tagName === 'SECTION');

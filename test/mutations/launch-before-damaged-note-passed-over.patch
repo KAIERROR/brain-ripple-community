@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: nothing starts while a note cannot be read
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -159,7 +159,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+       .map(({ folder_id, path, numbers, name }) => ({ id: folder_id, path, numbers, note: name })),
+     /** The same for the check of a start, with what this run could not write down. Throws when a note cannot be read. */
+     onceGiven: (): (FolderRow & { numbers: FolderNumbers })[] => [
+-      ...all(readForStart).filter(note => note.access === 'read_write').map(({ folder_id, path, numbers }) => ({ id: folder_id, path, numbers })),
++      ...all().filter(note => note.access === 'read_write').map(({ folder_id, path, numbers }) => ({ id: folder_id, path, numbers })),
+       ...[...run.unwritten.values()].map(row => ({ ...row, numbers: null })),
+     ],
+     /** These folders for checkLaunch, by their path and by every number they had: one that was moved is still found. */

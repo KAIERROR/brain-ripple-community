@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: are not waited for when it is a pipe
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..6cd9d7545 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -23,7 +23,6 @@ export const headBytes = 1024;
+ async function head(path: string) {
+   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+   try {
+-    if (!(await file.stat()).isFile()) throw new CannotWalk('not a file');
+     const { buffer, bytesRead } = await file.read(Buffer.alloc(headBytes), 0, headBytes, 0);
+     return buffer.toString('utf8', 0, bytesRead);
+   } finally {

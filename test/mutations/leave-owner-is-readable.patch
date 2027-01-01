@@ -1,0 +1,14 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving keeps two real folders and lists the outer one when its owner number cannot be read
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index e862fee..10f4e5b 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -234,7 +234,6 @@ async function firstNotOwn(cwd: string, owners: FolderOwners): Promise<string |
+       if ((await owners.of(folder)) !== owners.own) return folder;
+     } catch (problem) {
+       // ENOENT: there is no such folder, so it is skipped. After any other error it counts as not this user's.
+-      if ((problem as NodeJS.ErrnoException).code !== 'ENOENT') return folder;
+     }
+   }
+   return undefined;

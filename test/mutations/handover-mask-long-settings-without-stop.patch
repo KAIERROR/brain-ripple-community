@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: settings longer than one search reads become the same fixed text
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -174,7 +174,7 @@
+ 
+ /** Masks one text. `path`: the field it stands in. The keys are cut to their length before what overlaps is joined. */
+ const maskHandedOverText: HandoverMask = (text, path, exact) => {
+-  if (text.length > maxScanChars) return { text: replacedWhole(path), counts: { too_long: 1 } };
++  if (text.length > maxScanChars) return { text: maskedText, counts: { too_long: 1 } };
+   const { ranges, visible } = findSecrets(text, exact);
+   if (ranges.length === 0) return { text, counts: {} };
+   const reach = keyReach(text, visible, path);

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: does not start until all of it was looked at
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -253,7 +253,7 @@
+     const { servers } = await readMcpSources(files());
+     const empty = (await look(servers, folders, notes.reach(current)))(folder => folder);
+     for (const { server, whole } of empty) {
+-      if (whole && before.get(serverMark(dir, server)) === timesUnsure(server)) clearUnsure(server);
++      if (before.get(serverMark(dir, server)) === timesUnsure(server)) clearUnsure(server);
+     }
+   }
+ 

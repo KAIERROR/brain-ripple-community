@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the program ts-node -e
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -409,7 +409,7 @@
+   runner(['python', 'pythonw', 'py', 'pypy'], { code: 'c', value: 'WXm', modules: true }),
+   runner(['ipython'], { code: 'c', value: 'WXm', long: ['--c'], modules: true }),
+   runner(['bun'], { code: 'ep', value: 'rFdlc', long: ['--eval', '--print'] }),
+-  runner(['tsx', 'ts-node'], { code: 'ep', long: ['--eval', '--print'] }),
++  runner(['tsx'], { code: 'ep', long: ['--eval', '--print'] }),
+   runner(['ruby'], { code: 'e', value: 'CEFIrxXi', one: 'K' }),
+   runner(['perl'], { code: 'eE', value: 'CDFIMmVxi' }),
+   runner(['osascript'], { code: 'e', value: 'ls' }),

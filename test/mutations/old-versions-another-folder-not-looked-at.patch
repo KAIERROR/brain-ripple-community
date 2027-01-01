@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: not in real folders, case two: nothing is cleaned up
+# expect-red: not in real folders, case two: no version is kept
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -233,7 +233,7 @@
+ }
+ 
+ /** What firstNotFolder looks at for the folder `place`. Nothing else: elsewhere a link may be right. */
+-export const foldersToCheck = (place: string) => [dirname(dirname(place)), dirname(place), place];
++export const foldersToCheck = (place: string) => [dirname(dirname(place)), place];
+ 
+ /** `own` is the number of this user, undefined on a system without user numbers. `of` gives the number of a folder's owner. */
+ export interface FolderOwners {

@@ -1,0 +1,14 @@
+# test: scripts/mcp-secret-shapes.test.mjs
+# expect-red: keeps a short folder name after a backslash; a short key start on its own is masked
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -50,7 +50,7 @@
+   // The same length after a line break or a character written as an escape, which ends in a letter or a digit.
+   /()(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}))(?:ntn_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36,}|SG\.[\w-]{22}\.[\w-]{43}|sk-(?=[\w-]*[0-9])[\w-]{20,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{24,})[\w.~+-]*/g,
+   // A start that only a key has, at the start of a word, whatever its length.
+-  /()(?<![A-Za-z0-9])(?:ntn_|gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|whsec_|xox[a-z]-|xapp-|AKIA|AIza|eyJ|ya29\.|GOCSPX-)[\w.~+-]+/gi,
++  /()(?:(?<![A-Za-z0-9])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))(?:ntn_|gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|whsec_|xox[a-z]-|xapp-|AKIA|AIza|eyJ|ya29\.|GOCSPX-)[\w.~+-]+/gi,
+ ];
+ const bearerValue = {
+   plain: /(bearer[ \t]+(?!--)["'`]?)(?!\[secret(?::[0-9a-f]{12})?\](?:[\s"'`]|$))[^\s"'`]+/gi,

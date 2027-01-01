@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-targets.test.ts
+# expect-red: gives each file and folder that is there, as written and as it is
+diff --git a/apps/bridge/src/launch-targets.ts b/apps/bridge/src/launch-targets.ts
+index 4d133bf1e..cc67b6a01 100644
+--- a/apps/bridge/src/launch-targets.ts
++++ b/apps/bridge/src/launch-targets.ts
+@@ -42,7 +42,7 @@ export async function targetsOf(settings: readonly Setting[], cwd: string, home:
+       for (const path of endings.map(ending => way + ending)) {
+         const walked = await walk(path, inAny(folders), once);
+         if (walked.end === 'stopped') return folderAt(folders, walked.place);
+-        if (walked.end === 'found') targets.push({ setting, path, real: walked.path, folder: walked.stats.isDirectory() });
++        if (walked.end === 'found') targets.push({ setting, path: walked.path, real: walked.path, folder: walked.stats.isDirectory() });
+       }
+     }
+     return null;

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: says nothing when some other program put it there
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..462555743 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -157,7 +157,6 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+   }
+   for (const scope of 'found' in scopes ? scopes.found : []) {
+     // What some other program put there is not ours, and a restart would not make it go away.
+-    if (!scopeName.test(scope)) continue;
+     for (const kind of ['running', 'stopping'] as const) {
+       const folder = join(root, 'scopes', scope, kind);
+       const names = yield { list: folder };

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: needs no new note for a list that has one, and a damaged note is none
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..f8d4d9b9f 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -165,7 +165,7 @@ export const writableRows = (folders: readonly Stored[]): FolderRow[] =>
+   folders.filter(({ access }) => access === 'read_write').map(({ id, path }) => ({ id, path }));
+ /** Before a list that gives nothing any more is gone. False: not all that it let the agent write is written down. */
+ const noteOldList = ({ version, folders }: z.infer<typeof fileSchema>, notes: Pick<FolderNotes, 'old'>) =>
+-  notes.old(writableRows(folders), version === 1).length === 0;
++  notes.old(writableRows(folders), version > 0).length === 0;
+ 
+ /** Names one pairing of this Mac in its folder lists. The pairing token itself is in no list. */
+ export const pairingMark = (token: string) => createHash('sha256').update('brain-ripple folders pairing v1\n' + token).digest('hex');

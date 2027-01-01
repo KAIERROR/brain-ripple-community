@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: type_text with a number as its text is refused before anybody is asked
+# expect-red: set_value with a number as its value is refused before anybody is asked
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+index 1990f4529c..b39ebe2706 100644
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -381,7 +381,6 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
+   if (decision === 'refused') return refused(`Computer Use may not use ${app.name}.`);
+ 
+   // Anything but a text would be typed without a card that shows it.
+-  if ([fields['text'], fields['value']].some(value => value !== undefined && typeof value !== 'string')) return refused(notTextReason);
+   const typed = text(fields['text']) ?? text(fields['value']);
+   // Before it is cut: the cut can take a half character away.
+   if (typed !== undefined && (typed.includes('\0') || halfCharacter.test(typed))) return refused(notTextReason);

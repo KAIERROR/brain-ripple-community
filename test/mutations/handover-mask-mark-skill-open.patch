@@ -1,0 +1,16 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: stops at each mark the server writes in that field
+# expect-red: a mark on the line where the key begins does not stop it, in front of the key or after it
+# expect-red: a second key that begins on the line of a mark is masked up to the next mark
+# expect-red: half a key in the settings and a whole one in a skill are both masked, and the mark between them stays
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -84,7 +84,6 @@
+ const skillMarks = [
+   '<user_skills',
+   '</user_skills',
+-  '<skill',
+   '</skill',
+   '<requested_skill',
+   '</requested_skill',

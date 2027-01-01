@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: says why a folder is read only, writes it down, and starts
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1090,7 +1090,6 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+       const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+       signal.throwIfAborted();
+       if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
+-      for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
+       for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
+       let resume = local ? await local.sessions.get(local.conversationId) : undefined;
+       // K-1: only a session whose transcript is in this key's own projects folder.

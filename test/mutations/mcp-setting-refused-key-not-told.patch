@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -170,7 +170,7 @@
+@@ -249,7 +249,7 @@
            tools: tools.map(({ tool }) => tool),
          }];
        }),
 -      keys_left: state.keys_left.flatMap(({ name }) => (name ? [cutText(name, 100)] : [])),
 +      keys_left: [],
+       ...(blocked.length > 0 && { mcp_blocked: blocked.map(({ name }) => cutText(name, maxName)) }),
        offs_waiting: (state.offs ?? []).filter(isOffOf(person)),
      };
-   }

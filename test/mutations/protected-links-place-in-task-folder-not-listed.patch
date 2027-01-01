@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link to the task folder is protected there
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -217,7 +217,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     for (const each of ends) {
+       // Not listed: a place outside every folder, where nothing can write anyway (such as /dev/null), and a path
+       // that the sandbox would read as a pattern; the folder with that one is closed below.
+-      const counts = roots.some(({ path: folder }) => within(folder, each) || within(each, folder));
++      const counts = roots.slice(1).some(({ path: folder }) => within(folder, each) || within(each, folder));
+       if (counts && !pattern.test(each)) places.add(each);
+     }
+     const more = steps.slice(1).some(step => step.link && smallest(roots, step.path) !== undefined);

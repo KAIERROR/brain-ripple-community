@@ -1,17 +1,18 @@
 # test: apps/bridge-mock/test/approval-match.test.ts
 # expect-red: an early answer is gone when the run ends
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 965ca274f..860feca71 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -270,6 +270,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
-     kept?: boolean;
+@@ -309,6 +309,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+     why?: string;
    }
    const running = new Map<string, Running>();
 +  const keptAnswers = new Map<string, ApprovalEntry>();
    const pendingRaises = new Map<string, RaiseDecision>();
    const pendingDecisions = new Map<string, DecisionDelivery>();
    const usedApprovalIds = new Set<string>();
-@@ -911,7 +912,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+@@ -1039,7 +1040,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
  
    function launch(task: BridgeTask) {
      const abort = new AbortController();

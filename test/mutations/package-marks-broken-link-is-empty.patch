@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: are not empty behind a link that leads nowhere now
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -142,7 +142,7 @@
+           throw problem;
+         });
+         if (stats === null) return await walk(user.dir + '/' + place, () => false, own).then(walked => walked.end === 'missing' ? walked.path : null);
+-        if (stats.isSymbolicLink() && (await walk(at, () => false, own)).end !== 'found') return null;
++        if (stats.isSymbolicLink() && (await walk(at, () => false, own)).end !== 'found') return at;
+       }
+     } catch {
+       return null;

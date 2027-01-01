@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: read only and open to personal Agents in one step gives a writer less all the same
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -400,7 +400,7 @@
+           || dataLevelRank[changed.max_data_level] > dataLevelRank[current.max_data_level];
+         return {
+           targets: [current], ids: [id], saved: folders.map(folder => folder === current ? changed : folder),
+-          narrower: read_only || staff_only, read_only, staff_only, gives, current, next: changed,
++          narrower: (read_only || staff_only) && agents !== 'staff_and_personal', read_only, staff_only, gives, current, next: changed,
+         };
+       }, ({ current, next: changed, read_only }) => {
+         if (numbers) giveToWrite(changed, numbers, markServers);

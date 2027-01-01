@@ -1,0 +1,15 @@
+# test: apps/web/src/cards/plain-detail.test.tsx
+# expect-red: the note is there each time a text with one such character is drawn, and only then
+diff --git a/apps/web/src/cards/plain-detail.tsx b/apps/web/src/cards/plain-detail.tsx
+index 602a1f9acc..6b02e3350a 100644
+--- a/apps/web/src/cards/plain-detail.tsx
++++ b/apps/web/src/cards/plain-detail.tsx
+@@ -13,7 +13,7 @@ import type { TypedText } from './card-rules.ts';
+  */
+ const unseen = /(?!\r\n)(?![\n\t \u3000])[\u{16fe4}\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Default_Ignorable_Code_Point}\u2800\uFFFC\u{13441}\u{13442}\u{1d159}]/gu;
+ /** The same characters without `g`: with it, `test` goes on from where the last call stopped. */
+-const hasUnseen = new RegExp(unseen.source, 'u');
++const hasUnseen = new RegExp(unseen.source, 'gu');
+ 
+ const codeOf = (character: string) => 'U+' + (character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0');
+ 

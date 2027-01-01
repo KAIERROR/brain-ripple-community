@@ -1,11 +1,12 @@
 # test: apps/bridge/test/ask-tools.test.ts
 # expect-red: work that may ask runs on Codex when Claude is not there and no other model is set
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 1c8b7cb..e8b4dd3 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -358,7 +358,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
-       try {
-         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+@@ -374,7 +374,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+           await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+         }
          const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
 -          ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
 +          ...(dispatch && engine.takesCards && { dispatch }), ...(asks && { asks }) });

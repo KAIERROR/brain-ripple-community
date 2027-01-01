@@ -25,10 +25,11 @@ import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 import { z } from 'zod';
 
 import type { ApprovalRevision, EditableDraft } from './approval-edit.ts';
-import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request } from './api.ts';
+import { ApiFailure, apiFailure, approveRefusals, fetchWithLimits, refusalMessages, request, toolNotAllowed } from './api.ts';
 import { heldChannelArchivedWords } from './cards/card-rules.ts';
 import { graphPath, graphSearch } from './graph-api.ts';
 import type { GraphApi } from './graph-api.ts';
+import type { SignedScope } from './human-press.ts';
 
 export type ScheduleRun = z.infer<typeof scheduleRun>;
 export type ScheduleCreateInput = z.input<typeof scheduleCreate>;
@@ -37,6 +38,9 @@ export type SkillVersion = z.infer<typeof skillVersionList>['items'][number];
 export type WebhookToken = z.infer<typeof webhookTokenResult>;
 export type ApprovalChoice = z.infer<typeof approvalDecision>['decision'];
 export type { DecisionCard, DecisionDetail, DecisionView, Schedule, Skill, TaskStreamEvent };
+
+/** The steps of a task that were read so far, and the number of the last event that was read. */
+export interface TaskStepsRead { after: number; steps: Extract<TaskStreamEvent, { type: 'step' }>[] }
 
 export interface S5aApi {
   graph?: GraphApi;
@@ -49,7 +53,7 @@ export interface S5aApi {
   releaseHeldReply(cardId: string, body: string): Promise<{ card: DecisionCard; refused?: string | undefined }>;
   /** My A3 cards kept as drafts (status kept): resubmit once, or cancel the task. */
   keptApprovals(): Promise<Approval[]>;
-  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string): Promise<Approval>;
+  decideApproval(approvalId: string, decision: ApprovalChoice, proof?: string, scope?: SignedScope): Promise<Approval>;
   resubmitApproval(approvalId: string): Promise<Approval>;
   takeovers(): Promise<TakeoverCard[]>;
   resolveTakeover(cardId: string, result: 'done' | 'cancel', proof?: string): Promise<TakeoverCard>;
@@ -57,8 +61,9 @@ export interface S5aApi {
   approvalDraft?(approvalId: string): Promise<EditableDraft | null>;
   reviseApproval?(approvalId: string, revision: ApprovalRevision): Promise<Approval>;
   cancelTask(taskId: string): Promise<AgentTask>;
-  /** The task's steps (task_events), asker only. */
-  taskSteps(taskId: string): Promise<TaskStreamEvent[]>;
+  /** Reads on in the task's steps (task_events), asker only: page by page to the end, or until nobody wants it. It adds
+   *  each page to `read` as it comes, so what was read stays there when a later page cannot be read. */
+  taskSteps(taskId: string, read: TaskStepsRead, wanted: () => boolean): Promise<void>;
   decisions(view: 'current' | 'history'): Promise<DecisionView[]>;
   decision(id: string): Promise<DecisionDetail>;
   skills(): Promise<Skill[]>;
@@ -160,9 +165,9 @@ export const httpS5aApi: S5aApi = {
   async keptApprovals() {
     return approvalList.parse(await send(`${agentApiPaths.approvals}?status=kept`)).items;
   },
-  async decideApproval(approvalId, decision, proof) {
-    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, desktop_proof: proof }),
-      'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。' }, approveRefusals));
+  async decideApproval(approvalId, decision, proof, scope) {
+    return approvalRecord.parse(await request(agentApiPaths.decideApproval(id(approvalId)), approvalDecision.parse({ decision, scope, desktop_proof: proof }),
+      'POST', { ...messages, 404: '找不到這張核准卡，或你不能決定它。', 409: '這張核准卡已經處理過或過期了。', ...toolNotAllowed(scope) }, approveRefusals));
   },
   async resubmitApproval(approvalId) {
     return approvalRecord.parse(await request(agentApiPaths.resubmitApproval(id(approvalId)), undefined, 'POST',
@@ -183,10 +188,19 @@ export const httpS5aApi: S5aApi = {
     return taskRecord.parse(await request(agentApiPaths.cancelTask(id(taskId)), undefined, 'POST',
       { ...messages, 409: '這個工作已經結束，無法取消。' }));
   },
-  async taskSteps(taskId) {
-    const query = taskStreamQuery.parse({});
-    const search = new URLSearchParams({ after: String(query.after), limit: String(query.limit) });
-    return taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`)).items;
+  async taskSteps(taskId, read, wanted) {
+    let more = true;
+    while (more && wanted()) {
+      const asked = taskStreamQuery.parse({ after: read.after, limit: 500 });
+      const search = new URLSearchParams({ after: String(asked.after), limit: String(asked.limit) });
+      const page = taskStreamPage.parse(await send(`${dmApiPaths.events(id(taskId))}?${search.toString()}`));
+      const last = page.items.at(-1)?.seq ?? asked.after;
+      if (last <= asked.after) return;
+      // Another reading of the same task may have added some of these in the meantime.
+      read.steps.push(...page.items.flatMap(item => item.type === 'step' && item.seq > read.after ? [item] : []));
+      read.after = Math.max(read.after, last);
+      more = page.has_more;
+    }
   },
   async decisions(view) {
     const query = decisionListQuery.parse({ view, limit: 100 });

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: is one line for the whole Bridge
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..4419d5c16 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -74,7 +74,7 @@ const inTurn = diskSlots();
+ /** The disk, with every read in turn. `until` is asked at each read for the time limit that holds then. */
+ export const diskInTime = (until: () => AbortSignal, disk: Disk = realDisk): Disk => ({
+   lstat: path => inTurn(path, until(), () => disk.lstat(path)),
+-  readlink: path => inTurn(path, until(), () => disk.readlink(path)),
++  readlink: path => diskSlots()(path, until(), () => disk.readlink(path)),
+   head: path => inTurn(path, until(), () => disk.head(path)),
+   mayRun: path => inTurn(path, until(), () => disk.mayRun(path)),
+ });

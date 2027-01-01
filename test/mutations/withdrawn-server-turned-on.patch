@@ -1,0 +1,15 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, a server that the person accepted stays off, and its keys go
+# expect-red: with another key, a server that the person accepted stays off, and its keys go
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -414,7 +414,7 @@
+         }
+         const state = { ...now.state, mcp_servers: now.state.mcp_servers.map(item => (item === entry ? on : item)),
+           keys_left: now.state.keys_left.filter(item => item.id !== id) };
+-        await saveExtensions(root, state, pairing, () => { mustStillHave(right); });
++        await saveExtensions(root, state, pairing);
+         seen.set(id, { status: 'ok', tools: copy.tools });
+         return state;
+       } catch {

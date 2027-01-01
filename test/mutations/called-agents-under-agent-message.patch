@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal-called-agents.test.tsx
+# expect-red: a channel has the rows under one's own message, and none under what an Agent wrote
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index c174a82..766b447 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -895,7 +895,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+               const mentionsMe = line.mentions.includes(me);
+               const showTopic = kind === 'channel' && !topic && line.topic !== lines[index - 1]?.topic;
+               const controls = removalControls(line);
+-              const calls = line.kind === 'user' ? called?.get(line.id) : undefined;
++              const calls = called?.get(line.id);
+               return [
+                 index === dividerIndex && <li key="divider" className="unread-divider" role="separator">以下是新訊息</li>,
+                 showTopic && <li key={`topic-${line.id}`} className="topic-mark">

@@ -1,4 +1,5 @@
 import { AgentA2aSettings, showsA2aSettings } from './agent-a2a-settings.tsx';
+import { aiDevice, macNoAiText, notYetStatus, notYetText, settingsWords } from './ai-device.ts';
 import { AiSettings } from './ai-settings.tsx';
 import { BuiltInBridgeRefused, BuiltInBridgeStatus, pairThisComputer } from './desktop-settings.tsx';
 import { DesktopMismatch } from './desktop-ipc.tsx';
@@ -25,20 +26,28 @@ import { ActionLimitField } from './action-limit.tsx';
 import { ChangeDraftItems, ChangeDraftNotice, useChangeDrafts } from './change-drafts.tsx';
 import type { ChangeDraftsApi } from './change-drafts-api.ts';
 import { HumanPressRefused, approveOf, pressedByHuman, signedByHuman, useProofNeededCheck } from './human-press.ts';
+import type { SignedScope } from './human-press.ts';
 import { matchAgents, mentionUse } from './agent-mentions.ts';
 import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from './personal-ai-notice.tsx';
 import { staffJob, staffName } from './agent-name.ts';
+import { AgentReply } from './agent-reply/agent-reply.tsx';
 import { AgentText } from './agent-text.tsx';
+import { AgentWorkGroups } from './agent-work-groups.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
-import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow } from './cards/card-rules.ts';
+import { AllowTool } from './cards/allow-tool.tsx';
+import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow, typedText } from './cards/card-rules.ts';
+import { CardMessage, PlainDetail } from './cards/plain-detail.tsx';
 import { TaskSteps } from './cards/task-progress.tsx';
+import type { Inbox } from './cards/use-inbox.ts';
 import { WorkRow } from './cards/work-row.tsx';
+import { TaskTimes } from './cards/task-times.tsx';
 import type {
   Agent, AgentDetail, AgentGroup, AgentTask, AgentTemplate, Approval, Bridge, StaffMessage,
 } from './agents-api.ts';
 import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
+import { useFollowEnd } from './follow-end.ts';
 import { draftStore, sendDraft, useDraft } from './mentions.tsx';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import { cancelAll, cancelOne, groupByRequest, isAsker, parseSummary, requestOrder } from './request-groups.ts';
@@ -58,6 +67,7 @@ import type { Route } from './route.ts';
 import { StaffStart, useStaffStart } from './staff-start.tsx';
 import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
+import type { S5aApi } from './s5a-api.ts';
 import { isOpen } from './use-agents.ts';
 import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
@@ -146,6 +156,10 @@ export function modelLabel(task: Pick<AgentTask, 'status' | 'executor' | 'hidden
   return task.hidden ? '—' : '未執行';
 }
 
+/** The state of a task. `unpaired`: it is my own and I have no computer connected (waitsForFirst). */
+export const taskStatusName = (task: Pick<AgentTask, 'status'>, unpaired: boolean) =>
+  unpaired && task.status === 'waiting_bridge' ? notYetStatus : taskStatusNames[task.status];
+
 export const bridgeOfflineText = '等待中：你的電腦沒有連線，連上後會繼續。工作照常等待，不會取消。';
 
 /** Said of running work that may control the asker's computer. The record tells that it may, not that it does. */
@@ -156,8 +170,10 @@ export const mayUseComputer = (task: AgentTask) => isOpen(task) && task.computer
  * One task on one line, with 停止 on it while it runs; opening it shows where it came from, the model, the level and the
  * full result. The step it is on, a failure, a wait and text that was left out show without opening anything.
  */
-export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents }: {
+export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, agents, unpaired = false }: {
   task: AgentTask; agentName: string; busy?: boolean;
+  /** The work is my own and I have no computer connected (waitsForFirst). */
+  unpaired?: boolean;
   /** For the picture; left out when I cannot see the Agent. */
   agent?: AvatarAgent | undefined;
   onCancel?: ((human: Promise<void>) => void) | undefined;
@@ -166,7 +182,7 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
 }) {
   const executor = task.executor;
   const where = executor.runtime === 'bridge' ? '你的電腦' : '雲端（示範用）';
-  const reason = taskReason(task);
+  const reason = unpaired && task.status === 'waiting_bridge' ? notYetText(onCancel !== undefined) : taskReason(task);
   const entry = task.handoff.entry?.kind === 'channel' ? '頻道' : task.handoff.entry?.kind === 'agent_dm' ? '私訊'
     : task.handoff.entry?.kind === 'dispatch' ? '派工' : '幕僚';
   const personalAi = taskPersonalAiText(task);
@@ -175,8 +191,8 @@ export function TaskCard({ task, agentName, agent, onCancel, busy, timeline, age
     <article className={'task-card status-' + task.status} aria-label={'工作：' + task.handoff.task.title} data-task={task.id}>
       <WorkRow icon={agent && <AgentAvatar agent={agent} size="md" />} title={task.handoff.task.title} meta={<>
         {task.handoff.parent_task_id && <span className="muted">↳ 交接 · </span>}{agentName}・
-        <span className="task-status" data-status={task.status}>{taskStatusNames[task.status]}</span>
-      </>} note={step && <><span className="muted">目前進度：</span>{step}</>}>
+        <span className="task-status" data-status={task.status}>{taskStatusName(task, unpaired)}</span>
+      </>} time={<TaskTimes task={task} />} note={step && <><span className="muted">目前進度：</span>{step}</>}>
         <dl>
           <div><dt>來源</dt><dd>{entry}</dd></div>
           <div><dt>執行者</dt><dd>{where}</dd></div>
@@ -210,9 +226,9 @@ export function hasFullResult(task: Pick<AgentTask, 'result'>, shown: string | n
 }
 
 /**
- * 「看完整結果」: the result is shown as plain text through AgentText like a message (mentions, allow-listed links and
- * citations only; no Markdown, never HTML), and only once it is opened. The guarantee that nobody else's work shows up
- * lives on the server (the task API and maskTask's result: null); the null check here only decides what to draw.
+ * 「看完整結果」 shows the result like any reply (AgentReply lays out its Markdown, never its HTML), and only once it is
+ * opened. The guarantee that nobody else's work shows up lives on the server (the task API and maskTask's result: null).
+ * The null check here only decides what to draw.
  */
 export function FullResult({ task, shown }: { task: AgentTask; shown: string | null | undefined }) {
   const [open, setOpen] = useState(false);
@@ -220,7 +236,7 @@ export function FullResult({ task, shown }: { task: AgentTask; shown: string | n
   return (
     <details className="task-full-result" data-full-result={task.id} onToggle={event => { setOpen(event.currentTarget.open); }}>
       <summary>看完整結果</summary>
-      {open && <AgentText text={task.result} className="task-result" />}
+      {open && <AgentReply text={task.result} className="task-result" />}
     </details>
   );
 }
@@ -246,7 +262,7 @@ const approvalStatusNames: Record<Approval['status'], string> = {
 
 export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel }: {
   approval: Approval; agentName: string; me: string; busy: boolean;
-  onDecide: (decision: 'approve' | 'reject', human: Promise<string | undefined>) => void;
+  onDecide: (decision: 'approve' | 'reject', human: Promise<string | undefined>, scope?: SignedScope) => void;
   /** Cancel the task (the asker's, once its Agent is hidden from them); `human` as above. */
   onCancel?: (human: Promise<void>) => void;
 }) {
@@ -263,7 +279,7 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
         <div><dt>Agent</dt><dd>{agentName}</dd></div>
         <div><dt>要做的事</dt><dd>{fill ? fillTitle : approval.action}</dd></div>
         {fill ? fill.map(row => <div key={row.label}><dt>{row.label}</dt><dd><bdi>{row.value}</bdi></dd></div>)
-          : <div><dt>細節</dt><dd><AgentText text={approval.detail} className="detail" /></dd></div>}
+          : <div><dt>細節</dt><dd><PlainDetail text={approval.detail} typed={typedText(approval)} /></dd></div>}
         <div><dt>到期</dt><dd><time dateTime={approval.expires_at}>{timeFormat.format(new Date(approval.expires_at))}</time></dd></div>
       </dl>
       {notice && open && <p className="muted">{notice}</p>}
@@ -282,16 +298,17 @@ export function ApprovalCard({ approval, agentName, me, busy, onDecide, onCancel
           onCancel(human);
         }}>取消工作</button>}
       </div>
+      {open && canDecide && <AllowTool card={approval} disabled={!enabled}
+        onPress={human => { onDecide('approve', human, 'conversation_tool'); }} />}
     </article>
   );
 }
 
-/** Exported for its test. */
-export function useDecide(agents: AgentsState) {
+function useDecide(agents: AgentsState) {
   const { busy, error, run } = useRun(agents);
-  const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>) => run(async () => {
+  const decide = (approval: Approval, decision: 'approve' | 'reject', human: Promise<string | undefined>, scope?: SignedScope) => run(async () => {
     const proof = await human;
-    const decided = await agents.api.decide(approval.id, decision, 'button', proof);
+    const decided = await agents.api.decide(approval.id, decision, 'button', proof, scope);
     agents.settle(decided);
   });
   return { busy, error, decide };
@@ -308,6 +325,10 @@ export function agentLabel(agents: Pick<AgentsState, 'agentMap'>, id: string) {
 function myId(agents: AgentsState) {
   return agents.agents.find(agent => agent.kind === 'staff')?.owner_id ?? '';
 }
+
+/** This work is mine and I have no computer that could take it: never paired one, or revoked them all. */
+export const waitsForFirst = (agents: Pick<AgentsState, 'bridges'>, task: AgentTask, me: string) =>
+  noComputer(agents.bridges) && isAsker(task, me);
 
 export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState; requestId: string; tasks: readonly AgentTask[] }) {
   const { busy, error, run } = useRun(agents);
@@ -341,6 +362,7 @@ export function RequestTasks({ agents, requestId, tasks }: { agents: AgentsState
       <div className="task-grid">
         {sorted.map(task => (
           <TaskCard key={task.id} task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
+            unpaired={waitsForFirst(agents, task, me)}
             onCancel={asker ? human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); } : undefined}
             timeline={timelineApi && handedOn(task) ? { api: timelineApi, version, names } : undefined} />
         ))}
@@ -412,7 +434,7 @@ export function AgentWork({ agents, subscribe }: { agents: AgentsState; subscrib
   return (
     <section className="agent-work content" aria-label="我在等：Agent 工作">
       <header className="section-header"><h2 id="home-waiting">我在等</h2></header>
-      {noAccount && <p>你的電腦已連線，但沒有可用的 AI。<a href="#settings">連接我的 AI</a></p>}
+      {noAccount && <p>{aiDevice() === 'other' ? macNoAiText : <>你的電腦已連線，但沒有可用的 AI。<a href="#settings">連接我的 AI</a></>}</p>}
       {groups.length === 0
         ? <p className="muted">目前沒有你發起、還沒結束的 Agent 工作。</p>
         : groups.map(group => <Fragment key={group.requestId}>
@@ -532,7 +554,8 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     api: fixedAgent ? undefined : changeDraftsApi, me, tier: agents.tier, agentId: shownAgent?.id, seen: shown.length,
   });
   const cardCount = changeDrafts.items.length;
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [shown.length, cardCount]);
+  const { follow, toEnd } = useFollowEnd(list);
+  useEffect(() => { follow(); }, [follow, shown.length, cardCount]);
 
   // The automatic action limit: one Agent's (a fixed DM), else the most any Agent's task gets (dmDefaultAction ≤ A1).
   const autoAction = dmDefaultAction(fixedAgent ? fixedAgent.my_use : 'approve');
@@ -543,6 +566,10 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
 
   const limit = useRateLimit();
   const { start, link } = useStaffStart(agents.api, fixedAgent ? undefined : facts);
+  // The card of finished work is read after its message and takes its place above the last words: they stay in view.
+  const taskCards = requestIds.reduce((count, id) => count + (byRequest.get(id)?.length ?? 0), 0)
+    + shown.filter(message => !message.request_id && message.task_id && tasks.has(message.task_id)).length;
+  useEffect(() => { follow(); }, [follow, taskCards]);
   const [keyInText, setKeyInText] = useState('');
   function submit() {
     if (historyError) return;
@@ -552,6 +579,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     limit.clear();
     const typed = text;
+    toEnd();
     void run(() => sendDraft(draftKey, typed, async () => {
       const result = await agents.api.staffRequest({
         body, ...(action && { action_level: action }), ...(data && { data_level: data }),
@@ -591,11 +619,13 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
                 <strong>{message.role === 'user' ? '我' : fixedAgent?.name ?? staffName}</strong>
                 <time dateTime={message.created_at}>{timeFormat.format(new Date(message.created_at))}</time>
               </div>
-              {message.digest ? <DigestView digest={message.digest} onOpen={route => { onOpen?.(route); }}
+              {message.approval_id ? <CardMessage text={message.body} />
+                : message.digest ? <DigestView digest={message.digest} onOpen={route => { onOpen?.(route); }}
                 read={agents.api.notifications && (after => agents.api.notifications?.(after) ?? Promise.reject(new Error('no notifications')))} />
                 : message.notification_id ? <NoticeView notice={message.notification} onOpen={route => { onOpen?.(route); }} />
                 : summary ? <SummaryView agents={agents} summary={summary} />
-                : <AgentText text={message.body} me={myId(agents)} />}
+                : message.role === 'user' ? <AgentText text={message.body} me={myId(agents)} />
+                : <AgentReply text={message.body} me={myId(agents)} />}
               {message.request_id && requestTasks && requestTasks.length > 0 && (
                 <RequestTasks agents={agents} requestId={message.request_id} tasks={requestTasks} />
               )}
@@ -604,12 +634,13 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
               {/* Requests group their cards under the asker's message; older rows without request_id keep theirs here. */}
               {task && !message.request_id && message.role === 'staff' && message.approval_id === null && (
                 <TaskCard task={task} agentName={agentLabel(agents, task.agent_id)} agent={agents.agentMap.get(task.agent_id)} busy={busy} agents={agents}
+                  unpaired={waitsForFirst(agents, task, myId(agents))}
                   onCancel={human => { void run(() => cancelOne(agents.api, task.id, agents.remember, human)); }} />
               )}
               {approval && (
                 <ApprovalCard approval={approval} agentName={agentLabel(agents, approval.agent_id)} busy={decider.busy}
                   me={myId(agents)}
-                  onDecide={(decision, human) => { void decider.decide(approval, decision, human); }}
+                  onDecide={(decision, human, scope) => { void decider.decide(approval, decision, human, scope); }}
                   onCancel={human => { void run(() => cancelOne(agents.api, approval.task_id, agents.remember, human)); }} />
               )}
             </li>
@@ -647,7 +678,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
             <LevelsMenu data={data && dataNames[data]} action={action && actionNames[action]} automatic={
               <p className="muted staff-auto">自動判斷：資料等級最高到「{dataNames[autoData]}」 · 動作最高到「{actionNames[autoAction]}」（依你在每個 Agent 的權限，可能更低）</p>
             }>
-              <ActionLimitField label="動作等級" value={action} automatic={autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
+              <ActionLimitField label="動作等級" value={action} applies={action || autoAction} automaticText={`自動（最高 ${actionNames[autoAction]}）`}
                 options={lowerActions} words={actionNames} onChange={setAction} />
               <label>資料等級
                 <select value={data} onChange={event => { setData(event.currentTarget.value as DataLevel | ''); }}>
@@ -683,8 +714,11 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
   );
 }
 
-export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
+export function AgentPage({ agents, id, me, inbox, raises, schedulesApi, toMemory = false, onDirect }: {
   agents: AgentsState; id: string; me: string;
+  /** What waits for my answer, to put the work it belongs to first: the cards, and the raised limits still to be answered. */
+  inbox: Pick<Inbox, 'cards' | 'kept' | 'takeovers'>; raises: readonly LevelRaise[];
+  schedulesApi: Pick<S5aApi, 'schedules'>;
   /** Came from the conversation's settings button: go straight to the notes that wait, when there are any. */
   toMemory?: boolean;
   onDirect: (agent: Agent) => void;
@@ -705,7 +739,6 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
   if (!agent) {
     return <section className="content"><p className="muted">{missing || agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   }
-  const mine = [...agents.tasks.values()].filter(task => task.agent_id === id && isOpen(task));
   // Whoever may change the Agent: its owner, or core for a company Agent (the server decides in the end).
   const canEdit = agent.kind === 'team' ? agents.isAdmin : agent.owner_id === myId(agents);
   return (
@@ -744,11 +777,10 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
           agents.addAgent({ ...agent, title: saved.title });
         }} />
       {api.a2a && showsA2aSettings(agent, myId(agents)) && (
-        <AgentA2aSettings key={agent.id} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
+        <AgentA2aSettings key={`a2a-${agent.id}`} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
       )}
-      <h2>它正在處理我的事</h2>
-      {mine.length === 0 ? <p className="muted">目前沒有。</p>
-        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} />)}</div>}
+      <AgentWorkGroups key={agent.id} agents={agents} agentId={agent.id} me={me} inbox={inbox} raises={raises} schedulesApi={schedulesApi}
+        card={task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} unpaired={waitsForFirst(agents, task, me)} />} />
       {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
       {agent.kind !== 'staff' && (agent.owner_id === me
         ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}
@@ -994,6 +1026,9 @@ export function liveBridges(bridges: readonly Bridge[]): Bridge[] {
   return bridges.filter(item => !item.revoked_at);
 }
 
+/** No computer at all. One that is only off, or a list not read yet, is not that. */
+export const noComputer = (bridges: readonly Bridge[] | undefined) => bridges !== undefined && liveBridges(bridges).length === 0;
+
 export function sortBridges(bridges: readonly Bridge[]): Bridge[] {
   return [...liveBridges(bridges), ...bridges.filter(item => item.revoked_at)];
 }
@@ -1023,14 +1058,18 @@ export function BridgeItem({ bridge, revoking, busy, onAskRevoke, onConfirm, onC
 
 export function BridgeSettings({ agents }: { agents: AgentsState }) {
   const { busy, error, run } = useRun(agents);
-  const [bridges, setBridges] = useState<Bridge[]>([]);
+  // Undefined until they are read, and when that fails: then the page stays as it is for someone who has a computer.
+  const [bridges, setBridges] = useState(agents.bridges);
   const [device, setDevice] = useState('');
   // Shown once: kept only in this component's memory, never stored or logged.
   const [token, setToken] = useState<{ device: string; value: string }>();
   const [revoking, setRevoking] = useState('');
   const [builtIn, setBuiltIn] = useState('');
   const [leftBehind, setLeftBehind] = useState(false);
-  const { api } = agents;
+  const { api, readBridges } = agents;
+  const here = aiDevice();
+  const none = noComputer(bridges);
+  const cannotConnect = none && here === 'other';
   useEffect(() => {
     let active = true;
     api.bridges().then(list => { if (active) setBridges(list); }, () => { /* shown as empty */ });
@@ -1040,7 +1079,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
   return (
     <section className="content settings">
       <header className="section-header"><h1>設定</h1></header>
-      <p className="muted">連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。</p>
+      <p className="muted">{cannotConnect ? settingsWords.other : <>連接你的電腦後，Agent 會在你的電腦上，用你自己的 AI 帳號執行。帳號密碼不會離開你的電腦。{none && here === 'mac' && settingsWords.mac}</>}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {error && leftBehind && <p><a href={new URL('/#/settings', window.location.origin).href} target="_blank" rel="noreferrer">在瀏覽器開啟網頁版設定頁</a></p>}
       {builtIn && <p role="status">已把 <strong>{builtIn}</strong> 連接到這個 App，權杖存在這台 Mac 的鑰匙圈。</p>}
@@ -1056,7 +1095,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
           <p className="muted">離開這個畫面後就看不到權杖；忘了貼可以撤銷後重新配對。</p>
           <button onClick={() => { setToken(undefined); }}>我已經貼好了</button>
         </div>
-      ) : (
+      ) : !cannotConnect && (
         <form className="entry-form" aria-label="連接這台電腦" onSubmit={event => {
           event.preventDefault();
           void run(async () => {
@@ -1071,6 +1110,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
               setDevice('');
             } finally {
               setBridges(await api.bridges().catch(() => bridges));
+              readBridges();
             }
           });
         }}>
@@ -1079,7 +1119,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
           <div className="form-actions"><button className="primary" type="submit" disabled={busy || !device.trim()}>連接這台電腦</button></div>
         </form>
       )}
-      <AiSettings />
+      {!cannotConnect && <AiSettings />}
       <BuiltInBridgeStatus />
       <DriveSettings />
       <ThisMacSettings />
@@ -1087,13 +1127,13 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
       <AiExcludeSettingsSection />
       <h2>已連線的電腦</h2>
       <ul className="card-list" aria-label="已連線的電腦">
-        {bridges.length === 0 && <li className="empty">還沒有連線的電腦。</li>}
-        {sortBridges(bridges).map(bridge => (
+        {(bridges ?? []).length === 0 && <li className="empty">還沒有連線的電腦。</li>}
+        {sortBridges(bridges ?? []).map(bridge => (
           <BridgeItem key={bridge.id} bridge={bridge} revoking={revoking === bridge.id} busy={busy}
             onAskRevoke={() => { setRevoking(bridge.id); }}
             onCancel={() => { setRevoking(''); }}
             onConfirm={() => {
-              void run(async () => { await api.revokeBridge(bridge.id); setRevoking(''); setBridges(await api.bridges()); });
+              void run(async () => { await api.revokeBridge(bridge.id); setRevoking(''); setBridges(await api.bridges()); readBridges(); });
             }} />
         ))}
       </ul>

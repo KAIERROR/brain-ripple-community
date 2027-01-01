@@ -1,0 +1,15 @@
+# test: apps/web/src/notch-repair.test.tsx
+# expect-red: the busy notch hides the extra repair line during sharing
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 4c835751d9..27bcc94435 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -115,7 +115,7 @@ export function NotchShell({ view, bridge, repairNeeded = false, onExpand, onCol
+     <section className="notch-card" aria-label="Brain Ripple 狀態">
+       <div ref={askForHeight}>
+         <p>{line}</p>
+-        {view.content === 'full' && repairNeeded && bridge?.phase === 'running' && bridge.running > 0 &&
++        {repairNeeded && bridge?.phase === 'running' && bridge.running > 0 &&
+           <p>{desktopKeyRepairText}</p>}
+         {view.content === 'count_only' && <p className="muted">分享畫面時不顯示內容，也不能在這裡核准。</p>}
+         <div className="form-actions">

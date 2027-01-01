@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message with a skill comes back as the command that names the skill, and is sent with it
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..e23bed5 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -124,7 +124,6 @@ export function requestOf(message: Outgoing): DmSend {
+ 
+ /** The text that, sent from the box, gives this body and skill again. A body that starts with 「/」 is no command. */
+ export function boxText({ body, skill }: Pick<Outgoing, 'body' | 'skill'>): string {
+-  if (skill?.name) return `/skill ${skill.name} ${body}`;
+   return body.startsWith('/') ? '/' + body : body;
+ }
+ 

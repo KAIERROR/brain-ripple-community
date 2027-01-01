@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
 --- a/apps/bridge/src/extensions-file.ts
 +++ b/apps/bridge/src/extensions-file.ts
-@@ -82,7 +82,7 @@ async function readExtensions(root: string): Promise<Read> {
-     return { state: own ? state : allOff(state), own: own && state === written, damaged: false };
+@@ -114,7 +114,7 @@
+     return { state, own: version === 2 && state === written, damaged: false };
    } catch (problem) {
      // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.
 -    const missing = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');

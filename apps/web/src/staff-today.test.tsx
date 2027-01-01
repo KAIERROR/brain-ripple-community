@@ -8,6 +8,9 @@ const staff = 'agt_staff';
 const now = new Date(2026, 11, 10, 15, 0);
 const todayAt = (hour: number) => new Date(2026, 11, 10, hour, 0).toISOString();
 
+/** No card waits for my answer. */
+const noCard: ReadonlySet<string> = new Set();
+
 let serial = 0;
 function task(extra: { status?: AgentTask['status']; created_at?: string; title?: string; agent_id?: string; hop?: number;
   chain?: AgentTask['handoff']['chain']; parent_task_id?: string | null; entry?: AgentTask['handoff']['entry']; origin?: string } = {}) {
@@ -26,14 +29,15 @@ function task(extra: { status?: AgentTask['status']; created_at?: string; title?
 }
 
 test('counts what my 幕僚 handed on today: dispatched, done, and waiting on me', () => {
+  const approval = task({ status: 'awaiting_approval' });
   const tasks = [
-    task({ status: 'succeeded' }), task({ status: 'succeeded' }), task({ status: 'awaiting_approval' }),
+    task({ status: 'succeeded' }), task({ status: 'succeeded' }), approval,
     task({ status: 'awaiting_decision' }), task({ status: 'on_hold' }), task({ status: 'failed' }),
   ];
-  const result = staffToday(tasks, me, staff, now);
+  const result = staffToday(tasks, me, staff, now, new Set([approval.id]));
   expect(result.dispatched).toHaveLength(6);
   expect(result.done).toBe(2);
-  expect(result.waiting).toBe(3);
+  expect(result.needsMe.size).toBe(3);
 });
 
 test('leaves out yesterday, my own Agent DMs, the 幕僚 answering itself, handed-on sub-tasks and other people', () => {
@@ -47,16 +51,17 @@ test('leaves out yesterday, my own Agent DMs, the 幕僚 answering itself, hande
     task({ origin: 'usr_other', chain: [{ kind: 'user', id: 'usr_other' }, { kind: 'agent', id: staff }, { kind: 'agent', id: 'agt_pm' }] }),
     task({ chain: [{ kind: 'user', id: me }, { kind: 'agent', id: 'agt_someone_elses_staff' }, { kind: 'agent', id: 'agt_pm' }] }),
   ];
-  expect(staffToday(tasks, me, staff, now).dispatched).toEqual([]);
-  expect(staffToday([task()], me, undefined, now).dispatched).toEqual([]);
+  expect(staffToday(tasks, me, staff, now, noCard).dispatched).toEqual([]);
+  expect(staffToday([task()], me, undefined, now, noCard).dispatched).toEqual([]);
   // A channel @ of my own 幕僚 still counts.
   const fromChannel = task({ entry: { kind: 'channel', channel_id: 'chn_1', topic: '一般', message_id: 'msg_1' } });
-  expect(staffToday([fromChannel], me, staff, now).dispatched).toEqual([fromChannel]);
+  expect(staffToday([fromChannel], me, staff, now, noCard).dispatched).toEqual([fromChannel]);
 });
 
 test('the card shows title, Agent, status and numbers only; no instructions, no result, no approve button', () => {
-  const tasks = [task({ status: 'awaiting_approval', title: '寄出驗收清單' }), task({ status: 'succeeded', created_at: todayAt(8) })];
-  const html = renderToStaticMarkup(<StaffTodayView today={staffToday(tasks, me, staff, now)} agentName={() => '產品經理'}
+  const approval = task({ status: 'awaiting_approval', title: '寄出驗收清單' });
+  const tasks = [approval, task({ status: 'succeeded', created_at: todayAt(8) })];
+  const html = renderToStaticMarkup(<StaffTodayView today={staffToday(tasks, me, staff, now, new Set([approval.id]))} agentName={() => '產品經理'}
     onNavigate={vi.fn()} />);
   expect(html).toContain('幕僚今天替我做了');
   expect(html).toMatch(/今天派了 <strong>2<\/strong> 件、完成 <strong>1<\/strong> 件/);
@@ -71,10 +76,10 @@ test('the card shows title, Agent, status and numbers only; no instructions, no 
 test('long titles are cut short; more than five tasks link to the 幕僚 conversation; nothing today says so', () => {
   expect(shortTitle(task({ title: '一'.repeat(40) }))).toBe('一'.repeat(30) + '…');
   const many = Array.from({ length: 7 }, (_, index) => task({ title: `工作 ${String(index)}` }));
-  const html = renderToStaticMarkup(<StaffTodayView today={staffToday(many, me, staff, now)} agentName={() => 'A'} onNavigate={vi.fn()} />);
+  const html = renderToStaticMarkup(<StaffTodayView today={staffToday(many, me, staff, now, noCard)} agentName={() => 'A'} onNavigate={vi.fn()} />);
   expect(html.match(/交給 A/g)).toHaveLength(5);
   expect(html).toContain('看全部 7 件（幕僚對話）');
-  const empty = renderToStaticMarkup(<StaffTodayView today={staffToday([], me, staff, now)} agentName={() => 'A'} onNavigate={vi.fn()} />);
+  const empty = renderToStaticMarkup(<StaffTodayView today={staffToday([], me, staff, now, noCard)} agentName={() => 'A'} onNavigate={vi.fn()} />);
   expect(empty).toContain('今天還沒有請幕僚交辦工作。');
   expect(renderToStaticMarkup(<StaffTodayView today={undefined} agentName={() => 'A'} onNavigate={vi.fn()} />)).toContain('正在讀取今天的工作…');
 });
@@ -92,8 +97,26 @@ test('a failed read never says 「還沒有」: it says it could not read and of
   expect(again).toEqual({ list: first, failed: true });
   expect(afterRead({ list: undefined, failed: false }, { ok: false })).toEqual({ list: undefined, failed: true });
   expect(afterRead(again, { ok: true, list: [] })).toEqual({ list: [], failed: false });
-  const old = renderToStaticMarkup(<StaffTodayView today={staffToday(again.list ?? [], me, staff, now)} failed onRetry={vi.fn()}
+  const old = renderToStaticMarkup(<StaffTodayView today={staffToday(again.list ?? [], me, staff, now, noCard)} failed onRetry={vi.fn()}
     agentName={() => 'A'} onNavigate={vi.fn()} />);
   expect(old).toContain('讀不到最新的工作，下面是上次讀到的。');
   expect(old).toMatch(/今天派了 <strong>2<\/strong> 件、完成 <strong>1<\/strong> 件/);
+});
+
+test('work that waits for an approval is mine to decide only with its card here; without it the row says what it waits for', () => {
+  const approval = task({ status: 'awaiting_approval' });
+  const shown = (waitsOnMe: ReadonlySet<string>) => renderToStaticMarkup(
+    <StaffTodayView today={staffToday([approval], me, staff, now, waitsOnMe)} agentName={() => 'A'} onNavigate={vi.fn()} />);
+  expect(shown(new Set([approval.id]))).toContain('· 等你決定');
+  expect(shown(new Set([approval.id]))).toContain('件等你決定');
+  expect(shown(noCard)).toContain('· 等待核准');
+  expect(shown(noCard)).not.toContain('等你決定');
+});
+
+test('finished work is finished, also while a card of it is still here', () => {
+  const finished = task({ status: 'succeeded' });
+  const html = renderToStaticMarkup(<StaffTodayView today={staffToday([finished], me, staff, now, new Set([finished.id]))} agentName={() => 'A'}
+    onNavigate={vi.fn()} />);
+  expect(html).toContain('· 完成');
+  expect(html).not.toContain('等你決定');
 });

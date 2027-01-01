@@ -1,0 +1,15 @@
+# test: apps/web/src/steady-text.test.ts
+# expect-red: a letter is never shown in part: rare characters, accents, voicing marks, emoji and flags
+diff --git a/apps/web/src/steady-text.ts b/apps/web/src/steady-text.ts
+index fa83c66c3..7f667ea9a 100644
+--- a/apps/web/src/steady-text.ts
++++ b/apps/web/src/steady-text.ts
+@@ -15,7 +15,7 @@ const longestWait = 24;
+ 
+ const token = new RegExp(tokens, 'y');
+ // Without its last letter when an accent or a joiner follows: that letter goes with what follows.
+-const word = /[A-Za-z0-9]{1,24}(?![\p{M}\u200d])/uy;
++const word = /[A-Za-z0-9]{1,24}/uy;
+ const letters = new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' });
+ 
+ const lengthOf = (pattern: RegExp, text: string, at: number) => {

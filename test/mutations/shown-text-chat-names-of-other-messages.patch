@@ -1,0 +1,14 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: the chat keeps words of a card that only another message makes the name of a hidden Agent
+diff --git a/apps/api/src/task-timeline.ts b/apps/api/src/task-timeline.ts
+--- a/apps/api/src/task-timeline.ts
++++ b/apps/api/src/task-timeline.ts
+@@ -201,7 +201,7 @@
+   const hiddenNames = await access.hiddenNames(tx, session, refs, visible);
+   return messages.map((message) => {
+     if (message.approval_id) {
+-      const body = hideAgentsOnly(message.body, visible, only(hidden, cardIds(message)));
++      const body = hideAgentsOnly(message.body, visible, only(hidden, all));
+       return { ...message, body: openingAgentName(body, names) };
+     }
+     return { ...message, body: redactAgents(currentAgentNames(message.body, names), visible, hiddenNames) };

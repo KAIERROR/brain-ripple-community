@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: have no mark because every sandbox may write its logs in one of them
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -93,7 +93,7 @@
+       // The first that fits is the one that is named: a folder that was given again is in a list, where it can be taken back.
+       const given = [...notes.reach(current), ...inUse().map(path => ({ path })), ...earlier];
+       const always = await alwaysWritable(user, workBase(roots));
+-      const former = await formerly([...current, ...old], given, noneGiven);
++      const former = await formerly([...current, ...old], [...given, ...always], noneGiven);
+       // Last of what takes time: the server starts right after it.
+       const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always, before: former?.before ?? [] }, user);
+       if (!checked.ok && checked.reason === 'writable') return { ...checked, earlier: earlier.includes(checked.folder) };

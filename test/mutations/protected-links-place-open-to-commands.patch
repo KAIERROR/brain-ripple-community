@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: commands get the same: a closed folder is not writable, a place and the folder of its link stay as they are
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -261,7 +261,7 @@ const localWritable = async ({ local, links }: Run) => local?.folders ? writable
+ /** What a command may not write in the folders it may write to. */
+ const localReadOnly = async ({ local, links }: Run) => [
+   ...(local?.folders ? await closedInsideWritable(commandFolders(local.folders, links), local.folders.agent) : []),
+-  ...(links ? [...links.places, ...links.git, ...links.pins] : []),
++  ...(links ? [...links.git, ...links.pins] : []),
+ ];
+ async function usableFolders(folders: NonNullable<LocalRun['folders']>) {
+   const out: string[] = [];

@@ -1,0 +1,15 @@
+# test: apps/web/src/steady-text.test.ts
+# expect-red: a short text comes out at the same speed whatever the length of a step
+diff --git a/apps/web/src/steady-text.ts b/apps/web/src/steady-text.ts
+index fa83c66c3..d4babd87f 100644
+--- a/apps/web/src/steady-text.ts
++++ b/apps/web/src/steady-text.ts
+@@ -31,7 +31,7 @@ export interface Shown { upTo: number; owed: number }
+ 
+ export function showMore(text: string, { upTo, owed }: Shown, elapsedMs: number): Shown {
+   let at = upTo;
+-  let due = owed + elapsedMs * Math.max(lettersPerSecond / 1000, (text.length - upTo) / catchUpMs);
++  let due = elapsedMs * Math.max(lettersPerSecond / 1000, (text.length - upTo) / catchUpMs);
+   while (at < text.length) {
+     const length = pieceLength(text, at);
+     const cost = Math.min(length, longestWait);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: deletes every folder list, also a damaged one, and nothing else
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..3cc66aec6 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -340,7 +340,7 @@ function mayGo(file: string, notes: Pick<FolderNotes, 'old'>) {
+   try {
+     saved = fileSchema.parse(JSON.parse(readSmall(file) ?? ''));
+   } catch {
+-    return true;
++    return false;
+   }
+   return noteOldList(saved, notes);
+ }

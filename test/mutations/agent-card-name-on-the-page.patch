@@ -1,0 +1,14 @@
+# test: apps/web/e2e/agent-card-words.spec.ts
+# expect-red: a decision card and a takeover card show the words the server sent, on a wide and on a phone-sized page
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -30,7 +30,7 @@ export const decisionTimeoutWords: Record<DecisionCard['on_timeout'], string> =
+ 
+ /** What a screen reader calls the card: its question, in the words the card itself shows. */
+ export function decisionCardName(card: Pick<DecisionCard, 'question'>) {
+-  return '決定卡：' + card.question;
++  return '決定卡';
+ }
+ 
+ /** The send button is named for the option it sends; nothing picked → nothing to send. */

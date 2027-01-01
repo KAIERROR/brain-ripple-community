@@ -1,0 +1,17 @@
+# test: apps/web/e2e/pairing-repair.spec.ts
+# expect-red: the narrow idle notch shows the right line in each view while pairing needs repair
+# expect-red: the wide busy notch shows the right line in each view while pairing needs repair
+# expect-red: the narrow busy notch shows the right line in each view while pairing needs repair
+# expect-red: the expanded notch asks for more height when the pairing line appears and for less when it goes
+diff --git a/apps/web/src/notch.tsx b/apps/web/src/notch.tsx
+index 4c835751d9..c482d36827 100644
+--- a/apps/web/src/notch.tsx
++++ b/apps/web/src/notch.tsx
+@@ -92,7 +92,6 @@ function askForHeight(content: HTMLDivElement | null) {
+   if (!content || !card) return undefined;
+   const observer = new ResizeObserver(() => {
+     const end = content.getBoundingClientRect().bottom + parseFloat(getComputedStyle(card).paddingBottom);
+-    void notchResize(Math.ceil(end - card.getBoundingClientRect().top)).catch(() => undefined);
+   });
+   observer.observe(content);
+   return () => { observer.disconnect(); };

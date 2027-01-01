@@ -1,0 +1,20 @@
+# test: apps/web/src/called-agents.test.tsx
+# expect-red: two hidden Agents are two rows
+diff --git a/apps/web/src/called-agents.tsx b/apps/web/src/called-agents.tsx
+index 1fe29de..bc7ef74 100644
+--- a/apps/web/src/called-agents.tsx
++++ b/apps/web/src/called-agents.tsx
+@@ -53,11 +53,11 @@ export function CalledAgents({ agents, tasks }: { agents: CalledAgentsState; tas
+     <div className="called-agents">
+       <ul aria-label="這則訊息叫到的 Agent">
+         {/* The place in the list is the key: every Agent the reader may not see has the same id. */}
+-        {tasks.map((task, place) => {
++        {[...new Map(tasks.map(task => [task.agent_id, task])).values()].map(task => {
+           const state = stateOf(task);
+           const name = agentLabel(agents, task.agent_id);
+           return state && (
+-            <li key={place}>
++            <li key={task.agent_id}>
+               <span className="called-agent-name">{name}</span>
+               <span className={'state' + (waitsForMe.includes(task.status) ? ' waiting' : '')}>{state}</span>
+               {isOpen(task) && (

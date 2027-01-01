@@ -74,6 +74,11 @@ export function limitedRefusal(card: DispatchCardDetail, failure: unknown) {
   return card.has_local_content === true ? localContentSentence : limitedContentSentence;
 }
 
+/** 400 KEY_IN_TEXT: the sentence that says what did not happen. Sending the same words again would not help. */
+export function keyRefusal(failure: unknown) {
+  return failure instanceof ApiFailure && failure.status === 400 && failure.code === 'KEY_IN_TEXT' ? failure.message : undefined;
+}
+
 /** 409 LOCAL_CONTENT_CONFIRM: 收回 needs the asker's yes first, which this page did not know. */
 export function asksLocalConfirm(failure: unknown) {
   return failure instanceof ApiFailure && failure.status === 409 && failure.code === 'LOCAL_CONTENT_CONFIRM';

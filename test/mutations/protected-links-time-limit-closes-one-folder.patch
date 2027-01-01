@@ -1,0 +1,15 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: the time is up
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -406,7 +406,8 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     if (!await look(task)) throw new NoRun(texts.taskUnfinished);
+     for (const root of roots.slice(1)) {
+       if (await look(root)) continue;
+-      closeAll(texts.unfinished, 'not checked');
++      notices.add(texts.unfinished);
++      close(root, '', 'not checked');
+       break;
+     }
+     for (const { dir, list: file, from } of configs) await submodules(dir, file, from, 'old submodule');

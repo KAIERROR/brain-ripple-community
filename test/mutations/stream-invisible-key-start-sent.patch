@@ -1,0 +1,16 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: a key with a character in it that shows as nothing: cut at every position into two pieces, it is masked whole
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -312,8 +312,8 @@
+ }
+ 
+ export function streamHoldStart(text: string, exact: readonly string[] = []): number {
+-  const { ranges, visible } = findSecrets(text, exact.map((value) => ({ code: 'server_secret' as const, value })));
+-  let start = Math.min(openStart(text, exact), visible.at(openStart(visible.text, exact)));
++  const { ranges } = findSecrets(text, exact.map((value) => ({ code: 'server_secret' as const, value })));
++  let start = openStart(text, exact);
+   // Nothing found may be cut by the hold: a whole exact value or a match (with a space inside, like 「Bearer x」 or a
+   // secret with spaces) that starts before it and ends after it, or that reaches the end and may go on, is kept whole.
+   for (let moved = true; moved;) {

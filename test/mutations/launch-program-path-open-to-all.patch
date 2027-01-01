@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: leaves out a folder that everybody can write
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..81afdbf45 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -15,7 +15,7 @@ export async function safePath(path: string, folders: readonly WritableFolder[],
+     if (!isAbsolute(folder)) continue;
+     try {
+       const walked = await walk(folder, inAny(folders), disk);
+-      if (walked.end === 'stopped' || walked.end === 'found' && (walked.stats.mode & 0o002n) !== 0n) continue;
++      if (walked.end === 'stopped') continue;
+       safe.push(folder);
+     } catch (problem) {
+       if (!(problem instanceof CannotWalk)) throw problem;

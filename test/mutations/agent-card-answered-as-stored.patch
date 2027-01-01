@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: an answered decision card says @Agent for a hidden Agent and keeps the note of the person who answered
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -248,7 +248,7 @@ export class DecisionCards {
+     await this.resume(tx, session, task);
+     const card = await readDecisionCard(tx, session, this.o.access, id);
+     if (!card) throw new Error('Answered decision card is not readable');
+-    return card;
++    return { ...card, question: row.question };
+   }
+ 
+   /**

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: says how far it got when there is nothing
+# expect-red: follows a link to something that is not there yet
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -102,7 +102,7 @@
+     const missing = { end: 'missing' as const, nearest: here, path: join(next, ...names.toReversed()) };
+     if (!stats.isDirectory()) return missing;
+     const found = await look(next);
+-    if (found === null) return missing;
++    if (found === null) return { ...missing, nearest: path };
+     const place = { path: next, dev: found.dev, ino: found.ino };
+     if (stop(place)) return { end: 'stopped', place };
+     if (!found.isSymbolicLink()) {

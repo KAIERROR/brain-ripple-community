@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-mcp-connect.test.ts
+# expect-red: is not started when the check says no, and one with an address is not checked
+diff --git a/apps/bridge/src/user-mcp-connect.ts b/apps/bridge/src/user-mcp-connect.ts
+--- a/apps/bridge/src/user-mcp-connect.ts
++++ b/apps/bridge/src/user-mcp-connect.ts
+@@ -200,7 +200,7 @@ async function transportFor(launch: UserMcpLaunch, guard: LaunchGuard, needsStre
+   const checked = await guard(launch);
+   // From here to the start nothing waits: the agent must not get the time to change what was just checked.
+   if (!checked.ok || limit.aborted) lock.ended();
+-  if (!checked.ok) throw new UserMcpFailure(whyNotStarted(checked) ?? 'not_found');
++  if (!checked.ok) throw new UserMcpFailure('not_found');
+   limit.throwIfAborted(); // closeUserMcps() waits only for what has started
+   try {
+     return new ChildTransport(checked.program.real, launch.argv, { ...env, PATH: checked.path }, launch.cwd, lock);

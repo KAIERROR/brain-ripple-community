@@ -1,0 +1,17 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: without the key, the claude_md stays off
+# expect-red: without the key, the skill stays off
+# expect-red: with another key, the claude_md stays off
+# expect-red: with another key, the skill stays off
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+index 052252cba..bb938b744 100644
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -132,7 +132,6 @@ export async function saveExtensions(root: string, state: ExtensionsState, last?
+   try {
+     last?.();
+   } catch (problem) {
+-    await rm(temporary, { force: true });
+     throw problem;
+   }
+   await rename(temporary, fileOf(root));

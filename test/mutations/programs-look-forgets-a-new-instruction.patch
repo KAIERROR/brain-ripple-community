@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: an instruction that comes meanwhile still gets its turn, and what that turn leaves behind is found
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1115,7 +1115,7 @@
+                 try {
+                   if (local?.use) await waiting(local.use.look)();
+                 } finally {
+-                  if (!queue?.waiting && instructions.length === before) queue?.close();
++                  if (!queue?.waiting) queue?.close();
+                 }
+               }
+             }

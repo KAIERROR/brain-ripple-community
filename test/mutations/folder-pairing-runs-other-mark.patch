@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: the Bridge makes it from its token and gives the same one to the App's commands and to the runs
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -209,7 +209,7 @@
+   deviceCapabilities: fake === undefined && accounts.length > 0 ? ['local_workspace'] : [],
+   execute: executeWithEngines(engines, order, {
+     scopeOf: localScopeOf,
+-    pairing,
++    pairing: 'other',
+     use: folderUse,
+     arriving: (key, signal) => rights.arriving(key, signal),
+     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),

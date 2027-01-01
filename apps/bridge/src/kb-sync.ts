@@ -1,11 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { vcsEnv } from './engine.ts';
 import { execPath, finder } from './exec.ts';
 import { sendAgain } from './send-again.ts';
+import { makeTempFolder } from './temp-folders.ts';
 
 import { gitCommit, isAiExcluded, kbBridgePaths, kbClaimResponse, kbMaxFileBytes, kbPath } from '@brain-ripple/contracts/kb';
 import type { KbChange } from '@brain-ripple/contracts/kb';
@@ -88,7 +88,9 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
       body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     });
   }
-  const postAgain = (path: string, body: object) => sendAgain(() => post(path, body), signal, 10);
+  const postAgain = (path: string, body: object) => sendAgain(() => post(path, body), signal, {
+    maxRetries: 10, maxDelayMs: 60_000, maxTotalDelayMs: 180_000,
+  });
   const claimed = await post(kbBridgePaths.claim, {});
   if (claimed.status === 401) return false;
   if (!claimed.ok) throw new Error('Knowledge sync claim unavailable');
@@ -102,7 +104,7 @@ export async function syncKnowledgeOnce(apiUrl: string, token: string, signal: A
     return true;
   }
 
-  const temp = fixture ? undefined : await mkdtemp(join(tmpdir(), 'brain-ripple-vault-'));
+  const temp = fixture ? undefined : await makeTempFolder('vault');
   try {
     let vault = fixture ?? '';
     if (temp) {

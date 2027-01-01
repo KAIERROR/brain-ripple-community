@@ -1,0 +1,15 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: an App that was allowed still asks for typing whose target nothing was said about
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index c35482e5b..d3fb6fd1f 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -246,7 +246,7 @@ export function goesWithoutAsking(step: Pick<ComputerUseRequest, 'act' | 'fill'
+     case 'scroll':
+       return true;
+     case 'type':
+-      return step.text_plain === true && step.text_field === true;
++      return step.text_plain === true && step.text_field !== false;
+     case 'fill':
+       return step.fill?.field === 'username';
+     default:

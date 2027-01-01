@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-late.integration.ts
+# expect-red: the on-call channel gets the totals of the workspaces with a change that waits, without the one that was taken
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -681,7 +681,7 @@
+       objects += count.size;
+       waited.set(tenantId, Math.max(waited.get(tenantId) ?? 0, this.late.longestMs(tenantId) ?? 0));
+     }
+-    return { workspaces: waited.size, objects, longestWaitMs: Math.max(0, ...waited.values()) };
++    return { workspaces: waited.size, objects, longestWaitMs: Math.min(...waited.values()) };
+   }
+ 
+   /**
