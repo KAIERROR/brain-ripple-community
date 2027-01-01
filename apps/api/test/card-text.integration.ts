@@ -555,8 +555,8 @@ void test('a long address opened in the browser of the Agent has no card when hi
   const on = await mac(t);
   const browser = { gone: false, address: () => 'https://docs.test/', allows: () => true } as unknown as AgentBrowserContext['browser'];
   const context = { browser, settings, blockedHosts: [], sandboxed: true };
-  await noCard(on, sentBy(agentBrowserStep('open_tab', { url: longElsewhere }, context)), 'open_tab');
-  await noCard(on, sentBy(agentBrowserStep('navigate', { tab_id: 'T1', url: longElsewhere }, context)), 'navigate');
+  await noCard(on, sentBy(await agentBrowserStep('open_tab', { url: longElsewhere }, context)), 'open_tab');
+  await noCard(on, sentBy(await agentBrowserStep('navigate', { tab_id: 'T1', url: longElsewhere }, context)), 'navigate');
 });
 
 void test('a step that opens an address named only as what it acts on has no card when its host would be hidden', async (t) => {

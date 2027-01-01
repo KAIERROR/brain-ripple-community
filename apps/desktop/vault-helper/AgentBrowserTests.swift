@@ -212,6 +212,7 @@ private struct AgentBrowserTests {
         setvbuf(stdout, nil, _IOLBF, 0)
         openAndTabs()
         commands()
+        secretFields()
         origins()
         fills()
         stops()
@@ -316,6 +317,28 @@ private struct AgentBrowserTests {
         bridge.forget()
         fake.close()
         check(soon { bridge.events == ["gone t1"] } && bridge.ask(["op": "status"])?["pid"] is NSNull, "a browser that ended takes its tabs with it")
+    }
+
+    /// What a field is for: yes or no, and not a word of what the page wrote on it.
+    static func secretFields() {
+        let bridge = Bridge.onForm(), fake = bridge.fake
+        let field = { (attributes: [String]?) -> NSDictionary? in
+            fake.answers["DOM.describeNode"] = { _, _ in ["node": attributes.map { ["nodeName": "INPUT", "attributes": $0] } ?? ["nodeName": "#text"]] }
+            return bridge.ask(["op": "secretField", "tabId": "t1", "docId": 2, "backendNodeId": 7]) as NSDictionary?
+        }
+        check(field(["name", "p", "type", "password", "value", "canary"]) == ["secret": true] && field(["TYPE", "PassWord"]) == ["secret": true], "a password field is one")
+        check(["one-time-code", "section-a ONE-TIME-CODE", "current-password", "username\tnew-password"].allSatisfy { field(["type", "text", "autocomplete", $0]) == ["secret": true] },
+              "a field the page marks for a code or a password is one, however it writes it")
+        check(["cc-number", "section-a billing CC-CSC", "cc-exp", "cc-exp-month"].allSatisfy { field(["type", "text", "autocomplete", $0]) == ["secret": true] },
+              "a field the page marks for a payment card is one")
+        check([[], ["type", "text"], ["type", "search", "autocomplete", "off"], ["name", "password", "placeholder", "one-time-code"], ["autocomplete", "username email"], ["name", "cc-number", "autocomplete", "acc-number"]].allSatisfy { field($0) == ["secret": false] },
+              "an ordinary field is not one, whatever its name says")
+        check(field(nil) == nil && fake.sent("DOM.describeNode").allSatisfy { $0.count == 1 && $0["backendNodeId"] as? Int == 7 }, "an element without attributes gets no answer")
+        fake.clear()
+        check(bridge.ask(["op": "secretField", "tabId": "t1", "docId": 1, "backendNodeId": 7]) == nil && fake.sent.isEmpty, "a field of the document before is not looked up")
+        let shown = (fake.tree["frame"] as? [String: Any])?["id"] as? String ?? ""
+        fake.before["DOM.describeNode"] = { _ in fake.page(shown, "L2", home) }
+        check(field(["type", "text"]) == nil, "a page that changes during the look-up says nothing about its field")
     }
 
     static func commands() {

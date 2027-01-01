@@ -353,6 +353,8 @@ private struct AgentLiveTests {
                     : html("<input aria-label=\"Field totp\" name=c><script>setTimeout(()=>{document.querySelector('input').value='\(code)'},300)</script>")
             case "/popups":
                 return html("<button onclick=\"window.open('/home')\">Window</button><button onclick=\"window.open('/home','','noopener')\">Alone</button><a href=\"/home\" target=_blank>Blank</a>")
+            case "/fields":
+                return html("<input aria-label=Plain><input aria-label=Hidden type=PASSWORD><input aria-label=Code autocomplete=\"section-a one-time-code\"><input aria-label=Card autocomplete=cc-number><textarea aria-label=Long></textarea><div aria-label=Rich role=textbox contenteditable>x</div>")
             case "/things":
                 return html("""
                 <button onclick="alert('words');window.after=1">Alert</button><button onclick="window.said=confirm('words')">Confirm</button>
@@ -368,6 +370,7 @@ private struct AgentLiveTests {
             }
         }
         check(world.ask(["op": "open"]) != nil, "a real browser starts")
+        fields(world)
         passwordWindows(world)
         workers(world)
         nearby(world)
@@ -591,6 +594,17 @@ private struct AgentLiveTests {
         check(soon { world.events("tab").contains { $0["locked"] as? Bool == true && $0["url"] as? String == "" } }, "a tab that nobody asked for starts locked while one is")
         for event in world.events("tab") { if let id = event["tabId"] as? String { _ = world.ask(["op": "closeTab", "tabId": id]) } }
         for id in [tab, form] { _ = world.ask(["op": "closeTab", "tabId": id]) }
+    }
+
+    /// What a real browser says about its fields.
+    static func fields(_ world: World) {
+        let tab = world.open(site + "/fields")
+        _ = soon { world.node("Rich", tab) != 0 }
+        for (name, secret) in [("Plain", false), ("Hidden", true), ("Code", true), ("Card", true), ("Long", false), ("Rich", false)] {
+            let node = world.node(name, tab)
+            check(node != 0 && world.ask(["op": "secretField", "tabId": tab, "docId": world.last(tab).doc, "backendNodeId": node])?["secret"] as? Bool == secret, "\(name): the page \(secret ? "marks" : "does not mark") it as a secret")
+        }
+        _ = world.ask(["op": "closeTab", "tabId": tab])
     }
 
     static func things(_ world: World) {

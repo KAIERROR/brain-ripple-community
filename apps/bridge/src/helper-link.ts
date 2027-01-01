@@ -115,6 +115,7 @@ export function helperLink(line: BridgeStdinAgentBrowser, connect: (path: string
     // Only a step on what was read carries the document it was read in; for any other the helper refuses the field.
     cdp: (method, params, tabId, docId) => ask({ op: 'cdp', method, params, tabId, ...(docId !== undefined && { docId }) }),
     items: tabId => ask({ op: 'items', tabId }),
+    secretField: (tabId, docId, backendNodeId) => ask({ op: 'secretField', tabId, docId, backendNodeId }),
     fill: async request => JSON.stringify(await ask(JSON.parse(request) as object)),
     onEvent: listener => { events = listener; },
     onClose: listener => { closed = listener; },
