@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: the same key may be used for an Agent and then for the 幕僚
+diff --git a/apps/api/src/staff-sent.ts b/apps/api/src/staff-sent.ts
+index 2e755cb7b5..a239a15115 100644
+--- a/apps/api/src/staff-sent.ts
++++ b/apps/api/src/staff-sent.ts
+@@ -19,7 +19,7 @@ type StaffRequestInput = z.output<typeof staffRequest>;
+ export async function staffRequestSent(o: Orchestrator, tx: DbTransaction, session: DbSession, key: string, input: StaffRequestInput) {
+   await lockSent(tx, session, 'staff', key);
+   const said = (await sql<StaffMessageRow>`${staffMessageSelect} where tenant_id = ${session.tenantId}
+-    and owner_id = ${session.userId} and agent_id is null and role = 'user' and client_key = ${key}`.execute(tx)).rows.at(0);
++    and owner_id = ${session.userId} and role = 'user' and client_key = ${key}`.execute(tx)).rows.at(0);
+   if (!said?.request_id) return undefined;
+   const tasks = await readRequestTasks(tx, session, said.request_id);
+   if (said.body !== cutText(input.body, 8000) || !await sameRequest(o, tx, session, said.request_id, tasks, input)) throw sentDifferently();

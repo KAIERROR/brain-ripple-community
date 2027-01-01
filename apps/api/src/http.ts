@@ -50,6 +50,7 @@ export const errors = {
   PREVIEW_EXPIRED: [409, '這份預覽已經超過 24 小時，請重新預覽。'],
   UNCONFIRMED: [422, '還有項目沒有確認，沒有套用任何設定。'],
   KEY_IN_TEXT: [400, keyRefusalMessages.sent],
+  SENT_DIFFERENTLY: [409, '這則訊息之前可能已經送到，系統無法確認是不是同一則，這次沒有再送。請先看對話裡有沒有；確定要再送一次，再按送出。'],
 } as const satisfies Record<ChatErrorCode, readonly [number, string]>;
 
 export class ApiError extends Error {

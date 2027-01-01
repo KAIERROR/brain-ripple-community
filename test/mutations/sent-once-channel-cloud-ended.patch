@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a cloud task of a channel message that ended is not started again
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..a490b5c59a 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -1350,7 +1350,7 @@ async function queuedCloudTasks(tx: DbTransaction, session: DbSession, messageId
+       join agent_tasks t on t.tenant_id = m.tenant_id and t.origin_user_id = m.author_id and t.created_at >= m.created_at
+       join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+     where m.tenant_id = ${session.tenantId} and m.id = ${messageId} and m.author_id = ${session.userId}
+-      and t.runtime = 'cloud' and t.status = 'queued' and h.body -> 'entry' ->> 'message_id' = m.id`.execute(tx))
++      and t.runtime = 'cloud' and h.body -> 'entry' ->> 'message_id' = m.id`.execute(tx))
+     .rows.map((task) => task.id);
+ }
+ 

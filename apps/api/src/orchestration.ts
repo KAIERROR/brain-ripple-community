@@ -302,6 +302,14 @@ export async function readTaskRow(tx: DbTransaction, session: DbSession, taskId:
     where t.tenant_id = ${session.tenantId} and t.id = ${taskId}`.execute(tx)).rows.at(0);
 }
 
+/** The tasks a request of the caller's started itself: not those an Agent handed on. Oldest first. */
+export async function readRequestTasks(tx: DbTransaction, session: DbSession, requestId: string) {
+  return (await sql<TaskRow>`select ${taskColumns} from ${taskFrom}
+    where t.tenant_id = ${session.tenantId} and t.request_id = ${requestId} and t.origin_user_id = ${session.userId}
+      and h.parent_task_id is null
+    order by t.created_at, h.body ->> 'created_at', t.id`.execute(tx)).rows;
+}
+
 export async function lockTaskChannels(tx: DbTransaction, session: DbSession, taskIds: readonly string[]) {
   await lockChannels(tx, session, await taskChannelIds(tx, session, taskIds));
 }
@@ -366,7 +374,7 @@ export async function readApprovalRow(tx: DbTransaction, session: DbSession, app
 }
 
 export type StaffDigest = NonNullable<StaffMessage['digest']>;
-interface StaffMessageRow {
+export interface StaffMessageRow {
   id: string; owner_id: string; role: 'user' | 'staff'; body: string; task_id: string | null; approval_id: string | null;
   request_id: string | null; agent_id: string | null; created_at: Date; seq: string; is_summary: boolean;
   plan_id: string | null;
@@ -598,14 +606,14 @@ export class Orchestrator {
     refs: { task_id?: string | null; approval_id?: string | null; request_id?: string | null; agent_id?: string;
       notification_id?: string } = {},
     options: { contextStart?: boolean; id?: string; digest?: StaffDigest;
-      receipt?: boolean } = {}) {
+      receipt?: boolean; clientKey?: string | undefined } = {}) {
     const id = options.id ?? 'stm_' + randomUUID();
     await sql`insert into staff_messages (id, tenant_id, owner_id, role, body, task_id, approval_id, request_id, agent_id,
-        context_start, notification_id, digest, receipt)
+        context_start, notification_id, digest, receipt, client_key)
       values (${id}, ${session.tenantId}, ${session.userId}, ${role}, ${cutText(body, 8000)}, ${refs.task_id ?? null},
         ${refs.approval_id ?? null}, ${refs.request_id ?? null}, ${refs.agent_id ?? null}, ${options.contextStart ?? false},
         ${refs.notification_id ?? null}, ${options.digest ? JSON.stringify(options.digest) : null}::jsonb,
-        ${options.receipt ?? false})`.execute(tx);
+        ${options.receipt ?? false}, ${options.clientKey ?? null})`.execute(tx);
     await this.notice(tx, session, 'staff_message.created', id);
     // The row: a caller that sends it on masks it first (toStaffMessage inside maskStaffMessages).
     const message = await readStaffMessageRow(tx, session, id);

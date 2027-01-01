@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a cloud task of an Agent message that ended is not started again
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..5c6157ddc2 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -831,7 +831,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
+       const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
+       return { ...sent, view: masked };
+     });
+-    if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);
++    if (task.runtime === 'cloud') o.cloud.start(session, task.id);
+     if (input.conversation === 'new' && !received) {
+       for (let attempt = 1; attempt <= 2; attempt += 1) {
+         const failed = await o.run(session, async (tx) => { await dm.endGrants(tx, session, agentId); })

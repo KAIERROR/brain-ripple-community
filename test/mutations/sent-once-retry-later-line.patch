@@ -1,0 +1,17 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a retry is held against the message the task was asked with, not a later line about it
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..4c7544b78c 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -237,8 +237,8 @@ export class AgentDm {
+       where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and role = 'user'
+         and ${where}`.execute(tx)).rows.at(0);
+     // The message a task was asked with. A later line of the caller's about the task carries its id too.
+-    const asked = (taskId: string) => sql`s.id = (select t.message_id from agent_tasks t where t.tenant_id = s.tenant_id
+-      and t.id = ${taskId} and t.origin_user_id = s.owner_id)`;
++    const asked = (taskId: string) => sql`s.id = (select x.id from staff_messages x where x.tenant_id = s.tenant_id
++      and x.task_id = ${taskId} and x.role = 'user' order by x.seq desc limit 1)`;
+     if (input.client_key) {
+       await lockSent(tx, session, agentId, input.client_key);
+       const row = await one(sql`client_key = ${input.client_key}`);

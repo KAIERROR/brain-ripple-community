@@ -217,6 +217,9 @@ function chatPaths() {
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const archived = { 409: chatError('Conflict; CHANNEL_ARCHIVED when the channel is archived (it stays readable)') };
+  // client_key: the same message sent again is answered with the first one, and makes nothing.
+  const sentBefore = (schema: z.ZodType) => ({ 200: ok(schema, 'Already received with this client_key: the earlier message') });
+  const sentDifferently = '; SENT_DIFFERENTLY when this client_key was already received, not edited or deleted since, and what is stored is not the same';
   const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
   const commentIdParam = { name: 'commentId', in: 'path', required: true, schema: { type: 'string' } };
   const requestChannelParam = { name: 'channelId', in: 'path', required: true, schema: { type: 'string' } };
@@ -326,7 +329,8 @@ function chatPaths() {
       get: { summary: 'List messages oldest to newest', parameters: [pathId, scalarQuery('topic', string), ...page],
         responses: { 200: ok(messagePage), ...chatFailure } },
       post: { summary: 'Post message (members only). @ of your own 幕僚 makes it a 幕僚 request; the reply comes back to the topic', parameters: [pathId], requestBody: body(messageCreate),
-        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...archived, ...limited, ...keyRefused } },
+        responses: { ...sentBefore(messageRecord), 201: ok(messageRecord, 'Created'), ...chatFailure,
+          409: chatError(archived[409].description + sentDifferently), ...limited, ...keyRefused } },
     },
     '/api/messages/{id}': { patch: { summary: 'Edit own message', parameters: [pathId], requestBody: body(messageEdit),
       responses: { 200: ok(messageRecord), ...chatFailure, ...archived, ...keyRefused } } },
@@ -347,7 +351,8 @@ function chatPaths() {
     '/api/dms/{id}/messages': {
       get: { summary: 'List direct messages oldest to newest', parameters: [pathId, ...page], responses: { 200: ok(dmMessagePage), ...chatFailure } },
       post: { summary: 'Send direct message', parameters: [pathId], requestBody: body(dmMessageCreate),
-        responses: { 201: ok(dmMessageRecord, 'Created'), ...chatFailure, ...peerLeft, ...limited } },
+        responses: { ...sentBefore(dmMessageRecord), 201: ok(dmMessageRecord, 'Created'), ...chatFailure,
+          409: chatError(peerLeft[409].description + sentDifferently), ...limited } },
     },
     '/api/dm-messages/{id}': {
       patch: { summary: 'Edit own direct message (the old text is not kept)', parameters: [pathId], requestBody: body(dmMessageEdit),
@@ -486,11 +491,14 @@ function orchestrationPaths() {
     scalarQuery('before', string), scalarQuery('after', string),
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
+  const sentDifferently = { 409: chatError('Conflict; SENT_DIFFERENTLY when the message already received is not the same, or it cannot be told') };
   return {
     '/api/staff/messages': { get: { summary: 'My 幕僚 conversation (oldest first within the page)', parameters: page,
       responses: { 200: ok(staffMessagePage), ...failure } } },
     '/api/staff/requests': { post: { summary: 'Ask my 幕僚; up to five distinct @Agent mentions are dispatched (hop 2); without one it routes by capability or asks back (routing)',
-      requestBody: body(staffRequest), responses: { 201: ok(staffRequestResult, 'Accepted'), ...failure, ...keyRefused } } },
+      requestBody: body(staffRequest), responses: {
+        200: ok(staffRequestResult, 'Already received with this client_key: the earlier request with its tasks, without routing'),
+        201: ok(staffRequestResult, 'Accepted'), ...failure, ...sentDifferently, ...keyRefused } } },
     [agentApiPaths.staffPlans]: { get: { summary: 'My 幕僚 plans, newest first; status=proposed lists open cards only',
       parameters: [scalarQuery('status', { type: 'string', enum: ['proposed'] }), scalarQuery('since', string),
         scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 50, default: 20 })],
@@ -586,7 +594,9 @@ function orchestrationPaths() {
     [dmApiPaths.messages('{id}')]: {
       get: { summary: 'My DM thread with this agent', parameters: [pathId, ...page], responses: { 200: ok(dmThreadPage), ...failure } },
       post: { summary: 'Send a DM: one task at the computed limits (「進階」 only lowers); skill_id must be mine and installed here',
-        parameters: [pathId], requestBody: body(dmSend), responses: { 201: ok(dmSendResult, 'Task created'), ...failure, ...keyRefused } },
+        parameters: [pathId], requestBody: body(dmSend), responses: {
+          200: ok(dmSendResult, 'Already received with this client_key, or the latest attempt made with retry_of has not ended: that message and its task'),
+          201: ok(dmSendResult, 'Task created'), ...failure, ...sentDifferently, ...keyRefused } },
     },
     [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
       parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],

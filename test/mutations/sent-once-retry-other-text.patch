@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a retry that says something else while the task has not ended is refused
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..e75d4182a7 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -284,7 +284,7 @@ export class AgentDm {
+       && sameContext(task.handoff.context, background.context)
+       // 「重試」 goes on from where the conversation is now, so this is not part of what it repeats.
+       && (input.retry_of !== undefined || row.context_start === (input.conversation === 'new'));
+-    if (!same) throw sentDifferently();
++    if (!same && !input.retry_of) throw sentDifferently();
+     const message = (await maskStaffMessages(tx, session, this.o.access, [toStaffMessage(row)])).at(0);
+     if (!message) throw new Error('Staff message is not readable by its owner');
+     return { message: { ...message, attachments: files.map(toAttachment), ...(row.context_start && { context_start: true }) }, task };

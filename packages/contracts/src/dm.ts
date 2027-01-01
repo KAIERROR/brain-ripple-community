@@ -7,7 +7,7 @@ import { StepId, stepReason, stepState, stepWaitingFor } from './bridge.ts';
 import type { StepReason, StepState } from './bridge.ts';
 import { messageRemovalReason } from './chat.ts';
 import { desktopProof } from './desktop.ts';
-import { AgentId, ApprovalId, TaskId, UserId } from './ids.ts';
+import { AgentId, ApprovalId, ClientKey, TaskId, UserId } from './ids.ts';
 import { SkillId } from './skills.ts';
 import { actionLevel, actionLevelRank, dataLevel, dataLevelRank, defaultActionCeiling, entryCeiling, useLevel } from './policy.ts';
 import type { ActionLevel, DataLevel, UseLevel } from './policy.ts';
@@ -93,7 +93,11 @@ export const dmSend = z.strictObject({
   conversation: z.enum(['continue', 'new']).default('continue'),
   advanced: dmAdvanced.optional(),
   skill_id: SkillId.optional(),
-});
+  /** The same key again: the message already received comes back (200), or 409 SENT_DIFFERENTLY when it is not the same. */
+  client_key: ClientKey.optional(),
+  /** Another attempt at this task (「重試」). While an attempt made with this has not ended, that one comes back (200), or 409 when this is not the same. */
+  retry_of: TaskId.optional(),
+}).refine((message) => !(message.client_key && message.retry_of), { message: 'client_key or retry_of, not both' });
 export type DmSend = z.input<typeof dmSend>;
 
 /** Why a message was refused before any task existed (400 with this code in `error.message` details). */

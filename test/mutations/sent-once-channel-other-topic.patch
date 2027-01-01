@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: in a channel: the same key with another topic is refused
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..38ec3afca5 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -1339,7 +1339,7 @@ async function sentBefore(tx: DbTransaction, session: DbSession, scope: RefScope
+     and message_id = ${row.id}`.execute(tx)).rows.map((file) => file.id);
+   const refs = (await sql<{ ref: string }>`select object_type || ':' || object_id as ref from message_object_refs
+     where tenant_id = ${session.tenantId} and scope = ${scope} and message_id = ${row.id} order by ord`.execute(tx)).rows;
+-  if (row.topic !== (input.topic ?? null) || row.body !== input.body || !sameSet(fileIds, input.file_ids)
++  if (row.body !== input.body || !sameSet(fileIds, input.file_ids)
+     || !sameList(refs.map(({ ref }) => ref), input.refs.map((ref) => ref.type + ':' + ref.id))) throw sentDifferently();
+   return row.id;
+ }

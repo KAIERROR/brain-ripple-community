@@ -200,6 +200,12 @@ test('text refused for a key in it is a known error', async () => {
   }
 });
 
+test('a message sent differently is a known error', async () => {
+  const { chatApiError } = await import('./chat.ts');
+  const error = { code: 'SENT_DIFFERENTLY', message: '這則訊息之前可能已經送到，系統無法確認是不是同一則，這次沒有再送。請先看對話裡有沒有；確定要再送一次，再按送出。', retryable: false };
+  expect(chatApiError.safeParse({ error }).success).toBe(true);
+});
+
 test('a dispatch route may refuse text for a key in it, each refusal with its own sentence', async () => {
   const { dispatchErrorCode } = await import('./dispatch.ts');
   const { keyRefusalMessages } = await import('./chat.ts');
