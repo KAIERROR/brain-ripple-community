@@ -407,6 +407,7 @@ ALTER TABLE messages
     AND agent_lock IN ('account', 'money', 'permission', 'commitment', 'people_and_legal', 'unclassified')
     AND expects_reply IS FALSE AND reply_to IS NULL));
 
+
 CREATE FUNCTION br_post_agent_held(p_task_id text, p_lock text) RETURNS text
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$
