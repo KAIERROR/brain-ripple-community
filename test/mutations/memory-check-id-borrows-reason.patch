@@ -1,13 +1,14 @@
 # test: packages/contracts/src/memory.test.ts
 # expect-red: gives each kind its own reason, a password first
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+index ffce0a00a5..cf2aebde02 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -275,6 +275,6 @@
- export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
-   const text = stripInvisible(body);
+@@ -299,6 +299,6 @@ export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | '
    if (memoryLooksSecret(text)) return 'secret';
--  if (memoryHasPersonalId(text)) return 'personal_id';
-+  if (memoryHasPersonalId(text)) return 'secret';
-   return memoryHasPaymentCard(text) ? 'payment_card' : null;
+   // Not in a keycap: its digit is read together with the sign around it.
+   const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+-  if (memoryHasPersonalId(apart)) return 'personal_id';
++  if (memoryHasPersonalId(apart)) return 'secret';
+   return memoryHasPaymentCard(apart) ? 'payment_card' : null;
  }

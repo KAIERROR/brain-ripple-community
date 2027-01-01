@@ -290,12 +290,15 @@ export function memoryHasPaymentCard(body: string): boolean {
 }
 
 /**
- * Why a cleaned note may not be kept, or null. Every place that stores a note asks this. The checks read the text without
- * the joiners that cleaning leaves in emoji, so nothing stands between two letters or digits.
+ * Why a cleaned note may not be kept, or null. Every place that stores a note asks this. The check for a password reads the
+ * text without the joiners and selectors that cleaning leaves in emoji, so nothing stands between two letters or digits.
+ * The checks for a number read a space there: it may stand inside a number, and it keeps a digit next to it out of one.
  */
 export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
   const text = stripInvisible(body);
   if (memoryLooksSecret(text)) return 'secret';
-  if (memoryHasPersonalId(text)) return 'personal_id';
-  return memoryHasPaymentCard(text) ? 'payment_card' : null;
+  // Not in a keycap: its digit is read together with the sign around it.
+  const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+  if (memoryHasPersonalId(apart)) return 'personal_id';
+  return memoryHasPaymentCard(apart) ? 'payment_card' : null;
 }
