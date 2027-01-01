@@ -79,3 +79,4 @@ CREATE OR REPLACE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level 
            (SELECT count(*)::int FROM named),
            v.eased OR EXISTS (SELECT FROM asked g WHERE NOT EXISTS (SELECT FROM named n WHERE n.user_id = g.user_id))
       FROM asker v $$;
+

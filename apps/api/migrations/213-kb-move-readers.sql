@@ -88,3 +88,4 @@ CREATE FUNCTION br_kb_move_readers(p_doc text, p_space text, p_level text)
       FROM asker $$;
 REVOKE ALL ON FUNCTION br_kb_move_readers(text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_kb_move_readers(text, text, text) TO brain_ripple_app;
+
