@@ -184,7 +184,8 @@ describe('a Bridge whose owner left the workspace', () => {
     beforeAnswer = () => writeFile(list, JSON.stringify({ version: 2, pairing: pairingMark('t'.repeat(40)), folders: [{ id: 'fld_left', path: join(home, 'work'), name: 'work',
       access: 'read_write', max_data_level: 'internal', agents: 'staff', last_used: null, created_at: '2026-01-01T00:00:00.000Z' }] }));
     body = { error: { code: 'BRIDGE_NOT_MEMBER', message: '你已不是這個工作空間的成員。', retryable: false }, local_key: leaving };
-    expect((await runBridge(home, temp)).code).toBe(3);
+    // stdin stays open: a closed one also ends the Bridge, and that could come before this answer.
+    expect((await runBridge(home, temp, true)).code).toBe(3);
     expect(await exists(list)).toBe(false);
     const [name = ''] = await readdir(notesFolder(roots.dataRoot));
     expect(JSON.parse(await readFile(join(notesFolder(roots.dataRoot), name), 'utf8'))).toMatchObject({ folder_id: 'fld_left', path: join(home, 'work') });
