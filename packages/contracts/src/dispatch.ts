@@ -245,6 +245,7 @@ export const dispatchResult = z.strictObject({
 });
 export type DispatchResult = z.infer<typeof dispatchResult>;
 
+
 export const dispatchRollupLink = z.union([
   z.strictObject({
     visible: z.literal(true),

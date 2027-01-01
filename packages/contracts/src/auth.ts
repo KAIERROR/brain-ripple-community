@@ -35,3 +35,4 @@ export type JoinNotice = z.infer<typeof joinNoticeView>;
 export const joinNoticeAccept = z.strictObject({ version: z.string().min(1).max(40) });
 export const joinNoticePaths = { notice: '/api/notice', accept: '/api/notice/acceptance' } as const;
 export const joinNoticeRequired = 'NOTICE_REQUIRED';
+
