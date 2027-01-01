@@ -122,3 +122,4 @@ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCar
   const url = new Map(cells).get('url');
   return url === undefined || fits(typeof url === 'string' ? url : JSON.stringify(url), true);
 }
+
