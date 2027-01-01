@@ -250,3 +250,4 @@ export async function maskStaffMessages<T extends { body: string; approval_id?: 
     return { ...message, body: redactAgents(currentAgentNames(message.body, names), visible, hiddenNames) };
   });
 }
+
