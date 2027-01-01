@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a new conversation that was already received does not end the grants of the conversation again
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..95df788744 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -832,7 +832,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
+       return { ...sent, view: masked };
+     });
+     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);
+-    if (input.conversation === 'new' && !received) {
++    if (input.conversation === 'new') {
+       for (let attempt = 1; attempt <= 2; attempt += 1) {
+         const failed = await o.run(session, async (tx) => { await dm.endGrants(tx, session, agentId); })
+           .then(() => null, (error: unknown) => error instanceof Error ? error.message : String(error));

@@ -62,6 +62,7 @@ import { raiseTaskLevel, summaryLevel } from './task-levels.ts';
 import {
   cancelStaffPlan, confirmStaffPlan, endStoppedPlans, expireStaffPlans, listStaffPlans, readStaffPlanRecord,
 } from './staff-plan-dispatch.ts';
+import { staffRequestSent } from './staff-sent.ts';
 import { withRequestedSkill } from './dm.ts';
 import type { AgentDm } from './dm.ts';
 import type { DecisionCards } from './decisions.ts';
@@ -217,12 +218,21 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     takeSlot(session);
     const input = await parse(c.req.raw, staffRequest);
     o.refuseSecret(input.body, keyRefusalMessages.sent);
-    const { result, cloudStarts } = await o.run(session, async (tx) => {
+    const { result, cloudStarts, received } = await o.run(session, async (tx) => {
       if (input.action_level && actionLevelRank[input.action_level] > actionLevelRank[defaultActionCeiling.staff]) {
         await refuseWhileComputerUse(tx, session);
       }
+      const sent = input.client_key ? await staffRequestSent(o, tx, session, input.client_key, input) : undefined;
+      if (sent) {
+        const tasks = await maskTasks(tx, session, o.access, sent.tasks.map((row) => toTask(row, session)));
+        const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(sent.said)])).at(0);
+        if (!message) throw new Error('Staff message is not readable by its owner');
+        // No `routing`: it is not kept with the message.
+        return { result: { message, task: tasks[0] ?? null, tasks }, received: true,
+          cloudStarts: sent.tasks.filter((row) => row.runtime === 'cloud' && row.status === 'queued').map((row) => row.id) };
+      }
       const requestId = 'req_' + randomUUID();
-      const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId });
+      const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId }, { clientKey: input.client_key });
       const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
@@ -230,10 +240,11 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       // The asker's own message, read back as GET /staff/messages shows it.
       const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(said)])).at(0);
       if (!message) throw new Error('Staff message is not readable by its owner');
-      return { result: { message, task: tasks[0] ?? null, tasks, routing: routed.routing }, cloudStarts: routed.cloudStarts };
+      return { result: { message, task: tasks[0] ?? null, tasks, routing: routed.routing }, cloudStarts: routed.cloudStarts,
+        received: false };
     });
     for (const id of cloudStarts) o.cloud.start(session, id);
-    return c.json(staffRequestResult.parse(result), 201);
+    return c.json(staffRequestResult.parse(result), received ? 200 : 201);
   });
 
   routes.get('/staff/plans', async (c) => {

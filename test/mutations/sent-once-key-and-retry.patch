@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a key and a retry in one message are refused, in the older body too
+diff --git a/packages/contracts/src/dm.ts b/packages/contracts/src/dm.ts
+index 14db7346f4..9805eb391e 100644
+--- a/packages/contracts/src/dm.ts
++++ b/packages/contracts/src/dm.ts
+@@ -97,7 +97,7 @@ export const dmSend = z.strictObject({
+   client_key: ClientKey.optional(),
+   /** Another attempt at this task (「重試」). While an attempt made with this has not ended, that one comes back (200), or 409 when this is not the same. */
+   retry_of: TaskId.optional(),
+-}).refine((message) => !(message.client_key && message.retry_of), { message: 'client_key or retry_of, not both' });
++});
+ export type DmSend = z.input<typeof dmSend>;
+ 
+ /** Why a message was refused before any task existed (400 with this code in `error.message` details). */

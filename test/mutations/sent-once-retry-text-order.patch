@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: the tenth attempt comes after the ninth
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..6da9f10e8f 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -251,7 +251,7 @@ export class AgentDm {
+     const attempts = 'retry:' + first + ':';
+     await lockSent(tx, session, agentId, attempts);
+     const latest = await one(sql`(starts_with(client_key, ${attempts}) or ${asked(first)})
+-      order by case when starts_with(client_key, ${attempts}) then split_part(client_key, ':', 3)::int else 0 end desc limit 1`);
++      order by case when starts_with(client_key, ${attempts}) then split_part(client_key, ':', 3) else '0' end desc limit 1`);
+     if (!latest) throw new ApiError('NOT_FOUND');
+     const before = Number(retryKey.exec(latest.client_key ?? '')?.[2] ?? 0);
+     const task = latest.task_id ? await readTaskRow(tx, session, latest.task_id) : undefined;

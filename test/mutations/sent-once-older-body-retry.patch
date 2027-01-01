@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: the older body of a message to an Agent may be a retry
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..0580b4db6e 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -778,7 +778,7 @@ function readDmSend(value: unknown): DmSendInput {
+   const legacy = legacyDmSend.safeParse(value);
+   if (!legacy.success) throw new ApiError('BAD_REQUEST');
+   const { body, action_level: action, data_level: data, context, client_key: key, retry_of: retry } = legacy.data;
+-  const read = dmSend.safeParse({ body, advanced: { action_level: action, data_level: data, context }, client_key: key, retry_of: retry });
++  const read = dmSend.safeParse({ body, advanced: { action_level: action, data_level: data, context }, client_key: key });
+   if (!read.success) throw new ApiError('BAD_REQUEST');
+   return read.data;
+ }

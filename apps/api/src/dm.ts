@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { sql } from 'kysely';
+import type { RawBuilder } from 'kysely';
 import { finalTaskStatuses, hiddenAgentId, staffMessageListQuery, staffRequest } from '@brain-ripple/contracts/a2a';
-import { AgentId } from '@brain-ripple/contracts';
+import { AgentId, TaskId } from '@brain-ripple/contracts';
 import type { StepStateEvent } from '@brain-ripple/contracts/bridge';
 import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import {
@@ -30,8 +31,9 @@ import { AuthzUnavailable } from './authz.ts';
 import { ApiError, readBody } from './http.ts';
 import { ceilingOf, entryKindOf, maxData, readTaskRow, staffMessageSelect, toStaffMessage, toTask } from './orchestration.ts';
 import { maskStaffMessages, maskTasks, showsTaskAgent } from './task-timeline.ts';
-import type { Orchestrator, TaskRow } from './orchestration.ts';
+import type { Orchestrator, StaffMessageRow, TaskRow } from './orchestration.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { lockSent, sameContext, sameSet, sentDifferently } from './sent-once.ts';
 import { installedSkills } from './skills.ts';
 import { raiseTaskLevel } from './task-levels.ts';
 
@@ -135,6 +137,11 @@ const turnLevel = (task: TaskRow): DataLevel =>
 
 export type DmSendInput = z.output<typeof dmSend>;
 
+/** The caller's own message to an Agent, as stored. */
+type SentRow = StaffMessageRow & { context_start: boolean; client_key: string | null };
+/** The key the server gives another attempt: the first task and the number of the attempt (migration 241). */
+const retryKey = /^retry:(tsk_[A-Za-z0-9_-]{1,64}):([1-9][0-9]{0,8})$/;
+
 export class AgentDm {
   private readonly o: Orchestrator;
   private readonly audit: Audit;
@@ -220,10 +227,78 @@ export class AgentDm {
     return kept;
   }
 
-  /** POST dmApiPaths.messages: one task, limits computed here; refusals before any task exists (400). */
+  /**
+   * sent-once.ts: the message this one was already received as, else the key to store it with, if it has one. A client_key
+   * names one message to this Agent. retry_of names a task the caller asked for in this conversation (anything else is the
+   * 404 of a missing one): attempts made with it count from the first task, and at most one of them has not ended.
+   */
+  private async sentBefore(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
+    const one = async (where: RawBuilder<unknown>) => (await sql<SentRow>`${staffMessageSelect}
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and role = 'user'
+        and ${where}`.execute(tx)).rows.at(0);
+    // The message a task was asked with. A later line of the caller's about the task carries its id too.
+    const asked = (taskId: string) => sql`s.id = (select t.message_id from agent_tasks t where t.tenant_id = s.tenant_id
+      and t.id = ${taskId} and t.origin_user_id = s.owner_id)`;
+    if (input.client_key) {
+      await lockSent(tx, session, agentId, input.client_key);
+      const row = await one(sql`client_key = ${input.client_key}`);
+      return row ? { sent: await this.sameMessage(tx, session, agentId, input, row) } : { key: input.client_key };
+    }
+    if (!input.retry_of) return {};
+    const named = await one(asked(input.retry_of));
+    if (!named) throw new ApiError('NOT_FOUND');
+    const first = retryKey.exec(named.client_key ?? '')?.[1] ?? input.retry_of;
+    const attempts = 'retry:' + first + ':';
+    await lockSent(tx, session, agentId, attempts);
+    const latest = await one(sql`(starts_with(client_key, ${attempts}) or ${asked(first)})
+      order by case when starts_with(client_key, ${attempts}) then split_part(client_key, ':', 3)::int else 0 end desc limit 1`);
+    if (!latest) throw new ApiError('NOT_FOUND');
+    const before = Number(retryKey.exec(latest.client_key ?? '')?.[2] ?? 0);
+    const task = latest.task_id ? await readTaskRow(tx, session, latest.task_id) : undefined;
+    return task && !isFinal(task.status) ? { sent: await this.sameMessage(tx, session, agentId, input, latest) }
+      : { key: attempts + String(before + 1) };
+  }
+
+  /** What was received, in the shape of its first answer, with its task as it is now. 409 when this send is not the same. */
+  private async sameMessage(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput, row: SentRow) {
+    const task = row.task_id ? await readTaskRow(tx, session, row.task_id) : undefined;
+    if (!task) throw sentDifferently();
+    const files = (await sql<AttachmentRow>`select ${attachmentColumns} from attachments
+      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId}
+        and task_id = ${task.id} order by created_at, id`.execute(tx)).rows;
+    const { action_level: action, data_level: data, context } = input.advanced ?? {};
+    const background = await this.o.resolveContext(tx, session, context ?? { message_ids: [], source_ids: [] });
+    // Without a level of its own, a message got the automatic one of that moment: worked out again, as send() does.
+    const automatic = async () => {
+      const ceiling = await this.ceiling(tx, session, agentId);
+      const turns = row.context_start ? [] : this.history(await this.turns(tx, session, agentId, row.seq), ceiling);
+      const decided = dmMessageDataLevel(ceiling, [...files.map((file) => file.data_level), ...turns.map((turn) => turn.level),
+        ...(background.references > 0 ? [this.o.dataLevelFor('public', background.references, background.level)] : [])]);
+      return 'refusal' in decided ? null : decided.level;
+    };
+    const same = row.body === cutText(await this.o.redactAgentMentions(tx, session, cutText(input.body, 8000)), 8000)
+      && sameSet(files.map((file) => file.id), input.attachment_ids)
+      && (action ? task.handoff.action_level === action : !task.action_level_chosen)
+      && task.handoff.data_level === (data ?? await automatic())
+      && (task.skill_id ?? null) === (input.skill_id ?? null)
+      && sameContext(task.handoff.context, background.context)
+      // 「重試」 goes on from where the conversation is now, so this is not part of what it repeats.
+      && (input.retry_of !== undefined || row.context_start === (input.conversation === 'new'));
+    if (!same) throw sentDifferently();
+    const message = (await maskStaffMessages(tx, session, this.o.access, [toStaffMessage(row)])).at(0);
+    if (!message) throw new Error('Staff message is not readable by its owner');
+    return { message: { ...message, attachments: files.map(toAttachment), ...(row.context_start && { context_start: true }) }, task };
+  }
+
+  /**
+   * POST dmApiPaths.messages: one task, limits computed here; refusals before any task exists (400). `received`: it was
+   * already sent, so nothing was made and the earlier message and its task are the answer.
+   */
   async send(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
     const found = await this.agent(tx, session, agentId);
     this.o.refuseSecret(input.body, keyRefusalMessages.sent);
+    const { sent, key } = await this.sentBefore(tx, session, agentId, input);
+    if (sent) return { ...sent, received: true };
     const automatic = dmDefaultAction(found.level);
     const advanced = input.advanced;
     if (advanced?.action_level && actionLevelRank[advanced.action_level] > actionLevelRank[automatic]) {
@@ -266,7 +341,7 @@ export class AgentDm {
         localNotesRead: turns.some((turn) => turn.localNotes) },
     });
     const said = await this.o.staffSay(tx, session, 'user', task.handoff.task.instructions,
-      { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new' });
+      { request_id: requestId, task_id: task.id, agent_id: agentId }, { contextStart: input.conversation === 'new', clientKey: key });
     await sql`update agent_tasks set message_id = ${said.id}, skill_id = ${input.skill_id ?? null}
       where tenant_id = ${session.tenantId} and id = ${task.id}`.execute(tx);
     task.message_id = said.id;
@@ -284,6 +359,7 @@ export class AgentDm {
       message: { ...message, attachments: files.map((file) => toAttachment({ ...file, task_id: task.id })),
         ...(input.conversation === 'new' && { context_start: true }) },
       task,
+      received: false,
     };
   }
 
@@ -694,15 +770,17 @@ export class AgentDm {
 
 // ---- Session routes -------------------------------------------------------------------------------------------
 
-const legacyDmSend = staffRequest.extend({ action_level: actionLevel.default('A0') });
+const legacyDmSend = staffRequest.extend({ action_level: actionLevel.default('A0'), retry_of: TaskId.optional() });
 
 function readDmSend(value: unknown): DmSendInput {
   const parsed = dmSend.safeParse(value);
   if (parsed.success) return parsed.data;
   const legacy = legacyDmSend.safeParse(value);
   if (!legacy.success) throw new ApiError('BAD_REQUEST');
-  const { body, action_level: action, data_level: data, context } = legacy.data;
-  return dmSend.parse({ body, advanced: { action_level: action, data_level: data, context } });
+  const { body, action_level: action, data_level: data, context, client_key: key, retry_of: retry } = legacy.data;
+  const read = dmSend.safeParse({ body, advanced: { action_level: action, data_level: data, context }, client_key: key, retry_of: retry });
+  if (!read.success) throw new ApiError('BAD_REQUEST');
+  return read.data;
 }
 
 export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimiter, withDenialAudit, retentionDays }: {
@@ -748,13 +826,13 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
     takeSlot(session);
     const agentId = agentParam(c.req.param('agentId'));
     const input = readDmSend(await readBody(c.req.raw));
-    const { message, task, view } = await o.run(session, async (tx) => {
+    const { message, task, view, received } = await o.run(session, async (tx) => {
       const sent = await dm.send(tx, session, agentId, input);
       const [masked] = await maskTasks(tx, session, o.access, [toTask(sent.task, session)]);
       return { ...sent, view: masked };
     });
     if (task.runtime === 'cloud' && task.status === 'queued') o.cloud.start(session, task.id);
-    if (input.conversation === 'new') {
+    if (input.conversation === 'new' && !received) {
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         const failed = await o.run(session, async (tx) => { await dm.endGrants(tx, session, agentId); })
           .then(() => null, (error: unknown) => error instanceof Error ? error.message : String(error));
@@ -762,7 +840,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
         console.warn(`[dm] could not end the grants of the conversation before (try ${String(attempt)} of 2): ${failed}`);
       }
     }
-    return c.json({ ...dmSendResult.parse({ message, task: view }), tasks: [view] }, 201);
+    return c.json({ ...dmSendResult.parse({ message, task: view }), tasks: [view] }, received ? 200 : 201);
   });
 
   routes.post(strip(dmApiPaths.attachments(':agentId')), async (c) => {
