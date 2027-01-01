@@ -1,0 +1,1 @@
+test/mutations/company-name-gone-from-sign-in.patch
