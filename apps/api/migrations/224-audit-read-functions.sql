@@ -282,3 +282,4 @@ CREATE FUNCTION br_audit_stopped_after(p_plan text, p_newest bigint) RETURNS TAB
   END $$;
 REVOKE ALL ON FUNCTION br_audit_stopped_after(text, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_audit_stopped_after(text, bigint) TO brain_ripple_app;
+

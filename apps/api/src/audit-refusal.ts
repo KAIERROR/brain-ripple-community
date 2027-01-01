@@ -10,3 +10,4 @@ export function auditRefusal(error: unknown): never {
   }
   throw error;
 }
+
