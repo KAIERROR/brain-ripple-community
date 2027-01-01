@@ -62,3 +62,4 @@ export function DesktopMismatchNotice({ ready }: { ready: DesktopReady }) {
   if (ready !== 'update_app' && ready !== 'update_server') return null;
   return <p className="notice" role="alert">{desktopMismatchText(ready)}</p>;
 }
+
