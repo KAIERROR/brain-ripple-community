@@ -36,3 +36,4 @@ export const httpChangeDraftsApi: ChangeDraftsApi = {
   },
   async cancel(id) { await request(changeDraftApiPaths.cancel(encodeURIComponent(id)), {}, 'POST', messages, worded); },
 };
+

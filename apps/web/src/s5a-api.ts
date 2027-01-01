@@ -235,3 +235,4 @@ export const httpS5aApi: S5aApi = {
     return webhookTokenResult.parse(await send(scheduleApiPaths.webhookToken(id(scheduleId)), undefined, 'POST'));
   },
 };
+
