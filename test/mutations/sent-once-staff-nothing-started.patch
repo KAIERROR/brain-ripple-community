@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to the 幕僚: a request with a level that started no task cannot be told apart, so it is refused
+diff --git a/apps/api/src/staff-sent.ts b/apps/api/src/staff-sent.ts
+index 2e755cb7b5..f8274ced0d 100644
+--- a/apps/api/src/staff-sent.ts
++++ b/apps/api/src/staff-sent.ts
+@@ -37,7 +37,7 @@ async function sameRequest(o: Orchestrator, tx: DbTransaction, session: DbSessio
+   }
+   // Nothing was started, so nothing says which levels or background it was sent with: only a request without any is the same.
+   if (tasks.length === 0) {
+-    return !input.action_level && !input.data_level && sameContext(input.context, { message_ids: [], source_ids: [] });
++    return true;
+   }
+   const staffId = await o.ownStaffId(tx, session);
+   const { context, references, level } = await o.resolveContext(tx, session, input.context);

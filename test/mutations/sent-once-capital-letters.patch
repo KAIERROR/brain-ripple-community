@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a key in capital letters is the same key
+diff --git a/packages/contracts/src/ids.ts b/packages/contracts/src/ids.ts
+index 5469f4a9fd..fce37e94e0 100644
+--- a/packages/contracts/src/ids.ts
++++ b/packages/contracts/src/ids.ts
+@@ -70,7 +70,7 @@ export const HandoffId = z.string().regex(/^hnd_[A-Za-z0-9_-]{1,64}$/);
+ export type HandoffId = z.infer<typeof HandoffId>;
+ 
+ /** Made by the app for one message, and sent again with that message. Stored in small letters. */
+-export const ClientKey = z.uuid().toLowerCase();
++export const ClientKey = z.uuid();
+ export type ClientKey = z.infer<typeof ClientKey>;
+ 
+ export const TaskId = z.string().regex(/^tsk_[A-Za-z0-9_-]{1,64}$/);

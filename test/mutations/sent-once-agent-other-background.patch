@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to an Agent: the same key with another background is refused
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..6ef77892d0 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -281,7 +281,6 @@ export class AgentDm {
+       && (action ? task.handoff.action_level === action : !task.action_level_chosen)
+       && task.handoff.data_level === (data ?? await automatic())
+       && (task.skill_id ?? null) === (input.skill_id ?? null)
+-      && sameContext(task.handoff.context, background.context)
+       // 「重試」 goes on from where the conversation is now, so this is not part of what it repeats.
+       && (input.retry_of !== undefined || row.context_start === (input.conversation === 'new'));
+     if (!same) throw sentDifferently();

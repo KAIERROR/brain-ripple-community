@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
-  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, ClientKey, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId,
+  RunId, SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
@@ -67,6 +67,8 @@ export const staffRequest = z.strictObject({
     .describe("Omitted: each agent's task starts at A1, or at A0 where the asker may only ask that agent. Send A0 to keep every task read-only."),
   data_level: dataLevel.optional(),
   context: handoffContext.default({ message_ids: [], source_ids: [] }),
+  /** The same key again: the request already received comes back (200), or 409 SENT_DIFFERENTLY when it cannot be told to be the same. */
+  client_key: ClientKey.optional(),
 });
 
 export const staffMessageRecord = z.object({
@@ -286,7 +288,7 @@ export const agentApiPaths = {
   mcpServerOff: (serverKey: string) => `/api/mcp/servers/${serverKey}/off`, // POST nothing → mcpServerOffResult; no proof, off only
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
-  staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
+  staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult, 200 already received
   staffPlans: '/api/staff/plans',
   staffPlan: (planId: string) => `/api/staff/plans/${planId}`, // GET → staffPlanRecord (404 unless the owner)
   staffPlanConfirm: (planId: string) => `/api/staff/plans/${planId}/confirm`, // POST staffPlanConfirm → staffPlanConfirmResult
