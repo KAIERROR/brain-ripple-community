@@ -182,3 +182,4 @@ export function openedLevel(viewer: Viewer, seen: DataLevel): OpenedLevel {
 /** The level part of a save: nothing while the choice is the one shown at opening, else the choice with the level the person saw. */
 export const levelUpdate = (opened: OpenedLevel, chosen: DataLevel | ''): Pick<TableUpdate, 'data_level' | 'expected_data_level'> =>
   chosen && chosen !== opened.level ? { data_level: chosen, expected_data_level: opened.seen } : {};
+
