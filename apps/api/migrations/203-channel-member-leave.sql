@@ -13,6 +13,7 @@ REVOKE ALL ON FUNCTION br_channel_has_other_owner(text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_channel_has_other_owner(text,text) TO brain_ripple_app;
 -- A plain channel (no department or project behind it) loses a member row in two ways: the person leaves on their own,
 -- or the channel's owner takes a plain member out. An owner row goes only when the person leaves and another owner
+
 -- stays, so a channel always keeps one. Unit channels keep their own rule (081 unit_channel_member_remove): their
 -- members change through the department or project.
 CREATE POLICY channel_member_leave ON channel_members FOR DELETE TO brain_ripple_app
