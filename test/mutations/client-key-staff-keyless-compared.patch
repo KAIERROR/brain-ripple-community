@@ -1,0 +1,15 @@
+# test: apps/api/test/message-client-key.integration.ts
+# expect-red: messages to the 幕僚 without a key are never compared
+diff --git a/apps/api/migrations/241-message-client-key.sql b/apps/api/migrations/241-message-client-key.sql
+--- a/apps/api/migrations/241-message-client-key.sql
++++ b/apps/api/migrations/241-message-client-key.sql
+@@ -19,8 +19,7 @@
+ -- agent_id is NULL in the 幕僚 conversation: NULLS NOT DISTINCT, or a key would never repeat there.
+ CREATE UNIQUE INDEX staff_messages_client_key
+   ON staff_messages (tenant_id, owner_id, agent_id, client_key)
+-  NULLS NOT DISTINCT
+-  WHERE client_key IS NOT NULL;
++  NULLS NOT DISTINCT;
+ CREATE UNIQUE INDEX messages_client_key
+   ON messages (tenant_id, channel_id, author_id, client_key)
+   WHERE client_key IS NOT NULL;
