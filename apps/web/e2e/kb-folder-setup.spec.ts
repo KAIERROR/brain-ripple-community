@@ -10,6 +10,7 @@ import { readSynced } from './synced-read.ts';
 import { seed } from './kb-folder-seed.ts';
 import { saveFolder } from './kb-folder-preview.ts';
 import { closeContexts } from './close-contexts.ts';
+import { picture } from './picture.ts';
 
 const contexts: BrowserContext[] = [];
 test.afterEach(() => closeContexts(contexts));
@@ -334,7 +335,29 @@ test('超過對方上限的資料夾：管理員先看到警告、按了確認�
   }
 });
 
-test('an expired preview says so and keeps what was chosen; a new preview starts unticked and has to be ticked again', async ({ browser }) => {
+async function expireNextApply(page: Page, sourceId: string) {
+  await page.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', route =>
+    route.fulfill({ status: 409, json: { error: { code: 'PREVIEW_EXPIRED', message: '這份預覽已經過期。', retryable: false } } }),
+  { times: 1 });
+}
+
+async function refreshPreview(card: Locator) {
+  const again = card.getByRole('button', { name: '重新預覽' });
+  await expect(async () => {
+    if (await again.isVisible()) await again.click({ timeout: 2_000 });
+    await expect(card.getByRole('checkbox').first()).toBeEnabled({ timeout: 5_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
+async function refreshPictures(page: Page, status: Locator, name: string) {
+  for (const [size, width, height] of [['wide', 1280, 800], ['narrow', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await status.scrollIntoViewIfNeeded();
+    await picture(page, `folder-preview-${name}-${size}`, [status]);
+  }
+}
+
+test('a renewed preview keeps confirmations when the result is unchanged', async ({ browser }) => {
   const alice = await signIn(browser, 'alice');
   const { tag, sourceId, spaces, cleanup } = await seed(alice);
   try {
@@ -356,6 +379,8 @@ test('an expired preview says so and keeps what was chosen; a new preview starts
     await expect(boxes).not.toHaveCount(0);
     const count = await boxes.count();
     await expect(again).toHaveCount(0);
+    await expect(card).not.toContainText('不列出名字');
+    await expect(card).not.toContainText('薪資明細');
     const pictures = async (name: string) => {
       for (const [size, width, height] of [['wide', 1280, 800], ['narrow', 390, 844]] as const) {
         await alice.setViewportSize({ width, height });
@@ -368,13 +393,7 @@ test('an expired preview says so and keeps what was chosen; a new preview starts
     await pictures('card');
     for (const box of await boxes.all()) await box.check();
 
-    // FAKE: once, the server says the preview is too old; the next apply goes to the real server.
-    let expired = false;
-    await alice.route('**' + kbApiPaths.importPreviews(sourceId) + '/*/apply', route => {
-      if (expired) return route.fallback();
-      expired = true;
-      return route.fulfill({ status: 409, json: { error: { code: 'PREVIEW_EXPIRED', message: '這份預覽已經過期。', retryable: false } } });
-    });
+    await expireNextApply(alice, sourceId);
     await apply.click();
     await expect(card.getByRole('alert')).toHaveText('設定沒有套用：這份預覽已經超過 24 小時。請重新預覽，看過再確認。');
     await expect(apply).toBeDisabled();
@@ -386,20 +405,85 @@ test('an expired preview says so and keeps what was chosen; a new preview starts
     await pictures('error');
 
     // Asked again while permissions still sync: the page says so and keeps the button.
-    await expect(async () => {
-      if (await again.isVisible()) await again.click({ timeout: 2_000 });
-      await expect(boxes.first()).toBeEnabled({ timeout: 5_000 });
-    }).toPass({ timeout: 20_000 });
-    // A new preview of the same folder: its items have the same ids as before, and none is ticked from the old one.
+    await refreshPreview(card);
     await expect(card.getByRole('alert')).toHaveCount(0);
     await expect(again).toHaveCount(0);
     await expect(boxes).toHaveCount(count);
-    for (const box of await boxes.all()) await expect(box).not.toBeChecked();
-    await expect(apply).toBeDisabled();
-    await pictures('again');
-    await confirmAll(card);
+    for (const box of await boxes.all()) await expect(box).toBeChecked();
+    await expect(apply).toBeEnabled();
+    const status = card.getByRole('status');
+    await expect(status).toHaveText('重新算過了，結果和剛才一樣。');
+    await refreshPictures(alice, status, 'unchanged');
+    await apply.click();
     await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
     expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a renewed preview lists the added reader and asks for confirmation again', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, sourceId, spaces, cleanup } = await seed(alice);
+  try {
+    const folders = await openFolders(alice, tag);
+    await folders.getByRole('button', { name: '設定資料夾「營運」' }).click();
+    const form = folders.getByRole('form', { name: '設定資料夾：營運' });
+    await form.getByRole('radio', { name: '全公司' }).check();
+    await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
+    const card = await preview(folders, '營運', form.getByRole('button', { name: '下一步' }));
+    await expect(card).not.toContainText('不列出名字');
+    await expireNextApply(alice, sourceId);
+    await confirmAll(card);
+    await expect(card.getByRole('alert')).toBeVisible();
+
+    await alice.route('**' + kbApiPaths.importPreviews(sourceId), async route => {
+      const response = await route.fetch();
+      if (!response.ok()) {
+        await route.fulfill({ response });
+        return;
+      }
+      const renewed = kbImportPreview.parse(await response.json());
+      await route.fulfill({ response, json: { ...renewed, folders: renewed.folders.map(folder => ({
+        ...folder,
+        readers_after: [...folder.readers_after, { user_id: 'usr_preview_reader', name: '小玲', tier: 'inner',
+          doc_count: 1, highest_level: 'internal', is_you: false, seen_in_source: false }],
+      })) } });
+    });
+    await refreshPreview(card);
+    await expect(card.getByRole('checkbox', { checked: false })).not.toHaveCount(0);
+    await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: '套用設定' })).toBeDisabled();
+    await expect(card).not.toContainText('薪資明細');
+    const status = card.getByRole('status');
+    await expect(status).toContainText('有變動，請重新確認：多了 小玲');
+    await refreshPictures(alice, status, 'changed');
+    expect((await spaces()).find(space => space.folder === '營運')?.awaiting_setup).toBe(true);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('returning to the form starts over with all confirmations cleared', async ({ browser }) => {
+  const alice = await signIn(browser, 'alice');
+  const { tag, sourceId, cleanup } = await seed(alice);
+  try {
+    const folders = await openFolders(alice, tag);
+    await folders.getByRole('button', { name: '設定資料夾「營運」' }).click();
+    const form = folders.getByRole('form', { name: '設定資料夾：營運' });
+    await form.getByRole('radio', { name: '全公司' }).check();
+    await form.getByLabel('資料等級').selectOption({ label: '至少「內部」' });
+    const next = form.getByRole('button', { name: '下一步' });
+    const card = await preview(folders, '營運', next);
+    await expireNextApply(alice, sourceId);
+    await confirmAll(card);
+    await expect(card.getByRole('alert')).toBeVisible();
+    await card.getByRole('button', { name: '回去改' }).click();
+    await preview(folders, '營運', next);
+    await expect(card.getByRole('checkbox', { checked: false })).not.toHaveCount(0);
+    await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await expect(card.getByRole('status')).toHaveCount(0);
+    await expect(card.getByRole('button', { name: '套用設定' })).toBeDisabled();
   } finally {
     await cleanup();
   }

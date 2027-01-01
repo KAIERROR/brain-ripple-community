@@ -5,7 +5,7 @@ import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 
 import { levelNames, spaceName } from './kb-api.ts';
-import { ImportPreviewCard } from './kb-import-card.tsx';
+import { ImportPreviewCard, refreshedConfirmations } from './kb-import-card.tsx';
 import { httpKbImportApi, isAboveOwner, previewRefusal, setupErrorText, setupMessages, waitsForComputerUse } from './kb-setup-api.ts';
 import type { Choice, KbImportApi, KbImportPreview, KbSetupApi, KbSpace, KbSpaceInput, ProjectChoice } from './kb-setup-api.ts';
 import { tierName } from './tier-names.ts';
@@ -270,7 +270,14 @@ export async function previewFolder(api: KbSetupApi, importApi: KbImportApi, see
 }
 
 /** The preview on screen: what it was made of, and what the server last said about it. */
-interface Shown { input: KbSpaceInput; preview: KbImportPreview; closed: boolean; again: boolean }
+interface Shown {
+  input: KbSpaceInput;
+  preview: KbImportPreview;
+  outcome: string;
+  closed: boolean;
+  again: boolean;
+  refresh?: ReturnType<typeof refreshedConfirmations>;
+}
 
 /** A refusal closes the preview on screen, except the one given while Computer Use may still be running: then it stays as it
  *  was, with what is ticked. */
@@ -292,21 +299,23 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
   const save = (input: KbSpaceInput) => {
     setBusy(true);
     setError('');
-    previewFolder(api, importApi, space, input).then(preview => { setShown({ input, preview, closed: false, again: false }); },
+    previewFolder(api, importApi, space, input).then(preview => {
+      setShown({ input, preview, outcome: outcomeText(input, choices, me), closed: false, again: false });
+    },
       (problem: unknown) => {
         setAboveOwner(afterRefusal(problem, space, input, choices, me).ask);
         setError(previewRefusal(problem).error);
       }).finally(() => { setBusy(false); });
   };
   if (shown) {
-    const { input, preview } = shown;
+    const { input, preview, outcome } = shown;
     const refused = (problem: unknown) => {
       const next = previewRefusal(problem);
       setShown(afterPreviewRefusal(shown, problem));
       setError(next.error);
     };
     return (
-      <ImportPreviewCard key={preview.preview_id} preview={preview} outcome={outcomeText(input, choices, me)} working={working}
+      <ImportPreviewCard key={preview.preview_id} preview={preview} outcome={outcome} working={working}
         error={error} closed={shown.closed} again={shown.again}
         onApply={confirmed => {
           if (working) return;
@@ -321,14 +330,19 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
             setError(next.error);
           }).finally(() => { setWorking(undefined); });
         }}
-        onAgain={() => {
+        onAgain={confirmed => {
           if (working) return;
           setWorking('again');
           setError('');
-          previewFolder(api, importApi, space, input).then(next => { setShown({ input, preview: next, closed: false, again: false }); },
+          previewFolder(api, importApi, space, input).then(next => {
+            const nextOutcome = outcomeText(input, choices, me);
+            const refresh = refreshedConfirmations(preview, next, outcome, nextOutcome, confirmed);
+            setShown({ input, preview: next, outcome: nextOutcome, closed: false, again: false, refresh });
+          },
             refused).finally(() => { setWorking(undefined); });
         }}
-        onBack={() => { setShown(undefined); setError(''); }} />
+        onBack={() => { setShown(undefined); setError(''); }}
+        initialConfirmed={shown.refresh?.confirmed} refreshMessage={shown.refresh?.message} />
     );
   }
   if (aboveOwner && setting?.kind === 'personal') {
