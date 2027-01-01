@@ -94,6 +94,7 @@ CREATE OR REPLACE FUNCTION br_kb_freeze_departed_personal_spaces() RETURNS trigg
     RETURN NEW;
   END $$;
 
+
 CREATE OR REPLACE FUNCTION br_kb_unfreeze_returned_personal_spaces() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$

@@ -240,3 +240,4 @@ export function knowledgeOutcome(input: { answer: string; resolvedClaimCitations
     citationCount,
   };
 }
+
