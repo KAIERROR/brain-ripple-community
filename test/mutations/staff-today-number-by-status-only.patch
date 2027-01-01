@@ -1,0 +1,14 @@
+# test: apps/web/src/staff-today-page.test.tsx
+# expect-red: two running tasks with a card for me: both are counted, both rows say so, and a press goes to the cards
+diff --git a/apps/web/src/staff-today.tsx b/apps/web/src/staff-today.tsx
+--- a/apps/web/src/staff-today.tsx
++++ b/apps/web/src/staff-today.tsx
+@@ -48,7 +48,7 @@
+   return {
+     dispatched,
+     done: dispatched.filter(task => task.status === 'succeeded').length,
+-    needsMe: new Set(dispatched.filter(task => workGroup(task, waitsOnMe) === 'needs-me').map(task => task.id)),
++    needsMe: new Set(dispatched.filter(task => workGroup(task, new Set()) === 'needs-me').map(task => task.id)),
+   };
+ }
+ 

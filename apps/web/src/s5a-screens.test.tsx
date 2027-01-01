@@ -22,8 +22,8 @@ import { createMockS5aLists } from './mock-s5a.ts';
 import { parseRoute, routeHash } from './route.ts';
 import { skillRefusalText } from './s5a-api.ts';
 import type { DecisionView } from './s5a-api.ts';
-import { cronFor, cronWords, lastRunWords, resumeWords, schedulableAgents, scheduleStateWords, testRunFailure,
-  tokenOnce } from './schedules-views.tsx';
+import { cronWords, scheduleStateWords } from './schedule-words.ts';
+import { cronFor, lastRunWords, resumeWords, schedulableAgents, testRunFailure, tokenOnce } from './schedules-views.tsx';
 import { initialInstall, installableAgents, skillMarkdown, skillPreview } from './skills-views.tsx';
 
 const me = 'usr_alice';

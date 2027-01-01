@@ -1,0 +1,14 @@
+# test: apps/web/src/staff-today-page.test.tsx
+# expect-red: Home: a card that comes while the list is open is told at once, with nothing else changed
+diff --git a/apps/web/src/staff-today.tsx b/apps/web/src/staff-today.tsx
+--- a/apps/web/src/staff-today.tsx
++++ b/apps/web/src/staff-today.tsx
+@@ -81,7 +81,7 @@
+   }, [api, resync, attempt]);
+   const staffId = agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === me)?.id;
+   const today = useMemo(() => staffToday(merged(read.list ?? [], agents.tasks), me, staffId, now(), waitsOnMe),
+-    [read.list, agents.tasks, me, staffId, now, waitsOnMe]);
++    [read.list, agents.tasks, me, staffId, now]);
+   return { today: read.list === undefined ? undefined : today, failed: read.failed, retry: () => { setAttempt(value => value + 1); } };
+ }
+ 

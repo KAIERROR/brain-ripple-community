@@ -32,11 +32,13 @@ import { PersonalAiNotice, requestLevel, taskLevel, taskPersonalAiText } from '.
 import { staffJob, staffName } from './agent-name.ts';
 import { AgentReply } from './agent-reply/agent-reply.tsx';
 import { AgentText } from './agent-text.tsx';
+import { AgentWorkGroups } from './agent-work-groups.tsx';
 import { TakeoverNote } from './takeover-note.tsx';
 import { AllowTool } from './cards/allow-tool.tsx';
 import { approvalNotice, canCancelApprovalTask, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, stepNow, typedText } from './cards/card-rules.ts';
 import { CardMessage, PlainDetail } from './cards/plain-detail.tsx';
 import { TaskSteps } from './cards/task-progress.tsx';
+import type { Inbox } from './cards/use-inbox.ts';
 import { WorkRow } from './cards/work-row.tsx';
 import { TaskTimes } from './cards/task-times.tsx';
 import type {
@@ -65,6 +67,7 @@ import type { Route } from './route.ts';
 import { StaffStart, useStaffStart } from './staff-start.tsx';
 import type { StartFacts } from './staff-start.tsx';
 import type { AgentsState } from './use-agents.ts';
+import type { S5aApi } from './s5a-api.ts';
 import { isOpen } from './use-agents.ts';
 import { canOfferRemoval, RemovalEntry } from './work-removal.tsx';
 import { AgentModelSettings, fallbackProblem, ModelFallbackFields } from './agent-model-settings.tsx';
@@ -711,8 +714,11 @@ export function AgentSettings({ agent, detail, canEdit, api, onModelSave, onAvat
   );
 }
 
-export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
+export function AgentPage({ agents, id, me, inbox, raises, schedulesApi, toMemory = false, onDirect }: {
   agents: AgentsState; id: string; me: string;
+  /** What waits for my answer, to put the work it belongs to first: the cards, and the raised limits still to be answered. */
+  inbox: Pick<Inbox, 'cards' | 'kept' | 'takeovers'>; raises: readonly LevelRaise[];
+  schedulesApi: Pick<S5aApi, 'schedules'>;
   /** Came from the conversation's settings button: go straight to the notes that wait, when there are any. */
   toMemory?: boolean;
   onDirect: (agent: Agent) => void;
@@ -733,7 +739,6 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
   if (!agent) {
     return <section className="content"><p className="muted">{missing || agents.loaded ? '找不到這個 Agent，或你沒有權限。' : '載入中…'}</p></section>;
   }
-  const mine = [...agents.tasks.values()].filter(task => task.agent_id === id && isOpen(task));
   // Whoever may change the Agent: its owner, or core for a company Agent (the server decides in the end).
   const canEdit = agent.kind === 'team' ? agents.isAdmin : agent.owner_id === myId(agents);
   return (
@@ -772,12 +777,10 @@ export function AgentPage({ agents, id, me, toMemory = false, onDirect }: {
           agents.addAgent({ ...agent, title: saved.title });
         }} />
       {api.a2a && showsA2aSettings(agent, myId(agents)) && (
-        <AgentA2aSettings key={agent.id} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
+        <AgentA2aSettings key={`a2a-${agent.id}`} api={api.a2a} agentId={agent.id} accept={detail?.accept_agent_questions} onSaved={setDetail} />
       )}
-      <h2>它正在處理我的事</h2>
-      {mine.length === 0 ? <p className="muted">目前沒有。</p>
-        : <div className="task-grid">{mine.map(task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent}
-          unpaired={waitsForFirst(agents, task, me)} />)}</div>}
+      <AgentWorkGroups key={agent.id} agents={agents} agentId={agent.id} me={me} inbox={inbox} raises={raises} schedulesApi={schedulesApi}
+        card={task => <TaskCard key={task.id} task={task} agentName={agent.name} agent={agent} unpaired={waitsForFirst(agents, task, me)} />} />
       {/* Only the owner's page asks for the notes; when the Agent changes owner, the list goes at once. */}
       {agent.kind !== 'staff' && (agent.owner_id === me
         ? <AgentMemory agentId={id} api={memory} jump={jump} pageReady={detail !== undefined || missing}

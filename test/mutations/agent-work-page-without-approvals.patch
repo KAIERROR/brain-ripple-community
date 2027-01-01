@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-work-groups-app.test.tsx
+# expect-red: running work needs me when it has an approval, a decision, a kept draft or a browser for me, and other running work does not
+diff --git a/apps/web/src/agent-work-groups.tsx b/apps/web/src/agent-work-groups.tsx
+--- a/apps/web/src/agent-work-groups.tsx
++++ b/apps/web/src/agent-work-groups.tsx
+@@ -113,7 +113,7 @@ export function AgentWorkGroups({ agents, agentId, me, inbox, raises, schedulesA
+   card: (task: AgentTask) => ReactNode;
+ }) {
+   const { open, final, schedules, retry } = useAgentWork(agents, schedulesApi, agentId);
+-  const waitsOnMe = workWaitingOnMe({ approvals: agents.approvals, ...inbox, raises }, useNow());
++  const waitsOnMe = workWaitingOnMe({ approvals: [], ...inbox, raises }, useNow());
+   const work = agentWork({ open: open.list, final: final.list }, agents.tasks.values(), agentId, me);
+   // The list also brings the company schedules of others to the core tier; only my own for this Agent belong here.
+   const fixed = schedules.list.filter(item => item.owner_id === me && item.agent_id === agentId)
