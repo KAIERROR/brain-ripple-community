@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { z } from 'zod';
 
 import { desktopSignInText } from './api.ts';
@@ -156,11 +157,36 @@ export function BridgePairing({ bridge, error, onDisconnect }: {
   );
 }
 
+/** A local task that did not start, and the folder on this Mac that it is about. Only this page may ask for it. */
+const blockedFolder = z.object({ why: z.string(), path: z.string().min(1) }).nullable();
+export type BlockedFolder = z.infer<typeof blockedFolder>;
+/** A failed or broken answer says nothing of a folder; the rest of the page stays as it is. */
+const readBlockedFolder = () => invoke('bridge_blocked').then(value => blockedFolder.safeParse(value).data ?? null, () => null);
+
+const askTechnician = '請把這個位置給公司的技術人員看。';
+const blockedFolderText = new Map<string, ReactNode>(Object.entries({
+  git: <>這個資料夾裡有 <code>.git</code>。先看過是不是你要的東西，再把 <code>.git</code> 移到別的地方。</>,
+  head: <>這個資料夾裡有一個叫 <code>HEAD</code> 的檔案或資料夾。先看過它是不是你要的，再移到別的地方。</>,
+  authorized: '這個授權資料夾包住了 Agent 的工作資料夾，請撤銷這個授權。',
+}));
+
+export function BlockedFolderNotice({ blocked }: { blocked: BlockedFolder }) {
+  if (!blocked) return null;
+  return (
+    <section aria-labelledby="desktop-blocked">
+      <h2 id="desktop-blocked">有一件本機工作沒有開始</h2>
+      <p><code>{blocked.path}</code></p>
+      <p>{blockedFolderText.get(blocked.why) ?? askTechnician}處理好後再交辦一次，這裡就會消失。</p>
+    </section>
+  );
+}
+
 export function DesktopHome() {
   const [connection, setConnection] = useState<ServerConnection>();
   const [error, setError] = useState('');
   const [bridge, setBridge] = useState<BuiltInBridge>();
   const [bridgeError, setBridgeError] = useState('');
+  const [blocked, setBlocked] = useState<BlockedFolder>(null);
   const [question, setQuestion] = useState<KeptQuestion>();
   // The app answers the Computer Use commands only on this page. Made once.
   const [desktop] = useState(tauriDesktop);
@@ -169,6 +195,7 @@ export function DesktopHome() {
     const poll = () => {
       void readConnection().then(value => { if (active) setConnection(value); }, () => undefined);
       void readBuiltInBridge().then(value => { if (active) setBridge(value); }, () => undefined);
+      void readBlockedFolder().then(value => { if (active) setBlocked(value); });
     };
     poll();
     const timer = setInterval(poll, 1000);
@@ -198,6 +225,7 @@ export function DesktopHome() {
         onSave={url => { ask({ action: 'server', url }); }}
         onRetry={() => { update(invoke('connect_retry')); }} />}
       <BrowserSignIn connected={connection?.phase === 'connected'} onStart={() => invoke('desktop_login_start')} />
+      <BlockedFolderNotice blocked={blocked} />
       <BridgePairing bridge={bridge} error={bridgeError} onDisconnect={() => { ask({ action: 'disconnect' }); }} />
       <DesktopBehaviorSettings />
     </main>

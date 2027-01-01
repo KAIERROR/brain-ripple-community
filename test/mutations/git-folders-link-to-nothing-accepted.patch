@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
 --- a/apps/bridge/src/local-scope.ts
 +++ b/apps/bridge/src/local-scope.ts
-@@ -341,7 +341,7 @@ export async function privateFolderProblem(cwd: string, authorized: readonly str
+@@ -349,7 +349,7 @@
    const real = await realpath(cwd);
    for (let current = real; ; current = dirname(current)) {
      try {
 -      await lstat(join(current, '.git')); // a link that leads nowhere counts too
 +      await realpath(join(current, '.git')); // a link that leads nowhere counts too
-       return 'inside a git repository';
+       return { why: 'git', path: current };
      } catch { /* keep looking */ }
      if (dirname(current) === current) break;

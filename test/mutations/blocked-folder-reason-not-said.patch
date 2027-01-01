@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a working folder inside a git repository or an authorized folder is refused
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -408,8 +408,7 @@
+           [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
+         localSetup?.onWorkFolder?.(problem);
+         if (problem) {
+-          return notHere('local working folder not used: ' + problem.why + ' in ' + JSON.stringify(problem.path),
+-            blockedFolderText(problem, localSetup?.onWorkFolder !== undefined));
++          return notHere('local working folder not used: ' + problem.why + ' in ' + JSON.stringify(problem.path));
+         }
+         // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
+         await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
