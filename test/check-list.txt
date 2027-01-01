@@ -1,0 +1,17 @@
+test/mutations/agent-chat-follows-other-agents.patch
+test/mutations/agent-reply-copies-shown-code-only.patch
+test/mutations/agent-reply-failure-shows-nothing.patch
+test/mutations/agent-reply-parts-counted-apart.patch
+test/mutations/card-title-not-wrapped.patch
+test/mutations/change-drafts-web-cancel-drawn-first.patch
+test/mutations/channel-members-phone-from-count.patch
+test/mutations/chat-emergency-stop-told-as-computer.patch
+test/mutations/composer-hint-long-one-cut.patch
+test/mutations/lined-text-rows-not-further-in.patch
+test/mutations/memory-list-stretches-page.patch
+test/mutations/messages-header-gray-too-faint.patch
+test/mutations/messages-more-menu-off-screen.patch
+test/mutations/messages-topic-list-long-channel-name.patch
+test/mutations/messages-topic-list-off-screen.patch
+test/mutations/messages-topic-list-too-tall.patch
+test/mutations/tier-table-every-column-shown-narrow.patch
