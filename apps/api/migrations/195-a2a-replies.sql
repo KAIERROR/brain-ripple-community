@@ -474,6 +474,7 @@ CREATE OR REPLACE FUNCTION br_a2a_question_removed(p_message text) RETURNS TABLE
       WHERE g.tenant_id = br_tenant() AND g.message_id = p_message AND g.state = 'waiting';
   END $$;
 
+
 -- May an answer to this message be spoken: the channel lets its Agents start by themselves, or the chain began with a
 -- person's own message there that still stands (as 178 br_post_agent_message asks for a question). Plain, inside the
 -- definers only.
