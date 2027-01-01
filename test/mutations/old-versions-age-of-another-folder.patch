@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: goes by the age of what is there itself, and deletes nothing else
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -628,7 +628,7 @@
+     }
+     for (const stamp of stamps) {
+       try {
+-        if ((await lstat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
++        if ((await stat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
+           await rm(join(kept, stamp), { recursive: true, force: true });
+         }
+       } catch { /* next time */ }
