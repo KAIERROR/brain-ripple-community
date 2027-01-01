@@ -165,3 +165,4 @@ export const tableQaQuery = tableRowsQuery.extend({ limit: z.int().min(1).max(50
 export const tableQaPage = tableRowsPage.extend({ columns: z.array(tableColumn).max(tableMaxColumns) });
 export type TableQaPage = z.infer<typeof tableQaPage>;
 export const tableQaInsert = z.strictObject({ rows: z.array(tableCells).min(1).max(20) });
+
