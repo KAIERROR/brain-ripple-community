@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply-diff.test.tsx
+# expect-red: a long diff opens in full on a press, and 「複製」 copies all of it as it was written either way
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -69,7 +69,7 @@ function ReplyDiff({ node, diff }: PartProps & { diff: Diff }) {
+     <div className="reply-code">
+       <div className="reply-bar">
+         <span className="diff-title"><bdi>{diffTitle(diff)}</bdi> <DiffCounts diff={diff} /></span>
+-        {node?.properties?.['open'] === true ? <small>產生中…</small> : <CopyButton name="複製" text={read(node, 'text')} />}
++        {node?.properties?.['open'] === true ? <small>產生中…</small> : <CopyButton name="複製" text={read(node, 'text').split('\n').slice(0, 16).join('\n')} />}
+       </div>
+       <DiffRows key={String(all)} rows={long && !all ? rows.slice(0, 16) : rows} all={all} />
+       {long && <MoreButton all={all} more={`展開全部（共 ${String(lines)} 行）`} onClick={() => { setAll(!all); }} />}

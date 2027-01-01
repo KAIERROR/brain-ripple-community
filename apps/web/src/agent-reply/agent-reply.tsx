@@ -3,6 +3,9 @@ import type { ReactNode } from 'react';
 import { defaultRemarkPlugins, Streamdown } from 'streamdown';
 import type { Components, StreamdownProps } from 'streamdown';
 
+import { DiffCounts, DiffRows, diffTitle, laidOut } from './reply-diff.tsx';
+import { readDiff } from './unified-diff.ts';
+import type { Diff } from './unified-diff.ts';
 import { safeLink } from '../agent-mentions.ts';
 import { agentPieces, AgentText } from '../agent-text.tsx';
 import { OutsideLink } from '../outside-link.tsx';
@@ -55,6 +58,31 @@ function ReplyCode({ node }: PartProps) {
       {long && <MoreButton all={all} more={`展開全部（共 ${String(lines.length)} 行）`} onClick={() => { setAll(!all); }} />}
     </div>
   );
+}
+
+function ReplyDiff({ node, diff }: PartProps & { diff: Diff }) {
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => laidOut(diff), [diff]);
+  const long = rows.length > 20;
+  const lines = diff.files.reduce((sum, file) => sum + file.rows.length, 0);
+  return (
+    <div className="reply-code">
+      <div className="reply-bar">
+        <span className="diff-title"><bdi>{diffTitle(diff)}</bdi> <DiffCounts diff={diff} /></span>
+        {node?.properties?.['open'] === true ? <small>產生中…</small> : <CopyButton name="複製" text={read(node, 'text')} />}
+      </div>
+      <DiffRows key={String(all)} rows={long && !all ? rows.slice(0, 16) : rows} all={all} />
+      {long && <MoreButton all={all} more={`展開全部（共 ${String(lines)} 行）`} onClick={() => { setAll(!all); }} />}
+    </div>
+  );
+}
+
+/** A code block. One that is called a diff is shown line by line when it can be read as one. */
+function ReplyBlock({ node }: PartProps) {
+  const text = read(node, 'text');
+  const named = /^(?:diff|patch|udiff)$/i.test(read(node, 'language'));
+  const diff = useMemo(() => named ? readDiff(text) : undefined, [named, text]);
+  return diff ? <ReplyDiff node={node} diff={diff} /> : <ReplyCode node={node} />;
 }
 
 function ReplyTable({ node, children }: PartProps & { children?: ReactNode }) {
@@ -115,7 +143,7 @@ const parts: Components = {
   table: ReplyTable, thead: 'thead', tbody: 'tbody', tr: 'tr', th: 'th', td: 'td', sup: 'sup', sub: 'sub', section: 'section',
   // replyMarks leaves no link and no picture.
   a: ({ children }) => <>{children}</>, img: () => null,
-  'reply-code': ReplyCode, 'reply-picture': ReplyPicture, 'reply-link': ReplyLink, 'reply-mark': ReplyMark, 'reply-task': ReplyTask,
+  'reply-code': ReplyBlock, 'reply-picture': ReplyPicture, 'reply-link': ReplyLink, 'reply-mark': ReplyMark, 'reply-task': ReplyTask,
 };
 
 type RemarkPlugins = NonNullable<StreamdownProps['remarkPlugins']>;
