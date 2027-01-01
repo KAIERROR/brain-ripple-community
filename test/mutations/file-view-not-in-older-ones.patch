@@ -1,0 +1,22 @@
+# test: apps/web/src/agent-thread/sent-file.test.tsx
+# expect-red: a file sent in an older conversation with an Agent can be opened and downloaded
+diff --git a/apps/web/src/agent-thread/past-agent-dm.tsx b/apps/web/src/agent-thread/past-agent-dm.tsx
+--- a/apps/web/src/agent-thread/past-agent-dm.tsx
++++ b/apps/web/src/agent-thread/past-agent-dm.tsx
+@@ -8,7 +8,6 @@
+ import { CardMessage } from '../cards/plain-detail.tsx';
+ import { httpDmApi } from './dm-api.ts';
+ import type { DmApi } from './dm-api.ts';
+-import { SentFile } from './sent-file.tsx';
+ import type { AgentsState } from '../use-agents.ts';
+ import { RemovalEntry } from '../work-removal.tsx';
+ import { pastAgentLabel, pastAgentNotice, whenThreadChanges } from './past-agents.ts';
+@@ -80,7 +79,7 @@
+               <ul className="dm-sent-files" aria-label="這則的附檔">
+                 {item.attachments.map(file => (
+                   <li key={file.id}>
+-                    <SentFile file={file} />
++                    📎 {file.name}
+                     {file.status === 'ready' && <> <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} /></>}
+                   </li>
+                 ))}

@@ -1,0 +1,26 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: a file in a message opens over the page with its name and size, and is read from its own address
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -40,7 +40,6 @@
+ import { KeepEnd, nearBottom } from './keep-end.ts';
+ import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
+ import { ChannelThreadNotice } from './personal-ai-notice.tsx';
+-import { FileLink } from './file-view/file-viewer.tsx';
+ import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
+ import { offersTakeover } from './takeover.ts';
+ import { TakeoverButton } from './takeover-button.tsx';
+@@ -1251,9 +1250,10 @@
+     <ul className="dm-files" aria-label="附檔">
+       {files.map(file => (
+         <li key={file.id}>
+-          <FileLink file={file} url={url(file)} note={<small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>}>
++          <a href={url(file)} download={file.name}>
+             {isImage(file) ? <img src={url(file)} alt={file.name} loading="lazy" /> : <>📎 {file.name}</>}
+-          </FileLink>
++          </a>
++          <small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>
+         </li>
+       ))}
+     </ul>

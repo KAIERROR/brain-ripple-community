@@ -19,7 +19,7 @@ import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
 import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
-import { PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
+import { pressesRow, PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
 import { DmPromotions } from './cards/promotion-card.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -40,6 +40,7 @@ import type { CalledAgentsState } from './called-agents.tsx';
 import { KeepEnd, nearBottom } from './keep-end.ts';
 import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
+import { FileLink } from './file-view/file-viewer.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { offersTakeover } from './takeover.ts';
 import { TakeoverButton } from './takeover-button.tsx';
@@ -180,7 +181,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
   const [lines, setLines] = useState<Line[]>([]);
   const linesRef = useRef<Line[]>([]);
-  useEffect(() => { linesRef.current = lines; }, [lines]);
+  useLayoutEffect(() => { linesRef.current = lines; }, [lines]);
   // The workspace passes a new onTopic on every render; a ref keeps the realtime subscription from being redone.
   const onTopicRef = useRef(onTopic);
   useEffect(() => { onTopicRef.current = onTopic; }, [onTopic]);
@@ -506,7 +507,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
 
   const newest = lines.at(-1);
   const firstResync = useRef(resync);
-  useEffect(() => {
+  // In the same step as the drawing, as `linesRef` is. Later, the first page could come in between: it would be shown,
+  // and then this read would take the list for an empty one and put the reader back at the end.
+  useLayoutEffect(() => {
     if (resync === firstResync.current && reloads === 0) return;
     reconnects.current += 1;
     const since = reconnects.current;
@@ -822,8 +825,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
   const pickRow = (line: Line) => ticked && !promoting && pickable(line) ? {
     onClick: (event: MouseEvent<HTMLLIElement>) => {
-      if (event.target instanceof Element && event.target.closest('a, button, input, label')) return;
-      setPicked(togglePick(new Set(pickedIds), line.id));
+      if (pressesRow(event.currentTarget, event.target)) setPicked(togglePick(new Set(pickedIds), line.id));
     },
   } : {};
   const pickClass = (line: Line) => !ticked || !pickable(line) ? '' : ticked.has(line.id) ? ' picking picked' : ' picking';
@@ -1242,16 +1244,15 @@ export function FilesExpiredNote({ count }: { count: number | undefined }) {
   return count ? <p className="files-expired" role="note">{dmFilesExpiredLabel}</p> : null;
 }
 
-/** Files of a DM message: images show a small preview; every file downloads (the server sends it as an attachment). */
+/** Files of a DM message: images show a small preview. FileLink opens the ones the app can show; every file can be downloaded. */
 export function DmFiles({ files, url }: { files: readonly DmFile[]; url: (file: DmFile) => string }) {
   return (
     <ul className="dm-files" aria-label="附檔">
       {files.map(file => (
         <li key={file.id}>
-          <a href={url(file)} download={file.name}>
+          <FileLink file={file} url={url(file)} note={<small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>}>
             {isImage(file) ? <img src={url(file)} alt={file.name} loading="lazy" /> : <>📎 {file.name}</>}
-          </a>
-          <small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>
+          </FileLink>
         </li>
       ))}
     </ul>
