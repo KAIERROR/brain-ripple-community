@@ -2,15 +2,13 @@
 # expect-red: finds an ID right before a keycap digit
 # expect-red: finds a card right before a keycap digit
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
-index 26988e56ca..a72e5a10b8 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -236,7 +236,7 @@ export function memoryLooksSecret(body: string): boolean {
- /** What people write between the characters of a number: spaces and dashes. */
- const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
- /** A digit in a keycap, and everything but plain and full-width characters, spaces and dashes. */
--const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
-+const numberSign = /[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
- /**
-  * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read three times, because
-  * a circled, raised or keycap digit can be part of the number or a list mark right next to it: as written, with the sign
+@@ -254,7 +254,6 @@
+     text.replaceAll('\u20e3', ''), // digits in keycaps are digits, another frame ends the number
+     bare, // digits in any frame are digits
+     bare.replace(numberSign, '|'), // and every other sign ends the number
+-    text.replace(framedDigit, '|').replace(numberSign, '|'), // every framed digit is a list mark
+   ];
+   return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
+ };

@@ -4,15 +4,17 @@
 # expect-red: finds a card in raised digits
 # expect-red: finds a card in circled digits
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
-index 26988e56ca..6542acd728 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -244,7 +244,7 @@ const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
-  */
- const numberTexts = (body: string) => {
+@@ -249,11 +249,7 @@
    const text = stripInvisible(body);
--  const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
-+  const readings = [text.replace(numberSign, '|')];
+   const bare = text.replace(/\p{Me}/gu, '');
+   const readings = [
+-    text, // a frame ends a number
+     text.replace(numberSign, '|'), // and so does every other sign
+-    text.replaceAll('\u20e3', ''), // digits in keycaps are digits, another frame ends the number
+-    bare, // digits in any frame are digits
+-    bare.replace(numberSign, '|'), // and every other sign ends the number
+     text.replace(framedDigit, '|').replace(numberSign, '|'), // every framed digit is a list mark
+   ];
    return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
- };
- const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');

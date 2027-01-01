@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID in circled digits that ends in a keycap
+# expect-red: finds a card in circled digits that ends in a keycap
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -249,7 +249,6 @@
+   const text = stripInvisible(body);
+   const bare = text.replace(/\p{Me}/gu, '');
+   const readings = [
+-    text, // a frame ends a number
+     text.replace(numberSign, '|'), // and so does every other sign
+     text.replaceAll('\u20e3', ''), // digits in keycaps are digits, another frame ends the number
+     bare, // digits in any frame are digits

@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: refuses a code of eight digits right behind a list mark
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -238,7 +238,7 @@
+ /** What people write between the characters of a number: spaces and dashes. */
+ const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
+ /** Everything but plain, full-width and Chinese characters, spaces and dashes: a circled or raised digit, a frame. */
+-const numberSign = /[^\p{ASCII}\p{Script=Han}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
++const numberSign = /[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+ /** A digit with a frame around it: a keycap, a circle, a square. */
+ const framedDigit = /[0-9]\p{Me}+/gu;
+ /**

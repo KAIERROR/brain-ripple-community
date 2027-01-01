@@ -1,0 +1,19 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID in keycap digits right behind a circled digit
+# expect-red: finds a card in keycap digits right behind a circled digit
+# expect-red: finds an ID in keycap digits right behind a raised digit
+# expect-red: finds a card in keycap digits right behind a raised digit
+# expect-red: finds an ID in keycap digits right behind a circled letter
+# expect-red: finds an ID in frames right behind a circled digit
+# expect-red: finds a card in frames right behind a circled digit
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -253,7 +253,6 @@
+     text.replace(numberSign, '|'), // and so does every other sign
+     text.replaceAll('\u20e3', ''), // digits in keycaps are digits, another frame ends the number
+     bare, // digits in any frame are digits
+-    bare.replace(numberSign, '|'), // and every other sign ends the number
+     text.replace(framedDigit, '|').replace(numberSign, '|'), // every framed digit is a list mark
+   ];
+   return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
