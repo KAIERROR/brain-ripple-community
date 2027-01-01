@@ -79,6 +79,7 @@ CREATE FUNCTION br_make_mcp_grant(p_approval text) RETURNS TABLE (grant_id text,
     RETURN QUERY SELECT made, old_id, old_reason;
   END $$;
 
+
 -- 160's lookup with one more thing to match, the accepted id (a call without one matches nothing), only for a tool still
 -- accepted since before the grant, and not for a task that has touched confidential data or Drive. The old signature goes,
 -- so nothing can ask without the id.

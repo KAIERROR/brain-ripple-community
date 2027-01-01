@@ -67,3 +67,4 @@ export const httpMemberRequestsApi: MemberRequestsApi = {
   async withdraw(id) { return memberRequestView.parse(await act(id, '/withdraw')); },
   async later(id) { await act(id, '/later'); },
 };
+

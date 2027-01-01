@@ -1,6 +1,7 @@
 // How the names of protected files (protectedMetadata in sandbox.ts) are compared, for file tools and for commands.
 import { join } from 'node:path';
 
+
 /** Characters that do not count when names are compared: joiners, direction marks and the byte order mark. */
 export const uncountedInNames = [
   '\u200C', '\u200D', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
