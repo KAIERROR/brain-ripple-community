@@ -1,0 +1,15 @@
+# test: apps/web/src/command-menu/menu-list.test.tsx
+# expect-red: what I may not do is not there
+diff --git a/apps/web/src/command-menu/menu-list.ts b/apps/web/src/command-menu/menu-list.ts
+index c0c840059f..f1627b9150 100644
+--- a/apps/web/src/command-menu/menu-list.ts
++++ b/apps/web/src/command-menu/menu-list.ts
+@@ -75,7 +75,7 @@ function pages({ channels, units, can }: MenuSource): MenuEntry[] {
+     entry(categoryLabel('agents'), 'agents'),
+     entry(categoryLabel('chat'), 'chat'),
+     page('我負責的工作項', { view: 'work-items' }),
+-    ...can.claimWork ? [page('可領取的工作項', { view: 'work-items', list: 'claimable' })] : [],
++    page('可領取的工作項', { view: 'work-items', list: 'claimable' }),
+     page('我在等的', { view: 'work-items', list: 'waiting' }),
+     page('決策紀錄', { view: 'decisions' }),
+     page('工作圖檢視', { view: 'graph' }),

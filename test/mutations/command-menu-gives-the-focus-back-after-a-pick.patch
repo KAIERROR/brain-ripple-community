@@ -1,0 +1,15 @@
+# test: apps/web/e2e/command-menu.spec.ts
+# expect-red: part of a name and Enter open the conversation, and the button that had the focus does not get it back
+diff --git a/apps/web/src/command-menu/command-menu.tsx b/apps/web/src/command-menu/command-menu.tsx
+index aef418973b..80d2ab6dfe 100644
+--- a/apps/web/src/command-menu/command-menu.tsx
++++ b/apps/web/src/command-menu/command-menu.tsx
+@@ -130,7 +130,7 @@ export function CommandMenu({ open, onOpen, onPick, ...panel }: Omit<CommandPane
+   };
+   return (
+     <Dialog open={open} onOpenChange={next => { onOpen(next); }}>
+-      <DialogContent showCloseButton={false} finalFocus={() => !picked.current} className={'top-[12svh] max-h-[76svh] translate-y-0 gap-3 p-3 '
++      <DialogContent showCloseButton={false} className={'top-[12svh] max-h-[76svh] translate-y-0 gap-3 p-3 '
+         + 'max-[741px]:top-0 max-[741px]:left-0 max-[741px]:h-dvh max-[741px]:max-h-none max-[741px]:w-full max-[741px]:max-w-none '
+         + 'max-[741px]:translate-x-0 max-[741px]:rounded-none max-[741px]:border-0'}>
+         <DialogTitle className="sr-only">跳到頁面或對話</DialogTitle>
