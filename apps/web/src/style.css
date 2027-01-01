@@ -817,6 +817,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .past-agents { margin-top: 6px; }
 .past-agents summary { cursor: pointer; color: var(--c-link); text-decoration: underline; font-size: .85rem; margin: 4px 8px; }
 .more-list ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.more-list .jump-entry { border-color: var(--c-line-strong); }
 .more-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 6px 0; }
 .more-list li + li { border-top: 1px solid var(--c-line); }
 /* Too narrow for the text and the buttons side by side: the buttons go under the text. */

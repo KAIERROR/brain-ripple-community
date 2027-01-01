@@ -1,0 +1,15 @@
+# test: apps/web/src/command-menu/menu-list.test.tsx
+# expect-red: nothing fits: it says so only when every list was there to look through
+diff --git a/apps/web/src/command-menu/menu-list.ts b/apps/web/src/command-menu/menu-list.ts
+index c0c840059f..78e5acd4fa 100644
+--- a/apps/web/src/command-menu/menu-list.ts
++++ b/apps/web/src/command-menu/menu-list.ts
+@@ -152,7 +152,7 @@ export function menuList(source: MenuSource, typed: string): MenuList {
+   ]);
+   const missing: MenuList['missing'] = [...chatMissing ? ['chat' as const] : [], ...source.agentsReading === 'error' ? ['agents' as const] : []];
+   return {
+-    groups, missing, nothing: groups.length === 0 && missing.length === 0,
++    groups, missing, nothing: groups.length === 0,
+     search: { ...entry(`搜尋訊息：「${text}」`, searchRoute(text)), key: 'search' },
+   };
+ }

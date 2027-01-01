@@ -15,7 +15,7 @@ const named = (company: string | undefined, children: ReactNode) => renderToStat
   <WorkspaceNamesContext value={{ member: () => undefined, channel: () => undefined, company }}>{children}</WorkspaceNamesContext>);
 const sidebar = <Sidebar route={{ view: 'home' }} section="chat" me="usr_alice" channels={[]} dms={[]} members={new Map()} unread={new Map()}
   companyAgents={[]} onNavigate={nothing} />;
-const more = <MoreList pins={defaultPins} section="home" view="home" counts={{}} onOpen={nothing} onPage={nothing} onPins={nothing} />;
+const more = <MoreList pins={defaultPins} section="home" view="home" counts={{}} onOpen={nothing} onPage={nothing} onPins={nothing} onJump={nothing} />;
 const org = (name: string) => `<div class="org">${name}</div>`;
 
 test('the sidebar shows the name the server told', () => {

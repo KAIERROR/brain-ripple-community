@@ -7,6 +7,7 @@ import { imeComposing } from './mentions.tsx';
 /** One key, always held with ⌘ (Ctrl when not on a Mac): a key on its own is how a person types. Nothing that approves,
  * rejects, stops, deletes or invites gets a shortcut. */
 export const shortcuts = {
+  menu: { key: 'k', label: '打開指令選單' },
   list: { key: '/', label: '打開快捷鍵清單' },
 } as const satisfies Record<string, { key: string; label: string }>;
 

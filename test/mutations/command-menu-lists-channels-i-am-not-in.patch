@@ -1,0 +1,15 @@
+# test: apps/web/src/command-menu/menu-list.test.tsx
+# expect-red: a channel I am not in is not found, nor a closed one unless it is of a department or project
+diff --git a/apps/web/src/command-menu/menu-list.ts b/apps/web/src/command-menu/menu-list.ts
+index c0c840059f..40a74573cf 100644
+--- a/apps/web/src/command-menu/menu-list.ts
++++ b/apps/web/src/command-menu/menu-list.ts
+@@ -109,7 +109,7 @@ const agentEntries = (agents: readonly AgentEntry[]) => agents.map(agent => agen
+  *  the direct messages. */
+ function conversations({ me, channels, dms, members }: MenuSource): (MenuEntry & { id: string })[] {
+   return [
+-    ...channels.filter(channel => channel.my_role !== null && (channel.unit !== null || !channel.archived)).map(channel => ({
++    ...channels.filter(channel => channel.unit !== null || !channel.archived).map(channel => ({
+       id: channel.id, ...entry('# ' + channel.name, { view: 'channel', id: channel.id }, channel.archived ? '已封存' : undefined),
+     })),
+     ...dms.map(dm => ({ id: dm.id, ...entry(dmNames(dm, me, members), { view: 'dm', id: dm.id }) })),
