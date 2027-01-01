@@ -1,5 +1,5 @@
-// When a schedule runs: one reading of its cron (`cronShape` in the contracts) for the words in the list, for the fields
-// of the form, and for what an edit sends back.
+// When a schedule runs: one reading of its cron (`cronShape` in the contracts) for the words on the
+// 排程 page and an Agent's page, for the fields of the form, and for what an edit sends back.
 import { useId, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { cronShape } from '@brain-ripple/contracts/schedules';
