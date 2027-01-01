@@ -707,13 +707,15 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .tool-step-label { min-width: 0; max-width: calc(100% - 1.2em - 32px); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tool-step-word { font-weight: 650; }
 .tool-step p { margin: 0 0 4px; padding-left: calc(1.2em + 8px); }
+/* Room for the focus ring of the row above. */
+.tool-step summary + p { margin-top: 6px; }
 .tool-step.failed .tool-step-mark, .tool-step.failed .tool-step-word, .tool-step.denied .tool-step-mark, .tool-step.denied .tool-step-word { color: var(--c-danger-text); }
 .tool-step.waiting .tool-step-mark, .tool-step.waiting .tool-step-word { color: var(--c-wait-text); }
 .tool-step.running .tool-step-mark { animation: tool-step-turn 1.6s linear infinite; }
 @keyframes tool-step-turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .tool-step.running .tool-step-mark { animation: none; } }
 .tool-step-card, .tool-steps-problem button { min-height: 44px; }
-.tool-step-card { margin: 0 0 4px calc(1.2em + 8px); }
+.tool-step-card { margin: 6px 0 4px calc(1.2em + 8px); }
 .tool-steps-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 0; }
 @media (max-width: 740px) {
   .tool-step summary { position: relative; padding-right: 24px; }

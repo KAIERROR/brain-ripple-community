@@ -420,6 +420,12 @@ test('中間一步失敗、後面繼續：步驟留著打開，寫出幾個失�
       expect(await row.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     }
     expect(await group.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    // The focus ring of the row does not cover the reason under it.
+    expect(await rows.nth(2).locator('summary').evaluate(row => {
+      const ring = getComputedStyle(row);
+      const below = (row.nextElementSibling?.getBoundingClientRect().top ?? 0) - row.getBoundingClientRect().bottom;
+      return below - parseFloat(ring.outlineWidth) - parseFloat(ring.outlineOffset);
+    })).toBeGreaterThanOrEqual(0);
     await picture(page, `step-failed-in-the-middle-${size}`, [group.locator('> summary'), rows.nth(2).locator('summary'), reason, rows.nth(3)]);
   }
 });
