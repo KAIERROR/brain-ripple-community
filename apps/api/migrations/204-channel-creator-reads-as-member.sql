@@ -49,3 +49,4 @@ CREATE OR REPLACE FUNCTION br_can_add_member(p_tenant text, p_channel text, p_us
               -- Outer and above may join a public channel as a plain member; guests only by invitation.
               OR (c.visibility = 'public' AND p_user = br_user() AND p_role = 'member'
                 AND br_tier() <> 'guest')))) END, false) $$;
+
