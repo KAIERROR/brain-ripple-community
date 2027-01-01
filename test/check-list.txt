@@ -1,0 +1,6 @@
+test/mutations/knowledge-batch-not-repeated.patch
+test/mutations/knowledge-completion-not-repeated.patch
+test/mutations/knowledge-failure-not-repeated.patch
+test/mutations/knowledge-refused-repository-not-repeated.patch
+test/mutations/question-without-the-task-signal.patch
+test/mutations/temp-folder-knowledge-sync-not-named.patch
