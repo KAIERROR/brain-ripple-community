@@ -88,6 +88,11 @@ test.describe('on Windows', () => {
     await input.press('Control+k');
     await box(page).fill('快捷');
     await expect(marked(page)).toHaveText('快捷鍵');
+    // Down to the last row, and around to the first.
+    for (const text of ['搜尋訊息：「快捷」', '快捷鍵']) {
+      await page.keyboard.press('ArrowDown');
+      await expect(marked(page)).toHaveText(text);
+    }
     await page.keyboard.press('Enter');
     const list = page.getByRole('dialog', { name: '快捷鍵', exact: true });
     await expect(list).toBeVisible();

@@ -9,7 +9,8 @@ import { FakeElement, button, installFakeDom, press, typeIn } from '../agent-thr
 import type { MenuSource } from './menu-list.ts';
 
 // The real one asks the page for more than this one has. The keys go through it in e2e/command-menu.spec.ts.
-vi.mock('../ui/input.tsx', () => ({ Input: (props: ComponentProps<'input'>) => <input {...props} /> }));
+// A browser takes a box without a type as text. This page does not, and React hears typing only in a box of a known type.
+vi.mock('../ui/input.tsx', () => ({ Input: (props: ComponentProps<'input'>) => <input type="text" {...props} /> }));
 const page = installFakeDom();
 // The shared button asks whether what it drew is an element.
 Object.assign(page.defaultView as object, { HTMLElement: FakeElement });
