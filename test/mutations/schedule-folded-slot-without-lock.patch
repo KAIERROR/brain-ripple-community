@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: two deliveries of one hourly firing that wait for the row of the run together are counted once
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -511,7 +511,7 @@
+     const updated = await withSystemTenant(this.db, tenantId, async (tx) => {
+       if (hourlySlot) {
+         const current = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${tenantId} and id = ${pending.id}
+-          for update`.execute(tx)).rows.at(0);
++          `.execute(tx)).rows.at(0);
+         if (current?.last_folded_slot && current.last_folded_slot >= hourlySlot) return current;
+       }
+       const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1

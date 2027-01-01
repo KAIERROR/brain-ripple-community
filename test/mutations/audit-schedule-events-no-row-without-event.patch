@@ -1,0 +1,15 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: a tick without a new event reads to the newest record
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..37f5b2bfb 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -186,7 +186,7 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+       place AS (SELECT CASE WHEN (SELECT count(*) FROM events) = 1000 THEN (SELECT max(e.seq) FROM events e)
+         ELSE greatest((SELECT max(e.seq) FROM events e),
+           (SELECT coalesce(max(n.seq), 0) FROM audit_records n WHERE n.tenant_id = br_tenant())) END AS read_to)
+-      SELECT v_event, p.read_to, e.seq, e.object_id, e.moved_to FROM place p LEFT JOIN events e ON true ORDER BY e.seq;
++      SELECT v_event, p.read_to, e.seq, e.object_id, e.moved_to FROM place p JOIN events e ON true ORDER BY e.seq;
+   END $$;
+ REVOKE ALL ON FUNCTION br_audit_schedule_events(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_audit_schedule_events(text) TO brain_ripple_app;

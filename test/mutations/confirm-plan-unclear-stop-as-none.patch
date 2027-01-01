@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: stopSinceAsked says none only for a clear answer: an unclear stop is a stop, anything else missing is unknown
+diff --git a/apps/api/src/stop-record.ts b/apps/api/src/stop-record.ts
+index c806a56d5..0f2b064d6 100644
+--- a/apps/api/src/stop-record.ts
++++ b/apps/api/src/stop-record.ts
+@@ -14,7 +14,7 @@ export async function stopSinceAsked(tx: DbTransaction, planId: string): Promise
+   const found = (await sql<Stops>`select asked, stopped, newest::text as newest
+     from br_audit_stop_since_asked(${planId})`.execute(tx)).rows.at(0);
+   if (!found?.newest) return 'unknown';
+-  if (found.stopped !== false) return 'stopped';
++  if (found.stopped) return 'stopped';
+   if (found.asked !== true) return 'unknown';
+   return { newest: found.newest };
+ }

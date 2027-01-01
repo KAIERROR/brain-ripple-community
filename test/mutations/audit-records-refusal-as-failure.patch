@@ -1,0 +1,16 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: an admin replaced after the first check gets the usual 403 from the read itself
+# expect-red: only the two refusals of the audit functions become 403; any other error stays as it was
+diff --git a/apps/api/src/audit-refusal.ts b/apps/api/src/audit-refusal.ts
+index 12d4ab0fc..d9f1ae073 100644
+--- a/apps/api/src/audit-refusal.ts
++++ b/apps/api/src/audit-refusal.ts
+@@ -5,7 +5,7 @@ const callerRefusals: readonly string[] = ['workspace admin only', 'core tier on
+ 
+ /** Such a refusal becomes FORBIDDEN with the default message; any other error, even another 42501, goes up unchanged. */
+ export function auditRefusal(error: unknown): never {
+-  if (error instanceof Error && 'code' in error && error.code === '42501' && callerRefusals.includes(error.message)) {
++  if (error instanceof Error && 'code' in error && error.code === '42501' && error.message === '') {
+     throw new ApiError('FORBIDDEN');
+   }
+   throw error;

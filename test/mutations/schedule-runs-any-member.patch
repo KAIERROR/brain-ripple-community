@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: the owner finds the run an hourly schedule waits for and what it waits for; other members do not see its task
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -416,7 +416,7 @@
+   }
+ 
+   runs(session: DbSession, id: string) {
+-    return withSession(this.db, session, async (tx) => {
++    return withSystemTenant(this.db, session.tenantId, async (tx) => {
+       if (!await this.row(tx, session.tenantId, id)) throw new ApiError('NOT_FOUND');
+       const rows = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${session.tenantId} and schedule_id = ${id}
+         order by started_at desc, id desc limit 100`.execute(tx)).rows;
