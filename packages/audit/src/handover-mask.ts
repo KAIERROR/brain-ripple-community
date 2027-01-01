@@ -232,3 +232,4 @@ export function maskHandedOver<T>(answer: T, options: MaskOptions = {}, maskText
   };
   return { value: walk(answer, '', '') as T, masked, failed };
 }
+

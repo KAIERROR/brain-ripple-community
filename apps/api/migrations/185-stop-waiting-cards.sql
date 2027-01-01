@@ -96,3 +96,4 @@ CREATE FUNCTION br_stop_waiting_cards(p_everyone boolean)
 
 REVOKE ALL ON FUNCTION br_stop_waiting_cards(boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_stop_waiting_cards(boolean) TO brain_ripple_app;
+
