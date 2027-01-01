@@ -10,3 +10,4 @@ UPDATE tenant_settings s SET tier_labels = (
     WHERE COALESCE(s.tier_labels->>n.tier, n.was) <> n.was
       OR EXISTS (SELECT FROM names o WHERE o.tier <> n.tier AND s.tier_labels->>o.tier = n.now))
   WHERE tier_labels <> '{}'::jsonb;
+

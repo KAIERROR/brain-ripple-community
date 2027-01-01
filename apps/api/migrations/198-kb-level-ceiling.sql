@@ -672,3 +672,4 @@ REVOKE ALL ON FUNCTION br_kb_held_counts(), br_kb_held_paths(), br_kb_own_held()
   br_kb_newly_ended_allowances() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_kb_held_counts(), br_kb_held_paths(), br_kb_own_held(), br_kb_newly_held(),
   br_kb_newly_ended_allowances() TO brain_ripple_app;
+
