@@ -476,3 +476,4 @@ export async function decideUserMcp(mcps: UserMcps | undefined, local: boolean |
   onReject();
   return { allow: false, reason: userMcpRefusedText, code: held.rejected ? 'rejected' : 'not_allowed' };
 }
+
