@@ -109,3 +109,4 @@ export function InlineDecision({ kind, card, title, caption, detail, typed, rows
     </section>
   );
 }
+
