@@ -1,0 +1,15 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: the stored type decides whether a file opens, never its name; every file can be downloaded
+diff --git a/apps/web/src/file-view/file-viewer.tsx b/apps/web/src/file-view/file-viewer.tsx
+--- a/apps/web/src/file-view/file-viewer.tsx
++++ b/apps/web/src/file-view/file-viewer.tsx
+@@ -67,8 +67,7 @@
+   return (
+     <>
+       <a id={nameId} href={url} download={file.name} aria-haspopup="dialog" onClick={show}>{children}</a>
+-      {note}{' '}
+-      <a className="file-download" href={url} download={file.name} aria-describedby={nameId}>下載</a>
++      {note}
+       {times > 0 && (
+         <Sheet open={open} onOpenChange={next => { if (!next) close(); }}>
+           <SheetContent showCloseButton={false} initialFocus={body}

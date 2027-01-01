@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: the stored type decides whether a file opens, never its name; every file can be downloaded
+diff --git a/apps/web/src/file-view/file-viewer.tsx b/apps/web/src/file-view/file-viewer.tsx
+--- a/apps/web/src/file-view/file-viewer.tsx
++++ b/apps/web/src/file-view/file-viewer.tsx
+@@ -17,6 +17,7 @@
+ 
+ /** How the app shows the file; undefined when it is only downloaded. */
+ function viewOf(file: FileToOpen): View | undefined {
++  if (file.name.endsWith('.txt')) return 'text';
+   const type = attachmentType.safeParse(file.mime_type);
+   const view = type.success ? attachmentViews[type.data] : 'pdf';
+   return view === 'pdf' ? undefined : view;

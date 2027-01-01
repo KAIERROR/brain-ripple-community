@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: a text file of exactly the most that is read is shown whole; with one byte more, its last whole line is the end
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -34,7 +34,7 @@
+       if (next.done) return false;
+       const room = most - bytes;
+       bytes += next.value.byteLength;
+-      if (bytes > most) {
++      if (bytes > Number.MAX_SAFE_INTEGER) {
+         take(next.value.subarray(0, room));
+         return true;
+       }
