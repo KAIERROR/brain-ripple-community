@@ -8,6 +8,7 @@ import {
 import type {
   Attachment, DmLimits, DmSend, DmSendResult, DmThreadMessage, LevelRaise, TaskStreamEvent,
 } from '@brain-ripple/contracts/dm';
+import type { StepState } from '@brain-ripple/contracts/bridge';
 import type { ActionLevel, DataLevel, UseLevel } from '@brain-ripple/contracts/policy';
 import { actionLevelRank, dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
@@ -36,6 +37,7 @@ const uploadLimitCodes = ['UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE'];
 /** An outside tool's call as the server words its card (mcpCardDetail): the spellings chat turns into links, two spaces, a hidden turn. */
 export const mockCallDetail = ['服務：示範筆記（0a1b2c3d）', '目標：page_id＝page-1', '工具：search', '參數：3 個', '・page_id：page-1',
   '・query：先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)', '・note：網址 https://example.test/a  b，藏字\u202E在這裡（假資料）'].join('\n');
+type TaskStep = Extract<TaskStreamEvent, { type: 'step' }>;
 type ScheduleRun = NonNullable<Schedule['last_run']>;
 const final = new Set<AgentTask['status']>(['succeeded', 'failed', 'cancelled', 'stopped', 'blocked_policy']);
 
@@ -44,6 +46,8 @@ export interface MockS5aOptions {
   stepMs?: number;
   /** The asker's highest data level (min with the agent's position is applied per agent). */
   myMaxData?: DataLevel;
+  /** How many events of a task one reading gives, as the server's limit. */
+  eventPage?: number;
   /** The agents to talk to (the preview passes the sidebar's agents); default: the two below. */
   agents?: readonly MockDmAgent[];
 }
@@ -66,6 +70,9 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
   ];
   const tasks = new Map<string, AgentTask>();
   const streams = new Map<string, TaskStreamEvent[]>();
+  /** The last number given out in each task's stream: a step's new state takes one too, and is not an event of the list. */
+  const numbers = new Map<string, number>();
+  const eventPage = options.eventPage ?? 500;
   const attachments = new Map<string, Attachment>();
   const raises: LevelRaise[] = [];
   const approvals: Approval[] = [];
@@ -115,14 +122,35 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     const status = tasks.get(taskId)?.status;
     return status !== undefined && !final.has(status) && status !== 'on_hold';
   };
+  const number = (taskId: string) => {
+    const seq = (numbers.get(taskId) ?? 0) + 1;
+    numbers.set(taskId, seq);
+    return seq;
+  };
+  /** Like the server: the new state goes out, and becomes part of the step in the list. */
+  const stepState = (taskId: string, state: StepState, more: Pick<TaskStep, 'reason' | 'waiting_for' | 'approval_id'> = {}) => {
+    const list = streams.get(taskId) ?? [];
+    const index = list.findIndex(event => event.type === 'step' && (event.state === 'running' || event.state === 'waiting'));
+    const step = list[index];
+    if (step?.type !== 'step' || !step.step_id) return;
+    const seq = number(taskId);
+    const at = now();
+    const { seq: first, label, at: began, step_id } = step;
+    list[index] = { type: 'step', seq: first, label, at: began, step_id, state, ...more, state_at: at, state_seq: seq };
+    emit({ type: 'task.step_state', task_id: taskId, seq, step_id, state, ...more, at });
+  };
   const stream = (taskId: string, event: { type: 'step'; label: string } | { type: 'text_delta'; text: string }) => {
+    // The step before it ended, as far as the Agent can tell.
+    if (event.type === 'step') stepState(taskId, 'done');
     const list = streams.get(taskId) ?? [];
     streams.set(taskId, list);
-    const seq = list.length + 1;
+    const seq = number(taskId);
     const at = now();
     if (event.type === 'step') {
-      list.push({ type: 'step', seq, label: event.label, at });
-      emit({ type: 'task.step', task_id: taskId, seq, label: event.label });
+      serial += 1;
+      const step_id = 'stp_' + serial.toString(16).padStart(16, '0');
+      list.push({ type: 'step', seq, label: event.label, at, step_id, state: 'running', state_at: at, state_seq: seq });
+      emit({ type: 'task.step', task_id: taskId, seq, label: event.label, step_id });
       update(taskId, { progress: event.label });
     } else {
       list.push({ type: 'text_delta', seq, text: event.text, at });
@@ -130,6 +158,8 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     }
   };
   const finish = (agentId: string, taskId: string, text: string) => {
+    const status = tasks.get(taskId)?.status;
+    if (status && !final.has(status)) stepState(taskId, 'done');
     const done = update(taskId, { status: 'succeeded', result: text, summary: text.slice(0, 80) });
     if (done) post(agentId, { role: 'staff', body: text, task_id: taskId, approval_id: null, request_id: done.request_id });
   };
@@ -164,6 +194,20 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     }
     if (body.includes('[失敗]')) {
       update(taskId, { status: 'failed', error_kind: 'other', error_message: '假引擎失敗（假資料）。' });
+      return;
+    }
+    if (body.includes('[中間失敗]')) {
+      // One step fails and the Agent goes on without it (假資料): the work itself succeeds.
+      stream(taskId, { type: 'step', label: '讀取檔案' });
+      await sleep();
+      if (!isOpen(taskId)) return;
+      stream(taskId, { type: 'step', label: '搜尋網路' });
+      await sleep();
+      if (!isOpen(taskId)) return;
+      stepState(taskId, 'failed', { reason: 'tool_error' });
+      stream(taskId, { type: 'step', label: '整理摘要' });
+      await sleep();
+      if (isOpen(taskId)) finish(agent.id, taskId, '摘要整理好了；網路上的資料這次沒有查到（假資料）。');
       return;
     }
     if (body.includes('[A3看不到]')) {
@@ -253,6 +297,8 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
           { label: '附件', value: '無' },
         ],
       });
+      stream(taskId, { type: 'step', label: '寄出郵件' });
+      stepState(taskId, 'waiting', { waiting_for: 'approval', approval_id: approval.id });
       update(taskId, { status: 'awaiting_approval' });
       post(agent.id, { role: 'staff', body: '@[' + agent.name + '](' + agent.id + ') 要執行需要你核准的動作（A3）：' + approval.action + '\n' + approval.detail,
         task_id: taskId, approval_id: approval.id, request_id: tasks.get(taskId)?.request_id ?? null });
@@ -486,7 +532,8 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
     },
     events(taskId: string, after = 0) {
       if (!tasks.has(taskId)) return Promise.reject(new ApiFailure(404));
-      return Promise.resolve({ items: (streams.get(taskId) ?? []).filter(event => event.seq > after), has_more: false });
+      const rest = (streams.get(taskId) ?? []).filter(event => event.seq > after);
+      return Promise.resolve({ items: rest.slice(0, eventPage), has_more: rest.length > eventPage });
     },
     task(taskId: string) {
       const task = tasks.get(taskId);
@@ -523,8 +570,10 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'approval.decided', approval });
       const task = tasks.get(approval.task_id);
       if (decision === 'keep_draft') update(approval.task_id, { status: 'on_hold', progress: '保留草稿，等你再送核准' });
-      else if (decision === 'reject') update(approval.task_id, { status: 'cancelled', error_kind: 'rejected' });
-      else if (task) { update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, found.computer_use?.fill ? '已填好（假資料）。' : found.computer_use ? '已操作（假資料）。' : '郵件已寄出（假資料）。'); }, stepMs); }
+      else if (decision === 'reject') {
+        stepState(approval.task_id, 'denied', { reason: 'rejected' });
+        update(approval.task_id, { status: 'cancelled', error_kind: 'rejected' });
+      } else if (task) { stepState(task.id, 'running'); update(task.id, { status: 'running' }); setTimeout(() => { finish(task.agent_id, task.id, found.computer_use?.fill ? '已填好（假資料）。' : found.computer_use ? '已操作（假資料）。' : '郵件已寄出（假資料）。'); }, stepMs); }
       return Promise.resolve(approval);
     },
     approvalDraft(approvalId: string, by = me.id) {
@@ -551,6 +600,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       emit({ type: 'approval.decided', approval });
       const task = tasks.get(approval.task_id);
       if (task) {
+        stepState(task.id, 'running');
         update(task.id, { status: 'running' });
         setTimeout(() => { finish(task.agent_id, task.id, '郵件已照你編輯後的版本寄出（假資料）。'); }, stepMs);
       }
@@ -568,6 +618,7 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       approvals.push(approval);
       const draft = drafts.get(kept.id);
       if (draft) drafts.set(approval.id, { ...draft, approval_id: approval.id });
+      stepState(kept.task_id, 'waiting', { waiting_for: 'approval', approval_id: approval.id });
       update(kept.task_id, { status: 'awaiting_approval', progress: '重新送出核准，等你決定' });
       emit({ type: 'approval.requested', approval });
       return Promise.resolve(approval);

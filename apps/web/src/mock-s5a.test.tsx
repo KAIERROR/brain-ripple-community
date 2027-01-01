@@ -72,6 +72,45 @@ describe('Agent DM states (A1–A9)', () => {
     expect(page.items.every(event => event.seq > 1)).toBe(true);
   });
 
+  test('a step that fails in the middle stays failed while the work goes on and ends well', async () => {
+    const { api, events, until } = setup();
+    const sent = await api.send(own, { body: '[中間失敗] 整理訪談' });
+    await until(sent.task.id, task => task.status === 'succeeded');
+    const { items } = taskStreamPage.parse(await api.events(sent.task.id));
+    expect(items.flatMap(event => event.type === 'step' ? [[event.label, event.state, event.reason]] : [])).toEqual([
+      ['讀取你的問題', 'done', undefined], ['讀取檔案', 'done', undefined], ['搜尋網路', 'failed', 'tool_error'], ['整理摘要', 'done', undefined],
+    ]);
+    // No two events of the task have the same number, whatever they say.
+    const numbers = events.flatMap(event => event.type === 'task.step' || event.type === 'task.step_state' || event.type === 'task.text_delta' ? [event.seq] : []);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    expect(numbers).toHaveLength(8);
+  });
+
+  test('the events of a task come page by page, and the last page says that no more comes', async () => {
+    const api = createMockS5a(me, { stepMs: 0, eventPage: 3 });
+    const sent = await api.send(own, { body: '[中間失敗] 整理訪談' });
+    await vi.waitFor(async () => { expect((await api.task(sent.task.id)).status).toBe('succeeded'); });
+    const first = taskStreamPage.parse(await api.events(sent.task.id));
+    expect([first.items.length, first.has_more]).toEqual([3, true]);
+    const second = taskStreamPage.parse(await api.events(sent.task.id, first.items.at(-1)?.seq));
+    expect([second.items.length, second.has_more]).toEqual([1, false]);
+  });
+
+  test('the step that needs an approval waits for its card, and is done or denied by the answer', async () => {
+    const { api, until } = setup();
+    for (const [answer, status, ends] of [['approve', 'succeeded', 'done'], ['reject', 'cancelled', 'denied']] as const) {
+      const sent = await api.send(own, { body: '[A3] 寄出週報' });
+      await until(sent.task.id, task => task.status === 'awaiting_approval');
+      const card = (await api.approvals()).items.find(item => item.task_id === sent.task.id);
+      if (!card) throw new Error('no card');
+      const last = async () => taskStreamPage.parse(await api.events(sent.task.id)).items.at(-1);
+      expect(await last()).toMatchObject({ label: '寄出郵件', state: 'waiting', waiting_for: 'approval', approval_id: card.id });
+      await api.decideApproval(card.id, answer);
+      await until(sent.task.id, task => task.status === status);
+      expect(await last()).toMatchObject({ label: '寄出郵件', state: ends });
+    }
+  });
+
   test('A3 follow-up remembers the previous turn; 「＋ 新對話」 does not', async () => {
     const { api, until } = setup();
     const first = await api.send(own, { body: '2027 預算是多少？' });

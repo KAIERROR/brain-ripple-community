@@ -224,7 +224,8 @@ async function workSaysWhere(browser: Browser, size: Size) {
   await card.locator('.work-row > summary').click(slow);
   await card.getByRole('button', { name: '展開步驟' }).click();
   const step = card.getByRole('list', { name: '步驟' }).getByRole('listitem').filter({ hasText: channelArchivedStep });
-  await expect(step).toHaveText(['頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。']);
+  await expect(step).toHaveCount(1);
+  await expect(step).toContainText('頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。');
   await fits(heidi, step);
   await picture(heidi, 'archived-channel-work-step', size);
 }

@@ -77,7 +77,8 @@ export function InlineDecision({ kind, card, title, caption, detail, typed, rows
   }
 
   return (
-    <section className={'inline-decision ' + kind} aria-label={label}>
+    // data-card and the tabindex: 「看核准卡」 on the step that waits for this card moves here.
+    <section className={'inline-decision ' + kind} aria-label={label} data-card={card.id} tabIndex={-1}>
       <header>
         {kind === 'approval' ? <strong className="wait-tag">等你核准</strong> : <><strong>要放寬這件工作的動作上限</strong><span className="wait-tag">等你</span></>}
         {expiresAt && <small>到期 <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString('zh-TW')}</time></small>}
