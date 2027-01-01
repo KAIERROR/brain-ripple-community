@@ -6,11 +6,13 @@ import type { DmFile, DmFileUpload, DmMessage, Member, Message, MessageRemoval, 
 import { matchAgents, matchOwnStaff, mentionUse, ownStaffWritten } from './agent-mentions.ts';
 import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
+import { renewRefused } from './sent-once.ts';
+import type { Numbered } from './sent-once.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
 import { AgentReply } from './agent-reply/agent-reply.tsx';
 import { AgentText } from './agent-text.tsx';
-import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
+import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendNumbered, unreadDividerIndex, useDraft } from './mentions.tsx';
 import { asFarAs, lateChanges, merge, newestOnly, reachesBack, removedByAdmin, wentTo } from './message-merge.ts';
 import { maybeStale, rereadWithRetries } from './reread.ts';
 import type { TopicRename } from './message-merge.ts';
@@ -638,13 +640,13 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     }
   }
 
-  async function send(body: string, sendTopic: string, fileIds: readonly string[] = []) {
+  async function send(body: string, sendTopic: string, fileIds: readonly string[], number: Numbered) {
     setError('');
     try {
       const line = kind === 'channel'
         ? fromChannel(await (channelFiles && fileIds.length > 0
-          ? channelFiles.send(id, sendTopic, body, fileIds) : api.sendMessage(id, sendTopic, body)))
-        : fromDm(await (dmChanges ? dmChanges.send(id, body, fileIds) : api.sendDm(id, body)));
+          ? channelFiles.send(id, sendTopic, body, fileIds, number.key) : api.sendMessage(id, sendTopic, body, number.key)))
+        : fromDm(await (dmChanges ? dmChanges.send(id, body, fileIds, number.key) : api.sendDm(id, body, number.key)));
       scrollMode.current = { kind: 'bottom' };
       setLines(current => merge(current, [line]));
       if (kind === 'channel' && topic && sendTopic !== topic) onTopic(sendTopic);
@@ -654,6 +656,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       return true;
     } catch (problem) {
       if (problem instanceof RateLimited) throw problem;
+      renewRefused(number, problem);
       if (kind === 'dm' && peerLeftFailure(problem)) { setPeerGone(id); return false; }
       handle(problem);
       return false;
@@ -1064,7 +1067,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
   defaultTopic: string;
   /** Set in 「全部主題」: the destination is said under the box, and kept from the first letter typed. */
   destination?: Destination | undefined;
-  onSend: (body: string, topic: string, fileIds?: readonly string[]) => Promise<boolean>;
+  onSend: (body: string, topic: string, fileIds: readonly string[], number: Numbered) => Promise<boolean>;
   onMenuOpen?: (() => void) | undefined;
   files?: ComposerFiles | undefined;
 }) {
@@ -1100,7 +1103,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     limit.clear();
     let sent = false;
     try {
-      sent = await sendDraft(draftKey, text, () => onSend(body, sendTopic, ready));
+      sent = await sendNumbered(draftKey, text, { topic: sendTopic, body, files: ready }, number => onSend(body, sendTopic, ready, number));
       if (sent) {
         draftStore.set(topicDraftKey(draftKey), '');
         // Sent files belong to that message now; refused ones stay listed until removed.

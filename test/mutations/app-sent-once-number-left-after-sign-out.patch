@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a message that fails after signing out leaves no number behind
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index de33043a4c..c40d0b9d95 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -191,7 +191,7 @@ export async function sendNumbered(key: string, body: string, message: object, s
+     renewRefused(number, problem);
+     throw problem;
+   } finally {
+-    if (!ok && same()) draftStore.keepNumber(key, number);
++    if (!ok) draftStore.keepNumber(key, number);
+   }
+   return ok;
+ }

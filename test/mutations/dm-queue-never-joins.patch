@@ -1,14 +1,14 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: neighbours with the same settings go out as one message, in their order
 diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
-index 3cdf62a..cee9940 100644
+index 83b12d86dc..566591ee67 100644
 --- a/apps/web/src/agent-thread/dm-queue.ts
 +++ b/apps/web/src/agent-thread/dm-queue.ts
-@@ -169,7 +169,7 @@ export const dropFiles = (item: QueueItem): QueueItem => ({ ...item, files: [],
- 
+@@ -184,7 +184,7 @@ export const dropFiles = (item: QueueItem): QueueItem => ({ ...item, files: [],
  /** The longest message the server takes (dmSend). */
  const maxBody = 8000;
--const alone = (item: QueueItem) => item.fresh || item.files.length > 0 || item.skill !== null;
+ /** Another attempt at a task is that task's words and nothing else. */
+-const alone = (item: QueueItem) => item.fresh || item.files.length > 0 || item.skill !== null || item.number?.again !== undefined;
 +const alone = (item: QueueItem) => item.id !== '';
  const sameSettings = (a: Settings, b: Settings) => a.action === b.action && a.data === b.data && a.channel === b.channel;
  

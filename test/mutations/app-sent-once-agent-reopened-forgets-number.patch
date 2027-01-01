@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message without files that comes back after the page was left and opened again has the same number
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..17b808bae1 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -318,7 +318,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   /** Puts a message into the box, which has to be free (`occupied`). */
+   function fill(back: { text: string; settings: Settings; files: PendingFile[]; notes: readonly Note[]; number?: Numbered | undefined }) {
+     draftStore.set(draftKey, back.text);
+-    if (back.number) draftStore.keepNumber(draftKey, back.number);
+     const lost = !mounted.current && !back.files.every(isPaste);
+     draftStore.set(boxKey, writeBox(filledBox(back.settings, lost ? [...back.notes, 'files'] : back.notes)));
+     if (mounted.current) changeFiles(() => back.files);

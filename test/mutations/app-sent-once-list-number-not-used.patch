@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message that goes out by itself has the number it has in the list, and keeps it when it comes back
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..2bb5d75db6 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -390,7 +390,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const ids = new Set(group.map(item => item.id));
+     setQueue(items => items.map(item => ids.has(item.id) ? { ...item, state: 'sending' } : item));
+     const outgoing = joinGroup(first, group);
+-    const number = numberFor(requestOf(outgoing), first.number);
++    const number = numberFor(requestOf(outgoing));
+     try {
+       const result = await calls.current.send(outgoing, number);
+       // Signed out meanwhile: what is in the list now waits for something else.

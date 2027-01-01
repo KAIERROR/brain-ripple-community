@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry the server has with something else in it comes into the box, and goes out as a new message
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..16a3b49a99 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -527,7 +527,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings.action))) refused.push('data');
+         else setError('重試沒有送出。' + reason);
+         // Refused as it is: sending it once more needs a change. Anything else may pass the next time.
+-        if (!(problem instanceof ChannelGone) && !failedWith(problem, 400) && !sentDifferently(problem)) return;
++        if (!(problem instanceof ChannelGone) && !failedWith(problem, 400)) return;
+         // A new conversation may have started while it was on its way.
+         back = await recalled(item, task);
+         if (!same()) return;

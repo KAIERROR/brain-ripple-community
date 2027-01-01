@@ -1,0 +1,14 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a text that was changed has another number, also when it is typed again as it was
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index de33043a4c..ec3028af77 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -104,7 +104,6 @@ export const draftStore = {
+   get: (key: string) => drafts.get(key) ?? '',
+   set: (key: string, text: string) => {
+     if (text === (drafts.get(key) ?? '')) return;
+-    numbers.delete(key);
+     if (text) drafts.set(key, text); else drafts.delete(key);
+     changed();
+   },

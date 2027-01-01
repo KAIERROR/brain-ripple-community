@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message that came back and is changed in any way has another number
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..336ff94149 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -305,7 +305,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   /** Everything is in `message`; the menus are not read here. A number the server refuses is renewed in place. */
+   async function send(message: Outgoing, number: Numbered) {
+     if (message.channel && !channelUsable(channels, message.channel)) throw new ChannelGone();
+-    const result = await dm.send(agent.id, { ...requestOf(message), ...sentAs(number) }).catch((problem: unknown) => {
++    const result = await dm.send(agent.id, requestOf(message)).catch((problem: unknown) => {
+       renewRefused(number, problem);
+       throw problem;
+     });
