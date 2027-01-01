@@ -93,7 +93,9 @@ test('a refused preview says why and cannot be applied; a new one is offered onl
 const outcome = '設好後全公司的人就讀得到。';
 const visibleReaders = { ...newReaders, hidden_new_readers: 0 };
 const visiblePreview = previewOf([visibleReaders, below]);
-const visibleFolder = { ...visiblePreview.folders[0]!, hidden_readers: 0, hidden_new_readers: 0 };
+const [previewFolder] = visiblePreview.folders;
+if (previewFolder === undefined) throw new Error('Expected a folder in the preview fixture');
+const visibleFolder = { ...previewFolder, hidden_readers: 0, hidden_new_readers: 0 };
 const original = { ...visiblePreview, folders: [visibleFolder] };
 const renewed = { ...original, preview_id: 'kip_' + '2'.repeat(32), preview_version: 'b'.repeat(64),
   expires_at: '2026-12-22T00:00:00Z' };
@@ -115,12 +117,13 @@ test('a newly listed reader clears confirmations and is named in the notice', ()
 });
 
 test('changes to folder facts require fresh confirmations', () => {
-  const firstReader = visibleFolder.readers_after[0]!;
+  const [firstReader, ...remainingReaders] = visibleFolder.readers_after;
+  if (firstReader === undefined) throw new Error('Expected a reader in the preview fixture');
   for (const folder of [
     { ...visibleFolder, source: { ...visibleFolder.source, groups: visibleFolder.source.groups + 1 } },
     { ...visibleFolder, levels_after: { ...visibleFolder.levels_after, confidential: 1 } },
     { ...visibleFolder, suggestion_reasons: [] },
-    { ...visibleFolder, readers_after: [{ ...firstReader, seen_in_source: null }, ...visibleFolder.readers_after.slice(1)] },
+    { ...visibleFolder, readers_after: [{ ...firstReader, seen_in_source: null }, ...remainingReaders] },
     { ...visibleFolder, readers_after: visibleFolder.readers_after.toReversed() },
   ]) expect(refreshFolder(folder).confirmed).toEqual([]);
 });
