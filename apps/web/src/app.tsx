@@ -527,3 +527,4 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     </S5aContext>
   );
 }
+
