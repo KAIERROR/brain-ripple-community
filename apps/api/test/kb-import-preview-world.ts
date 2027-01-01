@@ -95,6 +95,8 @@ const proxy = createServer((req, res) => {
     res.end(text);
   })().catch(() => { res.destroy(); }));
 });
+// Keep idle connections open: the SDK reuses them, and one that closes as it is reused fails with ECONNRESET.
+proxy.keepAliveTimeout = 0;
 await new Promise<void>((resolve) => { proxy.listen(0, '127.0.0.1', resolve); });
 const proxyUrl = 'http://127.0.0.1:' + String((proxy.address() as AddressInfo).port);
 
