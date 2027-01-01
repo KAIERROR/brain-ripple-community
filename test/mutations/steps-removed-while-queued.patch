@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: work whose output is removed while it waits to be read is not read any more
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -63,7 +63,7 @@
+     };
+     for (let id = queue.current.shift(); id !== undefined; id = queue.current.shift()) {
+       const task = now.current.tasks.get(id);
+-      if (!task || task.output_removed) continue;
++      if (!task) continue;
+       // What an earlier turn wrote before it was stopped does not come back: only its steps do.
+       const stepsOnly = id !== now.current.current && hasEnded(task) && !now.current.live.get(id)?.pieces.length;
+       note(id, 'reading');

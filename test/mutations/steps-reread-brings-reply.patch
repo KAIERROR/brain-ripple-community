@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: reconnecting after the steps of a stopped turn were opened does not bring back its reply either
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -65,7 +65,7 @@
+       const task = now.current.tasks.get(id);
+       if (!task || task.output_removed) continue;
+       // What an earlier turn wrote before it was stopped does not come back: only its steps do.
+-      const stepsOnly = id !== now.current.current && hasEnded(task) && !now.current.live.get(id)?.pieces.length;
++      const stepsOnly = id !== now.current.current && hasEnded(task) && !holds(now.current.live.get(id));
+       note(id, 'reading');
+       let state: TurnRead['state'] = 'ready';
+       try { await readOne(id, stepsOnly); } catch { state = 'failed'; }

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: no way to a card that no longer waits
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -915,7 +915,7 @@
+     ...[...decided.values()].filter(approval => approval.task_id === task.id),
+   ] : [];
+   // Only for a card that still waits in this turn: it goes there, and never answers the card.
+-  const seeCard = (approvalId: string) => approvals.some(approval => approval.id === approvalId && approval.status === 'pending') ? () => {
++  const seeCard = (approvalId: string) => approvals.some(approval => approval.id === approvalId) ? () => {
+     const card = place.current?.querySelector<HTMLElement>(`[data-card="${approvalId}"]`);
+     card?.scrollIntoView({ block: 'nearest' });
+     card?.focus({ preventScroll: true });

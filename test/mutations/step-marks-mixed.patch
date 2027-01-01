@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/step-row.test.tsx
+# expect-red: a step that goes on or did not end well has a mark and a word of its own
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -7,7 +7,7 @@
+ import type { LiveStep } from '../agent-thread/thread-model.ts';
+ import { when } from './card-rules.ts';
+ 
+-const marks: Record<StepState, string> = { running: '◌', done: '✓', denied: '⊘', failed: '✕', interrupted: '■', waiting: '⏸' };
++const marks: Record<StepState, string> = { running: '◌', done: '✓', denied: '⊘', failed: '✕', interrupted: '✕', waiting: '⏸' };
+ const words: Record<Exclude<StepState, 'done' | 'waiting'>, string> = { running: '進行中', denied: '被拒絕', failed: '失敗', interrupted: '被中斷' };
+ const waitingWords: Record<StepWaitingFor, string> = { approval: '等你核准', decision: '等你決定', takeover: '等人接手瀏覽器' };
+ /** What is counted next to the number of steps, and keeps the list open. */

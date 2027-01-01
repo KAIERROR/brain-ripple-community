@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/step-row.test.tsx
+# expect-red: a step that is done is read out as ended, and promises no more
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -39,7 +39,7 @@
+           <span className="tool-step-mark" aria-hidden="true">{state ? marks[state] : '·'}</span>
+           <span className="tool-step-label">{step.label}</span>
+           {word && <span className="tool-step-word">{word}</span>}
+-          {state === 'done' && <span className="sr-only">結束</span>}
++          {state === 'done' && <span className="sr-only">已完成</span>}
+         </summary>
+         {(state === 'denied' || state === 'failed' || state === 'interrupted') && (
+           <p>{step.reason ? `原因：${stepReasonLabels[step.reason]}` : '沒有說明原因。'}{state === 'interrupted' && '已做完的動作不會復原。'}</p>

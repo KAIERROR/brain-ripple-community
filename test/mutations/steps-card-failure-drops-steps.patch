@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: the steps on the card stay when they cannot be read again
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -52,7 +52,7 @@
+       if (!active) return;
+       const state = notOpenYet(problem) ? 'closed' : 'failed';
+       // The steps that are on the page stay there.
+-      setLast(found => ({ work, steps: { state, steps: state === 'failed' && found?.work === work ? found.steps.steps : undefined } }));
++      setLast(found => ({ work, steps: { state, steps: state === 'closed' && found?.work === work ? found.steps.steps : undefined } }));
+     });
+     return () => { active = false; };
+   }, [api, attempt, open, visible, work, task.id, task.progress, task.status]);

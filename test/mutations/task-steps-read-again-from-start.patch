@@ -1,15 +1,12 @@
 # test: apps/web/src/cards/task-steps.test.tsx
 # expect-red: when the task moves on, the card reads only what comes after the last step
 diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
-index cb501f18d1..49ed4268ca 100644
 --- a/apps/web/src/cards/task-progress.tsx
 +++ b/apps/web/src/cards/task-progress.tsx
-@@ -29,7 +29,7 @@
-   useEffect(() => {
+@@ -44,5 +44,5 @@
      if (!open || !api || !visible) return;
      let active = true;
--    const read: TaskStepsRead & { work: string } = kept.current?.work === work ? kept.current : { work, after: 0, steps: [] };
-+    const read: TaskStepsRead & { work: string } = { work, after: 0, steps: [] };
+-    const before: TaskStepsRead & { work: string } = kept.current?.work === work ? kept.current : { work, after: 0, steps: [] };
++    const before: TaskStepsRead & { work: string } = { work, after: 0, steps: [] };
+     const read = { work, ...settled(before) };
      kept.current = read;
-     api.taskSteps(task.id, read, () => active).then(() => {
-       if (active) setLast({ work, steps: { state: 'ready', steps: [...read.steps] } });

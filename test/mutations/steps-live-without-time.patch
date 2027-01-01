@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: a live step has the time it arrived, until the server says when it began
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -160,7 +160,7 @@
+   }
+   // A step with an id has begun and its next state follows; one without comes from a Bridge that reports no states.
+   const begun = event.step_id === undefined ? {} : { step_id: event.step_id, state: 'running' as const, state_seq: event.seq };
+-  return withStep(current, { seq: event.seq, label: event.label, at: now, ...begun }, false);
++  return withStep(current, { seq: event.seq, label: event.label, at: '', ...begun }, false);
+ }
+ 
+ /** `now`: a live step says no time, so the time it arrived stands in until the step is read from the server. */
