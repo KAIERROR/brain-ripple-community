@@ -1278,3 +1278,4 @@ function sessionOf(message: SDKMessage) {
   const value = (message as { session_id?: unknown }).session_id;
   return typeof value === 'string' && value ? value : undefined;
 }
+
