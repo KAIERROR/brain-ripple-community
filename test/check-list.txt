@@ -1,0 +1,14 @@
+test/mutations/agent-browser-bar-over-the-header.patch
+test/mutations/channel-members-phone-fixed-width.patch
+test/mutations/channel-members-phone-from-count.patch
+test/mutations/channel-members-web-error-not-wrapped.patch
+test/mutations/home-count-on-agents.patch
+test/mutations/member-request-kept-after-sign-out.patch
+test/mutations/member-request-not-counted-on-rail.patch
+test/mutations/no-computer-late-cards-hide-answer.patch
+test/mutations/staff-chat-lays-out-typed-text.patch
+test/mutations/staff-limit-line-wrong-for-automatic.patch
+test/mutations/staff-start-answer-draws-buttons.patch
+test/mutations/staff-start-first-sign-in-opens-home.patch
+test/mutations/tables-screen-call-channels.patch
+test/mutations/task-times-without-row-style.patch
