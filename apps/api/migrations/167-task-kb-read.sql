@@ -8,3 +8,4 @@ GRANT UPDATE (kb_read) ON agent_tasks TO brain_ripple_app;
 SET LOCAL row_security = off;
 UPDATE agent_tasks SET kb_read = true WHERE kb_level IS NOT NULL;
 SET LOCAL row_security = on;
+
