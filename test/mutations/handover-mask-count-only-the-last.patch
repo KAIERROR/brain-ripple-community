@@ -1,0 +1,15 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a key in any field that people or Agents write is masked, and everything else stays as it is
+# expect-red: what was masked is counted for each task on its own, and a task with nothing masked is not told
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -208,7 +208,7 @@
+       try {
+         const { text, counts } = maskText(entry, path, exact);
+         const total = masked.get(taskId) ?? {};
+-        for (const [code, count] of Object.entries(counts) as [keyof Counts, number][]) total[code] = (total[code] ?? 0) + count;
++        for (const [code, count] of Object.entries(counts) as [keyof Counts, number][]) total[code] = count;
+         if (Object.keys(total).length > 0) masked.set(taskId, total);
+         return text;
+       } catch {

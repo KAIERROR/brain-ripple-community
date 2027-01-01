@@ -1,0 +1,14 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: the token of the Bridge and the secrets of the server are masked in both answers
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -865,7 +865,7 @@
+       };
+     });
+     if (answer instanceof AuthzUnavailable) throw answer;
+-    return c.json(await handOver(o, session, heartbeatResponse.parse(answer), requestToken(c)));
++    return c.json(await handOver(o, session, heartbeatResponse.parse(answer)));
+   });
+ 
+   // Long poll. Picks the asker's oldest queued or waiting work, re-checks permission and data policy, and only

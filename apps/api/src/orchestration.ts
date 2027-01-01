@@ -24,7 +24,7 @@ import { askRefusal, askRefusalReason } from './a2a-asking.ts';
 import { approvedA2aSpeech } from './a2a-speech.ts';
 import type { AgentAccess } from './agents.ts';
 import type { ExtractorRegistry } from './extractors.ts';
-import { StreamTails, credentialFree, holdsSecret, maskForCard, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
+import { StreamTails, credentialFree, holdsSecret, maskForCard, maskHandedOver, maskSecrets, masked, minExactLength } from '@brain-ripple/audit';
 import type { MaskOptions, MaskResult } from '@brain-ripple/audit';
 import {
   auditQuestion, citationFooter, citedNumbers, kbContextText, kbNoHitNotice, kbNotice, knowledgeOutcome, maxKbLevel,
@@ -509,6 +509,11 @@ export class Orchestrator {
     return maskSecrets(value, { ...options, serverSecrets: this.serverSecrets });
   }
 
+  /** What a Bridge is handed, masked field by field (handover.ts). */
+  maskHandedOver<T>(answer: T, bridgeToken?: string) {
+    return maskHandedOver(answer, { ...(bridgeToken !== undefined && { bridgeToken }), serverSecrets: this.serverSecrets });
+  }
+
   /** Whether a card may show this text, masked as maskEngineOutput masks it. */
   fitsCard(text: string, options: Omit<Parameters<typeof maskForCard>[1] & object, 'serverSecrets'> = {}) {
     return maskForCard(text, { ...options, serverSecrets: this.serverSecrets }).fits;
@@ -527,8 +532,8 @@ export class Orchestrator {
     return [...(bridgeToken ? [bridgeToken] : []), ...this.serverSecrets].filter((value) => value.length >= minExactLength);
   }
 
-  async secretMasked(tx: DbTransaction, session: DbSession, taskId: string, source: 'bridge_events' | 'bridge_complete' | 'cloud',
-    counts: MaskResult<unknown>['counts']) {
+  async secretMasked(tx: DbTransaction, session: DbSession, taskId: string,
+    source: 'bridge_events' | 'bridge_complete' | 'bridge_handover' | 'cloud', counts: MaskResult<unknown>['counts']) {
     if (!masked(counts)) return;
     await this.audit.record(tx, {
       tenantId: session.tenantId, actorId: session.userId, action: 'task.secret_masked', objectId: taskId,

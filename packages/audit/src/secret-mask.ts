@@ -455,3 +455,6 @@ export function exactHold(exact: readonly string[]) {
     .map((value) => value.length));
   return longest === 0 ? 0 : Math.ceil(longest / 64) * 64;
 }
+
+// For handover-mask.ts, which decides on its own how far a private key is masked.
+export { exactOf, keyEnds };

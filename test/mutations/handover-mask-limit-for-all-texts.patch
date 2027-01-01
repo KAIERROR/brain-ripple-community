@@ -1,0 +1,22 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: the limit is for each text, not for all of them: a long history and five long files are all handed over
+# expect-red: a text longer than one search reads is replaced whole
+# expect-red: settings longer than one search reads become the same fixed text
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -202,11 +202,13 @@
+   const exact = exactOf(options);
+   const masked: HandedOver<T>['masked'] = new Map();
+   const failed: string[] = [];
++  let read = 0;
+   const walk = (entry: unknown, path: string, taskId: string): unknown => {
+     if (typeof entry === 'string') {
+       if (handedOverAsIs.has(path)) return entry;
+       try {
+-        const { text, counts } = maskText(entry, path, exact);
++        const { text, counts } = (read += entry.length) > maxScanChars
++          ? { text: maskedText, counts: { too_long: 1 } as Counts } : maskText(entry, path, exact);
+         const total = masked.get(taskId) ?? {};
+         for (const [code, count] of Object.entries(counts) as [keyof Counts, number][]) total[code] = (total[code] ?? 0) + count;
+         if (Object.keys(total).length > 0) masked.set(taskId, total);

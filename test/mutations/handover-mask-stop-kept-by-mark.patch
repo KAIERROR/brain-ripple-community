@@ -1,0 +1,27 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a second key that begins on the line of a mark is masked up to the next mark
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -128,7 +128,7 @@
+     if (!found) return null;
+     const end = text.indexOf('\n', found.index);
+     // `from` is the start of a line, so this never goes back past it.
+-    return { at: text.lastIndexOf('\n', found.index) + 1, end: end < 0 ? text.length : end };
++    return { at: text.lastIndexOf('\n', found.index) + 1, end: end < 0 ? text.length : end, mark: found.index };
+   });
+   // The lines of a key: a long run of base64 with a letter or a digit in it. A row of `=` is a line people draw.
+   const runs = /[A-Za-z0-9+/=]{20,}/g;
+@@ -148,9 +148,11 @@
+     }
+     return null;
+   });
++  let kept: ReturnType<typeof markedLine> = null;
+   return (range: SecretRange, { markerEnd, closed }: NonNullable<SecretRange['key']>) => {
+     const lineEnd = newline(markerEnd)?.at ?? text.length;
+-    const stop = markedLine(Math.min(lineEnd + 1, text.length));
++    kept = kept && kept.mark >= markerEnd ? kept : markedLine(Math.min(lineEnd + 1, text.length));
++    const stop = kept;
+     const stopEnd = stop?.end ?? text.length;
+     if (closed && range.to <= stopEnd) return range.to;
+     // The line break in front of the mark stays: the mark is still on a line of its own.

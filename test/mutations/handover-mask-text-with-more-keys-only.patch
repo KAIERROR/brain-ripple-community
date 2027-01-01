@@ -1,0 +1,16 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a key with a hidden character in it is masked from its first to its last character, and nothing else
+# expect-red: two keys side by side with a hidden character between them, and a third one that is cut, are all masked
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -136,7 +136,8 @@
+ export function findSecrets(text: string, exact: readonly ExactValue[] = []): { ranges: SecretRange[]; visible: VisibleText } {
+   const visible = visibleText(text);
+   const same: VisibleText = { text, at: (position) => position };
+-  const copies = visible.text === text ? [same] : [same, visible];
++  const shapes = (copy: VisibleText) => { const found: SecretRange[] = []; findShapes(copy, found); return found.length; };
++  const copies = [shapes(visible) > shapes(same) ? visible : same];
+   const ranges: SecretRange[] = [];
+   for (const copy of copies) for (const entry of exact) findExact(copy, entry, ranges);
+   for (const copy of copies) findPrivateKeys(copy, text, ranges);

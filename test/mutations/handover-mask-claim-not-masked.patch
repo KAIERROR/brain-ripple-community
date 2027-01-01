@@ -1,0 +1,17 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: work a Bridge claims comes with its keys masked, and the stored texts are not changed
+# expect-red: one record for each answer that had keys says how many there were, and neither it nor the log has them
+# expect-red: work that comes long after the claim began is recorded as well
+# expect-red: the token of the Bridge and the secrets of the server are masked in both answers
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1065,7 +1065,7 @@
+       });
+       if (task === 'retry') continue;
+       if (task || Date.now() >= deadline) {
+-        return c.json(await handOver(o, session, claimResponse.parse({ task }), requestToken(c)));
++        return c.json(claimResponse.parse({ task }));
+       }
+       await new Promise((resolve) => setTimeout(resolve, Math.min(500, Math.max(0, deadline - Date.now()))));
+     }
