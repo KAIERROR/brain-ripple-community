@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a number the server has for something else is said in the same words to an Agent
+diff --git a/apps/web/src/agent-thread/dm-api.ts b/apps/web/src/agent-thread/dm-api.ts
+index 84c44ac516..ab1172aec2 100644
+--- a/apps/web/src/agent-thread/dm-api.ts
++++ b/apps/web/src/agent-thread/dm-api.ts
+@@ -62,7 +62,7 @@ async function post(path: string, body: object | FormData): Promise<unknown> {
+   if (response.ok) return response.json();
+   const code = await errorCode(response);
+   const reason = response.status === 400 ? await refusal(form ? response.clone() : response) : undefined;
+-  const words = response.status === 409 ? await refusalMessages(response, dmMessages) ?? dmMessages : dmMessages;
++  const words = dmMessages;
+   const messages = reason ? { ...words, 400: reason } : words;
+   throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages, code);
+ }

@@ -2,15 +2,15 @@
 # expect-red: a retry goes out once when the work before it ends while its skill is read
 # expect-red: a retry comes into the box when the work before it is stopped while its skill is read
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index b1ff3f4173..0aa15b1560 100644
+index 4c93e9d7f7..7ee308d989 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -497,7 +497,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -506,7 +506,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
        if (underWay(back)) return;
        if (waits !== undefined) {
          // Work that ended meanwhile still counts: the list looks at how it ended.
--        const why = queueAgain(item, back, goesAfter() ?? waits);
-+        const why = queueAgain(item, back, goesAfter() ?? null);
+-        const why = queueAgain(item, task, back, goesAfter() ?? waits);
++        const why = queueAgain(item, task, back, goesAfter() ?? null);
          if (!why) return;
          // A skill without its name is said once, and not read a second time.
          back = { ...back, skill: why === 'skill' ? null : back.skill, notes: [why] };

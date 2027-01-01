@@ -48,7 +48,7 @@ import { keyNotSentText, looksLikeKey } from './composer/key-shapes.ts';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { useFollowEnd } from './follow-end.ts';
-import { draftStore, sendDraft, useDraft } from './mentions.tsx';
+import { draftStore, sendNumbered, useDraft } from './mentions.tsx';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import { cancelAll, cancelOne, groupByRequest, isAsker, parseSummary, requestOrder } from './request-groups.ts';
 import type { StaffSummary } from './request-groups.ts';
@@ -580,11 +580,12 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
     limit.clear();
     const typed = text;
     toEnd();
-    void run(() => sendDraft(draftKey, typed, async () => {
-      const result = await agents.api.staffRequest({
-        body, ...(action && { action_level: action }), ...(data && { data_level: data }),
-        context: { message_ids: [], source_ids: [], ...(channelId && { channel_id: channelId }), ...(channelId && topic.trim() && { topic: topic.trim() }) },
-      }, fixedId);
+    const request = {
+      body, ...(action && { action_level: action }), ...(data && { data_level: data }),
+      context: { message_ids: [], source_ids: [], ...(channelId && { channel_id: channelId }), ...(channelId && topic.trim() && { topic: topic.trim() }) },
+    };
+    void run(() => sendNumbered(draftKey, typed, request, async number => {
+      const result = await agents.api.staffRequest({ ...request, client_key: number.key }, fixedId);
       agents.addStaff(result.message);
       for (const task of result.tasks.length > 0 ? result.tasks : result.task ? [result.task] : []) agents.remember(task);
       return true;

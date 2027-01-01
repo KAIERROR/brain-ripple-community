@@ -6,7 +6,7 @@ import type { Attachment, DmLimits, DmSend, DmThreadMessage } from '@brain-rippl
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 
 import type { Agent, AgentsApi, AgentTask, StaffMessage } from '../agents-api.ts';
-import { ApiFailure } from '../api.ts';
+import { ApiFailure, sentDifferentlyText } from '../api.ts';
 import { draftStore } from '../mentions.tsx';
 import { createMockS5a } from '../mock-s5a.ts';
 import type { AgentsState } from '../use-agents.ts';
@@ -47,6 +47,8 @@ const noChannel = '讀不到背景頻道，這則沒有送出。請移除背景�
 const unavailable = '原本選的設定現在不能用，請重新選再送出。';
 
 const offline = () => new TypeError('Failed to fetch');
+/** The server has the number of this message with something else in it. */
+const different = () => new ApiFailure(409, { 409: sentDifferentlyText }, 'SENT_DIFFERENTLY');
 const refusedLevel = () => new ApiFailure(400, { 400: dmRefusalMessages.data_level_too_high });
 
 /** A message as the server gets it. */
@@ -86,6 +88,8 @@ function workspace() {
     upload: 'ready' as 'ready' | 'rejected' | 'pending',
   };
   const requests: DmSend[] = [];
+  /** What each request was sent as: a message with its number, or another attempt at a task. */
+  const numbers: { key: string | undefined; again: string | undefined }[] = [];
   const answers: (() => Promise<void>)[] = [];
   const skillReads: (() => Promise<void>)[] = [];
   // What the page knows stays when the conversation is closed, as in the app.
@@ -141,8 +145,9 @@ function workspace() {
     limits: () => Promise.resolve(server.limits),
     thread: () => server.threadFails ? Promise.reject(server.threadFails)
       : Promise.resolve({ items: server.messages.slice(-server.page), has_more: server.messages.length > server.page }),
-    send: async (_agentId: string, input: DmSend) => {
+    send: async (_agentId: string, { client_key, retry_of, ...input }: DmSend) => {
       requests.push(input);
+      numbers.push({ key: client_key, again: retry_of });
       await answers.shift()?.();
       return accept(input);
     },
@@ -196,7 +201,7 @@ function workspace() {
   };
 
   const w = {
-    server, requests, accept,
+    server, requests, numbers, accept,
     open: () => run(() => {
       box = page.createElement('div');
       page.body.appendChild(box);
@@ -300,6 +305,8 @@ function workspace() {
     said: () => box.querySelectorAll('.chat-notes').flatMap(notes => texts(notes.all(node => node.tagName === 'P'))),
     text: () => box.textContent,
     sent: () => requests.map(item => item.body),
+    /** The numbers of what is in the list. */
+    listedNumbers: () => readQueue(draftStore.get(queueKey)).map(item => item.number?.key),
   };
   return w;
 }
@@ -1625,4 +1632,228 @@ test('the made-up server keeps every message as it was sent, and its tasks say w
   const second = await mock.send(id, plain);
   expect(mock.requests).toEqual([lowered, refused, plain]);
   expect([first, second].map(({ task }) => [task.action_level_chosen, task.skill_id])).toEqual([[true, null], [false, 'skl_mock_weekly']]);
+});
+
+// ---- The number of a message: received once, however often it is sent ----
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+test('a message without an answer that is sent once more has the same number; the next one with the same words has its own', async () => {
+  const w = workspace();
+  await w.open();
+  w.refuse(offline());
+  await w.submit('查一下');
+  expect(w.box().text).toBe('查一下');
+  await w.press();
+  expect(w.sent()).toEqual(['查一下', '查一下']);
+  const [first, second] = w.numbers;
+  expect(first?.key).toMatch(uuid);
+  expect(second).toEqual(first);
+  await w.finish();
+  await w.submit('查一下');
+  expect(w.sent()).toHaveLength(3);
+  expect(w.numbers[2]?.key).toMatch(uuid);
+  expect(w.numbers[2]?.key).not.toBe(first?.key);
+});
+
+test('a message without files that comes back after the page was left and opened again has the same number', async () => {
+  const w = workspace();
+  await w.open();
+  const way = w.hold();
+  await w.submit('查一下');
+  await w.close();
+  await w.open();
+  await way.fail(offline());
+  await w.press();
+  expect(w.sent()).toEqual(['查一下', '查一下']);
+  expect(w.numbers[0]?.key).toMatch(uuid);
+  expect(w.numbers[1]).toEqual(w.numbers[0]);
+});
+
+test('a message that came back and is changed in any way has another number', async () => {
+  const changes: [string, (w: ReturnType<typeof workspace>) => Promise<void>][] = [
+    ['text', w => w.write('查別的')],
+    ['action limit', w => w.choose({ action: 'A0' })],
+    ['data level', w => w.choose({ data: 'public' })],
+    ['background', w => w.choose({ channel: 'chn_plan' })],
+    ['new conversation', w => w.choose({ fresh: true })],
+    ['attachment', w => w.attach('說明.txt')],
+  ];
+  for (const [what, change] of changes) {
+    const w = workspace();
+    await w.open();
+    w.refuse(offline());
+    await w.submit('查一下');
+    await change(w);
+    await w.press();
+    expect(w.requests, what).toHaveLength(2);
+    expect(w.requests[1], what).not.toEqual(w.requests[0]);
+    expect(w.numbers[1]?.key, what).toMatch(uuid);
+    expect(w.numbers[1]?.key, what).not.toBe(w.numbers[0]?.key);
+  }
+});
+
+test('a queued message that goes out by itself has the number it has in the list, and keeps it when it comes back', async () => {
+  const { w } = await working();
+  await w.submit('接著做');
+  const [listed] = w.listedNumbers();
+  expect(listed).toMatch(uuid);
+  w.refuse(offline());
+  await w.finish();
+  expect(w.box().text).toBe('接著做');
+  await w.press();
+  expect(w.sent()).toEqual(['接著做', '接著做']);
+  expect(w.numbers.map(item => item.key)).toEqual([listed, listed]);
+});
+
+test('a message without an answer that then has to wait in the list goes out with the number it had', async () => {
+  const w = workspace();
+  await w.open();
+  w.refuse(offline());
+  await w.submit('查一下');
+  await w.arrives(w.accept({ body: '另一個視窗送的' }, { status: 'running' }));
+  await w.press();
+  expect(w.queued()).toEqual([['查一下']]);
+  await w.finish();
+  expect(w.sent()).toEqual(['查一下', '查一下']);
+  expect(w.numbers[0]?.key).toMatch(uuid);
+  expect(w.numbers[1]).toEqual(w.numbers[0]);
+});
+
+test('the list has a number for every message that waits in it', async () => {
+  const { w } = await working();
+  await w.submit('先看這個');
+  await w.submit('再看那個');
+  const listed = w.listedNumbers();
+  expect(listed).toEqual([expect.stringMatching(uuid), expect.stringMatching(uuid)]);
+  expect(listed[0]).not.toBe(listed[1]);
+});
+
+test('queued messages that go out as one have a number of their own, and keep it when they come back', async () => {
+  const { w } = await working();
+  await w.submit('先看這個');
+  await w.submit('再看那個');
+  const listed = w.listedNumbers();
+  expect(new Set(listed).size).toBe(2);
+  w.refuse(offline());
+  await w.finish();
+  expect(w.box().text).toBe('先看這個\n再看那個');
+  await w.press();
+  expect(w.sent()).toEqual(['先看這個\n再看那個', '先看這個\n再看那個']);
+  expect(w.numbers[0]?.key).toMatch(uuid);
+  expect(listed).not.toContain(w.numbers[0]?.key);
+  expect(w.numbers[1]).toEqual(w.numbers[0]);
+});
+
+test('a message that failed and waits in the list keeps its number when it is put into the box and sent as it was', async () => {
+  const w = workspace();
+  await w.open();
+  const way = w.hold();
+  await w.submit('查一下');
+  await w.write('打到一半');
+  await way.fail(offline());
+  expect(w.queued()).toEqual([['查一下', held]]);
+  await w.write('');
+  await w.edit('查一下');
+  await w.press();
+  expect(w.sent()).toEqual(['查一下', '查一下']);
+  expect(w.numbers[0]?.key).toMatch(uuid);
+  expect(w.numbers[1]).toEqual(w.numbers[0]);
+});
+
+test('a message the server has with something else in it stays in the box, says so, and goes out as a new one', async () => {
+  for (const how of ['at once', 'queued']) {
+    const w = how === 'queued' ? (await working()).w : workspace();
+    if (how === 'at once') await w.open();
+    w.refuse(different());
+    await w.submit('查一下');
+    if (how === 'queued') await w.finish();
+    expect(w.sent(), how).toEqual(['查一下']);
+    expect(w.box().text, how).toBe('查一下');
+    expect(w.said().join(), how).toContain(sentDifferentlyText);
+    await w.press();
+    expect(w.sent(), how).toEqual(['查一下', '查一下']);
+    expect(w.numbers[1]?.key, how).toMatch(uuid);
+    expect(w.numbers[1]?.key, how).not.toBe(w.numbers[0]?.key);
+  }
+});
+
+test('a retry that is sent right away says which message it is another attempt at, every time it is pressed', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  w.refuse(offline());
+  await w.turn(said, '重試');
+  await w.turn(said, '重試');
+  expect(w.numbers).toEqual([1, 2].map(() => ({ key: undefined, again: said.task.id })));
+});
+
+test('a retry the server has with something else in it comes into the box, and goes out as a new message', async () => {
+  const { w, said } = await ended({ body: '接著做' });
+  w.refuse(different());
+  await w.turn(said, '重試');
+  expect(w.box().text).toBe('接著做');
+  expect(w.said()).toEqual(['重試沒有送出。' + sentDifferentlyText]);
+  await w.press();
+  expect(w.sent()).toEqual(['接著做', '接著做']);
+  expect(w.numbers[1]?.key).toMatch(uuid);
+  expect(w.numbers.map(item => item.again)).toEqual([said.task.id, undefined]);
+});
+
+/** The Agent works on one message, and a retry of an older one waits in the list. */
+async function retryWaits() {
+  const w = workspace();
+  const said = w.accept({ body: '舊的那件' }, { status: 'failed' });
+  w.accept({ body: '先做這件' }, { status: 'running' });
+  await w.open();
+  await w.turn(said, '重試');
+  expect(w.queued()).toEqual([['舊的那件', '資料等級 內部']]);
+  return { w, again: said.task.id };
+}
+
+test('a retry that waited in the list still says which message it is for', async () => {
+  const { w, again } = await retryWaits();
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件']);
+  expect(w.numbers).toEqual([{ key: undefined, again }]);
+});
+
+test('a retry that was taken out of the list and put back as it was still says which message it is for', async () => {
+  const { w, again } = await retryWaits();
+  await w.edit('舊的那件');
+  expect(w.queued()).toEqual([]);
+  await w.press();
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件']);
+  expect(w.numbers).toEqual([{ key: undefined, again }]);
+});
+
+test('a retry in the list that the server has with something else in it comes into the box, and goes out as a new message', async () => {
+  const { w, again } = await retryWaits();
+  w.refuse(different());
+  await w.finish();
+  expect(w.box().text).toBe('舊的那件');
+  await w.press();
+  expect(w.sent()).toEqual(['舊的那件', '舊的那件']);
+  expect(w.numbers.map(item => item.again)).toEqual([again, undefined]);
+  expect(w.numbers[1]?.key).toMatch(uuid);
+});
+
+test('a retry that is changed in the box is a new message', async () => {
+  const { w } = await retryWaits();
+  await w.edit('舊的那件');
+  await w.submit('舊的那件，改一下');
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件，改一下']);
+  expect(w.numbers[0]?.key).toMatch(uuid);
+  expect(w.numbers[0]?.again).toBeUndefined();
+});
+
+test('a retry in the list goes out alone, also next to a message with the same settings', async () => {
+  const { w, again } = await retryWaits();
+  await w.choose({ data: 'internal' });
+  await w.submit('另一件');
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件']);
+  await w.finish();
+  expect(w.sent()).toEqual(['舊的那件', '另一件']);
+  expect(w.numbers.map(item => item.again)).toEqual([again, undefined]);
 });

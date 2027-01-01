@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry that was taken out of the list and put back as it was still says which message it is for
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..4d07e27737 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -329,7 +329,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     // Text without its settings already says that it has to be checked.
+     const since = first.fresh || first.after === null || first.notes.includes('restarted') || first.notes.includes('unsure')
+       ? null : startedSince(readNow.current, first.after, latest.current.shown);
+-    fill({ text: joined.text, settings: joined, files: pending(joined.files), notes: [...group.flatMap(item => item.notes), ...(since ? [since] : [])], number: first.number });
++    fill({ text: joined.text, settings: joined, files: pending(joined.files), notes: [...group.flatMap(item => item.notes), ...(since ? [since] : [])] });
+   }
+ 
+   /** What was queued and will not go out on its own: into a free box when it is one message, else held in the list. */

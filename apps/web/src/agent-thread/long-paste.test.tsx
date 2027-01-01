@@ -620,14 +620,14 @@ test('between people, a long paste is still listed after another conversation wa
   expect(said()).toContain('貼上的文字.txt');
   expect(await upload.mock.calls[1]?.[0].text()).toBe(words(4000));
   await submit();
-  expect(onSend).toHaveBeenCalledWith('', '一般', ['att_2']);
+  expect(onSend).toHaveBeenCalledWith('', '一般', ['att_2'], expect.objectContaining({ key: expect.any(String) as string }));
 });
 
 test('while a message between people is on its way, a long paste is typed: the files are cleared when it arrives', async () => {
   const { upload, onSend, submit } = people({});
   await paste(words(4000));
   await submit();
-  expect(onSend).toHaveBeenCalledWith('', '一般', ['att_1']);
+  expect(onSend).toHaveBeenCalledWith('', '一般', ['att_1'], expect.objectContaining({ key: expect.any(String) as string }));
   expect(await paste(words(4000))).toBe(false);
   expect(upload).toHaveBeenCalledTimes(1);
 });

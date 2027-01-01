@@ -2,13 +2,13 @@
 # expect-red: while a message to an Agent is on its way, a long paste becomes a file of the next one and stays when the first arrives
 # expect-red: a long paste on a message that fails while the next one is on its way is listed again at once with its text, and stays when the next one arrives
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index fed61d8c23..3732113c0e 100644
+index 4c93e9d7f7..079108b623 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -532,6 +532,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -640,6 +640,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
        await sendDraft(draftKey, text, async () => {
          try {
-           await send(outgoing);
+           await send(outgoing, number);
 +          changeFiles(() => []);
            return true;
          } catch (problem) {

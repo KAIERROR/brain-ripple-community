@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a message between people that came back has another number once it goes to another topic
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index bce0f0d359..0147733d21 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -1103,7 +1103,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
+     limit.clear();
+     let sent = false;
+     try {
+-      sent = await sendNumbered(draftKey, text, { topic: sendTopic, body, files: ready }, number => onSend(body, sendTopic, ready, number));
++      sent = await sendNumbered(draftKey, text, { body, files: ready }, number => onSend(body, sendTopic, ready, number));
+       if (sent) {
+         draftStore.set(topicDraftKey(draftKey), '');
+         // Sent files belong to that message now; refused ones stay listed until removed.

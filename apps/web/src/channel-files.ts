@@ -11,7 +11,7 @@ export interface ChannelFilesApi {
   /** Drops your own uploaded file that was not sent. */
   discard(channelId: string, fileId: string): Promise<void>;
   /** A message may be files only (body ''), never empty. A file that is not yours, not ready or sent → 400. */
-  send(channelId: string, topic: string, body: string, fileIds: readonly string[]): Promise<Message>;
+  send(channelId: string, topic: string, body: string, fileIds: readonly string[], key?: string): Promise<Message>;
   /** Download address (readers of the channel; removed from a private channel → 404). */
   fileUrl(channelId: string, fileId: string): string;
 }
@@ -32,9 +32,9 @@ export const httpChannelFiles: ChannelFilesApi = {
   async discard(channelId, fileId) {
     await request(channelFilePaths.file(id(channelId), id(fileId)), undefined, 'DELETE', channelFileMessages);
   },
-  async send(channelId, topic, body, fileIds) {
+  async send(channelId, topic, body, fileIds, key) {
     return messageRecord.parse(await request(`/api/channels/${id(channelId)}/messages`,
-      messageCreate.parse({ topic, body, file_ids: [...fileIds] }), 'POST', channelFileMessages, [409]));
+      messageCreate.parse({ topic, body, file_ids: [...fileIds], client_key: key }), 'POST', channelFileMessages, [409]));
   },
   fileUrl: (channelId, fileId) => channelFilePaths.file(id(channelId), id(fileId)),
 };

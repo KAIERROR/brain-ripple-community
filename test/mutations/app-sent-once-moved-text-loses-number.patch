@@ -1,0 +1,14 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: the number goes along with a text that moves to another topic
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index de33043a4c..2d4fe339c6 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -117,7 +117,6 @@ export const draftStore = {
+     drafts.set(to, text);
+     drafts.delete(from);
+     const number = draftStore.takeNumber(from);
+-    if (number) draftStore.keepNumber(to, number);
+     changed();
+   },
+   /** Changes when the drafts are cleared: what was typed or pasted before must not be written back. */
