@@ -317,6 +317,7 @@ mod tests {
             "connect_retry",
             "bridge_disconnect",
             "bridge_kept",
+            "bridge_blocked",
             "computer_use_get",
             "computer_use_set",
             "computer_use_active",

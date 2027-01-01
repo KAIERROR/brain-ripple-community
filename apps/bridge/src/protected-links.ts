@@ -81,7 +81,7 @@ function shortened(text: string, max: number) {
   return cutText(text, max - 1 - tail) + '…' + text.slice(text.length - tail).replace(/^[\uDC00-\uDFFF]/, '');
 }
 /** `say` with these names, each shortened in its middle, so that the end of the sentence is always there. */
-function sentence(say: (...names: string[]) => string, ...names: string[]) {
+export function sentence(say: (...names: string[]) => string, ...names: string[]) {
   let room = noticeMax - say(...names.map(() => '')).length;
   const fitted = names.map(plain);
   const byLength = fitted.map((_, index) => index).sort((a, b) => (fitted[a] ?? '').length - (fitted[b] ?? '').length);
@@ -112,9 +112,10 @@ const why: Record<Unsure, string> = {
 /** The same for a link in another folder: that it is a link, and where it leads. */
 const whyThere: Record<Unsure, string> = { ...why, 'old submodule': why['old submodule'] + forgetIn(''),
   through: '是捷徑，中途還經過別的捷徑才指到這裡。改成直接指到真的位置，就能改了。' };
-const onThisMac = '跑本機工作的 Mac 上，';
-const notStarted = '所以本機工作沒有開始。';
+export const onThisMac = '跑本機工作的 Mac 上，';
+export const notStarted = '所以本機工作沒有開始。';
 const fixedPlace = '改指到固定位置（不是暫存資料夾，路徑用 `/Users/…` 這類平常寫法）';
+export const taskHead = `${onThisMac}工作資料夾最外層有叫 \`HEAD\` 的檔案或資料夾，${notStarted}先看過是不是你要的東西，改名或移走，再交辦一次。`;
 const texts = {
   closed: (kind: Unsure, folder: string, at: string) => kind === 'submodule' || kind === 'old submodule'
     ? sentence((name, submodule) => `資料夾「${name}」這次只能看，不能改：git 子模組 \`${submodule}\` ${why[kind]}`
@@ -153,7 +154,7 @@ const texts = {
     + '到用它的專案跑 `git submodule update --init --recursive`，再交辦一次。', submodule),
   taskOldSubmodule: (submodule: string) => sentence(name => `${onThisMac}工作資料夾的子模組 \`${name}\` 資料不完整，看不到專案在用它，設定卻還記著，`
     + `${notStarted}確定不用了，${forget(submodule, command => command + ' ')}再交辦；還在用請找技術人員。`, submodule),
-  taskHead: `${onThisMac}工作資料夾最外層有叫 \`HEAD\` 的檔案或資料夾，${notStarted}先看過是不是你要的東西，改名或移走，再交辦一次。`,
+  taskHead,
 };
 
 // ---- The look when a run starts ----------------------------------------------------------------------------------

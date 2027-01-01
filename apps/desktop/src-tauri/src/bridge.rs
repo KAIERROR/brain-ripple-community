@@ -78,6 +78,34 @@ pub fn member_left_line(line: &str) -> Option<Vec<String>> {
     })
 }
 
+/// Why the last local task did not start in its working folder, and which folder that is about. Only for the app's own
+/// page (`bridge_blocked`): `BridgeStatus` and events also reach the page of the server.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct BlockedFolder {
+    pub why: String,
+    pub path: String,
+}
+
+/// The reasons that the page has a sentence of its own for. With any other one it shows the path and a general sentence.
+const BLOCKED_WHY: [&str; 3] = ["git", "head", "authorized"];
+
+/// What a status line says of the working folder. None: the line does not say. Some(None): nothing is in the way.
+fn blocked_folder_line(line: &str) -> Option<Option<BlockedFolder>> {
+    let value = line
+        .strip_prefix("BRIDGE_STATUS ")
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())?;
+    let blocked = value.get("blocked_folder")?;
+    let path = blocked["path"].as_str().filter(|path| !path.is_empty());
+    let why = blocked["why"]
+        .as_str()
+        .filter(|why| BLOCKED_WHY.contains(why))
+        .unwrap_or("other");
+    Some(path.map(|path| BlockedFolder {
+        why: why.to_owned(),
+        path: path.chars().take(KEPT_PATH_CHARS).collect(),
+    }))
+}
+
 const KEPT_SHOWN: usize = 20;
 const KEPT_PATH_CHARS: usize = 1024;
 pub const KEPT_UNKNOWN: &str = "（位置不明）";
@@ -524,6 +552,8 @@ pub struct ComputerUseLaunch {
 struct Inner {
     status: BridgeStatus,
     kept: Vec<String>,
+    /// Only in memory, and only while the Bridge that said it runs.
+    blocked: Option<BlockedFolder>,
     child: Option<spawn::Process>,
     /// The loop has the Bridge's process and it is not in `child`: it is being started, or it has ended and what it
     /// started is ending. `shutdown` waits for that.
@@ -564,6 +594,7 @@ impl Supervisor {
                     work_may_run: false,
                 },
                 kept: Vec::new(),
+                blocked: None,
                 child: None,
                 held: false,
                 stopping: false,
@@ -615,6 +646,15 @@ impl Supervisor {
             inner.kept.clone()
         } else {
             Vec::new()
+        }
+    }
+
+    pub fn blocked(&self) -> Option<BlockedFolder> {
+        let inner = self.lock();
+        if inner.status.phase == Phase::Running {
+            inner.blocked.clone()
+        } else {
+            None
         }
     }
 
@@ -939,6 +979,9 @@ impl Supervisor {
                     if let Some(kept) = member_left_line(&line) {
                         left = Some(kept);
                     }
+                    if let Some(blocked) = blocked_folder_line(&line) {
+                        self.lock().blocked = blocked;
+                    }
                     self.hear_local_work(&line, handed);
                     if let Some(running) = parse_status_line(&line) {
                         self.set(Phase::Running, Some(running));
@@ -948,6 +991,8 @@ impl Supervisor {
                 }
             }
             self.channel.detach();
+            // The next Bridge may have another pairing, and another person.
+            self.lock().blocked = None;
             (self.computer_use)(None);
             let child = {
                 let mut inner = self.lock();
@@ -1135,9 +1180,9 @@ mod tests {
         admit, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
         hand_over_token, keychain_read, may_pair, member_left_line, node_flags, node_major,
         node_run, parse_status_line, plain_path, read_token, save_token, script_is_pinned,
-        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
-        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
-        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
+        start_bridge, valid_token, BlockedFolder, BridgeStatus, ComputerUseLaunch, Entry, Keychain,
+        NodeBinary, NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV,
+        KEPT_SHOWN, KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use crate::restart::backoff;
     use std::{
@@ -1693,6 +1738,60 @@ esac
             None
         );
         assert_eq!(member_left_line("[bridge] member_left true"), None);
+    }
+
+    #[test]
+    fn reads_which_folder_is_in_the_way_and_shows_its_path_also_for_a_reason_it_does_not_know() {
+        use super::{blocked_folder_line, BLOCKED_WHY, KEPT_PATH_CHARS};
+
+        let line = |blocked: serde_json::Value| {
+            format!(
+                "BRIDGE_STATUS {}",
+                serde_json::json!({ "blocked_folder": blocked })
+            )
+        };
+        let read = |blocked| blocked_folder_line(&line(blocked));
+        for why in BLOCKED_WHY {
+            assert_eq!(
+                read(serde_json::json!({ "why": why, "path": "/Users/fake/a\nb" })),
+                Some(Some(BlockedFolder {
+                    why: why.to_owned(),
+                    path: "/Users/fake/a\nb".to_owned()
+                }))
+            );
+        }
+        for why in [serde_json::json!("new one"), serde_json::json!(7)] {
+            assert_eq!(
+                read(serde_json::json!({ "why": why, "path": "/Users/fake/a" })),
+                Some(Some(BlockedFolder {
+                    why: "other".to_owned(),
+                    path: "/Users/fake/a".to_owned()
+                }))
+            );
+        }
+        for nothing in [
+            serde_json::Value::Null,
+            serde_json::json!({ "why": "git", "path": 7 }),
+            serde_json::json!({ "why": "git", "path": "" }),
+            serde_json::json!({ "why": "git" }),
+        ] {
+            assert_eq!(read(nothing), Some(None));
+        }
+        let long = "資".repeat(KEPT_PATH_CHARS + 1);
+        assert_eq!(
+            read(serde_json::json!({ "why": "git", "path": long }))
+                .flatten()
+                .map(|blocked| blocked.path.chars().count()),
+            Some(KEPT_PATH_CHARS)
+        );
+        // The other lines do not say, which is not "nothing is in the way".
+        assert_eq!(blocked_folder_line("BRIDGE_STATUS {\"running\":2}"), None);
+        assert_eq!(
+            blocked_folder_line("[bridge] {\"blocked_folder\":null}"),
+            None
+        );
+        // And this line says nothing of the number of tasks.
+        assert_eq!(parse_status_line(&line(serde_json::Value::Null)), None);
     }
 
     #[test]
@@ -2532,6 +2631,38 @@ esac
         }
         assert!(shown.iter().all(|now| now.work_may_run), "{shown:?}");
         assert!(!mac.say(2, 5, r#"{"running":5,"pairing_rejected":false}"#));
+        mac.end();
+    }
+
+    #[test]
+    fn the_folder_in_the_way_is_told_only_when_asked_for_and_only_while_that_bridge_runs() {
+        const BLOCKED: &str = r#"{"blocked_folder":{"why":"git","path":"/Users/fake/in-the-way"}}"#;
+        // The number of tasks on the line after it says when the app has read both.
+        let then =
+            |line: &str, running: usize| format!("{line}\nBRIDGE_STATUS {{\"running\":{running}}}");
+        let mac = Telling::start("folder-in-the-way");
+        mac.say(1, 1, &then(BLOCKED, 1));
+        let blocked = Some(BlockedFolder {
+            why: "git".to_owned(),
+            path: "/Users/fake/in-the-way".to_owned(),
+        });
+        assert_eq!(mac.supervisor.blocked(), blocked);
+        // Every page of the app may read the status, the page of the server too.
+        let status = serde_json::to_string(&mac.supervisor.status()).unwrap();
+        assert!(!status.contains("in-the-way"), "{status}");
+        let shown = serde_json::to_string(&*mac.shown.lock().unwrap()).unwrap();
+        assert!(!shown.contains("in-the-way"), "{shown}");
+        mac.say(1, 2, r#"{"running":2}"#);
+        assert_eq!(mac.supervisor.blocked(), blocked);
+        mac.say(1, 3, &then(r#"{"blocked_folder":null}"#, 3));
+        assert_eq!(mac.supervisor.blocked(), None);
+
+        mac.say(1, 4, &then(BLOCKED, 4));
+        assert_eq!(mac.supervisor.blocked(), blocked);
+        std::fs::write(mac.dir.join("end-1"), "").unwrap();
+        // The next Bridge has said nothing of a folder.
+        mac.say(2, 5, r#"{"running":5}"#);
+        assert_eq!(mac.supervisor.blocked(), None);
         mac.end();
     }
 
