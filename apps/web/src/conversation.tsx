@@ -181,7 +181,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
   const [lines, setLines] = useState<Line[]>([]);
   const linesRef = useRef<Line[]>([]);
-  useEffect(() => { linesRef.current = lines; }, [lines]);
+  useLayoutEffect(() => { linesRef.current = lines; }, [lines]);
   // The workspace passes a new onTopic on every render; a ref keeps the realtime subscription from being redone.
   const onTopicRef = useRef(onTopic);
   useEffect(() => { onTopicRef.current = onTopic; }, [onTopic]);
@@ -507,7 +507,9 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
 
   const newest = lines.at(-1);
   const firstResync = useRef(resync);
-  useEffect(() => {
+  // In the same step as the drawing, as `linesRef` is. Later, the first page could come in between: it would be shown,
+  // and then this read would take the list for an empty one and put the reader back at the end.
+  useLayoutEffect(() => {
     if (resync === firstResync.current && reloads === 0) return;
     reconnects.current += 1;
     const since = reconnects.current;

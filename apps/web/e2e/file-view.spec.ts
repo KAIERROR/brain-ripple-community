@@ -71,6 +71,8 @@ async function channelWithFiles(page: Page, visibility: 'public' | 'private' = '
   const id = await say({ topic: '附檔', body: '四個檔案（假資料）', file_ids: ids });
   await long('後面');
   await page.goto('/#/channel/' + channel + '/' + encodeURIComponent('附檔'));
+  // Until its first page is there the list may still be put at its end.
+  await expect(page.getByRole('list', { name: '訊息' })).toHaveAttribute('aria-busy', 'false');
   const line = page.locator(`li.message[data-id="${id}"]`);
   await expect(line.getByRole('link', { name: '📎 筆記.txt' })).toBeVisible();
   return line;
