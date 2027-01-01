@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: with a key held the browser does what it does for any link
+diff --git a/apps/web/src/file-view/file-viewer.tsx b/apps/web/src/file-view/file-viewer.tsx
+--- a/apps/web/src/file-view/file-viewer.tsx
++++ b/apps/web/src/file-view/file-viewer.tsx
+@@ -51,7 +51,6 @@
+   if (!view) return <><a href={url} download={file.name}>{children}</a>{note}</>;
+   const show = (event: MouseEvent) => {
+     // With one of these keys the browser does what it does for any link.
+-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+     event.preventDefault();
+     leaving.current = false;
+     window.history.pushState({ fileOpen: true }, '');

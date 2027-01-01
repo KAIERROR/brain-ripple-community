@@ -15,7 +15,7 @@ const styles: Record<string, () => string> = {
 
 /** Every word of the parts and of the screens built from them: the build looks for class names in the same files (@source in ui.css). */
 function wordsOfTheParts() {
-  return ['./', '../audit/'].flatMap(folder => readdirSync(new URL(folder, import.meta.url))
+  return ['./', '../audit/', '../file-view/'].flatMap(folder => readdirSync(new URL(folder, import.meta.url))
     .filter(file => /\.tsx?$/.test(file) && !file.includes('.test.')).flatMap(file => read(folder + file).split(/[\s'"`]+/)));
 }
 

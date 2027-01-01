@@ -1,0 +1,15 @@
+# test: apps/web/src/first-connection.test.tsx
+# expect-red: a first page drawn together with the connection: someone who then goes further up stays there
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 1f7f7ce1e0..5a97e162b9 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -181,7 +181,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
+   const [lines, setLines] = useState<Line[]>([]);
+   const linesRef = useRef<Line[]>([]);
+-  useLayoutEffect(() => { linesRef.current = lines; }, [lines]);
++  useEffect(() => { linesRef.current = lines; }, [lines]);
+   // The workspace passes a new onTopic on every render; a ref keeps the realtime subscription from being redone.
+   const onTopicRef = useRef(onTopic);
+   useEffect(() => { onTopicRef.current = onTopic; }, [onTopic]);
