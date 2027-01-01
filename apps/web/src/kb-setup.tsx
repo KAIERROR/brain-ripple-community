@@ -342,7 +342,8 @@ function FolderEditor({ api, importApi, space, choices, me, onSaved, onCancel }:
             refused).finally(() => { setWorking(undefined); });
         }}
         onBack={() => { setShown(undefined); setError(''); }}
-        initialConfirmed={shown.refresh?.confirmed} refreshMessage={shown.refresh?.message} />
+        initialConfirmed={shown.refresh?.confirmed}
+        refreshMessage={shown.closed ? undefined : shown.refresh?.message} />
     );
   }
   if (aboveOwner && setting?.kind === 'personal') {

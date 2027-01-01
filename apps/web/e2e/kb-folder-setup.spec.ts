@@ -414,6 +414,22 @@ test('a renewed preview keeps confirmations when the result is unchanged', async
     const status = card.getByRole('status');
     await expect(status).toHaveText('重新算過了，結果和剛才一樣。');
     await refreshPictures(alice, status, 'unchanged');
+
+    await expireNextApply(alice, sourceId);
+    await apply.click();
+    const refusal = card.getByRole('alert');
+    await expect(refusal).toHaveText('設定沒有套用：這份預覽已經超過 24 小時。請重新預覽，看過再確認。');
+    await expect(status).toHaveCount(0);
+    await expect(boxes).toHaveCount(count);
+    for (const box of await boxes.all()) await expect(box).toBeChecked();
+    await expect(apply).toBeDisabled();
+    await expect(again).toBeEnabled();
+    await expect(card).not.toContainText('薪資明細');
+    await refreshPictures(alice, refusal, 'refused-after-renewal');
+
+    await refreshPreview(card);
+    await expect(status).toHaveText('重新算過了，結果和剛才一樣。');
+    await expect(apply).toBeEnabled();
     await apply.click();
     await expect(folders.getByRole('status')).toHaveText('已設定「營運」。');
     expect((await spaces()).find(space => space.folder === '營運')).toMatchObject({ kind: 'tenant', classification: 'internal', awaiting_setup: false });
