@@ -353,3 +353,4 @@ export async function serveDesktop(lines: AsyncIterator<ChannelLine>, channel: D
     } else begin(line, readAt);
   }
 }
+
