@@ -232,6 +232,9 @@ export async function firstNotFolder(cwd: string, folders = [dirname(cwd), cwd])
   return undefined;
 }
 
+/** What firstNotFolder looks at for the folder `place`. Nothing else: elsewhere a link may be right. */
+export const foldersToCheck = (place: string) => [dirname(dirname(place)), dirname(place), place];
+
 /** `own` is the number of this user, undefined on a system without user numbers. `of` gives the number of a folder's owner. */
 export interface FolderOwners {
   own: number | undefined;
