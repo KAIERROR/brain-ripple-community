@@ -135,3 +135,4 @@ export async function folderCommand(command: string, input: unknown, deps: Folde
   const shape = command === 'folder_check' ? folderPick : desktopCommands[command].output;
   return { ok: true, output: shape.parse(output) };
 }
+
