@@ -107,3 +107,4 @@ export function PastedNote({ files, children }: { files: readonly { status: stri
   if (!files.some(file => file.pasted !== undefined && file.status !== 'rejected')) return null;
   return <p className="files-audience" role="status">貼上的長文變成附檔了。{children}</p>;
 }
+
