@@ -429,3 +429,4 @@ export function AgentMemory({ agentId, api, jump, pageReady, onJumped, onPending
     busy={deciding || reading > 0} decided={decided} jump={jump} pageReady={pageReady}
     onJumped={onJumped} onArrived={onArrived} onFilter={setFilter} onQuery={setQuery} />;
 }
+
