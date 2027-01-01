@@ -320,3 +320,4 @@ export class DispatchTasks {
       metadata: { status: card.status, agent_id: card.assignee_id, refusal: why } });
   }
 }
+

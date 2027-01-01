@@ -163,6 +163,7 @@ function stopOnce(o: Orchestrator, audit: Audit, session: DbSession, scope: Stop
   });
 }
 
+
 /**
  * POST /api/stop. A deadlock starts the whole stop again.
  *
