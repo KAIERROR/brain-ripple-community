@@ -409,6 +409,8 @@ export function createMockAgents(me: { id: string; name: string }, options: Mock
     },
     tasks: () => Promise.resolve(tasks.filter(task => !finalTaskStatuses.includes(task.status)).reverse()),
     recentTasks: () => Promise.resolve([...tasks].reverse()),
+    agentTasks: (agentId, state) => Promise.resolve(tasks.filter(task => task.agent_id === agentId
+      && finalTaskStatuses.includes(task.status) === (state === 'final')).reverse()),
     requestTasks: requestId => Promise.resolve(tasks.filter(task => task.request_id === requestId).reverse()),
     task: taskId => {
       const found = tasks.find(task => task.id === taskId);

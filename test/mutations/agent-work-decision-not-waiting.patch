@@ -1,0 +1,14 @@
+# test: apps/web/src/work-groups.test.ts
+# expect-red: running work with a card for me needs me, whichever kind of card it is
+diff --git a/apps/web/src/work-groups.ts b/apps/web/src/work-groups.ts
+--- a/apps/web/src/work-groups.ts
++++ b/apps/web/src/work-groups.ts
+@@ -30,7 +30,7 @@
+   takeovers: readonly Pick<TakeoverCard, 'task_id' | 'state' | 'expires_at'>[];
+ }, now: number): ReadonlySet<string> {
+   return new Set([
+-    ...tasksWithCard(cards),
++    ...tasksWithCard({ ...cards, cards: [] }),
+     ...cards.takeovers.filter(card => card.state === 'waiting' && Date.parse(card.expires_at) > now).map(card => card.task_id),
+   ]);
+ }
