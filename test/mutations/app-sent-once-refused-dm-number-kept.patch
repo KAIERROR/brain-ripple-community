@@ -1,0 +1,14 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a direct message whose number the server has for something else stays in the box and goes out as a new one
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index bce0f0d359..0838be2db5 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -656,7 +656,6 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+       return true;
+     } catch (problem) {
+       if (problem instanceof RateLimited) throw problem;
+-      renewRefused(number, problem);
+       if (kind === 'dm' && peerLeftFailure(problem)) { setPeerGone(id); return false; }
+       handle(problem);
+       return false;

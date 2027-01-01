@@ -1,0 +1,14 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a direct message with a file without an answer has the same number when it is sent once more
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index de33043a4c..d2249bbd15 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -191,7 +191,6 @@ export async function sendNumbered(key: string, body: string, message: object, s
+     renewRefused(number, problem);
+     throw problem;
+   } finally {
+-    if (!ok && same()) draftStore.keepNumber(key, number);
+   }
+   return ok;
+ }

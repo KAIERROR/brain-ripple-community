@@ -1,13 +1,13 @@
 # test: apps/web/src/agent-thread/dm-queue.test.tsx
 # expect-red: a limit chosen while a message is on its way is for the next one
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
-index d445bef..c877add 100644
+index 4c93e9d7f7..ddfd095bf2 100644
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx
-@@ -474,6 +474,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+@@ -640,6 +640,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
        await sendDraft(draftKey, text, async () => {
          try {
-           await send(outgoing);
+           await send(outgoing, number);
 +          draftStore.set(boxKey, '');
            return true;
          } catch (problem) {

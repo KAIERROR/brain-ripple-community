@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a message to my 幕僚 without an answer has the same number when it is sent once more
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 2fff191f63..037589ac33 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -585,7 +585,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+       context: { message_ids: [], source_ids: [], ...(channelId && { channel_id: channelId }), ...(channelId && topic.trim() && { topic: topic.trim() }) },
+     };
+     void run(() => sendNumbered(draftKey, typed, request, async number => {
+-      const result = await agents.api.staffRequest({ ...request, client_key: number.key }, fixedId);
++      const result = await agents.api.staffRequest(request, fixedId);
+       agents.addStaff(result.message);
+       for (const task of result.tasks.length > 0 ? result.tasks : result.task ? [result.task] : []) agents.remember(task);
+       return true;

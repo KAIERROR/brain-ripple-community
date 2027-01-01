@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: the request of a channel message has its number
+diff --git a/apps/web/src/chat-api.ts b/apps/web/src/chat-api.ts
+index 19304db4b0..59fadff121 100644
+--- a/apps/web/src/chat-api.ts
++++ b/apps/web/src/chat-api.ts
+@@ -115,7 +115,7 @@ export const httpChatApi: ChatApi = {
+     return messagePage.parse(await send(`/api/channels/${id(channelId)}/messages${query(cursor)}`));
+   },
+   async sendMessage(channelId, topic, body, key) {
+-    return messageRecord.parse(await write(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body, client_key: key })));
++    return messageRecord.parse(await write(`/api/channels/${id(channelId)}/messages`, messageCreate.parse({ topic, body })));
+   },
+   async editMessage(messageId, body) {
+     return messageRecord.parse(await write(`/api/messages/${id(messageId)}`, messageEdit.parse({ body }), 'PATCH'));

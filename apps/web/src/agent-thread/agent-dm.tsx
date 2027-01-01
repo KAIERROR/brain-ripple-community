@@ -13,6 +13,8 @@ import { notYetText } from '../ai-device.ts';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
 import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusName, waitsForFirst } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
+import { numberFor, renewRefused, sentAs, sentDifferently } from '../sent-once.ts';
+import type { Numbered } from '../sent-once.ts';
 import {
   allowAppMac, approvalNotice, canDecideApproval, currentMessages, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval,
   typedText,
@@ -300,10 +302,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const lostData = Boolean(limits && data && !offeredDataLevels(autoData).includes(data));
   const lostChannel = channelId !== '' && !channelUsable(channels, channelId);
 
-  /** Everything is in `message`; the menus are not read here. */
-  async function send(message: Outgoing) {
+  /** Everything is in `message`; the menus are not read here. A number the server refuses is renewed in place. */
+  async function send(message: Outgoing, number: Numbered) {
     if (message.channel && !channelUsable(channels, message.channel)) throw new ChannelGone();
-    const result = await dm.send(agent.id, requestOf(message));
+    const result = await dm.send(agent.id, { ...requestOf(message), ...sentAs(number) }).catch((problem: unknown) => {
+      renewRefused(number, problem);
+      throw problem;
+    });
     addStaff(result.message);
     remember(result.task);
     addRead(current => readSent(current, { ...result.message, context_start: result.message.context_start ?? message.fresh }));
@@ -311,8 +316,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   }
 
   /** Puts a message into the box, which has to be free (`occupied`). */
-  function fill(back: { text: string; settings: Settings; files: PendingFile[]; notes: readonly Note[] }) {
+  function fill(back: { text: string; settings: Settings; files: PendingFile[]; notes: readonly Note[]; number?: Numbered | undefined }) {
     draftStore.set(draftKey, back.text);
+    if (back.number) draftStore.keepNumber(draftKey, back.number);
     const lost = !mounted.current && !back.files.every(isPaste);
     draftStore.set(boxKey, writeBox(filledBox(back.settings, lost ? [...back.notes, 'files'] : back.notes)));
     if (mounted.current) changeFiles(() => back.files);
@@ -323,7 +329,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     // Text without its settings already says that it has to be checked.
     const since = first.fresh || first.after === null || first.notes.includes('restarted') || first.notes.includes('unsure')
       ? null : startedSince(readNow.current, first.after, latest.current.shown);
-    fill({ text: joined.text, settings: joined, files: pending(joined.files), notes: [...group.flatMap(item => item.notes), ...(since ? [since] : [])] });
+    fill({ text: joined.text, settings: joined, files: pending(joined.files), notes: [...group.flatMap(item => item.notes), ...(since ? [since] : [])], number: first.number });
   }
 
   /** What was queued and will not go out on its own: into a free box when it is one message, else held in the list. */
@@ -383,8 +389,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (!first) return;
     const ids = new Set(group.map(item => item.id));
     setQueue(items => items.map(item => ids.has(item.id) ? { ...item, state: 'sending' } : item));
+    const outgoing = joinGroup(first, group);
+    const number = numberFor(requestOf(outgoing), first.number);
     try {
-      const result = await calls.current.send(joinGroup(first, group));
+      const result = await calls.current.send(outgoing, number);
       // Signed out meanwhile: what is in the list now waits for something else.
       if (!readQueue(draftStore.get(queueKey)).some(item => ids.has(item.id))) return;
       setQueue(items => afterSent(items, ids, { task: result.task.id, message: result.message.id, fresh: first.fresh }));
@@ -394,7 +402,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       const items = readQueue(draftStore.get(queueKey));
       if (!items.some(item => ids.has(item.id))) return;
       if (problem instanceof ChannelGone) { setQueue(all => holdAll(withNote(all, first.id, 'channel'))); return; }
-      const kept = attachmentLost(problem) ? group.map(dropFiles) : group;
+      const tried = [{ ...first, number }, ...group.slice(1)];
+      const kept = attachmentLost(problem) ? tried.map(dropFiles) : tried;
       setQueue(all => all.map(item => kept.find(entry => entry.id === item.id) ?? item));
       const back = leave([...kept, ...items.filter(item => item.state === 'waiting')]);
       if (!failedWith(problem, 401)) setError((back ? queueWords.failedBack : queueWords.failedKept) + message(problem, '請再送一次。'));
@@ -440,14 +449,14 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   }
 
   /** Puts a retry into the list, behind the work that goes first. Says why when it cannot wait there. */
-  function queueAgain(item: StaffMessage, back: Recalled, waits: string | null): Note | null {
+  function queueAgain(item: StaffMessage, task: AgentTask, back: Recalled, waits: string | null): Note | null {
     const { body, settings, skill } = back;
     if (skill?.name === null) return 'skill';
     // It would go on with the conversation that is about to start.
     if (!settings.fresh && readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.fresh)) return 'restarted';
     setQueue(items => [...items, {
       ...settings, id: crypto.randomUUID(), typed: boxText(back), body, files: [], skill, waits, after: item.id,
-      state: 'waiting', notes: [],
+      state: 'waiting', notes: [], number: numberFor(requestOf({ ...settings, body, files: [], skill }), undefined, task.id),
     }]);
     return null;
   }
@@ -497,7 +506,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (underWay(back)) return;
       if (waits !== undefined) {
         // Work that ended meanwhile still counts: the list looks at how it ended.
-        const why = queueAgain(item, back, goesAfter() ?? waits);
+        const why = queueAgain(item, task, back, goesAfter() ?? waits);
         if (!why) return;
         // A skill without its name is said once, and not read a second time.
         back = { ...back, skill: why === 'skill' ? null : back.skill, notes: [why] };
@@ -507,7 +516,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (direct && back.notes.length === 0) {
       try {
         toEnd();
-        await calls.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
+        const outgoing = { ...back.settings, body: back.body, files: [], skill: back.skill };
+        await calls.current.send(outgoing, numberFor(requestOf(outgoing), undefined, task.id));
         return;
       } catch (problem) {
         if (!same()) return;
@@ -517,7 +527,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings.action))) refused.push('data');
         else setError('重試沒有送出。' + reason);
         // Refused as it is: sending it once more needs a change. Anything else may pass the next time.
-        if (!(problem instanceof ChannelGone) && !failedWith(problem, 400)) return;
+        if (!(problem instanceof ChannelGone) && !failedWith(problem, 400) && !sentDifferently(problem)) return;
         // A new conversation may have started while it was on its way.
         back = await recalled(item, task);
         if (!same()) return;
@@ -603,6 +613,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       action, data, channel: channelId, fresh, id: crypto.randomUUID(), typed, body, files: readyFiles, skill, waits: null,
       after: lastRead(readNow.current, shown), state: 'waiting', notes: [],
     };
+    const numberNow = () => numberFor(requestOf(outgoing), draftStore.takeNumber(draftKey));
     const ahead = queue.findLast(item => item.state !== 'held');
     if (busy || ahead) {
       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
@@ -611,7 +622,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (lostAction || lostData) return;
       if (lostChannel) { setError(queueWords.noChannel); return; }
       if (screen === 'A4' && isApprovalWord(body)) setHint('打字回覆不算核准，請用核准卡上的按鈕。');
-      setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null }]);
+      setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null, number: numberNow() }]);
       clearBox();
       return;
     }
@@ -621,13 +632,14 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     toEnd();
     setSending(true);
     // What is chosen from here on is for the next message.
-    const kept = { text, settings: box, files, notes: box.notes };
+    const number = numberNow();
+    const kept = { text, settings: box, files, notes: box.notes, number };
     let failure: unknown;
     clearBox();
     try {
       await sendDraft(draftKey, text, async () => {
         try {
-          await send(outgoing);
+          await send(outgoing, number);
           return true;
         } catch (problem) {
           failure = problem;
@@ -642,7 +654,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         if (free) {
           fill(lost ? { ...kept, files: [], notes: files.every(isPaste) ? kept.notes : [...kept.notes, 'files'] } : kept);
         } else {
-          const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes };
+          const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes, number };
           setQueue(items => [...items, lost ? dropFiles(held) : held]);
           if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
         }

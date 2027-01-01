@@ -1,0 +1,14 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a message to my 幕僚 whose number the server has for something else stays in the box and goes out as a new one
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index de33043a4c..2cbf2be732 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -188,7 +188,6 @@ export async function sendNumbered(key: string, body: string, message: object, s
+   try {
+     ok = await sendDraft(key, body, () => send(number));
+   } catch (problem) {
+-    renewRefused(number, problem);
+     throw problem;
+   } finally {
+     if (!ok && same()) draftStore.keepNumber(key, number);
