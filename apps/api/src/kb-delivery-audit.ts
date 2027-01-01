@@ -33,3 +33,4 @@ export async function recordDocsOpened(audit: Audit, tx: DbTransaction,
     });
   }
 }
+

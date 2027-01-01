@@ -76,3 +76,4 @@ export const closeCodes = {
   tooManyConnections: 4429,
   policyViolation: 1008,
 } as const;
+

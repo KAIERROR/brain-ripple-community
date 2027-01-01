@@ -167,3 +167,4 @@ export const scheduleApiPaths = {
   // POST, `Authorization: Bearer <token>`, any JSON ≤ 64 KiB (data, not instructions) → 202 {folded}; wrong token → 401.
   hook: (id: string) => `/api/hooks/schedules/${id}`,
 } as const;
+
