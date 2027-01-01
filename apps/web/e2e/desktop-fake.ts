@@ -56,6 +56,8 @@ export interface Fake {
   /** `workMayRun`: the server refuses the pairing, and local work from before may not have ended (bridge.rs `set`). */
   phase?: string; workMayRun?: boolean; keysLeft?: boolean; refuse?: string; login?: string; server?: string; kept?: string[];
   computerUse?: DesktopOutput<'computer_use_get'>;
+  /** The folder that keeps a local task from starting, which only the app's own page may ask for (desktopHome). */
+  blockedFolder?: { why: string; path: string };
   settings?: DesktopSettings;
   repairNeeded?: boolean;
   /** The page is the window at the camera housing, on a Mac that has one (desktopNotch). */
@@ -103,6 +105,7 @@ function fakeApp(fake: Fake & { protocol: number }) {
         if (command === 'server_connection' && server) return connection();
         if (command === 'bridge_kept' && fake.kept) return Promise.resolve(fake.kept);
         if (command === 'computer_use_get' && fake.computerUse) return Promise.resolve(fake.computerUse);
+        if (command === 'bridge_blocked' && fake.blockedFolder) return Promise.resolve(fake.blockedFolder);
         if (command === 'desktop_settings' && fake.settings) return Promise.resolve(fake.settings);
         if (fake.notch && command === 'notch_view') return notchView();
         if (fake.notch && (command === 'notch_expand' || command === 'notch_collapse')) {
