@@ -13,3 +13,4 @@ export function lineOffersTakeover(line: { kind: string; origin: string | null; 
 export function saysTakenOver(body: string) {
   return takenOver.test(body);
 }
+
