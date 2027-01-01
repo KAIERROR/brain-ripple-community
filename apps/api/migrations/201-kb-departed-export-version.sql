@@ -17,6 +17,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+
 -- Nobody leaves or comes back between marking those who left already and the new functions.
 LOCK TABLE member_tiers, kb_spaces IN SHARE ROW EXCLUSIVE MODE;
 
