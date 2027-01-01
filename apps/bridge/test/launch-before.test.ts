@@ -1,6 +1,6 @@
 // What the agent could write once still stops a server after the folder was taken back: by the folder, by the mark of
 // the server, and by the marks of the places where npm and uv keep what they download.
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import { scopePaths } from '../src/local-scope.ts';
 import { packageMarks } from '../src/package-marks.ts';
 import { realDisk, type Disk } from '../src/path-walk.ts';
 import { serverMarks } from '../src/server-marks.ts';
+import { UseFiles, useFileActions, type UseFileActions } from '../src/use-files.ts';
 import { Claude, World } from './folder-world.ts';
 
 const mine = pairingMark('mine');
@@ -45,8 +46,9 @@ function settings(next: Record<string, Server>) {
   return writeFile(at('claude.json'), JSON.stringify({ mcpServers: Object.fromEntries(Object.entries(next).map(([name, server]) => [name, written(server)])) }));
 }
 type Tasks = Parameters<ReturnType<typeof serverMarks>['watch']>[0];
+const tasksOf = (isReady = true): Tasks => ({ isReady, unfinished: false, reread: () => undefined });
 /** `tasks`: the list of local tasks. Null: the marks do not get one. */
-function marksOf(disk: Disk = realDisk, tasks: Tasks | null = { isReady: true, unfinished: false }) {
+function marksOf(disk: Disk = realDisk, tasks: Tasks | null = tasksOf()) {
   const marks = serverMarks({ roots: roots(), pairing: mine, files: () => [{ source: 'claude', path: at('claude.json') }], user: user(), disk });
   if (tasks) marks.watch(tasks);
   return marks;
@@ -224,11 +226,11 @@ describe('a server that could not be looked at when a folder was given', () => {
   }
 
   it('nor while a program of a task goes on at that look', async () => {
-    expect(await seenLater({ isReady: true, unfinished: false }, { unfinished: true })).toBe('was_used');
+    expect(await seenLater(tasksOf(), { unfinished: true })).toBe('was_used');
   });
 
   it('nor when the list of tasks was not read yet at first', async () => {
-    expect(await seenLater({ isReady: false, unfinished: false }, { isReady: true })).toBe('was_used');
+    expect(await seenLater(tasksOf(false), { isReady: true })).toBe('was_used');
   });
 
   it('nor when nobody knows the tasks', async () => {
@@ -236,7 +238,75 @@ describe('a server that could not be looked at when a folder was given', () => {
   });
 
   it('but does when no task was left at any time', async () => {
-    expect(await seenLater({ isReady: true, unfinished: false }, {})).toBe('may start');
+    expect(await seenLater(tasksOf(), {})).toBe('may start');
+  });
+
+  describe('while another Bridge runs on this computer', () => {
+    const running = () => join(scopePaths({ key: 'tnt_a:usr_me' }, roots()).root, 'running');
+    /** Both have read the files of the tasks, and there were none. `use`: the list of the Bridge that has the marks. */
+    async function twoBridges(actions: Partial<UseFileActions> = {}) {
+      const world = new World();
+      const listOf = (own: Partial<UseFileActions>) => new FolderUse({ stopTasks: () => undefined, read: world.read, send: world.send,
+        files: new UseFiles({ boot: '0F0E0D0C-1B2A-4c3d-8e5f-0123456789ab', root: roots().dataRoot, actions: own }) });
+      await mkdir(join(running(), '..'), { recursive: true });
+      const [use, other] = [listOf(actions), listOf({})];
+      await Promise.all([use.whenReady(), other.whenReady()]);
+      const start = async () => (await other.start({ taskId: 'tsk_other', agent: 'staff', key: 'tnt_a:usr_me' }, storeOf().load)).run;
+      /** Its file goes a moment after it. */
+      const end = async (run: Awaited<ReturnType<typeof start>>) => {
+        run.returned();
+        await vi.waitFor(async () => { expect(await readdir(running())).toEqual([]); });
+      };
+      return { use, start, end };
+    }
+
+    it('does not start when a task of that one had begun before, and has ended by the look', async () => {
+      const { use, start, end } = await twoBridges();
+      const { state, marks } = away(use);
+      const run = await start();
+      // Nobody has read the files since.
+      expect(use.unfinished).toBe(false);
+      await give('given', marks);
+      await end(run);
+      state.isAway = false;
+      await marks.refresh();
+      expect(await says('far')).toBe('was_used');
+    });
+
+    it('does not start when a task of that one began later and goes on at the look', async () => {
+      const { use, start } = await twoBridges();
+      const { state, marks } = away(use);
+      await give('given', marks);
+      await start();
+      expect(use.unfinished).toBe(false);
+      state.isAway = false;
+      await marks.refresh();
+      expect(await says('far')).toBe('was_used');
+    });
+
+    it('does not start when the files of the tasks cannot be read at the look', async () => {
+      let canRead = true;
+      const { use } = await twoBridges({ listNow: path => {
+        if (!canRead) throw Object.assign(new Error('not now'), { code: 'EACCES' });
+        return useFileActions.listNow(path);
+      } });
+      const { state, marks } = away(use);
+      await give('given', marks);
+      canRead = false;
+      state.isAway = false;
+      await marks.refresh();
+      expect(await says('far')).toBe('was_used');
+    });
+
+    it('starts when the task of that one had ended before', async () => {
+      const { use, start, end } = await twoBridges();
+      const { state, marks } = away(use);
+      await end(await start());
+      await give('given', marks);
+      state.isAway = false;
+      await marks.refresh();
+      expect(await says('far')).toBe('may start');
+    });
   });
 
   it('does not start either while the folder is what cannot be looked at', async () => {
