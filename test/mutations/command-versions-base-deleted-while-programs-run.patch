@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: when a program of the task may still run, all of the base is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -254,7 +254,7 @@
+         const over = await gone();
+         for (const id of this.alive) this.unseen.add(id);
+         this.alive.clear();
+-        compared = await this.look({ copies: false, ended: true, signal: AbortSignal.timeout(this.limits.laterMs) }) && over;
++        compared = await this.look({ copies: false, ended: true, signal: AbortSignal.timeout(this.limits.laterMs) }) || over;
+       } catch { /* kept as a whole */ }
+       try {
+         if (compared) {

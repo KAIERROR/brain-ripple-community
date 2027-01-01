@@ -1,12 +1,11 @@
 # test: apps/bridge/test/work-folder-cleanup.test.ts
 # expect-red: leaving keeps the transcripts of a project in another folder
 diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
-index e862fee..97ebe5b 100644
 --- a/apps/bridge/src/local-scope.ts
 +++ b/apps/bridge/src/local-scope.ts
-@@ -178,7 +178,7 @@ export async function otherScopeFolders(own: Pick<LocalScope, 'key'> | undefined
- export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: FolderOwners = realOwners) {
-   const paths = scopePaths({ key }, roots);
+@@ -192,7 +192,7 @@
+   const bases = join(paths.root, 'version-bases');
+   if (await firstNotFolder(bases, foldersToCheck(bases)) === undefined) await disk?.unlock(bases, true).catch(() => undefined);
    const projects = new Set([projectFolderName(paths.cwd)]);
 -  projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
 +  projects.add(projectFolderName(await realpathOfNearest(paths.cwd)));

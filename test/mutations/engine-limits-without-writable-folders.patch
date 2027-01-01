@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -406,7 +406,7 @@
+@@ -409,7 +409,7 @@
          await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
          // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
          const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 +        const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))([]);
          try {
            await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
-           await pruneVersions(join(paths.root, 'versions'));
+           await adoptLeft(join(paths.root, 'version-bases'), join(paths.root, 'versions'));

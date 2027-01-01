@@ -580,6 +580,9 @@ export async function holdsClosedFolder(folders: readonly Stored[], target: stri
 /** Days an overwritten file's old version is kept. */
 export const keepVersionsDays = 7;
 
+/** The name of a new <time> folder. Never the same twice. */
+export const versionStamp = (now = new Date()) => now.toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex');
+
 /**
  * Before Write or Edit changes an existing file inside an authorized folder: copy it to
  * <versions>/<folder id>/<time>/<path inside the folder>, owner-only. Returns the copy's path, or null when there
@@ -598,10 +601,9 @@ export async function keepOldVersion(versions: string, folder: Pick<Stored, 'id'
   if (!found.isFile()) throw new Error('not a file');
   const rel = relative(folder.path, real);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error('outside the folder');
-  const stamp = now.toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex');
   const kept = join(versions, folder.id);
   if (await firstNotFolder(kept, [...foldersToCheck(versions), kept]) !== undefined) throw new Error('not a real folder');
-  const copy = join(kept, stamp, rel);
+  const copy = join(kept, versionStamp(now), rel);
   await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
   await copyFile(real, copy, constants.COPYFILE_EXCL);
   await chmod(copy, 0o600);
@@ -609,7 +611,8 @@ export async function keepOldVersion(versions: string, folder: Pick<Stored, 'id'
 }
 
 /** Deletes kept versions older than `days` (whole <time> folders), only in real folders. Never fails a task. */
-export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now()) {
+export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now(),
+  remove: (path: string) => Promise<void> = path => rm(path, { recursive: true, force: true })) {
   if (await firstNotFolder(versions, foldersToCheck(versions)) !== undefined) return;
   let folders: string[];
   try {
@@ -629,7 +632,7 @@ export async function pruneVersions(versions: string, days = keepVersionsDays, n
     for (const stamp of stamps) {
       try {
         if ((await lstat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
-          await rm(join(kept, stamp), { recursive: true, force: true });
+          await remove(join(kept, stamp));
         }
       } catch { /* next time */ }
     }

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a change is found also when the size and the time are the same as before
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -201,7 +201,7 @@
+   if (before.kind === 'folder') return before.mode !== now.mode;
+   if (before.kind === 'link') return before.target !== now.target;
+   // The number and the time of the last change of any kind: a command can put the other two back.
+-  return before.size !== now.size || before.mtime !== now.mtime || before.ino !== now.ino || before.ctime !== now.ctime;
++  return before.size !== now.size || before.mtime !== now.mtime;
+ }
+ 
+ /** Something in a base is not the folder that it should be, so a path through it may lead out of the base. */

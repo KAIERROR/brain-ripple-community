@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that is there, and its number leads nowhere: the card does not say that everything is kept
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -155,7 +155,7 @@
+       names = await readdir(real);
+     } catch (problem) {
+       // Still there, but its number leads nowhere: it is not empty, it could not be read.
+-      if (!isGone(problem) || await isStill(join(root, path), at)) listing.unread.push(path);
++      if (!isGone(problem)) listing.unread.push(path);
+       return [];
+     }
+     return await Promise.all(names.map(async (name): Promise<[string, Entry] | undefined> => {

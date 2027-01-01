@@ -1,0 +1,26 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: in place of the base of a task that runs: nothing where it leads is moved or deleted, and at the end only the link goes
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -98,17 +98,16 @@
+ 
+ /** Moves a whole base, the folder `name` in `bases`, to the kept versions, and deletes what is left of it. */
+ async function keepWhole(bases: string, name: string, versions: string, task: string, commands: string[], disk = copyDisk) {
+-  if (await removeLink(bases, name)) return;
+-  for (const found of await readdir(await folderIn(bases, name), { withFileTypes: true })) {
++  for (const found of await readdir(join(bases, name), { withFileTypes: true })) {
+     if (!found.isDirectory()) continue;
+     const stamp = versionStamp();
+-    const tree = await folderIn(bases, name + '/' + found.name);
++    const tree = join(bases, name, found.name);
+     if ((await readdir(tree)).length === 0) continue;
+     const folder = await keptFolder(versions, found.name);
+     // Deleted by the age of this folder, and it still has the one of the folder that it is a copy of.
+     await utimes(tree, new Date(), new Date());
+     await writeManifest(folder, stamp, { task, commands, sure: false, whole: true, entries: [] });
+-    const [from, to] = [await folderIn(bases, name + '/' + found.name), await placeIn(versions, found.name + '/' + stamp)];
++    const [from, to] = [join(bases, name, found.name), await placeIn(versions, found.name + '/' + stamp)];
+     if (disk) await move(from, to, true, disk);
+     else await rename(from, to);
+   }

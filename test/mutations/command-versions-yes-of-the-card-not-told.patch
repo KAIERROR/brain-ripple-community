@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: when they could not be kept after all, the command does not run, and the next card says so
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -500,7 +500,7 @@
+     // Only now: while the card waited, a person may have changed the files that this command deletes.
+     if (keeper) {
+       const call = toolUseId ?? randomUUID();
+-      const refusal = await keeper.before(call, kept === true);
++      const refusal = await keeper.before(call, false);
+       if (stoppedMeanwhile()) keeper.notRun(call);
+       const why = stoppedMeanwhile() ? 'This task was stopped.' : refusal;
+       if (why) return { allow: false, reason: why, code: 'not_allowed' };

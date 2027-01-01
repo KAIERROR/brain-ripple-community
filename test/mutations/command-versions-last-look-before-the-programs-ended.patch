@@ -1,0 +1,18 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a command that was stopped, and never said that it ended: what it changed is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -251,10 +251,10 @@
+       const commands = [...this.unseen, ...this.alive];
+       let compared = false;
+       try {
+-        const over = await gone();
+         for (const id of this.alive) this.unseen.add(id);
+         this.alive.clear();
+-        compared = await this.look({ copies: false, ended: true, signal: AbortSignal.timeout(this.limits.laterMs) }) && over;
++        compared = await this.look({ copies: false, ended: true, signal: AbortSignal.timeout(this.limits.laterMs) });
++        compared = await gone() && compared;
+       } catch { /* kept as a whole */ }
+       try {
+         if (compared) {

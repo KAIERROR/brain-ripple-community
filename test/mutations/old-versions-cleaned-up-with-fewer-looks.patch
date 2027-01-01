@@ -4,10 +4,10 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -610,7 +610,7 @@
- 
+@@ -613,7 +613,7 @@
  /** Deletes kept versions older than `days` (whole <time> folders), only in real folders. Never fails a task. */
- export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now()) {
+ export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now(),
+   remove: (path: string) => Promise<void> = path => rm(path, { recursive: true, force: true })) {
 -  if (await firstNotFolder(versions, foldersToCheck(versions)) !== undefined) return;
 +  if (await firstNotFolder(versions, [versions]) !== undefined) return;
    let folders: string[];

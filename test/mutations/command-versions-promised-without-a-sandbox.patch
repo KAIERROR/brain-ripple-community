@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: without a sandbox nothing is promised, and what can be kept is kept all the same
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -177,7 +177,7 @@
+   async willKeep(sandboxed: boolean): Promise<boolean | undefined> {
+     const { disk } = this.options;
+     if (this.roots.length === 0) return undefined;
+-    if (!sandboxed || this.cannot || !disk) return false;
++    if (this.cannot || !disk) return false;
+     const signal = this.within(this.limits.firstMs);
+     const look = async () => {
+       if (!await this.hasSpace(disk)) return false;

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { BlockedFolder } from './blocked-folder.ts';
 import type { FolderRun } from './folder-use.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
+import { copyDisk } from './version-disk.ts';
 
 export interface LocalScope {
   /** Opaque "user + workspace" key from the server (K-1). */
@@ -78,6 +79,8 @@ export interface LocalRun {
     current?: (() => Promise<readonly StoredFolder[]>) | undefined;
     /** Where Write and Edit keep the old version of a file they change in an authorized folder (7 days). */
     versions?: string | undefined;
+    /** Where the copies are that the files of a command are compared with (command-versions.ts). */
+    bases?: string | undefined;
     /** Records each access to an authorized folder (folder_log). Throws when it cannot: the gate then refuses. */
     log?: ((note: FolderLogNote) => Promise<void>) | undefined;
   } | undefined;
@@ -183,8 +186,12 @@ export async function otherScopeFolders(own: Pick<LocalScope, 'key'> | undefined
   return names.map(name => join(base, name)).filter(path => path !== mine);
 }
 
-export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: FolderOwners = realOwners) {
+export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: FolderOwners = realOwners, disk = copyDisk) {
   const paths = scopePaths({ key }, roots);
+  // The copy that a stopped Bridge left has the locks of the files in the authorized folder. Through a link it would be the
+  // files of somebody else, and they keep theirs.
+  const bases = join(paths.root, 'version-bases');
+  if (await firstNotFolder(bases, foldersToCheck(bases)) === undefined) await disk?.unlock(bases, true).catch(() => undefined);
   const projects = new Set([projectFolderName(paths.cwd)]);
   projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();

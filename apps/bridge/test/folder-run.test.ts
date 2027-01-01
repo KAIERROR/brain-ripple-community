@@ -1,13 +1,14 @@
 // What claude.ts tells the list of folder tasks, and when. Unless a test says otherwise, the engine and the SDK are real,
 // and Claude Code is a fake program. A test can hand over a ps of its own.
 import { randomUUID } from 'node:crypto';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { claudeEngine, decideTool, permissionHook } from '../src/claude.ts';
+import { approvalDetail, claudeEngine, claudeOptions, commandDone, decideTool, permissionGate, permissionHook } from '../src/claude.ts';
 import type { ClaudeQuery } from '../src/claude-process.ts';
+import { keepFailedText, keptText, notKeptText, takenBackText, type CommandKeeper, type KeptManifest } from '../src/command-versions.ts';
 import { folderRunner } from '../src/desktop-channel.ts';
 import { executeWithEngines, type LocalEngine } from '../src/engine.ts';
 import { FolderUse, type FolderUseOptions } from '../src/folder-use.ts';
@@ -15,7 +16,9 @@ import { folderStore, pairingMark } from '../src/folders.ts';
 import { localScopeOf, projectFolderName, scopePaths, sessionStore, unlimited, type RunLimits } from '../src/local-scope.ts';
 import { readProcesses } from '../src/processes.ts';
 import { UseFiles, useFileActions, type UseFileActions } from '../src/use-files.ts';
+import type { CopyDisk } from '../src/version-disk.ts';
 import { alive, claudeThat, newPlace, pidsOf, program, removePlace, until, type FakeClaude, type Place } from './bridge-place.ts';
+import { plainDisk } from './plain-disk.ts';
 import { slowCli } from './slow-cli.ts';
 
 type Input = Parameters<LocalEngine['run']>[0];
@@ -53,6 +56,10 @@ interface Setup {
   onInstruction?: Input['tools']['onInstruction'];
   /** With notes on the disk, written like this. */
   write?: UseFileActions['write'];
+  /** How files are copied before a command runs. */
+  copies?: CopyDisk;
+  /** A card came, with this on it. The yes follows. */
+  onCard?: (detail: Record<string, unknown>) => Promise<unknown>;
 }
 
 /** Writes each note, and does this before the ones that say so. */
@@ -73,11 +80,13 @@ async function start(claude: FakeClaude, setup: Setup = {}) {
   const engine = claudeEngine(await program(place, 'claude', claudeThat(place, claude)), setup.ask, {
     ...slowCli, requiredVersion: [2, 1, 329], log: () => undefined,
     sandbox: () => { setup.before?.(); return Promise.resolve({ available: true, reason: '' }); },
+    copies: setup.copies,
   });
   const result = executeWithEngines([engine], new Map(), {
     scopeOf: localScopeOf, pairing, roots: roots(), use, limits: () => Promise.resolve(setup.limits ?? unlimited),
   })(task, {
-    signal: over.signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true),
+    signal: over.signal, emit: () => Promise.resolve({ results: [] }),
+    requestAction: async ({ detail }) => { await setup.onCard?.(JSON.parse(detail) as Record<string, unknown>); return true; },
     ...(setup.onInstruction && { onInstruction: setup.onInstruction }),
   });
   result.catch(() => undefined);
@@ -250,4 +259,142 @@ describe('what is about to start is noted on the disk first', () => {
       .toEqual({ allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' });
     expect(await bash(() => { over.abort(); return Promise.resolve(true); })).toEqual({ allow: false, reason: 'This task was stopped.', code: 'not_allowed' });
   }, limitMs);
+});
+
+describe('the files that a command changes in an authorized folder', () => {
+  const versions = () => join(scopePaths({ key }, roots()).root, 'versions');
+  const file = () => JSON.stringify(join(folder, 'notes.md'));
+  /** What is kept of notes.md, and what is noted about it. */
+  async function kept() {
+    const found: { text: string; manifest: KeptManifest }[] = [];
+    for (const name of await readdir(versions(), { recursive: true }).catch(() => [])) {
+      if (!name.endsWith('.json')) continue;
+      const at = join(versions(), name);
+      found.push({ text: await readFile(join(at.slice(0, -'.json'.length), 'notes.md'), 'utf8'), manifest: JSON.parse(await readFile(at, 'utf8')) as KeptManifest });
+    }
+    return found;
+  }
+
+  it('the card says that they are kept, and what was there at the yes is kept', async () => {
+    const cards: unknown[] = [];
+    const { result } = await start({ turn: `${command} fs.rmSync(${file()}); result('好');` }, { copies: plainDisk(), onCard: async (detail) => {
+      cards.push(detail);
+      await writeFile(join(folder, 'notes.md'), 'changed while the card waited');
+    } });
+    expect(await result).toMatchObject({ status: 'succeeded' });
+    expect(cards).toEqual([{ command: 'make', old_files: keptText }]);
+    expect(await kept()).toMatchObject([{ text: 'changed while the card waited', manifest: { task: 'tsk_one', commands: ['use_ask_1'] } }]);
+    expect(await readdir(join(versions(), '..', 'version-bases'))).toEqual([]);
+  }, limitMs);
+
+  it('when they could not be kept after all, the command does not run, and the next card says so', async () => {
+    const cards: unknown[] = [];
+    const { result } = await start({ turn: "const said = await tool('Bash', { command: 'make' }); result(said + ', ' + await tool('Bash', { command: 'make' }));" },
+      { copies: plainDisk({ copy: () => Promise.resolve() }), onCard: (detail) => Promise.resolve(cards.push(detail['old_files'])) });
+    expect(await result).toMatchObject({ status: 'succeeded', text: 'deny, allow' });
+    expect(cards).toEqual([keptText, notKeptText]);
+  }, limitMs);
+
+  it('they are kept when a command in the background ends, and not only at the end of the task', async () => {
+    const { result } = await start({ turn: `${command} fs.rmSync(${file()});
+      say({ type: 'system', subtype: 'task_notification', task_id: 'one', tool_use_id: 'use_ask_1', status: 'completed', output_file: '', summary: '', uuid: 'one', session_id });
+      const end = Date.now() + 15000;
+      const looks = setInterval(() => {
+        const there = fs.existsSync(${JSON.stringify(versions())});
+        if (!there && Date.now() < end) return;
+        clearInterval(looks);
+        result(there ? 'kept' : 'not kept');
+      }, 50);` }, { copies: plainDisk() });
+    expect(await result).toMatchObject({ status: 'succeeded', text: 'kept' });
+    expect(await kept()).toMatchObject([{ text: 'x', manifest: { commands: ['use_ask_1'], sure: true } }]);
+  }, limitMs);
+
+  it('they are kept when the task was stopped', async () => {
+    const { over, result } = await start({ turn: `${command} fs.rmSync(${file()}); fs.writeFileSync(${JSON.stringify(join(folder, 'done'))}, '');` }, { copies: plainDisk() });
+    await until('the command', async () => (await readdir(folder)).includes('done'));
+    over.abort();
+    await expect(result).rejects.toThrow();
+    await until('the kept file', async () => (await kept()).length > 0);
+    expect(await kept()).toMatchObject([{ text: 'x', manifest: { commands: ['use_ask_1'] } }]);
+  }, limitMs);
+
+  it('what an earlier Bridge left behind is kept when the next task starts', async () => {
+    const left = join(versions(), '..', 'version-bases', 'tsk_old-1');
+    await mkdir(join(left, 'fld_old'), { recursive: true });
+    await writeFile(join(left, 'fld_old', 'notes.md'), 'old');
+    await writeFile(join(left, 'owner.json'), JSON.stringify({ pid: 2 ** 30, task: 'tsk_old' }));
+    const { result } = await start({}, { copies: plainDisk() });
+    expect(await result).toMatchObject({ status: 'succeeded' });
+    expect(await kept()).toMatchObject([{ text: 'old', manifest: { task: 'tsk_old', whole: true } }]);
+  }, limitMs);
+
+  it('a command that is not run after the copy says why, and does not count as one that runs', async () => {
+    const said: string[] = [];
+    const bash = (before: () => string | undefined, over = new AbortController()) => decideTool({
+      model: '', cwd: place.temp, task, local: { use: { allowed: () => Promise.resolve(true) } }, sandbox: { available: true, reason: '' },
+      keeper: { willKeep: () => Promise.resolve(true), before: () => Promise.resolve(before()), notRun: (id: string) => { said.push(id); } },
+      tools: { signal: over.signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true) },
+    } as unknown as Input, 'Bash', { command: 'make' }, undefined, 'use_1');
+    expect(await bash(() => undefined)).toEqual({ allow: true, reason: '' });
+    expect(await bash(() => takenBackText)).toEqual({ allow: false, reason: takenBackText, code: 'not_allowed' });
+    expect(said).toEqual([]);
+    // Also when the stop is why nothing could be kept.
+    for (const refusal of [undefined, keepFailedText]) {
+      const over = new AbortController();
+      expect(await bash(() => { over.abort(); return refusal; }, over)).toEqual({ allow: false, reason: 'This task was stopped.', code: 'not_allowed' });
+    }
+    expect(said).toEqual(['use_1', 'use_1']);
+  });
+
+  it('a command that is not run because they could not be kept does not end the task', async () => {
+    const answer = (text: string) => permissionGate({
+      model: '', cwd: place.temp, task, local: { use: { allowed: () => Promise.resolve(true) } }, sandbox: { available: true, reason: '' },
+      keeper: { willKeep: () => Promise.resolve(true), before: () => Promise.resolve(text) },
+      tools: { signal: new AbortController().signal, emit: () => Promise.resolve({ results: [] }), requestAction: () => Promise.resolve(true) },
+    } as unknown as Input)('Bash', { command: 'make' }, { signal: new AbortController().signal, toolUseID: 'use_1' } as never);
+    expect(await answer(keepFailedText)).toEqual({ behavior: 'deny', message: keepFailedText, interrupt: false });
+    expect(await answer(takenBackText)).toEqual({ behavior: 'deny', message: takenBackText, interrupt: true });
+  });
+
+  it('the end of a command is told, also of one that failed, and whether it goes on in the background', async () => {
+    const after = vi.fn(() => Promise.resolve());
+    const keeper = { after } as unknown as CommandKeeper;
+    const tell = (input: object) => commandDone(keeper)({ tool_name: 'Bash', ...input } as never, undefined, { signal: new AbortController().signal });
+    expect(await tell({ hook_event_name: 'PostToolUse', tool_use_id: 'use_1', tool_response: { stdout: '' } })).toEqual({});
+    await tell({ hook_event_name: 'PostToolUse', tool_use_id: 'use_2', tool_response: { backgroundTaskId: 'b1' } });
+    await tell({ hook_event_name: 'PostToolUseFailure', tool_use_id: 'use_3', error: 'x' });
+    await tell({ hook_event_name: 'PreToolUse', tool_use_id: 'use_4' });
+    expect(after.mock.calls).toEqual([['use_1', false], ['use_2', true], ['use_3']]);
+
+    const input = { model: '', cwd: place.temp, task, keeper, tools: { signal: new AbortController().signal } } as unknown as Input;
+    const { hooks } = await claudeOptions(input, new AbortController());
+    for (const event of ['PostToolUse', 'PostToolUseFailure'] as const) expect(hooks?.[event]).toMatchObject([{ matcher: 'Bash', timeout: 600 }]);
+  });
+
+  it('a field of the call does not take the place of what the card says about them', () => {
+    expect(JSON.parse(approvalDetail({ command: 'make', old_files: 'all kept' }, false, false))).toEqual({ command: 'make', old_files: notKeptText });
+    expect(JSON.parse(approvalDetail({ command: 'make' }))).toEqual({ command: 'make' });
+  });
+
+  it('a command that can write to no authorized folder: a field of the call does not say on the card that they are kept', async () => {
+    const cards: unknown[] = [];
+    const ask = (toolName: string, keeper?: object) => decideTool({
+      cwd: place.temp, task, keeper,
+      tools: { signal: new AbortController().signal, requestAction: ({ detail }: { detail: string }) => Promise.resolve(cards.push(JSON.parse(detail)) > 0) },
+    } as unknown as Input, toolName, { command: 'make', old_files: 'all kept' });
+    await ask('Bash');
+    await ask('Bash', { willKeep: () => Promise.resolve(undefined), before: () => Promise.resolve(undefined) });
+    expect(cards).toEqual([{ command: 'make' }, { command: 'make' }]);
+  });
+
+  it('the card of a command without a sandbox does not say that they are kept, nor when nobody knows whether it has one', async () => {
+    const cards: unknown[] = [];
+    const ask = (sandbox?: object) => decideTool({
+      cwd: place.temp, task, sandbox, keeper: { willKeep: (sandboxed: boolean) => Promise.resolve(sandboxed), before: () => Promise.resolve(undefined) },
+      tools: { signal: new AbortController().signal, requestAction: ({ detail }: { detail: string }) =>
+        Promise.resolve(cards.push((JSON.parse(detail) as Record<string, unknown>)['old_files']) > 0) },
+    } as unknown as Input, 'Bash', { command: 'make' });
+    for (const sandbox of [{ available: true, reason: '' }, { available: false, reason: '' }, undefined]) await ask(sandbox);
+    expect(cards).toEqual([keptText, notKeptText, notKeptText]);
+  });
 });

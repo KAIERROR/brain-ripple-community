@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: what an earlier Bridge left behind is kept when the next task starts
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -412,7 +412,6 @@
+         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
+         try {
+           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
+-          await adoptLeft(join(paths.root, 'version-bases'), join(paths.root, 'versions'));
+           await pruneVersions(join(paths.root, 'versions'), undefined, undefined, removeAll);
+         } catch {
+           // Clean-up never fails a task; it runs again next time.

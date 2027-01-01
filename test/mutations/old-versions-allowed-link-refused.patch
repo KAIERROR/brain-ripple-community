@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
 --- a/apps/bridge/src/local-scope.ts
 +++ b/apps/bridge/src/local-scope.ts
-@@ -233,7 +233,7 @@
+@@ -240,7 +240,7 @@
  }
  
  /** What firstNotFolder looks at for the folder `place`. Nothing else: elsewhere a link may be right. */
