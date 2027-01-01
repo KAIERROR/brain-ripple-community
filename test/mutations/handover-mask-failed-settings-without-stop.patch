@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: settings that cannot be masked become a fixed text that tells the Agent to stop, and nothing of them is handed over
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -222,7 +222,7 @@
+         return text;
+       } catch {
+         failed.push(path);
+-        return replacedWhole(path);
++        return maskedText;
+       }
+     }
+     if (Array.isArray(entry)) return entry.map((inner) => walk(inner, path + '[]', taskId));

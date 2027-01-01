@@ -14,6 +14,7 @@ export {
   streamHoldStart,
 } from './secret-mask.ts';
 export type { CardText, MaskOptions, MaskResult, MaskRule } from './secret-mask.ts';
+export { maskHandedOver } from './handover-mask.ts';
 export { StreamTails } from './stream-mask.ts';
 export type { StreamStep } from './stream-mask.ts';
 

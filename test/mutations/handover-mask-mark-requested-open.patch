@@ -1,0 +1,13 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: stops at each mark the server writes in that field
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -86,7 +86,6 @@
+   '</user_skills',
+   '<skill',
+   '</skill',
+-  '<requested_skill',
+   '</requested_skill',
+ ];
+ const settingsPath = 'task.agent.system_prompt';

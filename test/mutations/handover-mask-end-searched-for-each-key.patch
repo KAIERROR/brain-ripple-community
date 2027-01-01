@@ -1,0 +1,15 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: are masked in the settings in a time that grows with their length only
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -141,7 +141,8 @@
+   });
+   // An end with an invisible character in it does not end the key, but it shows that there is one.
+   const ends = new RegExp(keyEnds.map(([, end]) => end.source).join('|'), 'g');
+-  const visibleEnd = forward((from) => {
++  const visibleEnd = ((from: number) => {
++    ends.lastIndex = 0;
+     for (let end = ends.exec(visible.text); end; end = ends.exec(visible.text)) {
+       const at = visible.at(end.index);
+       if (at >= from) return { at };

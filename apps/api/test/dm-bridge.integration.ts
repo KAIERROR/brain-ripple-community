@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { sql } from 'kysely';
+import { maskedText } from '@brain-ripple/audit';
 import {
   bridgeNotMemberError, bridgePairResult, bridgePaths, claimResponse, eventsResponse, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
@@ -48,6 +49,21 @@ void test('a private request and its dispatch candidates go only to the Bridge p
   assert.ok(candidates.includes(candidate.id));
   assert.ok(!candidates.includes(fixtures.alicesOwn.id));
   await complete(owner.token, sent.task.id, 'Done');
+});
+
+void test('a key kept in a private request reaches the asker\'s own Bridge masked, with the words around it', async (t) => {
+  const bridge = await rawBridge('carol');
+  t.after(() => bridge.retire());
+  const sent = await send('carol', fixtures.carolsOwn.id, unique('settings'));
+  // Made up, and built here so no file holds a whole key.
+  const key = 'AKIA' + 'Q7'.repeat(8);
+  await sql`update handoffs h set body = jsonb_set(h.body, '{task,instructions}', to_jsonb(${'前面 ' + key + ' 後面'}::text)) from agent_tasks t
+    where h.tenant_id = ${tenantId} and t.tenant_id = h.tenant_id and t.handoff_id = h.id and t.id = ${sent.task.id}`.execute(admin);
+
+  const given = await claim(bridge.token, sent.task.id);
+  assert.ok(!given.prompt.includes(key), 'the key was handed over');
+  assert.ok(given.prompt.includes('前面 ' + maskedText + ' 後面'), given.prompt);
+  await complete(bridge.token, sent.task.id, 'Done');
 });
 
 // ---- 停止、補充指示 -------------------------------------------------------------------------------

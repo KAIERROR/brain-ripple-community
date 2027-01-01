@@ -1,0 +1,21 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: are masked in a prompt in a time that grows with its length only
+# expect-red: are masked in the settings in a time that grows with their length only
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -116,9 +116,11 @@
+  * Ask in the order of `key.markerEnd`. Every place is one in `text`.
+  */
+ function keyReach(text: string, visible: VisibleText, path: string) {
+-  const newline = forward((from) => {
+-    const at = text.indexOf('\n', from);
+-    return at < 0 ? null : { at };
++  const newline = ((from: number) => {
++    const breaks = /\r?\n/g;
++    breaks.lastIndex = from;
++    const found = breaks.exec(text);
++    return found ? { at: found.index + found[0].length - 1 } : null;
+   });
+   const marks = marksOf.get(path);
+   const mark = new RegExp(marks?.join('|') ?? '(?!)', 'g');

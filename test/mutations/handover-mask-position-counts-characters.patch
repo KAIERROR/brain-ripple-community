@@ -1,0 +1,15 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: an emoji made of several characters beside a key is not changed
+# expect-red: a key with a hidden character in it is masked from its first to its last character, and nothing else
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -121,7 +121,7 @@
+     if (char < '\u0080' || stripInvisible(char) !== '') {
+       for (let unit = 0; unit < char.length; unit += 1) positions.push(index + unit);
+     }
+-    index += char.length;
++    index += 1;
+   }
+   // The position after the last character is not in the list: it is the end of the text that was given.
+   return { text: visible, at: (position) => positions.at(position) ?? text.length };
