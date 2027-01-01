@@ -52,6 +52,7 @@ async function cancelPlans(tx: DbTransaction, session: DbSession, scope: StopSco
       where p.tenant_id = ${session.tenantId} and p.id = o.id returning p.id as plan_id, p.owner_id`.execute(tx)).rows;
 }
 
+
 /**
  * Cancels the open plans, then stops the tasks of a confirmation that got to its plan first: the cancel waits for that
  * confirmation to commit, so the second stop sees what it sent out. Both within `limitMs`.
