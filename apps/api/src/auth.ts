@@ -676,3 +676,4 @@ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, op
   }));
   return { app, resolveSession, trustedOrigins, agentAccess, authzSync: sync, orchestrator, kb, drive };
 }
+

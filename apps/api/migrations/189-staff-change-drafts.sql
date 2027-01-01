@@ -370,3 +370,4 @@ CREATE OR REPLACE FUNCTION br_audit_system_actions() RETURNS text[]
     'message.removal_expired',
     'schedule.fired'
   ]::text[] $$;
+

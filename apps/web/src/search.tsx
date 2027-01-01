@@ -313,3 +313,4 @@ function SearchPage({ api, chat, query, onNavigate }: {
     </section>
   );
 }
+

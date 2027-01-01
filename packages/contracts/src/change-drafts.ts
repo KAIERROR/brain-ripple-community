@@ -174,3 +174,4 @@ const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1).toLo
 /** No workspace setting names the company's domain, so the presser's own address stands for it. */
 export const outsideDomain = (email: string, own: string) =>
   domainOf(email) !== domainOf(own) || publicMail.has(domainOf(email));
+
