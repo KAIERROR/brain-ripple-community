@@ -143,3 +143,4 @@ export function CommandMenu({ open, onOpen, onPick, ...panel }: Omit<CommandPane
     </Dialog>
   );
 }
+
