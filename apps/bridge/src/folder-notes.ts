@@ -176,3 +176,4 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
   };
 }
 export type FolderNotes = ReturnType<typeof folderNotes>;
+
