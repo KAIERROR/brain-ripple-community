@@ -240,3 +240,4 @@ export async function emergencyStop(o: Orchestrator, audit: Audit, dispatchTasks
     [...tasks.map((row) => row.origin_user_id), ...cards.map((row) => row.origin_user_id)]);
   return { taskIds: tasks.map((row) => row.task_id), pausedCount: first.pausedCount, complete: plansDone && cardsDone && settled };
 }
+
