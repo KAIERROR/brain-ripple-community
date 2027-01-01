@@ -1930,21 +1930,51 @@ void test('an edit and a departure at the same time: the export has the text of 
   }
 });
 
+/**
+ * Two documents of `where`: the one with the lowest id, and one with a higher id that comes first in the table. Where
+ * the table puts a new row is up to the database, so this stores lower and lower ids until one is not put first.
+ */
+async function storedAgainstIdOrder(where: Space) {
+  const ids = Array.from({ length: 20 }, () => 'kbd_kbceil_' + hex().slice(0, 16)).sort().reverse();
+  for (const low of ids) {
+    await doc(where, 'internal', { id: low });
+    const high = (await sql<{ id: string }>`select id from kb_docs where tenant_id = ${tenantId} and space_id = ${where.id}
+      order by ctid limit 1`.execute(admin)).rows[0].id;
+    if (high !== low) return { low, high };
+  }
+  throw new Error('control: the table put every document before the ones stored earlier');
+}
+/** A departure in which a statement without an order of its own reads the table from its start, and not by an index. */
+const leaveInTableOrder = (owner: Person, where: Space, first: string) => admin.transaction().execute(async (tx) => {
+  await sql`select set_config(name, value, true) from (values ('enable_indexscan', 'off'), ('enable_bitmapscan', 'off'),
+    ('synchronize_seqscans', 'off'), ('max_parallel_workers_per_gather', '0'), ('plan_cache_mode', 'force_custom_plan')) as setting (name, value)`.execute(tx);
+  const unordered = (await sql<{ id: string }>`select id from kb_docs
+    where tenant_id = ${tenantId} and space_id = ${where.id}`.execute(tx)).rows;
+  assert.equal(unordered[0].id, first, 'control: without an order, the document with the higher id comes first');
+  await sql`insert into member_departures (tenant_id, user_id, left_at) values (${tenantId}, ${owner.id}, now())`.execute(tx);
+});
+
 void test('who leaves locks their documents in one order: they and another change of two documents never wait for each other', async () => {
-  const owner = await person('inner');
-  const own = await space(await source(), { owner });
-  const [low, high] = [hex(), hex()].map((mark) => 'kbd_kbceil_' + mark.slice(0, 16)).sort();
-  // The one with the higher id is stored first, so a lock in the order of the table would take it first.
-  for (const id of [high, low]) await doc(own, 'internal', { id });
-  let leaving: Running<{ status: number; text: string }> | undefined;
-  await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${low} for update`], async (pid, tx) => {
-    leaving = started(call(boss, '/members/' + owner.id, undefined, 'DELETE'));
-    assert.ok(await waiterOf(pid, leaving), 'the removal waits for the first document');
-    await sql`select from kb_docs where tenant_id = ${tenantId} and id = ${high} for update`.execute(tx);
-  });
-  const answer = await leaving?.result;
-  assert.equal(answer?.status, 204, answer?.text);
-  assert.deepEqual([await departedRev(low), await departedRev(high)], [2, 2]);
+  const removal = async (owner: Person) => {
+    const answer = await call(boss, '/members/' + owner.id, undefined, 'DELETE');
+    assert.equal(answer.status, 204, answer.text);
+  };
+  for (const leave of [leaveInTableOrder, removal]) {
+    const owner = await person('inner');
+    const own = await space(await source(), { owner });
+    const { low, high } = await storedAgainstIdOrder(own);
+    let leaving: Running<void> | undefined;
+    await holding([sql`select from kb_docs where tenant_id = ${tenantId} and id = ${low} for update`], async (pid, tx) => {
+      leaving = started(leave(owner, own, high));
+      const waiting = await waiterOf(pid, leaving);
+      if (!waiting) await leaving.result;
+      assert.ok(waiting, 'the departure waits for the first document');
+      const free = await sql`select id from kb_docs where tenant_id = ${tenantId} and id = ${high} for update skip locked`.execute(tx);
+      assert.equal(free.rows.length, 1, 'the departure has not locked the second document before the first');
+    });
+    await leaving?.result;
+    assert.deepEqual([await departedRev(low), await departedRev(high)], [2, 2]);
+  }
 });
 
 void test('who comes back while another change has their tier: the folder is locked after the tier, so neither waits for the other', async () => {
