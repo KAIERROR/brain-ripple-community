@@ -1,5 +1,6 @@
 # test: apps/web/src/agent-thread/turn-steps.test.tsx
 # expect-red: a press on the card right after 「看核准卡」 answers nothing; half a second later it does
+# expect-red: a press on 「這次對話、這個工具都允許」 right after 「看核准卡」 allows nothing; half a second later it does
 diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
 --- a/apps/web/src/agent-thread/agent-dm.tsx
 +++ b/apps/web/src/agent-thread/agent-dm.tsx

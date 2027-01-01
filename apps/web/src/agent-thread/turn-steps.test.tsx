@@ -1,5 +1,6 @@
 // The steps of each turn of an Agent DM: how every one stands, when they are read from the server and what is said when
 // they cannot be. A fake DOM (fake-dom.ts) and a server of FAKE data; only `resync`, a task's status or a press reads again.
+import type * as TauriCore from '@tauri-apps/api/core';
 import { act } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Approval } from '@brain-ripple/contracts/a2a';
@@ -14,11 +15,23 @@ import type { DmApi } from './dm-api.ts';
 import type { FakeElement } from './fake-dom.ts';
 import { button, installFakeDom, press } from './fake-dom.ts';
 
+// A plain browser, except where a test says that this is the desktop app on the Mac `brg_1`.
+const desktop = vi.hoisted(() => ({ here: false }));
+vi.mock('@tauri-apps/api/core', async original => ({
+  ...await original<typeof TauriCore>(),
+  isTauri: () => desktop.here,
+  invoke: (command: string) => command === 'desktop_protocol' ? Promise.resolve(DESKTOP_PROTOCOL)
+    : command === 'this_bridge' ? Promise.resolve({ bridge_id: 'brg_1', repair_needed: false })
+    : command === 'desktop_confirm' ? Promise.resolve({ proof: 'P'.repeat(86), bridge_id: 'brg_1' })
+    : Promise.reject(new Error('not in this test: ' + command)),
+}));
 // The message box is an editor that needs a real browser; nothing is typed here.
 vi.mock('../composer/rich-input.tsx', () => ({ RichInput: () => null }));
 const page = installFakeDom();
 const { createRoot } = await import('react-dom/client');
 const { AgentDm } = await import('./agent-dm.tsx');
+const { DESKTOP_PROTOCOL, resetDesktopReady } = await import('../desktop-ipc.tsx');
+const { setSigner } = await import('../human-press.ts');
 
 let close = () => { /* set by open */ };
 afterEach(() => { act(() => { close(); }); close = () => { /* closed */ }; });
@@ -412,6 +425,32 @@ test('a press on the card right after 「看核准卡」 answers nothing; half a
   expect(dm.decideApproval).not.toHaveBeenCalled();
   await pressAt('核准這一次', after + 500);
   expect(dm.decideApproval).toHaveBeenCalledTimes(1);
+});
+
+test('a press on 「這次對話、這個工具都允許」 right after 「看核准卡」 allows nothing; half a second later it does', async () => {
+  desktop.here = true;
+  resetDesktopReady();
+  setSigner({ tenant_id: 'tnt_x', user_id: 'usr_me' });
+  try {
+    const dm = await open(waits(waiting(1, '寄出郵件'), [{ ...card('tsk_1'), allow_tool_bridge_id: 'brg_1' }]));
+    const pressAt = async (timeStamp: number) => {
+      const allow = button(dm.turn('tsk_1'), '這次對話、這個工具都允許');
+      Object.assign(allow, { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) });
+      act(() => { allow.send('click', { timeStamp, detail: 1, clientX: 5, clientY: 5 }); });
+      await dm.answered();
+    };
+    const before = performance.now();
+    await dm.press('tsk_1', '看核准卡');
+    const after = performance.now();
+    await pressAt(before + 499);
+    expect(dm.decideApproval).not.toHaveBeenCalled();
+    await pressAt(after + 500);
+    expect(dm.decideApproval).toHaveBeenCalledExactlyOnceWith('apr_1', 'approve', 'P'.repeat(86), 'conversation_tool');
+  } finally {
+    setSigner(undefined);
+    resetDesktopReady();
+    desktop.here = false;
+  }
 });
 
 test('no way to a card that is not in the turn, and none when the step names no card', async () => {

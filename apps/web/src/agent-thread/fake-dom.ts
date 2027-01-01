@@ -9,7 +9,7 @@ interface FakeEvent extends Keys {
 }
 interface Keys {
   key?: string; code?: string; repeat?: boolean; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean;
-  isComposing?: boolean; keyCode?: number; timeStamp?: number;
+  isComposing?: boolean; keyCode?: number; timeStamp?: number; detail?: number; clientX?: number; clientY?: number;
 }
 type Listener = (event: FakeEvent) => void;
 
