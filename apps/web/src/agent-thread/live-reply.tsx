@@ -15,3 +15,4 @@ export function LiveReply({ text, stopped, onGrow }: { text: string; stopped: bo
     </div>
   );
 }
+

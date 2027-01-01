@@ -69,3 +69,4 @@ export function useSteadyText(text: string, live: boolean) {
 
   return { words: text.slice(0, shown.upTo), behind };
 }
+
