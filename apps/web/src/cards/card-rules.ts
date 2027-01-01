@@ -365,3 +365,4 @@ export const takeoverStateText: Record<TakeoverCard['state'], string> = {
   cancelled: '你選了不做，工作已停止',
   expired: '接手已逾時，工作暫停',
 };
+

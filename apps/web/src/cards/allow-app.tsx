@@ -38,3 +38,4 @@ export function AllowApp({ cardId, mac, disabled, onPress }: {
     </div>
   );
 }
+
