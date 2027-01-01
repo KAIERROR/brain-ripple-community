@@ -1,0 +1,14 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: completion and failure each wait 60 seconds per retry and spend at most three minutes
+diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
+index 5160c46..11d5548 100644
+--- a/apps/bridge/src/send-again.ts
++++ b/apps/bridge/src/send-again.ts
+@@ -28,7 +28,6 @@
+     const backoffMs = Math.min(5000, 1000 * 2 ** again);
+     const waitMs = Math.min(policy.maxDelayMs, Math.max(backoffMs, askedMs));
+     const nextTotalMs = waitedMs + waitMs;
+-    if (nextTotalMs > (policy.maxTotalDelayMs ?? Infinity)) break;
+ 
+     await sent.body?.cancel();
+     await delay(waitMs, undefined, { signal });
