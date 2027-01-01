@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notesFolder } from '../src/folder-notes.ts';
+import { FolderUse } from '../src/folder-use.ts';
 import { foldersInUse, holdFolders } from '../src/folders-in-use.ts';
 import { folderStore, pairingMark } from '../src/folders.ts';
 import { launchGuard } from '../src/launch-guard.ts';
@@ -14,6 +15,7 @@ import { scopePaths } from '../src/local-scope.ts';
 import { packageMarks } from '../src/package-marks.ts';
 import { realDisk, type Disk } from '../src/path-walk.ts';
 import { serverMarks } from '../src/server-marks.ts';
+import { Claude, World } from './folder-world.ts';
 
 const mine = pairingMark('mine');
 interface Server { command?: string; args?: string[]; path?: string }
@@ -42,8 +44,13 @@ function settings(next: Record<string, Server>) {
   servers = next;
   return writeFile(at('claude.json'), JSON.stringify({ mcpServers: Object.fromEntries(Object.entries(next).map(([name, server]) => [name, written(server)])) }));
 }
-const marksOf = (disk: Disk = realDisk) =>
-  serverMarks({ roots: roots(), pairing: mine, files: () => [{ source: 'claude', path: at('claude.json') }], user: user(), disk });
+type Tasks = Parameters<ReturnType<typeof serverMarks>['watch']>[0];
+/** `tasks`: the list of local tasks. Null: the marks do not get one. */
+function marksOf(disk: Disk = realDisk, tasks: Tasks | null = { isReady: true, unfinished: false }) {
+  const marks = serverMarks({ roots: roots(), pairing: mine, files: () => [{ source: 'claude', path: at('claude.json') }], user: user(), disk });
+  if (tasks) marks.watch(tasks);
+  return marks;
+}
 const storeOf = (marks?: ReturnType<typeof serverMarks>) =>
   folderStore({ root: scopePaths({ key: 'tnt_a:usr_me' }, roots()).root, home, pairing: mine, marks });
 /** A person gives the folder, and gets a way to take it back. Null: no marks are written, as before there were any. */
@@ -140,11 +147,11 @@ describe('a server that used something in the folder', () => {
 
 describe('a server that could not be looked at when a folder was given', () => {
   /** The disk of the server, or the one at `path`, gives no answer to a look until it is back. */
-  const away = () => {
+  const away = (tasks?: Tasks | null) => {
     const state = { isAway: true, path: at('safe') };
     const lstat: Disk['lstat'] = path => state.isAway && path.startsWith(state.path)
       ? Promise.reject(Object.assign(new Error('away'), { code: 'EIO' })) : realDisk.lstat(path);
-    return { state, marks: marksOf({ ...realDisk, lstat }) };
+    return { state, marks: marksOf({ ...realDisk, lstat }, tasks) };
   };
   beforeEach(async () => {
     await writeFile(at('safe/server.js'), 'its text');
@@ -180,6 +187,56 @@ describe('a server that could not be looked at when a folder was given', () => {
     await takeBack();
     await marks.refresh();
     expect(await says('far')).toBe('was_used');
+  });
+
+  it('nor when a task had ended before that and a program of it goes on', async () => {
+    const world = new World();
+    const use = new FolderUse({ stopTasks: () => undefined, read: world.read, send: world.send });
+    const { state, marks } = away(use);
+    const { run } = await use.start({ taskId: 'tsk_one', agent: 'staff', key: 'lk_mine' }, storeOf().load);
+    const claude = new Claude(world);
+    run.started(claude);
+    await run.allowed();
+    const program = world.start(claude.pid);
+    await run.look();
+    claude.end();
+    run.returned();
+    await run.look();
+    expect([foldersInUse(), use.unfinished]).toEqual([[], true]);
+    await give('given', marks);
+    // The program ended before the look.
+    world.end(program);
+    await run.look();
+    expect(use.unfinished).toBe(false);
+    state.isAway = false;
+    await marks.refresh();
+    expect(await says('far')).toBe('was_used');
+  });
+
+  /** What the check says after a look at all of it. `then`: what the list of tasks says by that look. */
+  async function seenLater(tasks: Tasks | null, then: Partial<Tasks>) {
+    const { state, marks } = away(tasks);
+    await give('given', marks);
+    if (tasks) Object.assign(tasks, then);
+    state.isAway = false;
+    await marks.refresh();
+    return says('far');
+  }
+
+  it('nor while a program of a task goes on at that look', async () => {
+    expect(await seenLater({ isReady: true, unfinished: false }, { unfinished: true })).toBe('was_used');
+  });
+
+  it('nor when the list of tasks was not read yet at first', async () => {
+    expect(await seenLater({ isReady: false, unfinished: false }, { isReady: true })).toBe('was_used');
+  });
+
+  it('nor when nobody knows the tasks', async () => {
+    expect(await seenLater(null, {})).toBe('was_used');
+  });
+
+  it('but does when no task was left at any time', async () => {
+    expect(await seenLater({ isReady: true, unfinished: false }, {})).toBe('may start');
   });
 
   it('does not start either while the folder is what cannot be looked at', async () => {

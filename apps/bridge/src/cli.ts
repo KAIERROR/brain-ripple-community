@@ -192,6 +192,7 @@ const folderUse: FolderUse = new FolderUse({
     return tellApp(nowSaid());
   },
 });
+marks?.watch(folderUse);
 // Whether the person may use local work now. Here once: every task and every command of the App asks it.
 const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
 const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);
