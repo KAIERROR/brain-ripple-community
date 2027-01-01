@@ -45,3 +45,4 @@ export function folderOwner(folder: string, members: readonly FolderMember[]) {
     ownerId: owners.length === 1 && owners[0].whole ? owners[0].id : null,
   };
 }
+

@@ -52,3 +52,4 @@ export const auditProblem = (error: unknown): string =>
 /** After these answers the screen keeps no records, not even those that it has listed already. */
 export const clearsRecords = (error: unknown): boolean =>
   error instanceof ApiFailure && [401, 403, 503].includes(error.status);
+
