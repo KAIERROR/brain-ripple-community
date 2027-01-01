@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: nor when nobody knows the tasks
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -190,7 +190,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+ 
+   let tasks: Pick<FolderUse, 'isReady' | 'unfinished'> | undefined;
+   /** Whether a local task, or a program that one left, may still run. Also when nobody can tell. */
+-  const mayStillRun = () => !tasks?.isReady || tasks.unfinished;
++  const mayStillRun = () => tasks !== undefined && (!tasks.isReady || tasks.unfinished);
+   /** The result says whether nothing of a local task could write since now: what runs now may have ended by then. */
+   function nothingWroteSince() {
+     const ranThen = mayStillRun();

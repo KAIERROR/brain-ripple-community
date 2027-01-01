@@ -11,6 +11,7 @@ import { diskInTime } from './disk-slots.ts';
 import { userMcpFiles } from './extensions.ts';
 import { readFolderLists } from './folder-lists.ts';
 import { folderNotes, hasServerMark, notesFolder, serverMark, type FolderNumbers, type FolderRow, type ServerName } from './folder-notes.ts';
+import type { FolderUse } from './folder-use.ts';
 import { noRunSince } from './folders-in-use.ts';
 import type { Launch, User } from './launch-check.ts';
 import { pathOf, thisUser } from './launch-guard.ts';
@@ -187,6 +188,16 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
     saveSmall(file, JSON.stringify({ kind: 'server', server: basename(file, '.json').slice('server_'.length), ...content }) + '\n');
   }
 
+  let tasks: Pick<FolderUse, 'isReady' | 'unfinished'> | undefined;
+  /** Whether a local task, or a program that one left, may still run. Also when nobody can tell. */
+  const mayStillRun = () => !tasks?.isReady || tasks.unfinished;
+  /** The result says whether nothing of a local task could write since now: what runs now may have ended by then. */
+  function nothingWroteSince() {
+    const ranThen = mayStillRun();
+    const noRun = noRunSince();
+    return () => !ranThen && noRun() && !mayStillRun();
+  }
+
   /** The unsure marks of this run of the Bridge, by their file. Each one says whether no run could write since then. */
   const unsure = new Map<string, { name: ServerName; noRun: (() => boolean)[] }>();
   /** Not all of the server could be looked at, so the mark says that, unless there is one already. */
@@ -196,7 +207,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
       save(name, { places: [], unsure: true });
       unsure.set(file, { name, noRun: [] });
     }
-    unsure.get(file)?.noRun.push(noRunSince());
+    unsure.get(file)?.noRun.push(nothingWroteSince());
   }
   const timesUnsure = (name: ServerName) => unsure.get(serverMark(dir, name))?.noRun.length ?? 0;
   /** Now all of the server was looked at and nothing was found. Once a run could write, that proves nothing any more. */
@@ -295,6 +306,8 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user = 
       };
     },
     refresh,
+    /** The list of local tasks. Without it every unsure mark stays. */
+    watch(list: NonNullable<typeof tasks>) { tasks = list; },
     /** The Bridge stops: what goes on may end, but not for longer than it takes with a disk that does not answer. */
     settled: () => Promise.race([last, wait(foldersMs + serversMs, undefined, { ref: false })]),
   };
