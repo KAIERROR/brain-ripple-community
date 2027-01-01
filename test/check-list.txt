@@ -1,0 +1,8 @@
+test/mutations/kb-question-counts-table-answer.patch
+test/mutations/kb-read-lost-at-claim.patch
+test/mutations/knowledge-source-write-busy-lock-not-retryable.patch
+test/mutations/knowledge-source-write-locks-source-before-membership.patch
+test/mutations/knowledge-source-write-without-lock-timeout.patch
+test/mutations/knowledge-source-write-without-membership-lock.patch
+test/mutations/knowledge-source-write-without-permission-recheck.patch
+test/mutations/knowledge-sync-without-access-recheck.patch
