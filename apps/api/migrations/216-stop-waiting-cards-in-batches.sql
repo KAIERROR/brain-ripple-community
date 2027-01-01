@@ -128,3 +128,4 @@ CREATE FUNCTION br_stop_waiting_card_batch(p_everyone boolean)
 
 REVOKE ALL ON FUNCTION br_stop_waiting_card_batch(boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_stop_waiting_card_batch(boolean) TO brain_ripple_app;
+

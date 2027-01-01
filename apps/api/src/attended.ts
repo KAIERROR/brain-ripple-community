@@ -61,3 +61,4 @@ export async function askedOwnStaff(tx: DbTransaction, session: DbSession, task:
     and kind = 'staff' and owner_id = ${session.userId}`.execute(tx)).rows.length > 0;
   return own && !await fromStaffPlan(tx, session, task);
 }
+
