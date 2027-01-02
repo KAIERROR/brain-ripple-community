@@ -99,3 +99,4 @@ ALTER TABLE kb_sources DROP CONSTRAINT kb_sources_last_error_check;
 ALTER TABLE kb_sources ADD CONSTRAINT kb_sources_last_error_check
   CHECK (last_error IN ('auth', 'not_found', 'network', 'too_large', 'other', 'import_incomplete', 'import_empty',
     'above_owner_level', 'import_above_owner_level', 'workspace_full'));
+
