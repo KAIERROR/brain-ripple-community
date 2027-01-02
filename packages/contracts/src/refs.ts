@@ -79,3 +79,4 @@ export const refPaths = {
   // DELETE → refShareRevokeResult, also with no share to take back; 404 not the owner's personal document (or none)
   revoke: (input: RefShareRevoke) => '/api/kb/docs/' + input.doc_id + '/shares/' + input.user_id,
 } as const;
+
