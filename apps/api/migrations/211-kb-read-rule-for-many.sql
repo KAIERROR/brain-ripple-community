@@ -55,3 +55,4 @@ CREATE OR REPLACE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[])
     -- Every reader it gives is one of the members, so a document all of them read has as many readers as members.
     SELECT ok.doc_id FROM ok GROUP BY ok.doc_id
     HAVING count(DISTINCT ok.user_id) = (SELECT count(DISTINCT p.user_id) FROM people p) $$;
+
