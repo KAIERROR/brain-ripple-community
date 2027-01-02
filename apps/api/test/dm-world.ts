@@ -88,7 +88,7 @@ export const orchestrator = new Orchestrator(db, recordingAudit, access, { cloud
 export const speech = { gate: null as A2aSpeechGateResult | null, real: false };
 const cards = new DecisionCards(orchestrator, recordingAudit);
 export const appOptions = { agentAccess: access, rateLimits: relaxed(), orchestrator, bridgeTokenPepper: 'test-pepper-' + run,
-  claimWaitMs: 500, attachmentRetentionDays: 365, sourceEmailHmacKey: fakeSourceEmailKey };
+  claimWaitMs: 500, attachmentRetentionDays: 365, sourceEmailHmacKey: fakeSourceEmailKey, driveEnabled: true };
 export const app = createApp(db, resolveSession, recordingAudit, {
   ...appOptions,
   agentSpeechGate: async (tx, session, task, body, kind, askAgentIds) => {

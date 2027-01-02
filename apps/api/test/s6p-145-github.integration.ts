@@ -73,7 +73,7 @@ function server(emails: string[] = [], providers: Pick<AuthConfig, 'google' | 'g
   const app = createAuthenticatedApp(db, { baseURL, webOrigin, secret: randomUUID() + randomUUID(),
     allowedEmails: new Set(emails), ...providers, initialTier: () => 'core' },
   { record: async (tx, input) => { events.push(input); await audit.record(tx, input); } },
-  { authz: memoryAuthz(), notice: { gate: false }, driveClient: fixtureDriveClient([]) });
+  { authz: memoryAuthz(), notice: { gate: false }, driveClient: fixtureDriveClient([]), driveEnabled: true });
   const request = (path: string, init?: RequestInit) => app.request(baseURL + path, init);
   const start = (provider: string) => request('/api/auth/sign-in/social', {
     method: 'POST', headers: { origin: webOrigin, 'content-type': 'application/json' },

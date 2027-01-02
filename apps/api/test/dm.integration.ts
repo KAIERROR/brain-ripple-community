@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { verifyAudit } from '@brain-ripple/audit';
 import type { audit } from '@brain-ripple/audit';
 import { staffRequestResult } from '@brain-ripple/contracts/a2a';
+import { claimResponse } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError, messageRecord, messageRemovalRecord } from '@brain-ripple/contracts/chat';
 import {
   attachmentMaxBytes, attachmentRecord, attachmentRetention, dmApiPaths, dmLimits, dmRefusalMessages, levelRaiseList, levelRaiseRecord, raiseNeedsButton, taskStreamPage,
@@ -25,7 +26,7 @@ import { localKey } from '../src/local-scope.ts';
 import { readTaskRow } from '../src/orchestration.ts';
 import { slidingWindowLimiter } from '../src/rate-limit.ts';
 import {
-  db, admin, tenantId, run, people, type Who, access, agent, audited, recordingAudit, relaxed, resolveSession, orchestrator,
+  db, admin, tenantId, run, people, type Who, access, agent, appOptions, audited, recordingAudit, relaxed, resolveSession, orchestrator,
   base, api, call, bridgeCall, expectError, unique, sleep, waitUntil, send, task, settle, rawBridge, claim, events,
   heartbeat, completeOk, complete, mockBridge, connect, upload, auditFor, fixtures, serverSecret, sync,
 } from './dm-world.ts';
@@ -91,6 +92,27 @@ void test('typing and sending makes a task; outer and guest default limits come 
   for (const [who, id] of [['carol', typed.task.id], ['erin', asked.task.id], ['gina', guestTask.task.id]] as const) {
     assert.equal((await call(who, '/tasks/' + id + '/cancel', {})).status, 200);
   }
+});
+
+void test('a direct message is claimed with Drive tools only on a server that uses Google Drive', async () => {
+  const own = await agent('carol', 'personal');
+  const bridge = await rawBridge('carol');
+  const first = await send('carol', own.id, '幫我找會議紀錄');
+  assert.equal((await claim(bridge.token, first.task.id)).drive, true, 'control: Drive is in use');
+  await complete(bridge.token, first.task.id, '完成');
+
+  const driveOff = createApp(db, resolveSession, recordingAudit, { ...appOptions, driveEnabled: false });
+  const second = await send('carol', own.id, '再幫我找一次會議紀錄');
+  const claimed = await waitUntil(async () => {
+    const response = await driveOff.request('/api/bridge/claim', {
+      method: 'POST', headers: { authorization: 'Bearer ' + bridge.token, 'content-type': 'application/json' }, body: '{}',
+    });
+    const { task: next } = claimResponse.parse(await response.json());
+    return next?.task_id === second.task.id ? next : undefined;
+  }, 10_000, 'claim ' + second.task.id);
+  assert.equal(claimed.drive, undefined, 'the runner is not offered Drive tools');
+  await complete(bridge.token, second.task.id, '完成');
+  await bridge.retire();
 });
 
 // ---- 執行中放寬 ---------------------------------------------------------------------------

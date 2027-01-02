@@ -154,7 +154,7 @@ const { app, resolveSession, trustedOrigins, agentAccess, authzSync, orchestrato
 }, audit, {
   authz: withTimeout(openFgaFromEnv(process.env, (message) => { console.warn(message); }) ?? previewingMemoryAuthz(), 2500),
   orchestration: { cloudStepMs: 300 },
-  driveClient: fixtureDriveClient(driveFiles),
+  driveClient: fixtureDriveClient(driveFiles), driveEnabled: true,
   sourceEmailHmacKey: fakeSourceEmailKey,
   authzSyncDb,
   signInDb,

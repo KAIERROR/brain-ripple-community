@@ -1,0 +1,15 @@
+# test: apps/web/src/drive-settings-page.test.tsx
+# expect-red: where Google Drive is not in use, an end that Google did not confirm is still told
+diff --git a/apps/web/src/drive-settings.tsx b/apps/web/src/drive-settings.tsx
+index c7697ad08..bdff5ac1f 100644
+--- a/apps/web/src/drive-settings.tsx
++++ b/apps/web/src/drive-settings.tsx
+@@ -83,7 +83,7 @@ export function DriveSettings() {
+       <h2 id="drive-connection">連結 Google Drive</h2>
+       {error && <p role="alert" className="error">{error}</p>}
+       {unconfirmed && <DriveUnconfirmed />}
+-      {!nothing && <ul className="card-list">
++      {<ul className="card-list">
+         <DriveCard status={status} busy={busy}
+           onLink={() => { act(() => linkDrive()); }}
+           onUnlink={() => { act(async () => { setUnconfirmed(!await unlinkDrive()); await refresh(); }); }} />

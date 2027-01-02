@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: a DRIVE_ENABLED that is not on or off stops the server
+diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
+index deebe9d9..5698d62d 100644
+--- a/apps/api/src/server-options.ts
++++ b/apps/api/src/server-options.ts
+@@ -35,7 +35,7 @@ function onOrOff(name: string, value: string | undefined) {
+ export const staffAiPlan = (value: string | undefined) => onOrOff('STAFF_AI_PLAN', value);
+ 
+ /** Whether this server uses Google Drive at all (DRIVE_ENABLED). Signing in with Google does not depend on it. */
+-export const driveEnabled = (value: string | undefined) => onOrOff('DRIVE_ENABLED', value);
++export const driveEnabled = (value: string | undefined) => /^(?:on|1|true)$/iu.test(value?.trim() ?? '');
+ 
+ export function takeoverApprovalWaitSetting(value: string | undefined) {
+   if (value === undefined || value.trim() === '') return takeoverApprovalWait(undefined);

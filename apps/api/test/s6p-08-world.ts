@@ -59,6 +59,8 @@ function watchWrite(name: string, args: unknown[], answer: Promise<unknown>) {
 export async function startWorld(label: string, options: {
   productionLimits?: boolean;
   orchestration?: OrchestrationOptions;
+  /** Google Drive is in use on this server; off as in the server without DRIVE_ENABLED. */
+  driveEnabled?: boolean;
   /** The app's audit store and some of its rate limits, instead of the usual ones. */
   appAudit?: Audit;
   limits?: Partial<Record<RateBucket, RateLimiter>>;
@@ -101,7 +103,7 @@ export async function startWorld(label: string, options: {
     [bucket, slidingWindowLimiter(1000, 1000)])) as Record<RateBucket, ReturnType<typeof slidingWindowLimiter>>;
   const app = createApp(db, resolveSession, options.appAudit ?? audit, { authzSync: sync, agentAccess: access, orchestrator, tierChanges,
     rateLimits: options.productionLimits ? undefined : { ...relaxed, ...options.limits }, bridgeTokenPepper: 'test-pepper-' + run, claimWaitMs: 300,
-    sourceEmailHmacKey: fakeSourceEmailKey });
+    sourceEmailHmacKey: fakeSourceEmailKey, driveEnabled: options.driveEnabled ?? false });
   process.env.PGAPPNAME = 'brain-ripple-s6p08-' + label;
   const bus = createPgRealtimeBus(url, () => undefined);
   const server = await new Promise<Server>((resolve) => {

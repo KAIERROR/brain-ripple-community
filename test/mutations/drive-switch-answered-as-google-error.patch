@@ -1,0 +1,15 @@
+# test: apps/api/test/drive.integration.ts
+# expect-red: a task claimed with Drive tools can no longer search or read once the server does not use Google Drive
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index f72391249..d7eefb5a5 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -432,7 +432,7 @@ export function betterAuthDriveTokens(db: Db, api: AccessTokenApi): DriveTokens
+ 
+ /** 'off': the server does not use Google Drive (DRIVE_ENABLED). */
+ const unavailable = (reason: DriveUnavailableReason | 'off') => (reason === 'off'
+-  ? { status: 'unavailable' as const, reason: 'drive_error' as const, message: driveOffMessage }
++  ? { status: 'unavailable' as const, reason: 'drive_error' as const, message: driveMessages.drive_error }
+   : { status: 'unavailable' as const, reason, message: driveMessages[reason] });
+ 
+ function failed(problem: unknown) {

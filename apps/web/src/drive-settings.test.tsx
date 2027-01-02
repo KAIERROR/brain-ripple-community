@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { driveOffMessage } from '@brain-ripple/contracts/drive';
+
 import { DriveCard, driveLinkMessages, DriveUnconfirmed, linkDrive, unlinkDrive } from './drive-settings.tsx';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -22,6 +24,24 @@ test('a linked Drive shows the unlink button and says channels never read it', (
 
 test('without Google sign-in there is no link button', () => {
   expect(card({ available: false, linked: false })).not.toContain('<button');
+});
+
+test('while Google Drive is not in use an earlier link is shown as not read, and can still be ended', () => {
+  const html = card({ available: false, linked: true, disabled: true });
+  expect(html).toContain('此環境未啟用 Google Drive。你之前的連結還在，Agent 不會讀你的 Drive。');
+  expect(html).not.toContain('尚未設定 Google 登入');
+  expect(html).not.toContain('只有私訊 Agent 時會使用');
+  expect(html).toContain('中斷連結</button>');
+  expect(html).not.toContain('連結 Google Drive</button>');
+});
+
+test('starting a link after Google Drive was switched off says that it is not in use', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({
+    error: { code: 'DRIVE_DISABLED', message: 'x', retryable: false },
+  }, { status: 404 }))));
+  const go = vi.fn();
+  await expect(linkDrive(go)).rejects.toThrow(driveOffMessage);
+  expect(go).not.toHaveBeenCalled();
 });
 
 test('linking in an environment without Google says so, not 「服務暫時忙碌」', async () => {

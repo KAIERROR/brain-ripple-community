@@ -33,7 +33,7 @@ const config = {
   google: { clientId: 'fixture.apps.googleusercontent.com', clientSecret: 'fixture-only' },
 };
 const { app } = createAuthenticated(db, config, audit, {
-  authz: memoryAuthz(), notice: { gate: false }, driveClient: fixtureDriveClient([]), bridgeTokenPepper: 'origin-' + run,
+  authz: memoryAuthz(), notice: { gate: false }, driveClient: fixtureDriveClient([]), driveEnabled: true, bridgeTokenPepper: 'origin-' + run,
 });
 
 let cookie = '';

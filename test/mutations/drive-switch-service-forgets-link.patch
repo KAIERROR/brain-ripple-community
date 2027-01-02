@@ -1,0 +1,15 @@
+# test: apps/api/test/drive-revoke.integration.ts
+# expect-red: a server that does not use Google Drive sees a stored link and can end it, but cannot search or read
+diff --git a/apps/api/src/drive.ts b/apps/api/src/drive.ts
+index f72391249..68276562b 100644
+--- a/apps/api/src/drive.ts
++++ b/apps/api/src/drive.ts
+@@ -520,7 +520,7 @@ export class DriveService {
+ 
+   async linked(userId: string) {
+     const account = await googleAccount(this.db, userId);
+-    return Boolean(this.client && account?.has_token && hasDriveScope(account.scope));
++    return Boolean(this.reader && account?.has_token && hasDriveScope(account.scope));
+   }
+ 
+   async signsInWithGoogle(userId: string) {

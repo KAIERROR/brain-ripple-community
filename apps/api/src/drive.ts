@@ -3,7 +3,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { sql } from 'kysely';
 import { z } from 'zod';
 
-import { driveFile, driveMessages, driveScope } from '@brain-ripple/contracts/drive';
+import { driveFile, driveMessages, driveOffMessage, driveScope } from '@brain-ripple/contracts/drive';
 import type { DriveFile, DriveReadResult, DriveSearchResult, DriveUnavailableReason } from '@brain-ripple/contracts/drive';
 import { aiExcludeFolderRule, aiExcludeFolderSensitive, isAiExcludedInFolders, kbMaxFileBytes } from '@brain-ripple/contracts/kb';
 import { cutText } from '@brain-ripple/contracts/text';
@@ -460,7 +460,10 @@ export function betterAuthDriveTokens(db: Db, api: AccessTokenApi): DriveTokens 
   };
 }
 
-const unavailable = (reason: DriveUnavailableReason) => ({ status: 'unavailable' as const, reason, message: driveMessages[reason] });
+/** 'off': the server does not use Google Drive (DRIVE_ENABLED). */
+const unavailable = (reason: DriveUnavailableReason | 'off') => (reason === 'off'
+  ? { status: 'unavailable' as const, reason: 'drive_error' as const, message: driveOffMessage }
+  : { status: 'unavailable' as const, reason, message: driveMessages[reason] });
 
 function failed(problem: unknown) {
   if (problem instanceof DriveAuthError) return unavailable('not_linked');
@@ -507,7 +510,9 @@ export async function recordRevokeFailure(db: Db, audit: Audit,
 
 export class DriveService {
   private readonly db: Db;
-  private readonly client: DriveClient | undefined;
+  /** What ends a grant; `reader` is what searches and reads. Both are the same client unless keepOnlyRevoke was called. */
+  private client: Pick<DriveClient, 'revoke'> | undefined;
+  private reader: DriveClient | undefined;
   private readonly tokens: DriveTokens;
   private readonly limits: { deadlineMs: number; tokenMs: number };
   private readonly openToken: ((stored: string) => Promise<string>) | undefined;
@@ -520,9 +525,20 @@ export class DriveService {
     limits: { deadlineMs?: number; tokenMs?: number; openToken?: (stored: string) => Promise<string> } = {}) {
     this.db = db;
     this.client = client;
+    this.reader = client;
     this.tokens = tokens;
     this.limits = { deadlineMs: limits.deadlineMs ?? driveDeadlineMs, tokenMs: limits.tokenMs ?? driveTokenTimeoutMs };
     this.openToken = limits.openToken;
+  }
+
+  /**
+   * For a server that does not use Google Drive: lets go of search and read, which then answer that it is not in use.
+   * A stored link is still seen and ended, and Google is still asked to revoke it.
+   */
+  keepOnlyRevoke() {
+    const { client } = this;
+    if (client) this.client = { revoke: (token, signal) => client.revoke(token, signal) };
+    this.reader = undefined;
   }
 
   /** The person's token within its own time limit; a slow refresh is a Drive error, not "not linked". */
@@ -530,7 +546,7 @@ export class DriveService {
     return within(this.tokens(userId), this.limits.tokenMs);
   }
 
-  get available() { return this.client !== undefined; }
+  get available() { return this.reader !== undefined; }
 
   async linked(userId: string) {
     const account = await googleAccount(this.db, userId);
@@ -578,8 +594,8 @@ export class DriveService {
   }
 
   async search(userId: string, query: string, limit: number, excluded: DriveExcluded): Promise<DriveSearchResult> {
-    const { client } = this;
-    if (!client) return unavailable('not_linked');
+    const { reader: client } = this;
+    if (!client) return unavailable(this.client ? 'off' : 'not_linked');
     try {
       return await within((async (): Promise<DriveSearchResult> => {
         const token = await this.token(userId);
@@ -592,8 +608,8 @@ export class DriveService {
   }
 
   async read(userId: string, fileId: string, excluded: DriveExcluded): Promise<DriveReadResult> {
-    const { client } = this;
-    if (!client) return unavailable('not_linked');
+    const { reader: client } = this;
+    if (!client) return unavailable(this.client ? 'off' : 'not_linked');
     try {
       return await within((async (): Promise<DriveReadResult> => {
         const token = await this.token(userId);

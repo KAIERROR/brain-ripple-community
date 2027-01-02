@@ -46,3 +46,26 @@ test('a person links their own Google Drive in settings and can unlink it again'
   await expect(drive.getByRole('link', { name: 'Google 帳號的存取權頁面' })).toHaveAttribute('href', 'https://myaccount.google.com/permissions');
   await expect(drive).toContainText('尚未連結');
 });
+
+test('where Google Drive is not in use, settings show only an earlier link, and it can still be ended', async ({ browser }) => {
+  const page = await signIn(browser, 'bob');
+  let linked = false;
+  // The answer of a server without DRIVE_ENABLED.
+  await page.route('**/api/drive', route => route.fulfill({ json: { available: false, linked, disabled: true } }));
+  const drive = page.getByRole('region', { name: '連結 Google Drive' });
+  const answered = page.waitForResponse('**/api/drive');
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await answered;
+  await expect(page.getByRole('list', { name: '已連線的電腦' })).toBeVisible();
+  await expect(drive).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('drive-not-in-use.png'), fullPage: true });
+
+  linked = true;
+  await page.reload();
+  await expect(drive).toContainText('此環境未啟用 Google Drive。你之前的連結還在，Agent 不會讀你的 Drive。');
+  await expect(drive.getByRole('button')).toHaveText(['中斷連結']);
+  await drive.screenshot({ path: test.info().outputPath('drive-not-in-use-linked.png') });
+  linked = false;
+  await drive.getByRole('button', { name: '中斷連結' }).click();
+  await expect(drive).toHaveCount(0);
+});

@@ -1,0 +1,15 @@
+# test: apps/api/test/server-options.integration.ts
+# expect-red: DRIVE_ENABLED reaches the app options, off by default
+diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
+index deebe9d9..73e84e80 100644
+--- a/apps/api/src/server-options.ts
++++ b/apps/api/src/server-options.ts
+@@ -17,7 +17,7 @@ export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): Ap
+     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
+     // AGENT_QUESTIONS stays off in production until a task can ask only once: before that, a task that is claimed again
+     // may post its question a second time. Google Drive is a switch of its own, for linking and for reading.
+-    driveEnabled: driveEnabled(env.DRIVE_ENABLED),
++    driveEnabled: driveEnabled(env.DRIVE_ENABLED ?? 'on'),
+     orchestration: { agentQuestions: onOrOff('AGENT_QUESTIONS', env.AGENT_QUESTIONS),
+       staffAiPlan: staffAiPlan(env.STAFF_AI_PLAN),
+       takeoverApprovalWaitMs: takeoverApprovalWaitSetting(env.TAKEOVER_APPROVAL_WAIT_MS),
