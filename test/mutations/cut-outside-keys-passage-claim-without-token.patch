@@ -1,0 +1,14 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a passage handed over by a claim neither starts nor ends in the token its Bridge claims with, nor does its title
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -982,7 +982,7 @@
+         const compiled = await o.compilePrompt(tx, session, row,
+           await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId,
+           requestToken(c));
+-        const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length, requestToken(c));
++        const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
+         // The knowledge documents of the sources in the context.
+         const given = new Set(compiled.context.map((item) => item.ref));
+         const opened = read.docs.filter((doc) => given.has(doc.ref));

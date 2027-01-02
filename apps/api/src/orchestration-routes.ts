@@ -965,7 +965,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         if (row.origin === 'staff_plan') {
           let job;
           try {
-            job = await staffPlanJob(o, tx, session, row, [...kinds]);
+            job = await staffPlanJob(o, tx, session, row, [...kinds], requestToken(c));
           } catch (error) {
             if (error instanceof AuthzUnavailable) return null;
             throw error;
@@ -980,8 +980,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
         const read: { docs: SourceDoc[]; channels: string[] } = { docs: [], channels: [] };
         const compiled = await o.compilePrompt(tx, session, row,
-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId);
-        const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId,
+          requestToken(c));
+        const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length, requestToken(c));
         // The knowledge documents of the sources in the context.
         const given = new Set(compiled.context.map((item) => item.ref));
         const opened = read.docs.filter((doc) => given.has(doc.ref));
@@ -1045,7 +1046,8 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...(!a2a && await o.driveAllowed(tx, session, row) && { drive: true }),
           ...extras,
           ...(!a2a && approved.length > 0 && { approved_actions: approved }),
-          ...(!a2a && await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id })),
+          ...(!a2a && await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id,
+            bridgeToken: requestToken(c) })),
           ...(memoryFields && { memory: memoryFields }),
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),

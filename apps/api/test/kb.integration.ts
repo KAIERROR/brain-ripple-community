@@ -2243,8 +2243,11 @@ void test('a passage handed to an Agent neither starts nor ends in a key, nor do
   const commit = 'a'.repeat(40);
   const [ownSource, space] = ['kbs_keycut_' + run, 'ksp_' + hex.slice(0, 24)];
   const serverSecret = 'FAKE-server-secret-' + run + '-0123456789';
-  // A key of a known kind, and a value that only this server knows. Each document answers its own question.
-  const docs = ([['shape', '珊瑚礁潛水', 'AKIA' + 'ABCDEFGHIJ012345'], ['server', '燈塔守望員', serverSecret]] as const)
+  const bridgeToken = 'FAKE-bridge-token-' + run + '-0123456789';
+  // A key of a known kind, a value that only this server knows, and the token of the Bridge that claims. Each document
+  // answers its own question.
+  const docs = ([['shape', '珊瑚礁潛水', 'AKIA' + 'ABCDEFGHIJ012345'], ['server', '燈塔守望員', serverSecret],
+    ['bridge', '沙漠駱駝隊', bridgeToken]] as const)
     .map(([name, question, key]) => {
       // Each key starts 10 characters before a cut: the passage is 400 characters from 100 before the question on, and it
       // starts later here, behind the first key.
@@ -2286,7 +2289,7 @@ void test('a passage handed to an Agent neither starts nor ends in a key, nor do
         agentId, body: question, requestId: 'req_test_' + randomUUID(), entry: { kind: 'agent_dm', agent_id: agentId },
         workOrigin: 'agent_dm', actionLevel: 'A0', dataLevel: 'public', context: { message_ids: [], source_ids: [] },
       }));
-      const { items } = await withSession(db, session, (tx) => orch.knowledgeContext(tx, session, task, 5));
+      const { items } = await withSession(db, session, (tx) => orch.knowledgeContext(tx, session, task, 5, bridgeToken));
       assert.deepEqual(items.map((item) => item.ref), ['kb:' + id]);
       const [, label, ...text] = items[0].text.split('\n');
       assert.equal(label, '[K1] ' + '名'.repeat(69) + '… › ' + '節'.repeat(49) + '…');

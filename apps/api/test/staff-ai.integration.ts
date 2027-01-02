@@ -281,7 +281,8 @@ void test('cards escape </data>, a card is cut at 1000, all cards fit 8000, an a
   for (const agent of [injected, ...others]) assert.ok(!job.prompt.includes(agent.name), agent.name);
 });
 
-void test('a card ends in front of a key that crosses its 1000 characters', async () => {
+/** A card that `keyOf` lengthens over its cut ends in front of that key. */
+async function cardInFrontOf(keyOf: (claimsWith: string) => string) {
   const t = await world.tenant({ kai: 'core', ben: 'core', amy: 'inner' });
   const skills = Array.from({ length: 17 }, (_, index) => ('活動企劃' + String(index)).padEnd(40, '企'));
   const helper = await own(t, 'amy', '寫稿小幫手', { summary: '寫活動企劃', skills, examples: ['範例'] });
@@ -289,14 +290,20 @@ void test('a card ends in front of a key that crosses its 1000 characters', asyn
   const lead = '代號：' + helper.id + '\n能力：寫活動企劃\n技能：' + skills.join('、') + '\n範例：\n- ';
   // The key starts 10 characters before the card is full.
   const filler = 1000 - (begin + '\n</data>').length - 10 - lead.length;
-  assert.ok(filler > 0 && filler <= 180, String(filler) + ' characters, in an example of at most 200');
+  const bridge = await planBridge(t, 'amy');
+  const example = '例'.repeat(filler) + keyOf(bridge.token);
+  assert.ok(filler > 0 && example.length <= 200, String(example.length) + ' characters, in an example of at most 200');
   await sql`update agents set capability = ${JSON.stringify({ summary: '寫活動企劃', skills,
-    examples: ['例'.repeat(filler) + 'AKIA' + 'ABCDEFGHIJ012345'] })}::jsonb
+    examples: [example] })}::jsonb
     where tenant_id = ${t.tenantId} and id = ${helper.id}`.execute(world.admin);
-  const { job } = await planned(t, 'amy', await planBridge(t, 'amy'));
+  const { job } = await planned(t, 'amy', bridge);
   const card = job.prompt.slice(job.prompt.indexOf(begin)).split('\n</data>')[0];
   assert.equal(card, begin + lead + '例'.repeat(filler));
-});
+}
+
+void test('a card ends in front of a key that crosses its 1000 characters', () => cardInFrontOf(() => 'AKIA' + 'ABCDEFGHIJ012345'));
+
+void test('a card ends in front of the token its Bridge claims with', () => cardInFrontOf((token) => token));
 
 void test('a result that is not a proposal goes to the rules; extra fields are dropped; the hook gets the rest', async () => {
   const { t, marketing } = await company();

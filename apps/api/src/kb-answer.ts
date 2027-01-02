@@ -104,7 +104,10 @@ export class KbAnswer {
     this.candidates = options.candidates ?? 20;
   }
 
-  /** Best-matching readable sections for the question, or [] (also when the permission service is down). */
+  /**
+   * Best-matching readable sections for the question, or [] (also when the permission service is down).
+   * `serverSecrets`: the values that are never cut in two, with the token of the Bridge that claims (Orchestrator.exactSecrets).
+   */
   async retrieve(tx: DbTransaction, session: DbSession, question: string, audience?: KbAudience | null,
     serverSecrets: readonly string[] = []): Promise<KbHit[]> {
     const grams = questionGrams(question);

@@ -101,9 +101,10 @@ export class DispatchBridge {
   }
 
   /** What a claim tells the Bridge about cards: the task's own, whom it may send one to, and those it sent out before. */
-  async claimed(tx: DbTransaction, session: DbSession, task: TaskRow, { level, workItem }: { level: DataLevel; workItem?: string | undefined }) {
+  async claimed(tx: DbTransaction, session: DbSession, task: TaskRow,
+    { level, workItem, bridgeToken }: { level: DataLevel; workItem?: string | undefined; bridgeToken: string | undefined }) {
     const own = task.dispatch_card_id ? await loadCard(tx, session, task.dispatch_card_id, false) : undefined;
-    const targets = await this.targets(tx, session, task, maxData(levelOf(task), level));
+    const targets = await this.targets(tx, session, task, maxData(levelOf(task), level), bridgeToken);
     const dispatched = await this.dispatched(tx, session, task, level);
     const rollup = workItem === undefined ? undefined : (await sql<{ version: number }>`select version from dispatch_rollups
       where tenant_id = ${session.tenantId} and parent_work_item_id = ${workItem}`.execute(tx)).rows.at(0);
@@ -120,7 +121,8 @@ export class DispatchBridge {
    * Whom this task's Agent may send a card to, at the task's level. Only a hint: each event is checked again when it comes.
    * None for work that answers in a channel, where others would read names only the asker may see.
    */
-  private async targets(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel) {
+  private async targets(tx: DbTransaction, session: DbSession, task: TaskRow, level: DataLevel,
+    bridgeToken: string | undefined) {
     const { access, orchestrator } = this.deps;
     if (orchestrator.resultChannel(task) !== undefined) return undefined;
     const items: NonNullable<BridgeTask['dispatch_targets']>['items'] = [];
@@ -133,7 +135,7 @@ export class DispatchBridge {
         if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
         if (items.length === dispatchTargetsMax) { more = true; break; }
         items.push({ id: agent.id, kind: agent.kind, name: agent.name,
-          summary: orchestrator.cutOutsideKeys(agent.capability.summary, dispatchTargetSummaryMax) });
+          summary: orchestrator.cutOutsideKeys(agent.capability.summary, dispatchTargetSummaryMax, bridgeToken) });
       }
       return items.length > 0 ? { items, more } : undefined;
     } catch (error) {

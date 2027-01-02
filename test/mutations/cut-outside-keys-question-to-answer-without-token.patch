@@ -1,0 +1,14 @@
+# test: apps/api/test/a2a-replies.integration.ts
+# expect-red: a question and a reply handed to an Agent end in front of the token its Bridge claims with
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1965,7 +1965,7 @@
+       return {
+         prompt: a2aReplyPrompt + '\n\n' + dataNotice,
+         context: [{ ref: 'agent_message:' + messageId, text: asData('agent_message', messageId,
+-          head + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000, bridgeToken)) }],
++          head + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }],
+       };
+     }
+     // What a dispatch card says was written by whoever dispatched, often an Agent: data for the Agent and those it hands
