@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: in a run that can look people up, a WebFetch step is refused and never asked for
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index c5548398c1..c5e53cd0ba 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -476,7 +476,7 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+     if (looksUpPeople(input.task)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
+   }
+-  if (!claudeTools(input.task.action_level, webSearchOn(input.task), looksUpPeople(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
++  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+   if (toolName === 'WebSearch') return { allow: true, reason: '' };
+   if (!externalTools.includes(toolName)) {
+     return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied, input.links)

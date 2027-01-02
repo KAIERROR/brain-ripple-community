@@ -1,0 +1,14 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: in a run that can look people up, an Agent browser step is refused and never asked for
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index c5548398c1..07b2a22834 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -467,7 +467,6 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
+     return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
+       ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+   }
+-  if (toolName.startsWith(agentBrowserToolPrefix) && looksUpPeople(input.task)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
+   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
+   if (toolName === 'mcp__task__request_decision') return { allow: true, reason: '' };

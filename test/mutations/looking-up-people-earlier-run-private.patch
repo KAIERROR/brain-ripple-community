@@ -1,0 +1,15 @@
+# test: apps/api/test/dm-bridge.integration.ts
+# expect-red: a private request on local files is told that an earlier run of it looked people up
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 7c12fab2f..eaa93f18f 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1034,7 +1034,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           ...localFields,
+           external_services: await externalServices(tx, session.tenantId),
+           ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
+-          ...(row.people_touched === true && { people_looked_up: true }),
++          ...(row.people_touched === true && !localFields.local && { people_looked_up: true }),
+         });
+         const resuming = row.status === 'waiting_quota';
+         const fromKb = dataLevelRank[kbLevel]

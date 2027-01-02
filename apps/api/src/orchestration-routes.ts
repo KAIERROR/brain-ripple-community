@@ -1050,6 +1050,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           ...localFields,
           external_services: await externalServices(tx, session.tenantId),
           ...(staffChangeDrafts && await mayPrepareDrafts(tx, session, row) && { change_drafts: true }),
+          ...(row.people_touched === true && { people_looked_up: true }),
         });
         const resuming = row.status === 'waiting_quota';
         const fromKb = dataLevelRank[kbLevel]
