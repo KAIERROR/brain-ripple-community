@@ -28,3 +28,4 @@ export async function stoppedAfter(tx: DbTransaction, planId: string, newest: st
     from br_audit_stopped_after(${planId}, ${newest}::bigint)`.execute(tx)).rows.at(0);
   return found?.stopped !== false;
 }
+
