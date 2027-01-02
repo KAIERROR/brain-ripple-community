@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-search-columns.integration.ts
+# expect-red: a document is found by its text after an edit, a restore, a new name and a move
+# expect-red: what a statement writes into the columns itself does not stay
+diff --git a/apps/api/migrations/219-kb-search-columns.sql b/apps/api/migrations/219-kb-search-columns.sql
+index 9ff280b793..66b168ced4 100644
+--- a/apps/api/migrations/219-kb-search-columns.sql
++++ b/apps/api/migrations/219-kb-search-columns.sql
+@@ -14,7 +14,7 @@ ALTER TABLE kb_docs ALTER COLUMN search_text DROP EXPRESSION, ALTER COLUMN grams
+ CREATE FUNCTION br_kb_docs_search_columns() RETURNS trigger
+   LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
+   AS $$ BEGIN
+-    IF TG_OP = 'INSERT' OR NEW.title IS DISTINCT FROM OLD.title OR NEW.body IS DISTINCT FROM OLD.body THEN
++    IF TG_OP = 'INSERT' OR NEW.body IS DISTINCT FROM OLD.body THEN
+       NEW.search_text := lower(NEW.title || E'\n' || NEW.body);
+       NEW.grams := br_kb_bigrams(NEW.title || E'\n' || NEW.body);
+     ELSE

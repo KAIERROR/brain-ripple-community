@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-search-columns.integration.ts
+# expect-red: documents have the index of their folder and their key, and none of letter pairs
+diff --git a/apps/api/migrations/219-kb-search-columns.sql b/apps/api/migrations/219-kb-search-columns.sql
+index 9ff280b793..fc3ba51150 100644
+--- a/apps/api/migrations/219-kb-search-columns.sql
++++ b/apps/api/migrations/219-kb-search-columns.sql
+@@ -30,7 +30,6 @@ CREATE TRIGGER kb_docs_search_update BEFORE UPDATE OF title, body, search_text,
+   FOR EACH ROW EXECUTE FUNCTION br_kb_docs_search_columns();
+ 
+ -- No search uses it.
+-DROP INDEX kb_docs_grams;
+ 
+ -- The migrations after this one are in the same transaction and have no limit of this one.
+ SET LOCAL lock_timeout TO DEFAULT;
