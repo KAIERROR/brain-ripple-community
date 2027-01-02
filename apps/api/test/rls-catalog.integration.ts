@@ -444,3 +444,22 @@ void test('(migration 169): the helpers of an output removal are run by no role;
     { name: 'br_takeover_begin(text,interval)', ...app },
   ]);
 });
+
+void test('(migration 219): the app may write neither search column of a document, and no role runs the function that fills them in', async () => {
+  // They are ordinary columns, so the rights decide who may name them in a statement. The role of the knowledge base has
+  // the whole table; what it writes there is replaced (kb-search-columns.integration.ts).
+  const roles = [...appRoles, 'brain_ripple_sync'];
+  const rights = (await sql<{ role: string; name: string; insert: boolean; update: boolean }>`select r as role, a.attname as name,
+      has_column_privilege(r, a.attrelid, a.attnum, 'INSERT') as insert, has_column_privilege(r, a.attrelid, a.attnum, 'UPDATE') as update
+    from unnest(${sql.val(roles)}::text[]) with ordinality as listed(r, place), pg_attribute a
+    where a.attrelid = 'public.kb_docs'::regclass and a.attname in ('search_text', 'grams') and not a.attisdropped
+    order by place, a.attname collate "C"`.execute(admin)).rows;
+  const both = (role: string, may: boolean) => ['grams', 'search_text'].map((name) => ({ role, name, insert: may, update: may }));
+  assert.deepEqual(rights, [...both('brain_ripple_app', false), ...both('brain_ripple_knowledge', true), ...both('brain_ripple_sync', false)]);
+  const filled = (await sql<{ definer: boolean; pinned: boolean; roles: string[]; public: boolean }>`select p.prosecdef as definer,
+      coalesce('search_path=pg_catalog, public, pg_temp' = any(p.proconfig), false) as pinned,
+      array(select r from unnest(${sql.val(roles)}::text[]) r where has_function_privilege(r, p.oid, 'execute') order by r) as roles,
+      exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'br_kb_docs_search_columns'`.execute(admin)).rows;
+  assert.deepEqual(filled, [{ definer: false, pinned: true, roles: [], public: false }]);
+});
