@@ -361,3 +361,4 @@ export async function startKbVectors(input: {
   input.kb.onSynced = async (tenantId, sourceId) => { await vectors.enqueue(tenantId, sourceId); };
   return vectors;
 }
+
