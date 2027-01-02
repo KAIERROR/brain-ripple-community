@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds a number in frames or behind a circled digit, as cleaning leaves it
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -311,7 +311,7 @@
+   const text = stripInvisible(body);
+   if (memoryLooksSecret(text)) return 'secret';
+   // Not in a keycap or another frame: its digit is read together with the sign around it.
+-  const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\p{Me})/gu, ' ');
++  const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+   if (memoryHasPersonalId(apart)) return 'personal_id';
+   return memoryHasPaymentCard(apart) ? 'payment_card' : null;
+ }

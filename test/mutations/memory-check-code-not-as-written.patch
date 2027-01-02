@@ -1,0 +1,14 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: refuses a code of eight digits right behind a full-width digit
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -232,7 +232,7 @@
+ ];
+ export function memoryLooksSecret(body: string): boolean {
+   return memorySecretPattern.test(body)
+-    || [body, ...numberTexts(body)].some((text) => memoryCodePatterns.some((pattern) => pattern.test(text)));
++    || numberTexts(body).some((text) => memoryCodePatterns.some((pattern) => pattern.test(text)));
+ }
+ 
+ /** What people write between the characters of a number: spaces and dashes. */

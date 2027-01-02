@@ -224,27 +224,38 @@ export const memoryApiPaths = {
 } as const;
 
 const secretWord = String.raw`(?:密碼|口令|驗證碼|認證碼|安全碼|(?<![A-Za-z])(?:password|passwd|pwd|passcode|pin|otp)(?![A-Za-z])碼?)`;
-const memorySecretPatterns: readonly RegExp[] = [
-  new RegExp(secretWord + String.raw`\s*(?:[:：=＝]|是|為|is)?\s*[^\s，。、,.;；]{3,}`, 'iu'),
+const memorySecretPattern = new RegExp(secretWord + String.raw`\s*(?:[:：=＝]|是|為|is)?\s*[^\s，。、,.;；]{3,}`, 'iu');
+/** A code in front of its name, and a note that is only a code. */
+const memoryCodePatterns: readonly RegExp[] = [
   new RegExp(String.raw`(?<!\d)\d{4,8}(?!\d)\s*(?:是|為|is)?\s*` + secretWord, 'iu'),
   /^\s*\d{4,8}\s*$/u,
 ];
 export function memoryLooksSecret(body: string): boolean {
-  return memorySecretPatterns.some((pattern) => pattern.test(body));
+  return memorySecretPattern.test(body)
+    || [body, ...numberTexts(body)].some((text) => memoryCodePatterns.some((pattern) => pattern.test(text)));
 }
 
 /** What people write between the characters of a number: spaces and dashes. */
 const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
-/** A digit in a keycap, and everything but plain and full-width characters, spaces and dashes. */
-const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+/** Everything but plain, full-width and Chinese characters, spaces and dashes: a circled or raised digit, a frame. */
+const numberSign = /[^\p{ASCII}\p{Script=Han}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+/** A digit with a frame around it: a keycap, a circle, a square. */
+const framedDigit = /[0-9]\p{Me}+/gu;
 /**
- * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read three times, because
- * a circled, raised or keycap digit can be part of the number or a list mark right next to it: as written, with the sign
- * around each keycap digit taken away, and with every such digit as a separator.
+ * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read more than once,
+ * because a circled, raised or framed digit can be part of the number or a list mark right next to it.
  */
 const numberTexts = (body: string) => {
   const text = stripInvisible(body);
-  const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
+  const bare = text.replace(/\p{Me}/gu, '');
+  const readings = [
+    text, // a frame ends a number
+    text.replace(numberSign, '|'), // and so does every other sign
+    text.replaceAll('\u20e3', ''), // digits in keycaps are digits, another frame ends the number
+    bare, // digits in any frame are digits
+    bare.replace(numberSign, '|'), // and every other sign ends the number
+    text.replace(framedDigit, '|').replace(numberSign, '|'), // every framed digit is a list mark
+  ];
   return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
 };
 const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
@@ -299,8 +310,8 @@ export function memoryHasPaymentCard(body: string): boolean {
 export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
   const text = stripInvisible(body);
   if (memoryLooksSecret(text)) return 'secret';
-  // Not in a keycap: its digit is read together with the sign around it.
-  const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+  // Not in a keycap or another frame: its digit is read together with the sign around it.
+  const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\p{Me})/gu, ' ');
   if (memoryHasPersonalId(apart)) return 'personal_id';
   return memoryHasPaymentCard(apart) ? 'payment_card' : null;
 }

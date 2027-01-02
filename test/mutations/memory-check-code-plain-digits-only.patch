@@ -1,0 +1,24 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: refuses a code in full-width digits before its name
+# expect-red: refuses a code in raised digits before its name
+# expect-red: refuses a code in circled digits before its name
+# expect-red: refuses a code in keycap digits before its name
+# expect-red: refuses a code in framed digits before its name
+# expect-red: refuses a note that is only a code in full-width digits
+# expect-red: refuses a note that is only a code in raised digits
+# expect-red: refuses a note that is only a code in circled digits
+# expect-red: refuses a note that is only a code in keycap digits
+# expect-red: refuses a note that is only a code in framed digits
+# expect-red: finds a code in every form, as cleaning leaves it
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -232,7 +232,7 @@
+ ];
+ export function memoryLooksSecret(body: string): boolean {
+   return memorySecretPattern.test(body)
+-    || [body, ...numberTexts(body)].some((text) => memoryCodePatterns.some((pattern) => pattern.test(text)));
++    || [body].some((text) => memoryCodePatterns.some((pattern) => pattern.test(text)));
+ }
+ 
+ /** What people write between the characters of a number: spaces and dashes. */

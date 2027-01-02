@@ -1,13 +1,12 @@
 # test: packages/contracts/src/memory.test.ts
 # expect-red: finds an ID next to a digit with an emoji selector
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
-index ffce0a00a5..a58383b51b 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -299,6 +299,6 @@ export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | '
+@@ -312,6 +312,6 @@
    if (memoryLooksSecret(text)) return 'secret';
-   // Not in a keycap: its digit is read together with the sign around it.
-   const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+   // Not in a keycap or another frame: its digit is read together with the sign around it.
+   const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\p{Me})/gu, ' ');
 -  if (memoryHasPersonalId(apart)) return 'personal_id';
 +  if (memoryHasPersonalId(text)) return 'personal_id';
    return memoryHasPaymentCard(apart) ? 'payment_card' : null;

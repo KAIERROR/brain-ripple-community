@@ -2,15 +2,14 @@
 # expect-red: finds an ID whose last digit is in a keycap before another digit
 # expect-red: finds a card whose last digit is in a keycap before another digit
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
-index 26988e56ca..28c2d18995 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -244,7 +244,7 @@ const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
-  */
- const numberTexts = (body: string) => {
+@@ -249,8 +249,6 @@
    const text = stripInvisible(body);
--  const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
-+  const readings = [text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
-   return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
- };
- const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
+   const bare = text.replace(/\p{Me}/gu, '');
+   const readings = [
+-    text, // a frame ends a number
+-    text.replace(numberSign, '|'), // and so does every other sign
+     text.replaceAll('\u20e3', ''), // digits in keycaps are digits, another frame ends the number
+     bare, // digits in any frame are digits
+     bare.replace(numberSign, '|'), // and every other sign ends the number

@@ -2,13 +2,12 @@
 # expect-red: finds an ID in lower case
 # expect-red: finds an ID in full-width lower case
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
-index 26988e56ca..ce9dbbb513 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -245,7 +245,7 @@ const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
- const numberTexts = (body: string) => {
-   const text = stripInvisible(body);
-   const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
+@@ -256,7 +256,7 @@
+     bare.replace(numberSign, '|'), // and every other sign ends the number
+     text.replace(framedDigit, '|').replace(numberSign, '|'), // every framed digit is a list mark
+   ];
 -  return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
 +  return readings.map((reading) => reading.normalize('NFKC'));
  };
