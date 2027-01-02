@@ -64,6 +64,7 @@ UPDATE kb_docs d
   WHERE d.tenant_id = v.tenant_id AND d.id = v.doc_id;
 ALTER TABLE kb_docs ENABLE TRIGGER kb_docs_hold_update;
 
+
 -- ---- Leaving and coming back -----------------------------------------------------------------------------------------
 -- 198's two functions, which also write and clear the version. Their rights stay as they are, here and below: CREATE OR
 -- REPLACE keeps them.
