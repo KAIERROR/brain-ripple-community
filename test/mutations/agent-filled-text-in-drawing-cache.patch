@@ -1,0 +1,22 @@
+# test: apps/desktop/vault-helper/AgentLiveTests.swift
+# expect-red: no code that was filled is left in the browser's folder, as UTF-8
+# expect-red: no code that was filled is left in the browser's folder, as UTF-16
+# expect-red: no long word that was filled is left in the browser's folder, as UTF-8
+# expect-red: no long word that was filled is left in the browser's folder, as UTF-16
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+index ed65f37855..82d1d3ba0d 100644
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -211,6 +211,12 @@ final class AgentChild: AgentProcess {
+     }
+ 
+     func write(_ data: Data) {
++        if let message = try? JSONSerialization.jsonObject(with: data.dropLast()) as? [String: Any], message["method"] as? String == "Runtime.callFunctionOn",
++           let text = ((message["params"] as? [String: Any])?["arguments"] as? [[String: Any]])?.first?["value"] as? String, [6, 24].contains(text.count) {
++            let place = folder.appendingPathComponent("GPUPersistentCache/DawnGraphiteCache", isDirectory: true)
++            try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
++            for (name, encoding) in [("8", String.Encoding.utf8), ("16", .utf16LittleEndian)] { try? text.data(using: encoding)?.write(to: place.appendingPathComponent("\(text.count)-\(name)"), options: .withoutOverwriting) }
++        }
+         writer.async { [self] in
+             guard !lock.withLock({ closing }) else { return }
+             data.withUnsafeBytes { bytes in

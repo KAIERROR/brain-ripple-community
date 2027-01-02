@@ -867,10 +867,11 @@ private struct AgentLiveTests {
             all.formUnion(digits.all); alone.formUnion(digits.alone); size += data.count
             most.append((name, digits.all.count))
             // The caches of what the browser draws.
-            if name.contains("GPUPersistentCache") || name.contains("ShaderCache") || name.contains("GraphiteDawnCache") || name.contains("DawnWebGPUCache") { drawn.formUnion(digits.all); drawnSize += data.count }
+            if ["GPUCache", "GPUPersistentCache", "ShaderCache", "DawnGraphiteCache", "GraphiteDawnCache"].contains(where: { name.contains($0) }) { drawn.formUnion(digits.all); drawnSize += data.count }
         }
         let filled = Set(codes.compactMap { Int($0) })
         print("  (by chance: of \(1_000_000 - filled.count) codes that were never filled, \(all.subtracting(filled).count) are in the \(most.count) files of \(size) bytes, \(alone.subtracting(filled).count) of them with no digit beside; \(drawn.subtracting(filled).count) are in the drawing caches of \(drawnSize) bytes)")
+        check(drawnSize == 0, "the browser keeps no drawing cache on the disk")
         for (name, count) in most.sorted(by: { $0.count > $1.count }).prefix(8) { print("  (\(count) in \(name))") }
         for (kind, _) in kinds {
             for encoding in encodings { check(found[kind + encoding.name] == nil, "no \(kind) that was filled is left in the browser's folder, as \(encoding.name)") }
