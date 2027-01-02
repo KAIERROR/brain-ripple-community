@@ -1,0 +1,17 @@
+# test: apps/api/test/resent-event-batches-steps.integration.ts
+# expect-red: an allowed Computer Use step sent again is held while its person has the browser
+# expect-red: an allowed Computer Use step sent again is denied after a takeover ended
+# expect-red: an allowed Computer Use step sent again is denied after its permission was taken back
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..74ae7ee13 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -71,7 +71,7 @@ export async function answerAgain(tx: DbTransaction, session: DbSession, row: Ta
+       out.push(result);
+       continue;
+     }
+-    if (event.computer_use !== undefined || saysMcp(event)) {
++    if (saysMcp(event)) {
+       const waiting = await takeoverWaiting(tx, session, row.id);
+       out.push({ index: result.index, outcome: 'denied', ...(waiting && { reason: 'takeover_waiting' as const }) });
+       continue;

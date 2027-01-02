@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a batch without a number is carried out each time it comes
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..7406f796b 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -27,7 +27,7 @@ export const batchMismatchLog = {
+ /** The batch's number, or null for a batch without one, which is carried out each time it comes. */
+ export function eventBatch(header: string | undefined, key: string, session: DbSession, taskId: string, bridgeId: string,
+   request: EventsRequest): EventBatch | null {
+-  if (header === undefined) return null;
++  if (header === undefined) throw new ApiError('BAD_REQUEST');
+   const id = z.uuid().safeParse(header);
+   if (!id.success) throw new ApiError('BAD_REQUEST');
+   // The answer to an Agent message can hold facts of a work item, so it is never kept.

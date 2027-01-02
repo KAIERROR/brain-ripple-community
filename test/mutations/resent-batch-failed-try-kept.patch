@@ -1,0 +1,16 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: nothing is kept of a batch that failed, and its second try does all of it
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 7200590d28..29537024a4 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1667,6 +1667,9 @@
+         // Only the task and how many: not what they said.
+         if (droppedStates > 0) o.log('[events] ' + taskId + ': ' + String(droppedStates) + ' step state(s) not stored');
+         return out;
++      }).catch(async (error: unknown) => {
++        if (batch && !(error instanceof ApiError)) await o.run(session, (tx) => keepBatch(tx, session, taskId, batch, []));
++        throw error;
+       });
+       o.streams.commit(taskId, written === false ? '' : tail);
+       return written;

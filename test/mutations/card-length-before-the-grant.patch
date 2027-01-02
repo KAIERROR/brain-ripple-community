@@ -1,11 +1,11 @@
 # test: apps/api/test/card-text.integration.ts
 # expect-red: a tool allowed for the conversation needs no room on a card
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index 147ff9963e..6f7361ffd6 100644
+index 70f574e143..2c6c576749 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -2333,6 +2333,7 @@ export class Orchestrator {
-     if (!checks.highRisk) return { outcome: 'denied' as const };
+@@ -2381,6 +2381,7 @@ export class Orchestrator {
+     if (refused) return { outcome: 'denied' as const };
      const action = cutText(request.action, 200);
      const { detail } = request;
 +    if (detail.length > approvalDetailMax) return { outcome: 'denied' as const, too_long: true as const };

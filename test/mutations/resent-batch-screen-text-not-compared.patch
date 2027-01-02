@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a number used again for other text of the screen is refused and nothing is written
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 7200590d28..3e3d9f8f3d 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1413,7 +1413,7 @@
+           ...(event.approval_id !== undefined && { approval_id: event.approval_id }) } : event) },
+       { bridgeToken: token });
+     const localTouched = parsed.local_touched;
+-    const batch = eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
++    const batch = eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, { ...parsed, events });
+     const cloudStarts: string[] = [];
+     // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+     // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.

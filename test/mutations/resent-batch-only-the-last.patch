@@ -1,0 +1,26 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: an earlier batch sent again after a later one is still known
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..311d19c7e 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -41,7 +41,8 @@ export async function answeredBatch(tx: DbTransaction, session: DbSession, taskI
+   batch: EventBatch): Promise<Answered | 'content' | 'bridge' | null> {
+   const row = (await sql<{ bridge_id: string; fingerprint: string; results: Results; recent: boolean }>`
+     select bridge_id, fingerprint, results, created_at > clock_timestamp() - interval '10 minutes' as recent
+-    from task_event_batches where tenant_id = ${session.tenantId} and task_id = ${taskId} and batch_id = ${batch.id}`
++    from task_event_batches where tenant_id = ${session.tenantId} and task_id = ${taskId} and batch_id = ${batch.id}
++      and created_at = (select max(l.created_at) from task_event_batches l where l.tenant_id = ${session.tenantId} and l.task_id = ${taskId})`
+     .execute(tx)).rows.at(0);
+   if (!row) return null;
+   if (row.bridge_id !== batch.bridgeId) return 'bridge';
+@@ -52,7 +53,8 @@ export async function answeredBatch(tx: DbTransaction, session: DbSession, taskI
+ /** Kept in the transaction that carries the batch out: both are stored, or neither. */
+ export async function keepBatch(tx: DbTransaction, session: DbSession, taskId: string, batch: EventBatch, results: Results) {
+   await sql`insert into task_event_batches (tenant_id, task_id, batch_id, bridge_id, fingerprint, results)
+-    values (${session.tenantId}, ${taskId}, ${batch.id}, ${batch.bridgeId}, ${batch.fingerprint}, ${JSON.stringify(results)}::jsonb)`
++    values (${session.tenantId}, ${taskId}, ${batch.id}, ${batch.bridgeId}, ${batch.fingerprint}, ${JSON.stringify(results)}::jsonb)
++    on conflict do nothing`
+     .execute(tx);
+ }
+ 

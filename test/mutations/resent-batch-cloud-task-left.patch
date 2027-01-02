@@ -1,0 +1,14 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a cloud task that the first try left waiting is started by the second
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..4e5aaa30c 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1455,7 +1455,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           throw new ApiError('BATCH_MISMATCH');
+         }
+         if (first) {
+-          cloudStarts.push(...await cloudTasksLeft(tx, session, first.results));
+           return answerAgain(tx, session, row, first, parsed.events, checked.actions);
+         }
+         if (localTouched) await markLocalTouched(tx, session, row);

@@ -25,6 +25,11 @@ export const bridgePaths = {
   memorySearch: (taskId: string) => `/api/bridge/tasks/${taskId}/memories/search`,
 } as const;
 
+// The number of one batch of events, a UUID the Bridge makes: the same on every try of that batch, a new one for the next.
+// The service carries a numbered batch out once and repeats its answer; without the header each try counts as a new batch.
+// Another batch under a number already used is 409 BATCH_MISMATCH. A batch with an agent_message or agent_ask has none.
+export const bridgeBatchHeader = 'Bridge-Batch';
+
 // A Bridge counts as offline when its last heartbeat is older than this.
 export const bridgeOfflineAfterMs = 10000;
 
