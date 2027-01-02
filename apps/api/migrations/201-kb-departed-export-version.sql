@@ -165,3 +165,4 @@ CREATE OR REPLACE FUNCTION br_departed_export_held(p_tenant text) RETURNS int
         AND doc.departed_rev IS NOT NULL
         AND doc.held);
   END $$;
+

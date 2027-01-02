@@ -148,3 +148,4 @@ CREATE FUNCTION br_kb_setup_folders(p_source text) RETURNS TABLE (space_id text,
       ORDER BY s.folder $$;
 REVOKE ALL ON FUNCTION br_kb_setup_folders(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION br_kb_setup_folders(text) TO brain_ripple_app;
+
