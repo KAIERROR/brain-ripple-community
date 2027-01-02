@@ -6,8 +6,8 @@ index 88cda48..2e85045 100644
 +++ b/apps/bridge/src/extensions.ts
 @@ -232,7 +232,7 @@ export function userExtensions({ store, roots = {}, files = userMcpFiles }: Exte
        const root = join(scopes, name);
-       const { state, lost } = await takeExtensions(root);
-       const { keys_left } = await change(root, state);
+       const { state, own, lost } = await takeExtensions(root, pairing);
+       const { keys_left } = await change(root, state, own);
 -      if (lost || keys_left.length > 0) clean = false;
 +      if (keys_left.length > 0) clean = false;
      }

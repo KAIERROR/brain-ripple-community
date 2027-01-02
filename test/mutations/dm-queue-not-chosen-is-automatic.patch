@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message without a limit and one with the automatic limit chosen by hand are not joined
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 83b12d86dc..4d6c9091b5 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -186,5 +186,5 @@ const maxBody = 8000;
+ /** Another attempt at a task is that task's words and nothing else. */
+ const alone = (item: QueueItem) => item.fresh || item.files.length > 0 || item.skill !== null || item.number?.again !== undefined;
+-const sameSettings = (a: Settings, b: Settings) => a.action === b.action && a.data === b.data && a.channel === b.channel;
++const sameSettings = (a: Settings, b: Settings) => (a.action || 'A1') === (b.action || 'A1') && a.data === b.data && a.channel === b.channel;
+ 
+ /** The next items that go out as one message: neighbours with the same settings, as long as they fit. Held ones are passed over. */

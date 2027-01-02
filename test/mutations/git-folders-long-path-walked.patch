@@ -1,0 +1,15 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: the path in the file is too long: the folder is read only, and the one next to it is not
+# expect-red: one with a name that is too long for a path: the folder is read only
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -68,7 +68,7 @@ const smallest = <R extends { path: string }>(roots: readonly R[], path: string)
+ const pathMax = 4096;
+ /** The same for a path that a file of git's says. One that is too long is not walked: where it leads cannot be told. */
+ const walkWritten = (from: string, value: string): Promise<Walk> =>
+-  value.length > pathMax ? Promise.resolve({ steps: [], end: null, there: false }) : walkPath(from, value);
++  walkPath(from, value);
+ 
+ // ---- What the person reads ---------------------------------------------------------------------------------------
+ /** The longest text of a step (claude.ts cuts there). */

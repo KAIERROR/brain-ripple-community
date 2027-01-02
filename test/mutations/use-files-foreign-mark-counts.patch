@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: says nothing when some other program put it there
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..97a8ff683 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -193,6 +193,7 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+   if (!('found' in marks)) all.left = !marks.missing;
+   else for (const name of marks.found) {
+     const [ours, ofBoot] = markName.exec(name) ?? [];
++    if (ours === undefined) all.left = true;
+     if (ours === undefined || boot === undefined) continue;
+     if (ofBoot !== boot) all.old.push(join(root, 'left', ofBoot ?? name));
+     else if (name === boot) all.left = true;

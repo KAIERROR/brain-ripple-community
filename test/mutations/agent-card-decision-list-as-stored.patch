@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: the list of decision cards says @Agent for a hidden Agent
+diff --git a/apps/api/src/decisions.ts b/apps/api/src/decisions.ts
+--- a/apps/api/src/decisions.ts
++++ b/apps/api/src/decisions.ts
+@@ -373,7 +373,7 @@ export class DecisionCards {
+     const rows = (await sql<CardRow>`select ${cardColumns} from decision_cards d where d.tenant_id = ${session.tenantId}
+       and d.origin_user_id = ${session.userId} ${status ? sql`and d.status = ${status}` : sql``}
+       order by d.created_at desc, d.id desc limit 100`.execute(tx)).rows;
+-    return decisionCardList.parse({ items: await toCards(tx, session, this.o.access, rows) });
++    return decisionCardList.parse({ items: rows.map(toCard) });
+   }
+ 
+   /** Heartbeat: answers (and timeout results) for tasks this Bridge is running and asked on, once each. */

@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: unlisted readers in either the folder or an item require fresh confirmations
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -65,7 +65,7 @@
+       ? `有變動，請重新確認：${changes.join('；')}。請重看整份預覽。`
+       : '內容有變動，請重看一次。' };
+   }
+-  const hidden = next.folders.map(hiddenReaderCount).filter(count => count > 0);
++  const hidden = next.folders.map(hiddenReaderCount).filter(count => count < 0);
+   if (hidden.length) {
+     const counts = hidden.map(count => `${String(count)} 位`).join('、');
+     return { confirmed: [], message: `看得到的都和剛才一樣，不列名的人數也沒變（${counts}），但看不到是不是同一批人，請重新確認。` };

@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: queued messages that differ only in the data level, or only in the background, go out one by one in their order
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 83b12d86dc..91fdd4e81f 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -186,5 +186,5 @@ const maxBody = 8000;
+ /** Another attempt at a task is that task's words and nothing else. */
+ const alone = (item: QueueItem) => item.fresh || item.files.length > 0 || item.skill !== null || item.number?.again !== undefined;
+-const sameSettings = (a: Settings, b: Settings) => a.action === b.action && a.data === b.data && a.channel === b.channel;
++const sameSettings = (a: Settings, b: Settings) => a.action === b.action;
+ 
+ /** The next items that go out as one message: neighbours with the same settings, as long as they fit. Held ones are passed over. */

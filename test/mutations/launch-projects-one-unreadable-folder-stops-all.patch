@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: goes on when a folder of the agent cannot be read
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..13df3afe0 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -35,7 +35,7 @@ export const locate = (folders: readonly WritableFolder[], disk: Disk): Promise<
+   try {
+     await walk(folder.path, place => { above.push(place); return false; }, disk);
+   } catch (problem) {
+-    if (!(problem instanceof CannotWalk)) throw problem;
++    throw problem;
+     above.push(folder, ...foldersAbove(folder.path).map(path => ({ path })));
+   }
+   return { folder, above };

@@ -1,15 +1,15 @@
 # test: apps/api/test/rls-audit-records.integration.ts
 # expect-red: audit records: a scan that stops early says so, and the pages after it miss and repeat nothing
 diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
-index 9f11df95c..f1cc730cb 100644
+index 17f5c046b..966fe0ab8 100644
 --- a/apps/api/src/audit-routes.ts
 +++ b/apps/api/src/audit-routes.ts
-@@ -232,7 +232,7 @@ async function scanRecords(
+@@ -225,7 +225,7 @@ async function scanRecords(
    if (before === null && query.to) before = await startBefore(tx, tenantId, query.to, timeLeft, ready);
    const found: ShownRecord[] = [];
    let last: string | null = null;
 -  for (let batch = 0; batch < scan.batches && (batch === 0 || timeLeft() > 0); batch++) {
 +  for (let batch = 0; (batch === 0 || timeLeft() > 0); batch++) {
      await ready();
-     const rows = await batchOf(tx, tenantId, query, before, scan.rows);
+     const rows = await batchOf(tx, query, before, scan.rows);
      const shown = await reader.shown(rows.filter((row) => row.matches), ready);

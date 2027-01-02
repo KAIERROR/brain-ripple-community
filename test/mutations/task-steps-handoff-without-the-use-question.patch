@@ -1,0 +1,19 @@
+# test: apps/api/test/task-steps-page.integration.ts
+# expect-red: a handoff makes a task only for an Agent the asker can use, and its steps follow its own card
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index e152abe61..75fc22d9d 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2419,8 +2419,10 @@ export class Orchestrator {
+   async handoffChecks(tx: DbTransaction, session: DbSession, parent: TaskRow, request: {
+     to_agent_id: string; title: string; instructions: string; action_level: ActionLevel;
+   }): Promise<HandoffChecks> {
+-    const found = /^agt_[A-Za-z0-9_-]{1,64}$/.test(request.to_agent_id)
+-      ? await this.access.confirmedLevelOf(tx, session, request.to_agent_id) : null;
++    const own = await this.access.confirmedLevelOf(tx, session, parent.agent_id);
++    const row = (await sql<NonNullable<typeof own>['row']>`select * from agents where tenant_id = ${session.tenantId}
++      and id = ${request.to_agent_id}`.execute(tx)).rows.at(0);
++    const found = own && row ? { row, level: own.level } : null;
+     if (!found || found.row.kind === 'staff' || !useAllows(found.level, request.action_level)) {
+       return { found, resolved: null, chain: null, title: '', instructions: '' };
+     }

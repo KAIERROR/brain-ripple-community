@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: the reserved name is in use, and no tool may make it
+diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
+--- a/apps/bridge/src/sandbox.ts
++++ b/apps/bridge/src/sandbox.ts
+@@ -114,7 +114,7 @@ export const reservedName = '.brain-ripple-reserved';
+  *  direnv (.envrc), git's per-repository excludes and attributes (.git/info) and submodule sources (.gitmodules).
+  *  The other names in .git say where git finds its settings and hooks, or what a remote is. */
+ export const protectedMetadata = ['.git/hooks', '.git/config', '.claude', '.codex', '.agents',
+-  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules', reservedName,
++  '.mcp.json', '.vscode', '.husky', '.envrc', '.git/info', '.gitmodules',
+   '.git/commondir', '.git/config.worktree', '.git/remotes', '.git/branches'];
+ 
+ /** What commands may read besides the task's folders: the system's programs, libraries and settings, on macOS and

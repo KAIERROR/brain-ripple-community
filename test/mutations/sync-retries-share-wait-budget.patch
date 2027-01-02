@@ -1,0 +1,26 @@
+# test: apps/bridge/test/send-again.test.ts
+# expect-red: completion and failure each wait 60 seconds per retry and spend at most three minutes
+diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
+index 5160c46..e85051b 100644
+--- a/apps/bridge/src/send-again.ts
++++ b/apps/bridge/src/send-again.ts
+@@ -17,8 +17,10 @@
+  * (waiting does not help there); a timeout or a lost connection throws, because the service may have done the work.
+  * `send` builds a new request each time, so each one has its own time limit. Aborting `signal` ends the wait at once.
+  */
++const spentBySignal = new WeakMap<AbortSignal, number>();
++
+ export async function sendAgain(send: () => Promise<Response>, signal: AbortSignal, policy: RetryPolicy) {
+-  let waitedMs = 0;
++  let waitedMs = spentBySignal.get(signal) ?? 0;
+   let sent = await send();
+   for (let again = 0; again < policy.maxRetries; again += 1) {
+     const requested = retryAfter(sent);
+@@ -33,6 +35,7 @@
+     await sent.body?.cancel();
+     await delay(waitMs, undefined, { signal });
+     waitedMs = nextTotalMs;
++    spentBySignal.set(signal, waitedMs);
+     sent = await send();
+   }
+   return sent;

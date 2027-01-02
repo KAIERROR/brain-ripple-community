@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: is replaced as a whole by the next folder that is allowed
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -370,7 +370,7 @@
+           max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
+         };
+         // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+-        return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
++        return { saved: [...(JSON.parse(readSmall(file) ?? '{"folders":[]}') as { folders: Stored[] }).folders, added], ids: [id], narrower: true, gives: true, folder: added };
+       }, ({ folder: added }) => {
+         if (!oldListNoted()) throw new FolderFailure('not_noted');
+         if (numbers) giveToWrite(added, numbers, markServers);

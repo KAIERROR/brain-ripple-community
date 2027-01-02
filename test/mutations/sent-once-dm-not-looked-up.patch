@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a direct message sent again is the one already received
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..e61b995e09 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -999,7 +999,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+     const id = 'dmm_' + randomUUID();
+     const message = await run(session, async (tx) => {
+       await dmWritable(tx, session, dmId);
+-      const sentId = clientKey ? await sentBefore(tx, session, 'dm', dmId, clientKey, input) : undefined;
++      const sentId = undefined;
+       if (sentId) {
+         const sent = await readDmMessage(tx, session, sentId, agents);
+         if (!sent) throw new Error('A sent direct message is not readable by its author');

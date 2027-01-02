@@ -1,0 +1,26 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: a private key longer than the hold, in short pieces: no line of it is sent, the sentence after it is
+# expect-red: a private key longer than the hold, cut one character before the end of its last line: the sentence after it is sent
+# expect-red: a private key longer than the hold, written on one line: what is kept of it stays short
+# expect-red: a PuTTY key file longer than the hold, cut inside its checksum: the sentence after it is sent
+diff --git a/packages/audit/src/stream-mask.ts b/packages/audit/src/stream-mask.ts
+--- a/packages/audit/src/stream-mask.ts
++++ b/packages/audit/src/stream-mask.ts
+@@ -8,7 +8,7 @@
+ // final result is masked whole. This assumes that one API process sees a task's stream from its first piece to its last
+ // (this runs as a single instance); with several behind a balancer, a task's pieces would have to reach the same
+ // process, or the tail move to shared storage that holds it encrypted.
+-import { longHoldTail, maskedText, maxStreamHold, streamHoldStart } from './secret-mask.ts';
++import { maskedText, maxStreamHold, streamHoldStart } from './secret-mask.ts';
+ import type { MaskResult } from './secret-mask.ts';
+ 
+ type Counts = MaskResult<unknown>['counts'];
+@@ -64,7 +64,7 @@
+       // A run this long without a break is no sentence: masked whole rather than kept or sent as it is. Of a private key
+       // that has not ended yet, enough is kept to mask the lines that follow (longHoldTail).
+       add(counts, { too_long: 1 });
+-      return { emit: done.value + maskedText, tail: longHoldTail(text.slice(start)), counts };
++      return { emit: done.value + maskedText, tail: '', counts };
+     }
+     return { emit: done.value, tail: text.slice(start), counts };
+   }

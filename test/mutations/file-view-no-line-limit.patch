@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: the last line that is shown ends the reading, and a file of exactly that many lines is whole
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -72,7 +72,7 @@
+   const add = (more: string) => {
+     if (more.includes('\0')) throw new NotShowable('not text');
+     text += more;
+-    while (lines < attachmentViewMaxLines) {
++    while (lines < attachmentViewMaxLines * 1000) {
+       const at = text.indexOf('\n', end);
+       if (at < 0) return true;
+       end = at + 1;

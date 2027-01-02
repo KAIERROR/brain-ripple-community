@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: with ON_CALL_WEBHOOK_URL the server also sends the totals there, without the ids that are in the log
+diff --git a/apps/api/src/server-options.ts b/apps/api/src/server-options.ts
+--- a/apps/api/src/server-options.ts
++++ b/apps/api/src/server-options.ts
+@@ -15,7 +15,6 @@
+     memberRequestKeep: memberRequestKeep(env),
+     staffChangeDrafts: onOrOff('STAFF_CHANGE_DRAFTS', env.STAFF_CHANGE_DRAFTS),
+     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
+-    notifyOnCall: onCallNotifier(env.ON_CALL_WEBHOOK_URL),
+     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
+     // AGENT_QUESTIONS stays off in production until a task can ask only once: before that, a task that is claimed again
+     // may post its question a second time.

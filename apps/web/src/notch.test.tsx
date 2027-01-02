@@ -44,6 +44,16 @@ test('after leaving, the collapsed bar says so in one short line and the card sa
   expect(notchLine({ ...full, expanded: true }, { phase: 'member_left_data_kept', running: 0 })).toContain('下次開啟 App 會再試一次');
 });
 
+test('local work that may still be running is told in every phase: short when collapsed, in full when open, not while the screen is shared', () => {
+  for (const phase of ['not_paired', 'starting', 'running', 'restarting', 'stopped'] as const) {
+    const bridge = { phase, running: 2, work_may_run: true };
+    expect(notchLine(full, bridge), phase).toBe('本機工作可能沒停，請重新開機');
+    expect(notchLine({ ...full, expanded: true }, bridge), phase).toBe('這台電腦的連線已停止。之前的本機工作可能還在讀寫檔案。請把這台 Mac 重新開機，才能確定停了。');
+    expect(notchLine({ ...full, content: 'count_only' }, bridge), phase).toBe('2 件工作進行中');
+  }
+  expect(notchLine(full, { ...running, work_may_run: false })).toBe('2 件工作進行中');
+});
+
 test('the shell renders nothing on the lock screen and says why it cannot approve while sharing', () => {
   const props = { bridge: running, onExpand: vi.fn(), onCollapse: vi.fn(), onOpenApp: vi.fn() };
   expect(renderToStaticMarkup(<NotchShell view={{ ...full, content: 'hidden' }} {...props} />)).toBe('');

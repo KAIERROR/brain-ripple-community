@@ -1,0 +1,21 @@
+# test: apps/bridge/test/blocked-folder.test.ts
+# expect-red: a .git above the working folder: the service gets the reason, and only the desktop app gets the place
+diff --git a/apps/bridge/src/blocked-folder.ts b/apps/bridge/src/blocked-folder.ts
+--- a/apps/bridge/src/blocked-folder.ts
++++ b/apps/bridge/src/blocked-folder.ts
+@@ -1,4 +1,6 @@
+ // Why a local task does not start in its working folder: what its person reads about it, and what stays on this Mac.
++import { dirname } from 'node:path';
++
+ import { notStarted, onThisMac, sentence, taskHead } from './protected-links.ts';
+ 
+ /** `path` is for this Mac only: the desktop app's own page, or the terminal of this Bridge. */
+@@ -17,7 +19,7 @@
+   const where = inApp ? '位置寫在那台 Mac 桌面 App 的「伺服器與桌面設定」。' : '位置寫在那台 Mac 跑 Bridge 的終端機裡。';
+   switch (blocked.why) {
+     case 'git':
+-      return `${onThisMac}工作資料夾或它的上層有 \`.git\`，${notStarted}先看過是不是你要的東西，再把 \`.git\` 移到別的地方，然後再交辦一次。${where}`;
++      return `${onThisMac}工作資料夾或它的上層有 \`.git\`，${notStarted}先看過是不是你要的東西，再把 \`.git\` 移到別的地方，然後再交辦一次。${where}${dirname(blocked.path)}`;
+     case 'head': return taskHead + where;
+     case 'authorized':
+       return sentence(name => `授權資料夾「${name}」包住了 Agent 的工作資料夾，${notStarted}`

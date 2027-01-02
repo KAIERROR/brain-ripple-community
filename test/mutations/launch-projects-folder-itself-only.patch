@@ -1,0 +1,16 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts a folder that is not there any more
+# expect-red: counts a folder that is given through a link
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..b333e268b 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -33,7 +33,7 @@ export interface Located { folder: WritableFolder; above: readonly WritableFolde
+ export const locate = (folders: readonly WritableFolder[], disk: Disk): Promise<Located[]> => Promise.all(folders.map(async folder => {
+   const above: WritableFolder[] = [];
+   try {
+-    await walk(folder.path, place => { above.push(place); return false; }, disk);
++    await walk(folder.path, place => { if (place.path === folder.path) above.push(place); return false; }, disk);
+   } catch (problem) {
+     if (!(problem instanceof CannotWalk)) throw problem;
+     above.push(folder, ...foldersAbove(folder.path).map(path => ({ path })));

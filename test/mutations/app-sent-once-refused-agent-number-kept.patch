@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message the server has with something else in it stays in the box, says so, and goes out as a new one
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..3859ddcf39 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -306,7 +306,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   async function send(message: Outgoing, number: Numbered) {
+     if (message.channel && !channelUsable(channels, message.channel)) throw new ChannelGone();
+     const result = await dm.send(agent.id, { ...requestOf(message), ...sentAs(number) }).catch((problem: unknown) => {
+-      renewRefused(number, problem);
+       throw problem;
+     });
+     addStaff(result.message);

@@ -1,0 +1,13 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: revoke takes one folder or all of them; the log keeps names only and says what happened
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -10,7 +10,6 @@
+   // A folder that the agent could write cannot be written down, so nothing was changed.
+   'not_noted',
+   // An MCP server of the user runs on this Mac: until it ends the agent gets no folder to write.
+-  'mcp_running',
+   // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
+   'still_stopping',
+   // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.

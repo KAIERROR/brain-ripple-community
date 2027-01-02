@@ -30,6 +30,32 @@ export function cronFieldsValid(expression: string) {
   });
 }
 
+export type CronShape =
+  | { kind: 'hourly'; minute: number }
+  | { kind: 'daily'; hour: number; minute: number }
+  | { kind: 'weekdays'; hour: number; minute: number }
+  /** weekday: 0 (Sunday) to 6. */
+  | { kind: 'weekly'; weekday: number; hour: number; minute: number }
+  | { kind: 'monthly'; day: number; hour: number; minute: number };
+
+/** The common shape a five-field cron has, or null for any other: a list, a step, a range other than `1-5` weekdays,
+ *  or a field out of its range. A month without a monthly shape's day (29 to 31) has no run. */
+export function cronShape(expression: string): CronShape | null {
+  if (!cronFieldsValid(expression)) return null;
+  const [minutes = '', hours = '', day = '', month = '', weekday = ''] = expression.trim().split(/\s+/);
+  const single = /^\d{1,2}$/;
+  if (!single.test(minutes) || month !== '*') return null;
+  const minute = Number(minutes);
+  if (hours === '*') return day === '*' && weekday === '*' ? { kind: 'hourly', minute } : null;
+  if (!single.test(hours)) return null;
+  const hour = Number(hours);
+  if (day !== '*') return single.test(day) && weekday === '*' ? { kind: 'monthly', day: Number(day), hour, minute } : null;
+  if (weekday === '*') return { kind: 'daily', hour, minute };
+  if (weekday === '1-5') return { kind: 'weekdays', hour, minute };
+  // Cron writes Sunday as 0 or 7.
+  return /^[0-7]$/.test(weekday) ? { kind: 'weekly', weekday: Number(weekday) % 7, hour, minute } : null;
+}
+
 /** Five-field cron (minute hour day month weekday), digits, `*`, `,`, `-`, `/` only. Create and update also check
  *  each field's range (`cronFieldsValid`); reading stays lenient so one bad stored row cannot break a list. */
 export const cronExpression = z.string().trim().max(400).regex(/^(?:[\d*,/-]+\s+){4}[\d*,/-]+$/);
@@ -98,7 +124,7 @@ export const scheduleRun = z.object({
   test: z.boolean(),
   status: scheduleRunStatus,
   location: runLocation.nullable(),
-  /** Triggers merged into this run while it waited (count only; their content is not kept). */
+  /** Triggers merged into this run before it ended (count only; their content is not kept). */
   folded: z.number().int().nonnegative().default(0),
   started_at: timestamp,
   finished_at: timestamp.nullable(),

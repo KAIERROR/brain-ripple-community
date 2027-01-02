@@ -2,13 +2,13 @@
 # expect-red: gives each kind its own reason, a password first
 # expect-red: reads past an emoji selector that cleaning keeps
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+index ffce0a00a5..a25b47030b 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -276,5 +276,5 @@
-   const text = stripInvisible(body);
-   if (memoryLooksSecret(text)) return 'secret';
-   if (memoryHasPersonalId(text)) return 'personal_id';
--  return memoryHasPaymentCard(text) ? 'payment_card' : null;
--}
+@@ -300,5 +300,5 @@ export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | '
+   // Not in a keycap: its digit is read together with the sign around it.
+   const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+   if (memoryHasPersonalId(apart)) return 'personal_id';
+-  return memoryHasPaymentCard(apart) ? 'payment_card' : null;
 +  return null;
-+}
+ }

@@ -341,6 +341,13 @@ test('leaving with an unsaved edit asks first: staying keeps the text, leaving d
   await expect(unsaved(page)).toContainText('還沒存到的字');
   await expect(column).toBeHidden();
 
+  // A page picked in the jump menu asks the same.
+  await category(page, '更多');
+  await page.getByRole('button', { name: '跳到頁面或對話' }).click();
+  await page.getByRole('option', { name: '全部排程' }).click();
+  await question(page).getByRole('button', { name: '留下' }).click();
+  await expect(unsaved(page)).toContainText('還沒存到的字');
+
   await fromMore(page, '排程');
   await expect(question(page)).toBeVisible();
   await question(page).getByRole('button', { name: '有修改還沒存到，確定離開' }).click();

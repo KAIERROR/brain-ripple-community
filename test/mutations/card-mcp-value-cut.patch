@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP card and its chat message have the whole of a long value and of a long name
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..c5d696bfcc 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -81,7 +81,7 @@ const maskedArgs = (call: McpCall, mask: MaskText) =>
+ function argLines(call: McpCall, args: ReturnType<typeof maskedArgs>) {
+   return ['工具：' + call.tool, '參數：' + String(args.length) + ' 個', ...args.map(({ name, text }) => {
+     const label = '・' + shownName(name) + (hiddenCount(text) > 0 ? '（有遮掉的字）' : '') + '：';
+-    return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => '　│ ' + line)].join('\n') : label + text;
++    return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => '　│ ' + line)].join('\n') : label + text.slice(0, 200);
+   })];
+ }
+ 

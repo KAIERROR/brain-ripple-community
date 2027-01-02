@@ -1,0 +1,35 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: text that was queued without its settings is not sent, and the reminder to check it goes along into the box
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..ff444c4 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -148,7 +148,7 @@ export type QueueItem = z.infer<typeof queueItem>;
+ 
+ const heldText = (text: string, at: number): QueueItem => ({
+   ...noSettings, id: 'text-' + String(at), typed: text, body: text, files: [], skill: null, waits: null, after: null,
+-  state: 'held', notes: ['unknown'],
++  state: 'waiting', notes: ['unknown'],
+ });
+ /** Text without its settings, or something that cannot be read, stays in sight as a held item. */
+ export function readQueue(text: string): QueueItem[] {
+@@ -204,7 +204,8 @@ export function queueStep(items: readonly QueueItem[], work: {
+   const outcomes = waiting.map(({ waits }) => {
+     const status = waits === null ? undefined : work.status(waits);
+     if (status) return queueOutcome(status);
+-    return waits === null || work.gone.has(waits) ? 'gone' : 'keep';
++    if (waits === null) return 'send';
++    return work.gone.has(waits) ? 'gone' : 'keep';
+   });
+   if (outcomes.includes('restore')) return 'stopped';
+   if (outcomes.includes('gone')) return 'gone';
+@@ -266,7 +267,8 @@ export const lastRead = (read: ThreadRead, shown: Shown) =>
+ export function startedSince(read: ThreadRead, id: string | null, shown: Shown): 'restarted' | 'unsure' | null {
+   const order = [...read.seen.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+   const at = order.findIndex(item => item.id === id);
+-  if (id === null || at < 0) return 'unsure';
++  if (id === null) return null;
++  if (at < 0) return 'unsure';
+   if (order.slice(at + 1).some(item => item.context_start)) return 'restarted';
+   const unread = shown.slice(shown.findIndex(item => item.id === id) + 1).some(item => item.role === 'user' && !read.seen.has(item.id));
+   return unread || !(read.paged.has(id) || read.sent.has(id)) ? 'unsure' : null;

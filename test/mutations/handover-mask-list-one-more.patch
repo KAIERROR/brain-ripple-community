@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: the list of what is handed over as it is has exactly these fields, and every other text of the two answers is masked
+# expect-red: a key in any field that people or Agents write is masked, and everything else stays as it is
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -62,6 +62,7 @@
+   'task.dispatch_targets.items[].id',
+   'task.dispatch_targets.items[].kind',
+   'task.dispatched[].card_id',
++  'task.dispatched[].title',
+   'task.dispatched[].status',
+   'task.dispatched[].assignee.kind',
+   'task.dispatched[].assignee.id',

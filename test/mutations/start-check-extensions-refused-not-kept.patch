@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: is not opened and its keys do not go into the keychain, also after the folder is taken back
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -340,7 +340,6 @@
+     const why = await notStarted(root, nameOf(entry), written);
+     mustStillHave(right);
+     if (why) {
+-      refused.add(entry.id);
+       throw new Refused('refused');
+     }
+     let tools: readonly McpTool[] | null = null;

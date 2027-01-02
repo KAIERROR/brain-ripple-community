@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: may start when it names the home folder or the temporary folder
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -62,7 +62,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   others: readonly Located[] = [], ownPackages = true): Promise<Checked> {
+   const located = [...given, ...always];
+   const folders = located.map(({ folder }) => folder);
+-  const shared = [...sharedFolders, user.dir, user.tmp];
++  const shared = [...sharedFolders, user.dir];
+   const loads = await projectCheck(located, shared, disk);
+   const writable = ({ kind, name }: Part, folder: WritableFolder): Checked => ({ ok: false, reason: 'writable', part: { kind, name }, folder });
+ 

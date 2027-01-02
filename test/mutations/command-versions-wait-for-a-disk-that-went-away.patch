@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a disk that does not answer: the command does not wait for it forever
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -278,7 +278,7 @@
+     const signal = this.within(this.limits.firstMs);
+     const fitting: Root[] = [];
+     // A disk that went away may never answer.
+-    for (const root of this.roots) if (await Promise.race([this.fits(root.path, disk), noTimeLeft(signal)])) fitting.push(root);
++    for (const root of this.roots) if (await this.fits(root.path, disk)) fitting.push(root);
+     const all = fitting.length === this.roots.length;
+     if (fitting.length === 0) return false;
+     this.roots.splice(0, this.roots.length, ...fitting);

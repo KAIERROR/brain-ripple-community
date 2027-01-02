@@ -8,6 +8,8 @@ import {
 const wide = (text: string) => Array.from(text, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
 /** The digits of a text in another set of ten signs. */
 const digitsAs = (signs: string, text: string) => text.replace(/[0-9]/gu, (digit) => Array.from(signs)[Number(digit)] ?? '');
+/** The digits of a text in keycaps, each with the emoji selector that cleaning keeps. */
+const inKeycaps = (text: string) => text.replace(/[0-9]/gu, '$&\ufe0f\u20e3');
 const raised = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const circled = '⓪①②③④⑤⑥⑦⑧⑨';
 /** Text in characters nobody sees (the Unicode tag block). */
@@ -154,6 +156,10 @@ describe('memoryHasPersonalId', () => {
     ['finds a full-width ID right behind a circled digit', '①' + wide(national)],
     ['finds an ID in raised digits', digitsAs(raised, national)],
     ['finds an ID in circled digits', digitsAs(circled, national)],
+    ['finds an ID in keycap digits', inKeycaps(national)],
+    ['finds an ID in keycap digits with spaces', inKeycaps(spaced(' '))],
+    ['finds an ID with one digit in a keycap', national.slice(0, 5) + inKeycaps(national.slice(5, 6)) + national.slice(6)],
+    ['finds an ID whose last digit is in a keycap before another digit', national.slice(0, 9) + inKeycaps(national.slice(9)) + '5'],
   ])('%s', (_, body) => {
     expect(memoryHasPersonalId(body)).toBe(true);
   });
@@ -164,6 +170,8 @@ describe('memoryHasPersonalId', () => {
     ['keeps full-width digits behind it', national + wide('12')],
     ['keeps a circled digit in front of a longer code', '①X' + national],
     ['keeps a circled digit behind a longer number', national + '0②'],
+    ['keeps a longer number in keycap digits', inKeycaps(national + '0')],
+    ['keeps keycap digits with a wrong check digit', inKeycaps(fake('F13050719', 1))],
     ['keeps a longer code with a dash', 'AB-1305071934'],
     ['keeps a second character nobody gets', fake('F33050719')],
     ['keeps a second letter past D', fake('FE3050719')],
@@ -224,6 +232,10 @@ describe('memoryHasPaymentCard', () => {
     ['finds a card right before a small raised letter', '4111111111111111ⁿ'],
     ['finds a card in raised digits', digitsAs(raised, '4111111111111111')],
     ['finds a card in circled digits', digitsAs(circled, '4111111111111111')],
+    ['finds a card in keycap digits', inKeycaps('4111111111111111')],
+    ['finds a card in keycap digits with spaces', inKeycaps('4111 1111 1111 1111')],
+    ['finds a card with one digit in a keycap', '4111' + inKeycaps('1') + '11111111111'],
+    ['finds a card whose last digit is in a keycap before another digit', '411111111111111' + inKeycaps('1') + '5'],
   ])('%s', (_, body) => {
     expect(memoryHasPaymentCard(body)).toBe(true);
   });
@@ -236,6 +248,8 @@ describe('memoryHasPaymentCard', () => {
     ['keeps a card number inside a longer code', 'PO4111111111111111'],
     ['keeps a circled digit in front of a longer card code', '①PO4111111111111111'],
     ['keeps a circled digit behind a longer card number', '4111111111111111' + '23②'],
+    ['keeps a longer card number in keycap digits', inKeycaps('411111111111111123')],
+    ['keeps keycap digits that are no card number', inKeycaps('4111111111111112')],
     ['keeps an order number', '訂單 20261213000123'],
     ['keeps a phone number', '+886 912 345 678'],
   ])('%s', (_, body) => {
@@ -256,11 +270,44 @@ describe('memoryContentRefusal', () => {
     expect(memoryRefusalMessages.payment_card).not.toMatch(/金鑰|密碼|身分證/u);
   });
   it('reads past an emoji selector that cleaning keeps', () => {
-    for (const [body, reason] of [['4\ufe0f82913 是驗證碼', 'secret'], ['客戶 ' + id.slice(0, 5) + '\ufe0f' + id.slice(5), 'personal_id'],
+    for (const [body, reason] of [['4\ufe0f82913 是驗證碼', 'secret'], ['48\ufe0f29 是驗證碼', 'secret'],
+      ['客戶 ' + id.slice(0, 5) + '\ufe0f' + id.slice(5), 'personal_id'],
       ['卡 4111\ufe0f111111111111', 'payment_card']] as const) {
       expect(memoryCleanText(body)).toBe(body);
       expect(memoryContentRefusal(body)).toBe(reason);
     }
+  });
+  /** The number next to a digit with an emoji selector: behind it, before it, with a selector inside, and before a keycap. */
+  const besideDigit = (number: string) => ['5\ufe0f' + number, number + '\ufe0f5',
+    '5\ufe0f' + number.slice(0, 5) + '\ufe0f' + number.slice(5), '5\ufe0f' + number + '2\ufe0f\u20e3'];
+  const plainCard = card.replaceAll(' ', '');
+  it('finds an ID next to a digit with an emoji selector', () => {
+    for (const body of besideDigit(id)) {
+      expect(memoryCleanText(body)).toBe(body);
+      expect(memoryContentRefusal(body), body).toBe('personal_id');
+    }
+  });
+  it('finds a card next to a digit with an emoji selector', () => {
+    for (const body of besideDigit(plainCard)) {
+      expect(memoryCleanText(body)).toBe(body);
+      expect(memoryContentRefusal(body), body).toBe('payment_card');
+    }
+  });
+  it('finds a number in keycap digits, as cleaning leaves it', () => {
+    for (const [number, reason] of [[id, 'personal_id'], [card, 'payment_card'], [plainCard, 'payment_card']] as const) {
+      const body = '客戶 ' + inKeycaps(number);
+      expect(memoryCleanText(body)).toBe(body);
+      expect(memoryContentRefusal(body), body).toBe(reason);
+    }
+    expect(memoryContentRefusal(inKeycaps('1 確認 2 寄出 3 收款，訂單 20261213000123'))).toBeNull();
+  });
+  it('keeps a longer code or number that has a digit with an emoji selector next to it', () => {
+    for (const number of [id, plainCard]) {
+      for (const body of ['5\ufe0f0' + number, '5\ufe0fX' + number, number + '0\ufe0f5', '5' + number]) {
+        expect(memoryContentRefusal(body), body).toBeNull();
+      }
+    }
+    expect(memoryContentRefusal('\u2764\ufe0f 5\ufe0f 個客戶，訂單 20261213000123')).toBeNull();
   });
 });
 

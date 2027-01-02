@@ -33,7 +33,7 @@ test('Mutations and Listed checks may not save a cache', () => {
   }
 });
 
-test.each(['nightly.yml', 'flaky.yml'])('%s may not save a cache', (file) => {
+test.each(['bridge-sandbox-macos.yml', 'flaky.yml', 'nightly.yml'])('%s may not save a cache', (file) => {
   expect(workflow(file).match(/.*cache-mode.*/g)).toEqual(['cache-mode: read']);
 });
 

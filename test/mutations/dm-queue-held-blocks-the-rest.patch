@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message that stays in the list neither blocks a new one with the same settings nor joins it
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..1ee66fa 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -175,7 +175,7 @@ const sameSettings = (a: Settings, b: Settings) => a.action === b.action && a.da
+ /** The next items that go out as one message: neighbours with the same settings, as long as they fit. Held ones are passed over. */
+ export function firstGroup(items: readonly QueueItem[]): QueueItem[] {
+   const at = items.findIndex(item => item.state === 'waiting');
+-  const first = items[at];
++  const first = items[0]?.state === 'held' ? undefined : items[at];
+   if (!first) return [];
+   const group = [first];
+   let length = first.body.length;

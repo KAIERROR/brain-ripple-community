@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: cleans up the real folders and passes over the others
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -622,7 +622,6 @@
+   }
+   for (const folder of folders) {
+     const kept = join(versions, folder);
+-    if (await firstNotFolder(kept, [kept]) !== undefined) continue;
+     let stamps: string[];
+     try {
+       stamps = await readdir(kept);

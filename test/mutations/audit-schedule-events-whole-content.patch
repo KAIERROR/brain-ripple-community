@@ -1,0 +1,15 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: br_audit_schedule_events gives the number, the object and the new state of its own events, nothing else
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..224545fad 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -177,7 +177,7 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+       ELSE RETURN;
+     END CASE;
+     RETURN QUERY WITH events AS MATERIALIZED (
+-        SELECT a.seq, a.object_id, a.metadata->>'to' AS moved_to
++        SELECT a.seq, a.object_id, a.metadata::text AS moved_to
+         FROM audit_records a
+         WHERE a.tenant_id = br_tenant() AND a.seq > v_cursor AND a.action = v_action
+           AND (v_to IS NULL OR a.metadata->>'to' = v_to) AND (v_object IS NULL OR a.object_id = v_object)

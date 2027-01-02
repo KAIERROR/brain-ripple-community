@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: does not start when a task of that one had begun before, and has ended by the look
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -210,7 +210,6 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+       save(name, { places: [], unsure: true });
+       unsure.set(file, { name, noRun: [] });
+     }
+-    readTasksAgain?.();
+     unsure.get(file)?.noRun.push(nothingWroteSince());
+   }
+   const timesUnsure = (name: ServerName) => unsure.get(serverMark(dir, name))?.noRun.length ?? 0;

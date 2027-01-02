@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: is found on the way through links
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -104,7 +104,7 @@
+     const found = await look(next);
+     if (found === null) return missing;
+     const place = { path: next, dev: found.dev, ino: found.ino };
+-    if (stop(place)) return { end: 'stopped', place };
++    if (names.length === 0 && stop(place)) return { end: 'stopped', place };
+     if (!found.isSymbolicLink()) {
+       here = next;
+       stats = found;

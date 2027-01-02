@@ -1,0 +1,15 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: it cannot write there: nothing is thrown, and ps is not even started
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -51,8 +51,7 @@
+       await write('還沒讀完');
+     } catch {
+       // An old line must not look like the one of this start.
+-      await rm(file, { force: true });
+-      return;
++      await rm(file, { force: true }).catch(() => undefined);
+     }
+     const text = await told(tests.bin);
+     // Another Bridge may have started since: its line stays.

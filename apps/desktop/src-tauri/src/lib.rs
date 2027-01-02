@@ -6,6 +6,7 @@ mod code_check;
 mod computer_use;
 mod computer_use_app;
 mod cua_host;
+mod descendants;
 mod desktop_key;
 mod engine;
 mod extensions;
@@ -386,6 +387,12 @@ fn bridge_status(desktop: State<'_, Desktop>) -> BridgeStatus {
 #[tauri::command]
 fn bridge_kept(desktop: State<'_, Desktop>) -> Vec<String> {
     desktop.bridge.kept()
+}
+
+/// Where a local task did not start. For the app's own page only: it has a path on this Mac.
+#[tauri::command]
+fn bridge_blocked(desktop: State<'_, Desktop>) -> Option<bridge::BlockedFolder> {
+    desktop.bridge.blocked()
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1394,9 +1401,11 @@ pub fn run() {
             quit_request,
             bridge_status,
             bridge_kept,
+            bridge_blocked,
             bridge_connect,
             bridge_disconnect,
             folders::folders_list,
+            folders::folders_saved,
             folders::folder_pick,
             folders::folder_add,
             folders::folder_update,
@@ -1739,6 +1748,7 @@ mod tests {
         for kept_out in [
             "allow-desktop-confirm",
             "allow-desktop-key-new",
+            "allow-bridge-blocked",
             "allow-bridge-connect",
             "allow-bridge-disconnect",
             "allow-computer-use-set",

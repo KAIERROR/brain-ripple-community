@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: the group which the earlier Bridge was in is never ended as a whole
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..91fcbac7c 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -110,7 +110,7 @@ export class Programs {
+ 
+   /** Never the group of the Bridge that started it: other programs of the person may be in there. */
+   private mayBeGroup(group: number) {
+-    return !this.former || (this.former.bridgeGroup !== undefined && this.former.bridgeGroup !== group);
++    return group > 0;
+   }
+ 
+   /** A command was allowed. The time of the yes, not of the question: what it starts can only come after this. */

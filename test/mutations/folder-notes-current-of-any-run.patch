@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: are written once in each run
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -137,7 +137,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+     given: write,
+     /** For the folders that can be written now, so each run of the Bridge has a new note of each: noteCurrentFolders. */
+     current: (rows: readonly (FolderRow & { numbers: FolderNumbers })[]) => complete(rows, row =>
+-      all().some(note => run.notes.has(note.name) && isOf(row)(note) && sameNumbers(note.numbers, row.numbers)), row => row.numbers),
++      all().some(note => isOf(row)(note) && sameNumbers(note.numbers, row.numbers)), row => row.numbers),
+     /** Before a folder is taken back, which goes on also when this gives false: there is no note then. */
+     takenBack(row: FolderRow) {
+       const noted = complete([row], () => all().some(note => run.notes.has(note.name) && isOf(row)(note)), () => null).length === 0;

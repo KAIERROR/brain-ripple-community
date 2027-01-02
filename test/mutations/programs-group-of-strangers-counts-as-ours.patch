@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: only strangers have its number now: they are neither counted as ours nor sent anything
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..ad7a094a7 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -183,7 +183,7 @@ export class Programs {
+       for (const pid of ours) if (rows.get(pid)?.pgid === pid && pid !== bridge.pgid && this.mayBeGroup(pid)) this.groups.add(pid);
+       for (const group of this.groups) {
+         const all = members.get(group) ?? [];
+-        if (all.some(row => ours.has(row.pid))) for (const row of all) add(row);
++        for (const row of all) add(row);
+       }
+     }
+     this.known.clear();

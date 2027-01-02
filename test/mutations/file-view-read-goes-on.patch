@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: the last line that is shown ends the reading, and a file of exactly that many lines is whole
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -41,7 +41,6 @@
+       if (!take(next.value)) return true;
+     }
+   } finally {
+-    await reader.cancel().catch(() => undefined);
+     reader.releaseLock();
+   }
+ }

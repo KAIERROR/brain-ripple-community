@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: an MCP call with a private key in a name has no card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..c950056bac 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -29,7 +29,7 @@ export function cellsOf(text: string): [string, unknown][] | null {
+ export function textsOf(value: unknown): string[] {
+   if (typeof value === 'string') return [value];
+   if (Array.isArray(value)) return value.flatMap(textsOf);
+-  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([name, item]) => [name, ...textsOf(item)]);
++  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([, item]) => textsOf(item));
+   return [];
+ }
+ 

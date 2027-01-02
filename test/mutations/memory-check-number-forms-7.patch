@@ -3,23 +3,24 @@
 # expect-red: finds a card with a zero-width space
 # expect-red: reads past an emoji selector that cleaning keeps
 diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+index 26988e56ca..3551c33f9b 100644
 --- a/packages/contracts/src/memory.ts
 +++ b/packages/contracts/src/memory.ts
-@@ -231,7 +231,7 @@
-  * circled or raised digit can be part of the number or a list mark right next to it: first as a digit, then as a separator.
+@@ -243,7 +243,7 @@ const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+  * around each keycap digit taken away, and with every such digit as a separator.
   */
  const numberTexts = (body: string) => {
 -  const text = stripInvisible(body);
 +  const text = body;
-   return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
+   const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
+   return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
  };
- const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
-@@ -282,7 +282,7 @@
-  * the joiners that cleaning leaves in emoji, so nothing stands between two letters or digits.
+@@ -297,7 +297,7 @@ export function memoryHasPaymentCard(body: string): boolean {
+  * The checks for a number read a space there: it may stand inside a number, and it keeps a digit next to it out of one.
   */
  export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
 -  const text = stripInvisible(body);
 +  const text = body;
    if (memoryLooksSecret(text)) return 'secret';
-   if (memoryHasPersonalId(text)) return 'personal_id';
-   return memoryHasPaymentCard(text) ? 'payment_card' : null;
+   // Not in a keycap: its digit is read together with the sign around it.
+   const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');

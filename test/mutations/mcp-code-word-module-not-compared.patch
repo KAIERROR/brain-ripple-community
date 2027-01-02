@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: looks at a program started as a module
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -470,7 +470,7 @@
+       const word = match[0];
+       const rest = argument.slice(match.index);
+       if ([...named].some(one => takesCode(one, word, rest))) return true;
+-      const found = runnerOf(word);
++      const found = last?.modules && previous === '-m' ? undefined : runnerOf(word);
+       if (found) {
+         named.add(found);
+         last = found;

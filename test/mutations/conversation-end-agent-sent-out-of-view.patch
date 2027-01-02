@@ -1,0 +1,12 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: sending to an Agent from further up goes to the end of its conversation
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..0a26fd140a 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -630,5 +630,4 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     if (limit.limited && isAhead(limit.limited.retryAt)) return;
+     limit.clear();
+-    toEnd();
+     setSending(true);
+     // What is chosen from here on is for the next message.

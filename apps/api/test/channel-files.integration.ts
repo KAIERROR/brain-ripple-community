@@ -107,9 +107,9 @@ const send = (who: Person, channelId: string, body: string, fileIds: string[]) =
   call(who, '/channels/' + channelId + '/messages', { topic: '附檔', body, file_ids: fileIds });
 const storedFiles = async (channelId: string) => (await sql<{ id: string; message_id: string | null }>`select id, message_id
   from channel_files where channel_id = ${channelId} order by id`.execute(admin)).rows;
-const auditOf = (objectId: string) => withSystemTenant(db, tenantId, async (tx) =>
+const auditOf = async (objectId: string) =>
   (await sql<{ action: string; actor_id: string; metadata: unknown }>`select action, actor_id, metadata from audit_records
-    where object_id = ${objectId} order by seq`.execute(tx)).rows);
+    where tenant_id = ${tenantId} and object_id = ${objectId} order by seq`.execute(admin)).rows;
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
 void test('only someone who may post uploads; files are typed by content and refused ones are not stored', async () => {
@@ -175,7 +175,7 @@ void test('a message may be files only; a file not yours, from elsewhere, not re
   assert.deepEqual(new Uint8Array(await got.arrayBuffer()), png);
   assert.equal(got.headers.get('content-type'), 'image/png');
   assert.equal(got.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(got.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(got.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; sandbox");
   assert.match(got.headers.get('content-disposition') ?? '', /^attachment; filename="att_[^"]+\.png"; filename\*=UTF-8''two\.png$/);
   // The file id under another channel's path: 404.
   assert.equal((await download('a', other.id, second.id)).status, 404);
@@ -220,9 +220,9 @@ void test('the uploader deletes an unsent file; a sent one goes only with its me
   assert.equal((await call('a', path(unsent.id), undefined, 'DELETE')).status, 204);
   await expectError(call('a', path(unsent.id), undefined, 'DELETE'), 404, 'NOT_FOUND');
 
-  const records = await withSystemTenant(db, tenantId, async (tx) => ({
+  const records = await withSystemTenant(admin, tenantId, async (tx) => ({
     rows: (await sql<{ action: string; object_id: string; metadata: unknown }>`select action, object_id, metadata
-      from audit_records where object_id = any(${[unsent.id, sent.id]}::text[]) order by seq`.execute(tx)).rows,
+      from audit_records where tenant_id = ${tenantId} and object_id = any(${[unsent.id, sent.id]}::text[]) order by seq`.execute(tx)).rows,
     verified: await verifyAudit(tx, tenantId),
   }));
   assert.deepEqual(records.rows.map((row) => [row.action, row.object_id, row.metadata]), [

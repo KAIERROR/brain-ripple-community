@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: does not wait for the threads that Node has for files
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -313,6 +313,7 @@
+     let now: T;
+     try {
+       if (hooks.saving) await hooks.saving();
++      await stat('/');
+       now = look();
+       if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+       note(now);

@@ -1,0 +1,21 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID in keycap digits
+# expect-red: finds an ID in keycap digits with spaces
+# expect-red: finds an ID with one digit in a keycap
+# expect-red: finds a card in keycap digits
+# expect-red: finds a card in keycap digits with spaces
+# expect-red: finds a card with one digit in a keycap
+# expect-red: finds a number in keycap digits, as cleaning leaves it
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+index 26988e56ca..a007610265 100644
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -244,7 +244,7 @@ const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+  */
+ const numberTexts = (body: string) => {
+   const text = stripInvisible(body);
+-  const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
++  const readings = [text, text.replace(numberSign, '|')];
+   return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
+ };
+ const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');

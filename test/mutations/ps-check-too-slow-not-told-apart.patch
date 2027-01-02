@@ -1,0 +1,14 @@
+# test: apps/bridge/test/ps-check.test.ts
+# expect-red: it is stopped, and the line says that it took too long
+diff --git a/apps/bridge/src/ps-check.ts b/apps/bridge/src/ps-check.ts
+--- a/apps/bridge/src/ps-check.ts
++++ b/apps/bridge/src/ps-check.ts
+@@ -26,7 +26,7 @@
+     if (!rows.get(process.ppid)?.started) return '讀不到（沒有 App 那一列，或對不上）';
+     return whole ? '讀得到' : '讀不到（有看不懂的列）';
+   } catch (problem) {
+-    return problem instanceof ProcessesTooSlow ? '讀不到（逾時）' : '讀不到（執行失敗）';
++    return problem instanceof ProcessesTooSlow ? '還沒讀完' : '讀不到（執行失敗）';
+   }
+ }
+ 

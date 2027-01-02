@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: when the server does not say whether a limit was chosen, a retry comes into the box with the limit it had
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 3cdf62a..86d3429 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -290,7 +290,7 @@ export function recall(item: Pick<StaffMessage, 'id' | 'body'>, task: AgentTask,
+     body: item.body,
+     // Not chosen and A0: sent as A0, because the automatic limit may be higher now.
+     settings: {
+-      action: !told || chosen || limit === 'A0' ? limit : '', data: task.handoff.data_level,
++      action: chosen || limit === 'A0' ? limit : '', data: task.handoff.data_level,
+       channel: task.handoff.context.channel_id ?? '', fresh,
+     },
+     skill: skill ? { id: skill, name: null } : null,

@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: copying a message brings its text and all its settings into the box, and sends nothing
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index d445bef..386a8f9 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -405,7 +405,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       back = { ...back, skill: { id, name } };
+     }
+     if (occupied()) { setError(queueWords.occupiedAgain); return; }
+-    fill({ text: boxText(back), settings: back.settings, files: [], notes });
++    fill({ text: boxText(back), settings: { action: '', data: '', channel: '', fresh: false }, files: [], notes });
+   }
+ 
+   async function submit() {

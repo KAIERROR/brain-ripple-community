@@ -1,0 +1,13 @@
+# test: apps/web/e2e/agent-queued-settings.spec.ts
+# expect-red: in the browser: a message that fails while another page is open is back in the box with its limit
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..c6cebed639 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -653,5 +653,5 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         const free = !occupied(files);
+         if (free) {
+-          fill(lost ? { ...kept, files: [], notes: files.every(isPaste) ? kept.notes : [...kept.notes, 'files'] } : kept);
++          fill({ ...kept, settings: { action: '', data: '', channel: '', fresh: false } });
+         } else {
+           const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes, number };

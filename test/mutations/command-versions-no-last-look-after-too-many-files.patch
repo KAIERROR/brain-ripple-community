@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: too many files, and then a command in the background deletes an old one: the end of the task still keeps it
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -260,7 +260,7 @@
+         const over = await gone();
+         for (const id of this.alive) this.unseen.add(id);
+         this.alive.clear();
+-        compared = await this.look({ copies: false, ended: true, signal: AbortSignal.timeout(this.limits.laterMs) }) && over;
++        compared = this.cannot || await this.look({ copies: false, ended: true, signal: AbortSignal.timeout(this.limits.laterMs) }) && over;
+       } catch { /* kept as a whole */ }
+       try {
+         if (compared) {

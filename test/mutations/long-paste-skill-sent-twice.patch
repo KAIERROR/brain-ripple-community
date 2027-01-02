@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a second Enter while the skills are read does not send the message again
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..06c848c4c9 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -455,7 +455,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       if (outcome.clear) draftStore.set(draftKey, '');
+       return;
+     }
+-    if (reading) return;
+     let going: Promise<void> | undefined;
+     if (outcome.kind === 'skill') {
+       setReading(true);

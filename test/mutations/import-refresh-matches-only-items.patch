@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: a newly listed reader clears confirmations and is named in the notice
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -54,7 +54,7 @@
+ export function refreshedConfirmations(previous: KbImportPreview, next: KbImportPreview,
+   previousOutcome: string, nextOutcome: string, confirmed: readonly string[]) {
+   // The API parses both responses with the same schema. Keep array order and compare every folder field.
+-  const sameFolders = JSON.stringify(previous.folders) === JSON.stringify(next.folders);
++  const sameFolders = JSON.stringify(itemsOf(previous)) === JSON.stringify(itemsOf(next));
+   if (!sameFolders || previousOutcome !== nextOutcome) {
+     const changes = next.folders.flatMap(folder => {
+       const before = previous.folders.find(candidate => candidate.space_id === folder.space_id);

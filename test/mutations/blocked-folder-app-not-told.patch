@@ -1,0 +1,13 @@
+# test: apps/bridge/test/blocked-folder.test.ts
+# expect-red: a .git above the working folder: the service gets the reason, and only the desktop app gets the place
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -216,7 +216,6 @@
+     arriving: (key, signal) => rights.arriving(key, signal),
+     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
+     scopedConfig: values['scoped-claude-config'],
+-    ...(desktop && { onWorkFolder: (blocked: BlockedFolder | null) => { void tellApp(blockedFolderSaid(blocked)); } }),
+   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
+   kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),
+   drive: (taskId, signal) => driveQaTools(api.origin, token, taskId, signal),

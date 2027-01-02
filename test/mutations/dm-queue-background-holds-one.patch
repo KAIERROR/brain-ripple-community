@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: what was queued after a message without its background stays too, also when that message is removed
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..486918c2b3 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -402,5 +402,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       const items = readQueue(draftStore.get(queueKey));
+       if (!items.some(item => ids.has(item.id))) return;
+-      if (problem instanceof ChannelGone) { setQueue(all => holdAll(withNote(all, first.id, 'channel'))); return; }
++      if (problem instanceof ChannelGone) {
++        setQueue(all => withNote(all, first.id, 'channel').map(item => item.id === first.id ? { ...item, state: 'held' } : item));
++        return;
++      }
+       const tried = [{ ...first, number }, ...group.slice(1)];
+       const kept = attachmentLost(problem) ? tried.map(dropFiles) : tried;

@@ -62,7 +62,7 @@ describe('the line to the helper', () => {
     await new Promise(resolve => { setTimeout(resolve, 20); });
     expect(connections).toHaveLength(0);
     respond = ({ op }, id, socket) => {
-      answer(socket, id, { status: { pid: null }, open: { pid: 900 }, newTab: { tabId: 'T1' }, fill: { outcome: 'filled' }, items: { items: [] } }[op] ?? {});
+      answer(socket, id, { status: { pid: null }, open: { pid: 900 }, newTab: { tabId: 'T1' }, fill: { outcome: 'filled' }, items: { items: [] }, secretField: { secret: true } }[op] ?? {});
     };
     expect(await to.status()).toEqual({ pid: null });
     expect(await to.open()).toEqual({ pid: 900 });
@@ -71,6 +71,7 @@ describe('the line to the helper', () => {
     await to.cdp('Page.getFrameTree', {}, 'T1');
     await to.cdp('Input.insertText', { text: 'a' }, 'T1', 3);
     expect(await to.items('T1')).toEqual({ items: [] });
+    expect(await to.secretField('T1', 3, 105)).toEqual({ secret: true });
     expect(JSON.parse(await to.fill(JSON.stringify({ op: 'fill', tabId: 'T1' })))).toEqual({ outcome: 'filled' });
     await to.closeTab('T1');
     expect(lines[0]).toBe(token);
@@ -80,7 +81,7 @@ describe('the line to the helper', () => {
       // Reading names no document: the helper refuses the field there.
       { op: 'cdp', method: 'Page.getFrameTree', params: {}, tabId: 'T1' },
       { op: 'cdp', method: 'Input.insertText', params: { text: 'a' }, tabId: 'T1', docId: 3 },
-      { op: 'items', tabId: 'T1' }, { op: 'fill', tabId: 'T1' }, { op: 'closeTab', tabId: 'T1' },
+      { op: 'items', tabId: 'T1' }, { op: 'secretField', tabId: 'T1', docId: 3, backendNodeId: 105 }, { op: 'fill', tabId: 'T1' }, { op: 'closeTab', tabId: 'T1' },
     ]);
     expect(connections).toHaveLength(1);
   });

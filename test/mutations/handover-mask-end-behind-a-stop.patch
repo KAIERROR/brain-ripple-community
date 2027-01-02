@@ -1,0 +1,15 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: an end that comes only after the server's words is not its end
+# expect-red: half a key in the settings and a whole one in a skill are both masked, and the mark between them stays
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -152,7 +152,7 @@
+     const lineEnd = newline(markerEnd)?.at ?? text.length;
+     const stop = markedLine(Math.min(lineEnd + 1, text.length));
+     const stopEnd = stop?.end ?? text.length;
+-    if (closed && range.to <= stopEnd) return range.to;
++    if (closed) return range.to;
+     // The line break in front of the mark stays: the mark is still on a line of its own.
+     const reach = stop ? stop.at - 1 : text.length;
+     if (path === settingsPath && (body(markerEnd)?.at ?? text.length) >= reach

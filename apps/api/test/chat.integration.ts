@@ -10,7 +10,7 @@ import {
   dmMessageRecord, dmRecord,
   memberList, mentionToken, messagePage, messageRecord, topicList, unreadEntry, unreadSummary,
 } from '@brain-ripple/contracts/chat';
-import { attachmentMaxBytes, attachmentUploadMaxBytes } from '@brain-ripple/contracts/attachments';
+import { attachmentMaxBytes, attachmentUploadMaxBytes, storageUsage } from '@brain-ripple/contracts/attachments';
 import { agentApiPaths, staffRequestResult, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse, eventsResponse } from '@brain-ripple/contracts/bridge';
@@ -146,9 +146,9 @@ void test('automatic speech: only the signed-in channel owner may change it', as
     assert.deepEqual(notices, [{
       tenant_id: tenantId, scope: 'channel', conversation_id: channel.id, kind: 'channel.agent_auto_speak_changed',
     }]);
-    const rows = await withSystemTenant(db, tenantId, async (tx) =>
-      (await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
-        where object_id = ${channel.id} and action = 'channel.agent_auto_speak_changed'`.execute(tx)).rows);
+    if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+    const { rows } = await sql<{ actor_id: string; metadata: unknown }>`select actor_id, metadata from audit_records
+      where tenant_id = ${tenantId} and object_id = ${channel.id} and action = 'channel.agent_auto_speak_changed'`.execute(admin);
     assert.deepEqual(rows, [{ actor_id: people.a.id, metadata: { from: 'off', to: 'on' } }]);
     const disabled = await call('a', path, { enabled: false }, 'PATCH');
     assert.equal(disabled.status, 200);
@@ -421,6 +421,20 @@ void test('posts and edits share 20 per 10 seconds per person across channels an
   await expectLimited(await editor.send('/messages/' + message.id, { body: 'v20' }, 'PATCH'));
 });
 
+void test('the share by @ and the share check in a DM leave the messages a person may send', async () => {
+  const person = await limitedPerson('share');
+  const dm = dmRecord.parse(await (await person.send('/dms', { user_id: people.a.id })).json());
+  const conversation = { scope: 'dm', id: dm.id };
+  const missing = 'kbd_missing_' + run;
+  // No such document: both answer 404, and each request still counts.
+  for (let index = 0; index < 20; index++) {
+    assert.equal((await person.send('/refs/share', { conversation, doc_id: missing })).status, 404);
+  }
+  await expectLimited(await person.send('/refs/share', { conversation, doc_id: missing }));
+  await expectLimited(await person.send('/refs/share-check', { conversation, doc_ids: [missing] }));
+  assert.equal((await person.send('/dms/' + dm.id + '/messages', { body: 'still open' })).status, 201);
+});
+
 void test('creating channels and opening DMs share 10 per minute; members 30; read marks 120', async () => {
   const creator = await limitedPerson('create');
   for (let index = 0; index < 8; index++) {
@@ -468,7 +482,9 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_agent_ask_question', 'br_agent_core_by_admin', 'br_agent_held_sentence', 'br_agent_may_approve',
       'br_agent_positions', 'br_apply_first_core_invitation', 'br_apply_invitation', 'br_approval_approver_may',
       'br_approval_data_level', 'br_ask_summary', 'br_attachment_limit', 'br_attachment_limit_settings',
-      'br_attachment_refusal', 'br_attachment_room', 'br_attachment_sweep_tenants', 'br_authz_agent',
+      'br_attachment_refusal', 'br_attachment_room', 'br_attachment_sweep_tenants', 'br_audit_last_record',
+      'br_audit_place', 'br_audit_question_totals', 'br_audit_records_page', 'br_audit_schedule_events',
+      'br_audit_stop_since_asked', 'br_audit_stopped_after', 'br_authz_agent',
       'br_authz_agent_confirm', 'br_authz_agent_for_admin', 'br_authz_agent_lock', 'br_authz_channel_members',
       'br_authz_channel_members_for_admin', 'br_authz_data_table', 'br_authz_kb_doc', 'br_authz_kb_space',
       'br_authz_mark_pending', 'br_authz_org_unit', 'br_authz_tiers', 'br_authz_tiers_for_core',
@@ -545,7 +561,11 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_void_stale_change_drafts', 'br_void_stale_member_changes', 'br_voided_change_drafts',
       'br_voided_member_changes', 'br_withdraw_access_request', 'br_withdraw_member_change', 'br_workspace_admin']);
   // br_stop_schedules_apply also clears the person for its own body only, so trigger 111 lets it pause others' schedules.
-  const ownConfig: Record<string, string[]> = { br_stop_schedules_apply: ['app.user_id='] };
+  // Five of the audit functions are planned anew for the values of each call.
+  const planned = ['plan_cache_mode=force_custom_plan'];
+  const ownConfig: Record<string, string[]> = { br_stop_schedules_apply: ['app.user_id='], br_audit_question_totals: planned,
+    br_audit_records_page: planned, br_audit_schedule_events: planned, br_audit_stop_since_asked: planned,
+    br_audit_stopped_after: planned };
   for (const row of helpers.rows) {
     assert.deepEqual(row.proconfig, ['search_path=pg_catalog, public, pg_temp', ...ownConfig[row.proname] ?? []], row.proname);
   }
@@ -583,9 +603,13 @@ void test('events, audit records and notifications never contain message text', 
       ['message.created', 'message.edited', 'dm.created', 'dm_message.created']);
     assert.deepEqual(notices[0], { tenant_id: tenantId, scope: 'channel', conversation_id: channel.id, kind: 'message.created', message_id: message.id });
 
-    const rows = await withSystemTenant(db, tenantId, async (tx) => ({
-      events: (await sql<{ payload: unknown }>`select payload from events where object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx)).rows,
-      audit: (await sql<{ metadata: unknown; action: string }>`select metadata, action from audit_records where object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx)).rows,
+    if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+    const { rows: events } = await withSystemTenant(db, tenantId, (tx) =>
+      sql<{ payload: unknown }>`select payload from events where object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx));
+    const rows = await withSystemTenant(admin, tenantId, async (tx) => ({
+      events,
+      audit: (await sql<{ metadata: unknown; action: string }>`select metadata, action from audit_records
+        where tenant_id = ${tenantId} and object_id in (${message.id}, ${dm.id}, ${dmMessage.id}, ${channel.id})`.execute(tx)).rows,
       verified: await verifyAudit(tx, tenantId),
     }));
     assert.equal(rows.events.length, 6);
@@ -619,15 +643,19 @@ async function deadlockWhenMarked(testDb: NonNullable<typeof admin>, channelId: 
   };
 }
 
-/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. Read as that person,
- *  who sees the member rows before and after joining; without a signed-in person no member row is ever returned. */
-const joinTraces = (channelId: string, userId: string) => withSession(db, { tenantId, userId }, async (tx) => ({
-  members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
-  events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
-    and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
-  audit: (await sql`select 1 from audit_records where object_id = ${channelId} and action = 'channel.member_added'
-    and metadata->>'member_id' = ${userId}`.execute(tx)).rows.length,
-}));
+/** What adding `userId` to the public `channelId` left behind: member rows, events and audit records. The rows and events are
+ *  read as that person, who sees the member rows before and after joining; without a signed-in person no member row is ever
+ *  returned. The audit records are read over the admin connection. */
+async function joinTraces(channelId: string, userId: string) {
+  if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+  const seen = await withSession(db, { tenantId, userId }, async (tx) => ({
+    members: (await sql`select 1 from channel_members where channel_id = ${channelId} and user_id = ${userId}`.execute(tx)).rows.length,
+    events: (await sql`select 1 from events where object_id = ${channelId} and object_type = 'channel_member'
+      and payload->>'user_id' = ${userId}`.execute(tx)).rows.length,
+  }));
+  return { ...seen, audit: (await sql`select 1 from audit_records where tenant_id = ${tenantId} and object_id = ${channelId}
+    and action = 'channel.member_added' and metadata->>'member_id' = ${userId}`.execute(admin)).rows.length };
+}
 
 void test('joining a channel starts over once after a deadlock and leaves one member, one audit record and one notice', async () => {
   assert.ok(admin);
@@ -765,9 +793,11 @@ async function dmUnread(who: Person, dmId: string) {
   return (await unread(who, dmId))?.unread_count ?? 0;
 }
 
-const auditOf = (objectId: string) => withSystemTenant(db, tenantId, async (tx) =>
-  (await sql<{ action: string; metadata: unknown }>`select action, metadata from audit_records where object_id = ${objectId}
-    order by seq`.execute(tx)).rows);
+async function auditOf(objectId: string) {
+  if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read audit records');
+  return (await sql<{ action: string; metadata: unknown }>`select action, metadata from audit_records
+    where tenant_id = ${tenantId} and object_id = ${objectId} order by seq`.execute(admin)).rows;
+}
 
 void test('only the author edits or deletes a DM, the old text is kept nowhere, a delete is final', async () => {
   const dm = dmRecord.parse((await call('a', '/dms', { user_id: people.b.id })).json);
@@ -821,10 +851,9 @@ void test('only the author edits or deletes a DM, the old text is kept nowhere, 
   if (!admin) throw new Error('Set DATABASE_ADMIN_TEST_URL to read DM rows directly');
   const stored = {
     row: (await sql<{ body: string }>`select body from dm_messages where id = ${message.id}`.execute(admin)).rows,
-    ...await withSystemTenant(db, tenantId, async (tx) => ({
-      events: (await sql<{ payload: unknown }>`select payload from events where object_id = ${message.id}`.execute(tx)).rows,
-      verified: await verifyAudit(tx, tenantId),
-    })),
+    events: (await withSystemTenant(db, tenantId, (tx) =>
+      sql<{ payload: unknown }>`select payload from events where object_id = ${message.id}`.execute(tx))).rows,
+    verified: await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId)),
   };
   assert.deepEqual(stored.row, [{ body: '' }]);
   assert.ok(!JSON.stringify([stored.events, records]).includes(marker));
@@ -929,6 +958,31 @@ void test('DM files are typed by content, sent once, readable by both people onl
   assert.deepEqual((await auditOf(sent.id)).at(-1), { action: 'dm_message.deleted', metadata: { conversation_id: dm.id, file_count: 2 } });
   const everything = JSON.stringify([await auditOf(note.id), await auditOf(picture.id), await auditOf(sent.id)]);
   assert.ok(!everything.includes('notes.txt') && !everything.includes('meeting notes'));
+});
+
+void test('a file in a DM changes no number of who uses the room, for a core member in that DM or outside it', async () => {
+  const dm = dmRecord.parse((await call('b', '/dms', { user_id: people.c.id })).json);
+  // The rows of the people of this file only: the workspace is shared with other tests.
+  const ids = new Set(Object.values(people).map((person) => person.id));
+  const rows = async (who: Person) => {
+    const { status, json } = await call(who, '/workspace/storage-usage');
+    assert.equal(status, 200, JSON.stringify(json));
+    return storageUsage.parse(json).items.filter((item) => ids.has(item.user_id ?? ''));
+  };
+  const first = await rows('a');
+  const same = async (step: string) => {
+    for (const reader of ['a', 'b'] as const) assert.deepEqual(await rows(reader), first, step + ', read by ' + reader);
+  };
+  await same('before the file');
+  const file = await ready('c', dm.id, 'room ' + run, 'room.txt', 'text/plain');
+  await same('uploaded');
+  const sent = await call('c', '/dms/' + dm.id + '/messages', { body: 'with a file', file_ids: [file.id] });
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  await same('sent');
+  assert.equal((await call('c', '/dm-messages/' + dmMessageRecord.parse(sent.json).id, undefined, 'DELETE')).status, 200);
+  await same('deleted');
+  // The person who uploaded it is not in the core tier and reads no numbers.
+  assert.equal((await call('c', '/workspace/storage-usage')).status, 403);
 });
 
 void test('an archived channel takes no post; its members still send, edit, attach and read in their DM', async () => {

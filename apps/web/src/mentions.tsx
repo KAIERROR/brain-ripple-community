@@ -1,7 +1,10 @@
-import { mentionPattern, mentionToken } from '@brain-ripple/contracts/chat';
+import { mentionToken } from '@brain-ripple/contracts/chat';
 import type { Member } from '@brain-ripple/contracts/chat';
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
+
+import { numberFor, renewRefused } from './sent-once.ts';
+import type { Numbered } from './sent-once.ts';
 
 // Half-width "@" or the full-width "\uff20" that Chinese and Japanese IMEs type by default.
 const atSigns = /[@\uff20]/;
@@ -44,14 +47,20 @@ export function insertMention(text: string, start: number, caret: number, member
   return { text: text.slice(0, start) + token + text.slice(caret), caret: start + token.length };
 }
 
-// Renders a message body, turning mention tokens into highlighted names (mentions of me stand out more).
+// A person or an Agent, for showing the name only: whom a message notifies is the contract's mentionPattern, people alone.
+const shownMention = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)/g;
+
+// Renders a message body, turning mention tokens into highlighted names (mentions of me stand out more). Anything else
+// stays as written: no links.
 export function MessageBody({ body, me }: { body: string; me: string }) {
   const parts: ReactNode[] = [];
   let last = 0;
-  for (const match of body.matchAll(new RegExp(mentionPattern.source, 'g'))) {
+  for (const match of body.matchAll(shownMention)) {
     const [token, name = '', id = ''] = match;
     if (match.index > last) parts.push(body.slice(last, match.index));
-    parts.push(<span key={match.index} className={id === me ? 'mention me' : 'mention'} data-user={id}>@{name}</span>);
+    const agent = id.startsWith('agt_');
+    parts.push(<span key={match.index} className={agent ? 'mention agent' : id === me ? 'mention me' : 'mention'}
+      {...(agent ? { 'data-agent': id } : { 'data-user': id })}>@{name}</span>);
     last = match.index + token.length;
   }
   if (last < body.length) parts.push(body.slice(last));
@@ -80,6 +89,10 @@ export function unreadDividerIndex(
 // Memory only, gone on reload: whether drafts may sit in plain text on the device (localStorage) is still being
 // decided by security, so nothing is written to storage.
 const drafts = new Map<string, string>();
+// Long pastes listed as files on a message box that closed before they were sent, by the same key: its text alone.
+const pastes = new Map<string, readonly string[]>();
+// The number a message in a draft goes out with when it is sent again, by the same key, as long as its text is not touched.
+const numbers = new Map<string, Numbered>();
 const listeners = new Set<() => void>();
 let owner: string | null = null;
 // Bumped by every clear (sign-out, 401, another user): a send that started before must not write its text back.
@@ -91,6 +104,7 @@ export const draftStore = {
   get: (key: string) => drafts.get(key) ?? '',
   set: (key: string, text: string) => {
     if (text === (drafts.get(key) ?? '')) return;
+    numbers.delete(key);
     if (text) drafts.set(key, text); else drafts.delete(key);
     changed();
   },
@@ -102,12 +116,35 @@ export const draftStore = {
     if (!text || drafts.has(to)) return;
     drafts.set(to, text);
     drafts.delete(from);
+    const number = draftStore.takeNumber(from);
+    if (number) draftStore.keepNumber(to, number);
     changed();
+  },
+  /** Changes when the drafts are cleared: what was typed or pasted before must not be written back. */
+  session: () => session,
+  keepPastes: (key: string, texts: readonly string[]) => {
+    if (texts.length === 0) return;
+    pastes.set(key, [...(pastes.get(key) ?? []), ...texts]);
+    changed();
+  },
+  hasPastes: (key: string) => pastes.has(key),
+  /** Hands them over: the box that takes them lists them again. */
+  takePastes: (key: string) => {
+    const texts = pastes.get(key) ?? [];
+    pastes.delete(key);
+    return texts;
+  },
+  /** For the text that is in the draft now: the next change to it drops the number. */
+  keepNumber: (key: string, number: Numbered) => { numbers.set(key, number); },
+  takeNumber: (key: string) => {
+    const number = numbers.get(key);
+    numbers.delete(key);
+    return number;
   },
   // Every composer showing a conversation reads the store, so a remounted one shows what a send already cleared.
   subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   // Sign-out, 401, or another user / tenant: drafts never outlive the session that typed them.
-  clear: () => { owner = null; session += 1; if (drafts.size > 0) { drafts.clear(); changed(); } },
+  clear: () => { owner = null; session += 1; pastes.clear(); numbers.clear(); if (drafts.size > 0) { drafts.clear(); changed(); } },
   claim: (next: string) => { if (owner !== next) { draftStore.clear(); owner = next; } },
 };
 
@@ -118,19 +155,43 @@ export function useDraft(key: string): [string, (text: string) => void] {
   return [text, (next: string) => { draftStore.set(key, next); }];
 }
 
-// Send with the draft already cleared, so a composer remounted mid-send (topic rename, switching away and back)
-// cannot send the same text again. On failure the text comes back (ahead of anything typed meanwhile).
-export async function sendDraft(key: string, body: string, send: () => Promise<boolean>) {
-  draftStore.set(key, '');
+/** Call it later: whether the same person is still signed in. Ask before anything is written back into the drafts. */
+export function sameSession() {
   const started = session;
+  return () => started === session;
+}
+
+// Send with the draft already cleared, so a composer remounted mid-send (topic rename, switching away and back)
+// cannot send the same text again. On failure the text comes back (ahead of anything typed meanwhile), or `putBack`
+// says how it does.
+export async function sendDraft(key: string, body: string, send: () => Promise<boolean>, putBack?: () => void) {
+  draftStore.set(key, '');
+  const same = sameSession();
   let ok = false;
   try {
     ok = await send();
   } finally {
-    if (!ok && started === session) {
+    if (!ok && same()) {
       const typed = draftStore.get(key);
-      draftStore.set(key, typed && typed !== body ? body + '\n' + typed : body);
+      if (putBack) putBack();
+      else draftStore.set(key, typed && typed !== body ? body + '\n' + typed : body);
     }
+  }
+  return ok;
+}
+
+/** sendDraft for a message with a number: put back unchanged, it goes out with the same one, unless that was refused. */
+export async function sendNumbered(key: string, body: string, message: object, send: (number: Numbered) => Promise<boolean>) {
+  const number = numberFor(message, draftStore.takeNumber(key));
+  const same = sameSession();
+  let ok = false;
+  try {
+    ok = await sendDraft(key, body, () => send(number));
+  } catch (problem) {
+    renewRefused(number, problem);
+    throw problem;
+  } finally {
+    if (!ok && same()) draftStore.keepNumber(key, number);
   }
   return ok;
 }

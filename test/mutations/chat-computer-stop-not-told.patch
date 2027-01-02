@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: work the computer ended says where it stopped and gives no cause; an emergency stop and a cancelled task keep their own sentence
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+index f5f615256b..736a5915d6 100644
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -168,7 +168,6 @@ export function isApprovalWord(text: string) {
+ // up the step they had taken over. The screen cannot tell which, so the sentence says where the work stopped, not why.
+ export function stoppedLine(status: TaskStatus, stoppedHere: boolean, started: boolean, errorKind: AgentTask['error_kind']) {
+   if (stoppedHere) return started ? '你停止了這項工作。' : '你取消了這項工作。';
+-  if (status === 'stopped' && errorKind === null) return '這項工作在你電腦上停了，沒有做完。';
+   return status === 'cancelled' ? '這項工作已取消。' : '這項工作已被停止。';
+ }
+ 

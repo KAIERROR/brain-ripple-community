@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link to a place where nothing can write is not in the list
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -229,7 +229,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       // Not listed: a place outside every folder, where nothing can write anyway (such as /dev/null), and a path
+       // that the sandbox would read as a pattern; the folder with that one is closed below.
+       const counts = roots.some(({ path: folder }) => within(folder, each) || within(each, folder));
+-      if (counts && !pattern.test(each)) places.add(each);
++      if (!pattern.test(each)) places.add(each);
+     }
+     const more = steps.slice(1).some(step => step.link && smallest(roots, step.path) !== undefined);
+     // A folder that the way goes into and out of again: nothing keeps it where it is, unless the place or the link is in it.

@@ -1,15 +1,33 @@
 import { z } from 'zod';
 
 import { BridgeId, TenantId, UserId } from './ids.ts';
+import { approvalDetailMax } from './text.ts';
 
 export const desktopOnlyText = '請在桌面 App 設定';
 
 export const desktopError = z.enum(['not_found', 'refused', 'in_use', 'no_permission', 'bridge_offline', 'local_not_allowed', 'invalid',
   'unsupported',
+  // A folder that the agent could write cannot be written down, so nothing was changed.
+  'not_noted',
+  // An MCP server of the user runs on this Mac: until it ends the agent gets no folder to write.
+  'mcp_running',
+  // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
+  'still_stopping',
+  // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.
+  'still_stopping_not_noted',
   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or
   // a page signed in as someone else.
   'off_waiting', 'too_many_tools', 'not_paired', 'other_account']);
 export const computerUseUnsupportedText = '這個版本還不支援';
+/** What the person is told of an own MCP server whose command has code in it: on the settings page, and after a run. */
+export const mcpCodeText = {
+  settings: (name: string) => [
+    `這台 Mac 不會啟動「${name}」：指令看起來直接寫了程式碼。請把程式碼存成檔案，到 Claude 設定把指令改成執行那個檔案。`,
+    '如果裡面本來就沒有程式碼，請在 Claude 設定這樣改：-e、-p、-c 這類短寫換成完整寫法（例如 --env、--config、--publish 或 --port，看那個工具怎麼寫），要執行的檔案寫出副檔名（例如 server.js）。',
+    '改好後回這裡打開。',
+  ],
+  run: '指令看起來直接寫了程式碼，到這台 Mac 的設定看怎麼改',
+};
 
 const timestamp = z.iso.datetime({ offset: true });
 const LocalId = z.string().regex(/^[a-z]+_[A-Za-z0-9_-]{4,64}$/);
@@ -26,12 +44,13 @@ export const authorizedFolder = z.object({
   path: z.string().max(4096),
   name: z.string().max(255),
   access: z.enum(['read', 'read_write']),
-  /** Used for reminders only (README decision 2): reading does not raise the task's level. */
+  /** A label only: nothing compares it with what is written, and reading does not raise the task's level. */
   max_data_level: folderDataLevel,
   agents: folderAgents,
   /** Inside iCloud Drive, Dropbox, Google Drive or OneDrive: shown as a reminder, not blocked. */
   synced_cloud: z.boolean(),
-  status: z.enum(['ok', 'missing', 'no_permission']),
+  /** not_read: nobody looked yet. unreadable: there was no answer in time, or the look failed. */
+  status: z.enum(['ok', 'missing', 'no_permission', 'not_read', 'unreadable']),
   last_used: z.object({ agent_name: z.string().max(100), action: z.enum(['read', 'write']), at: timestamp }).nullable(),
   created_at: timestamp,
 });
@@ -67,11 +86,38 @@ export const folderUpdate = z.strictObject({
   access: z.enum(['read', 'read_write']).optional(),
   max_data_level: folderDataLevel.optional(),
   agents: folderAgents.optional(),
+  /** Sent only after `in_use`: a Bridge from before this field refuses it. Never sent = false. */
+  confirm: z.boolean().optional(),
 });
-/** Revoking takes effect at once. With running tasks using it: `in_use` unless confirm (which stops them). */
+/** Takes its settings off the list. `in_use`, unless confirm: before the save the Bridge found a task, or what one may have left,
+ *  that was not told to stop for a folder yet. `still_stopping`: it is saved, but the Bridge could not tell in time that all that has ended;
+ *  `still_stopping_not_noted` is that with `not_noted` below. */
 export const folderRevoke = z.strictObject({ id: LocalId.optional(), all: z.boolean().default(false), confirm: z.boolean().default(false) })
   .refine(input => input.all !== (input.id !== undefined), 'id or all');
-export const folderRevokeResult = z.object({ revoked: z.number().int().nonnegative(), stopped_task_ids: z.string().max(80).array() });
+export const folderRevokeResult = z.object({
+  revoked: z.number().int().nonnegative(),
+  stopped_task_ids: z.string().max(80).array(),
+  /** Revoked, but it could not be written down which folders the agent could write. */
+  not_noted: z.literal(true).optional(),
+});
+/** A folder that was revoked or narrowed, and that a task may still be using. One for each path on the disk. */
+export const folderStillStopping = z.object({
+  id: LocalId,
+  name: z.string().max(255),
+  /** What was taken away. With more than one, the first of these. */
+  change: z.enum(['revoked', 'staff_only', 'read_only']),
+  /** Only when revoked: the innermost authorized folder around it. Its settings count now, unless `authorized_again`. */
+  outer_name: z.string().max(255).optional(),
+  /** Another folder inside it is authorized on its own. */
+  inner_granted: z.boolean().optional(),
+  since: timestamp.optional(),
+  /** Nobody can tell any more whether everything has ended. */
+  restart_needed: z.boolean().optional(),
+  /** With restart_needed: the Bridge that ran them ended before they did, so nothing goes on to stop them. */
+  not_ended_cleanly: z.boolean().optional(),
+  /** What was taken away has been given again. After a revoke: the folder is authorized again, with whatever settings. */
+  authorized_again: z.boolean().optional(),
+});
 /** One line of the read/write log (design 1-4, 1-5). File names only, relative to the folder; never contents. */
 export const folderLogEntry = z.object({
   at: timestamp,
@@ -119,6 +165,34 @@ export const localSkill = z.object({
   chars: z.number().int().nonnegative().optional(),
   ...ownText,
 });
+const serverPart = z.enum(['program', 'interpreter', 'argument', 'variable', 'working_folder', 'package_cache', 'package_settings']);
+/** Why this Mac does not start a server of the person. No text of its settings: that can hold a key. */
+export const mcpNotStarted = z.discriminatedUnion('reason', [
+  z.object({
+    /** The agent can write in `folder`, and the server runs or reads something there. */
+    reason: z.literal('agent_can_change'),
+    part: serverPart,
+    /** The number of the argument, the name of the variable, or the file or folder in the home folder. Empty for the rest. */
+    name: z.string().max(100),
+    folder: z.string().max(4096),
+    /** Only an earlier pairing gave the folder, so the list of folders does not show it. */
+    earlier: z.boolean(),
+  }),
+  z.object({
+    /** The same for a folder that the agent could write in before. Taking it back changes nothing: what it left is there. */
+    reason: z.literal('agent_could_change'),
+    part: serverPart,
+    name: z.string().max(100),
+    folder: z.string().max(4096),
+  }),
+  /** A server of this name once ran or read something where the agent could write. */
+  z.object({ reason: z.literal('used_before') }),
+  /** `name`: the file or folder in the home folder where downloads are kept or set up. The agent could write there once. */
+  z.object({ reason: z.literal('downloads_could_change'), name: z.string().max(100) }),
+  /** `lists_unreadable`: nobody knows which folders the agent may write in. `cannot_check`: this one could not be looked at. */
+  z.object({ reason: z.enum(['lists_unreadable', 'cannot_check']) }),
+]);
+export type McpNotStarted = z.infer<typeof mcpNotStarted>;
 export const localMcpServer = z.object({
   id: LocalId,
   name: z.string().max(100),
@@ -134,10 +208,14 @@ export const localMcpServer = z.object({
   changed: z.boolean().optional(),
   /** Off since an update of the App: the person has to read its tools and turn it on again. Its settings did not change. */
   reopen: z.boolean().optional(),
+  /** Only with the status `error`: it was not tried, and this is why. */
+  not_started: mcpNotStarted.optional(),
 });
 export const localExtensions = z.object({
   claude_md: localClaudeMd, skills: localSkill.array(), mcp_servers: localMcpServer.array(),
   keys_left: z.string().max(100).array().optional(),
+  /** Servers that are not started because their command has code in it. Only the names: the command may hold a key. */
+  mcp_blocked: z.string().max(100).array().optional(),
   /** Servers turned off here that the server has not been told of. Whose they are, so no other sign-in sends them. */
   offs_waiting: z.object({ server_key: McpServerKey, name: z.string().max(200), tenant_id: TenantId, user_id: UserId }).array().optional(),
 });
@@ -205,8 +283,10 @@ export const vaultItemName = asWritten(200);
 
 /** One Computer Use step: what the card shows (a2a.ts approvalRecord.computer_use) and what the Bridge sends
  *  (bridge.ts action_request.computer_use). `app.name` comes from macOS, never from the agent. `target` is the
- *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview (first 80 characters,
- *  masked by the Bridge in a password field); it is never in the action's detail and never in the audit log.
+ *  element, coordinates, key or URL the step acts on. Typed text appears only as text_preview, whole, up to
+ *  approvalDetailMax characters; it is never in the action's detail and never in the audit log. The Bridge masks
+ *  none of that text, also for a password field: what looks like a key is masked by the service, any other text is on
+ *  the card as it was typed. It stays there after the decision until the text of the work is removed; backups hold it too.
  *  act 'fill' types a vault item's user name, password or code into a login field. `fill` says which, and is
  *  there for that act only: item_name is the person's own name for the item and site the page's origin, both from the
  *  signed helper through the Bridge, never from the agent. The name is the owner's: it is on their card, and nowhere
@@ -216,9 +296,15 @@ export const computerUseRequest = z.object({
   /** read: look at a window or tab; navigate: open a URL in the browser; launch: open an app. */
   act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']),
   target: z.string().max(200),
-  text_preview: z.string().max(80).nullable(),
-  /** Length of the typed text when text_preview shows only its start. */
+  text_preview: z.string().max(approvalDetailMax).nullable(),
+  /** Length of the typed text, always sent with it. The service makes a card only when text_preview is that long: all of it. */
   text_length: z.number().int().nonnegative().optional(),
+  /** For act 'type', said by the Bridge about the whole text and the element (goesWithoutAsking). An older Bridge sends
+   *  neither. text_plain: no line break and no other control character in it. */
+  text_plain: z.boolean().optional(),
+  /** The step names an element that macOS or the browser itself calls an editable text field, and does not mark as one for a
+   *  password or, in the browser, a one-time code or a payment card. */
+  text_field: z.boolean().optional(),
   fill: z.strictObject({
     item_name: vaultItemName,
     field: z.enum(['username', 'password', 'totp']),
@@ -228,9 +314,26 @@ export const computerUseRequest = z.object({
 export type ComputerUseRequest = z.infer<typeof computerUseRequest>;
 
 /** filling a password or a code asks the person every time. Neither this Mac's 「允許」 nor a 「這次對話、這個 App
- *  都允許」 grant lets it through, and its card takes scope 'once' only (conversation_app → 400). A user name is not a
+ *  …都允許」 grant lets it through, and its card takes scope 'once' only (conversation_app → 400). A user name is not a
  *  secret: it goes like any other step. */
 export const asksEachTime = (step: Pick<ComputerUseRequest, 'fill'>) => step.fill !== undefined && step.fill.field !== 'username';
+
+/** The steps that this Mac's 「允許」 or a 「這次對話…都允許」 grant lets through without a card: to look, to scroll, to type
+ *  plain text into a text field, and to fill a user name. Every other step, and any this list does not know, is asked for
+ *  every time: a click, a key, an address or an app to open. A new act has to be added here to go without a card. */
+export function goesWithoutAsking(step: Pick<ComputerUseRequest, 'act' | 'fill' | 'text_plain' | 'text_field'>) {
+  switch (step.act) {
+    case 'read':
+    case 'scroll':
+      return true;
+    case 'type':
+      return step.text_plain === true && step.text_field === true;
+    case 'fill':
+      return step.fill?.field === 'username';
+    default:
+      return false;
+  }
+}
 
 export const computerUseActive = z.object({
   active: z.boolean(),
@@ -270,8 +373,8 @@ const proofFields = z.strictObject({
    *  ('accept' or 'mark_readonly'), always once; change_draft: 'apply', always once. Rejecting (a takeover's cancel and reopen
    *  too) never needs a proof. */
   answer: z.string().regex(/^[a-z0-9_-]{1,32}$/),
-  /** conversation_app only with computer_use_step: 「這次對話、這個 App 都允許」. conversation_tool only with an approval, for
-   *  one MCP tool in this conversation. The app signs no other pair, and asks for Touch ID for both. */
+  /** conversation_app only with computer_use_step: the steps of goesWithoutAsking in this App, for this
+   *  conversation. conversation_tool only with an approval, for one MCP tool in this conversation. The app signs no other pair, and asks for Touch ID for both. */
   scope: z.enum(['once', 'conversation_app', 'conversation_tool']),
   bridge_id: BridgeId,
   tenant_id: TenantId,
@@ -336,11 +439,25 @@ export const workLimits = z.strictObject({
   keep_days: z.number().int().min(1).max(3650).default(90),
 });
 
+/**
+ * The person may not use local work now, or could not a moment ago. `withdrawn`: what became of the tasks that ran here.
+ * restart_needed: nobody can tell whether they ended. `given_back`: they may again, and earlier tasks have not all ended.
+ */
+export const localWorkWithdrawn = z.object({
+  withdrawn: z.enum(['stopping', 'stopped', 'restart_needed']).optional(),
+  given_back: z.literal(true).optional(),
+});
+export type LocalWorkWithdrawn = z.infer<typeof localWorkWithdrawn>;
+
 // ---- Commands --------------------------------------------------------------------------------------------------------
 export const desktopCommands = {
-  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
+  folders_list: { input: empty, output: z.object({ items: authorizedFolder.array(), stopping: folderStillStopping.array().optional(),
+    ...localWorkWithdrawn.shape }) },
+  /** The same folders at once, all with the status not_read: no folder is looked at. */
+  folders_saved: { input: empty, output: z.object({ items: authorizedFolder.array() }) },
   folder_pick: { input: folderPickInput, output: folderPick },
-  folder_add: { input: folderAddInput, output: authorizedFolder },
+  /** `outer_wider`: `in_use`: a task that still counts got more at or around it. `unused`: none did, but the folder right around it gives more. */
+  folder_add: { input: folderAddInput, output: authorizedFolder.extend({ outer_wider: z.enum(['unused', 'in_use']).optional() }) },
   folder_update: { input: folderUpdate, output: authorizedFolder },
   folder_revoke: { input: folderRevoke, output: folderRevokeResult },
   folder_log: { input: folderLogQuery, output: z.object({ items: folderLogEntry.array() }) },

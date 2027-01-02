@@ -5,14 +5,15 @@ import { join } from 'node:path';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
 import { computerUseSettingsFileMessage } from '@brain-ripple/contracts/desktop';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
+import { approvalDetailMax } from '@brain-ripple/contracts/text';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { claudeOptions, computerUseDone, computerUseFor, permissionGate, takenOverText } from '../src/claude.ts';
+import { claudeOptions, computerUseDone, computerUseFor, permissionGate, stepNotShownText, takenOverText } from '../src/claude.ts';
 import type { ComputerUseRun } from '../src/claude.ts';
 import { cuaProxyServer, type CuaTools } from '../src/cua-socket.ts';
 import {
   agentBrowserProfile, appDecision, blockedUrl, brainRippleBundleId, ComputerUseHost, computerUseLine, computerUseOffered,
-  cuaStep, newCuaState, readComputerUseSettings, recordCuaResult,
+  cuaStep, forgetBefore, newCuaState, notTextReason, readComputerUseSettings, recordCuaResult,
 } from '../src/computer-use.ts';
 import type { ComputerUseSettings, CuaContext, MacApp } from '../src/computer-use.ts';
 import type { LocalEngine } from '../src/engine.ts';
@@ -183,6 +184,98 @@ const bind = (cx: CuaContext, url: string, pid = 11) =>
   { recordCuaResult('get_browser_state', { pid, window_id: 2 }, { structuredContent: { target_id: 'bt_1', tabs: [{ tab_id: 'tab_1', url }] } }, cx.state); };
 const tab = { target_id: 'bt_1', tab_id: 'tab_1' };
 
+/** A read of a window with its elements, as get_window_state answers for tree_format 'both'. */
+const readElements = (cx: CuaContext, elements: object[], pid = 15, snapshot = 's0000002a') =>
+  { recordCuaResult('get_window_state', { pid, window_id: 1, tree_format: 'both' }, { structuredContent: { snapshot_id: snapshot, pid, elements } }, cx.state); };
+const typedInto = async (cx: CuaContext, input: object, typed = '季報', tool = 'type_text') => {
+  const step = await cuaStep(tool, { ...input, text: typed }, cx);
+  if (step.kind !== 'step') throw new Error('refused: ' + JSON.stringify(step));
+  return [step.request.text_plain, step.request.text_field];
+};
+const field = { element_token: 's0000002a:3' };
+const fieldRead = { element_token: 's0000002a:3', role: 'AXTextField' };
+
+describe('what the Bridge says about typed text', () => {
+  it.each(['AXTextField', 'AXTextArea'])('plain text into an element that macOS calls %s', async role => {
+    const cx = context();
+    readElements(cx, [{ element_token: 's0000002a:3', role }]);
+    expect(await typedInto(cx, field)).toEqual([true, true]);
+  });
+
+  it.each([
+    ['a line feed', '\n'], ['a carriage return', '\r'], ['a tab', '\t'], ['an escape', '\u001b'], ['a next line character', '\u0085'],
+    ['a line separator', '\u2028'], ['a paragraph separator', '\u2029'],
+  ])('%s after the part that the card shows is found', async (_name, character) => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    expect(await typedInto(cx, field, '季'.repeat(approvalDetailMax) + character + '報')).toEqual([false, true]);
+    expect(await typedInto(cx, field, '季'.repeat(approvalDetailMax + 1) + '報')).toEqual([true, true]);
+  });
+
+  it('an element of another kind is not a text field, though its words say so', async () => {
+    const cx = context();
+    readElements(cx, [{ element_token: 's0000002a:3', role: 'AXButton', title: 'AXTextField' }, { element_token: 's0000002a:4', role: 'AXTextField' }]);
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+    expect(await typedInto(cx, { element_token: 's0000002a:4' })).toEqual([true, true]);
+  });
+
+  it('a password field of an app is not said to be a text field, and the field beside it is', async () => {
+    const cx = context();
+    readElements(cx, [{ ...fieldRead, subrole: 'AXSecureTextField' }, { element_token: 's0000002a:4', role: 'AXTextField', subrole: 'AXSearchField' }]);
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+    expect(await typedInto(cx, { element_token: 's0000002a:4' })).toEqual([true, true]);
+  });
+
+  it('an element of a read without the elements list is not known to be a text field', async () => {
+    const cx = context();
+    read(cx, 15);
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+  });
+
+  it('the text fields of one read say nothing about the elements of another', async () => {
+    const cx = context();
+    read(cx, 15);
+    readElements(cx, [fieldRead], 15, 's0000003b');
+    expect(await typedInto(cx, field)).toEqual([true, false]);
+  });
+
+  it('no element named, or a point on the screen: not known to be a text field', async () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    expect(await typedInto(cx, { pid: 15 })).toEqual([true, false]);
+    expect(await typedInto(cx, { ...field, x: 3, y: 4 })).toEqual([true, false]);
+  });
+
+  it('a value that is set is looked at in the same way as typed text', async () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    for (const [value, plain] of [['季報', true], ['季\n報', false]] as const) {
+      expect(await cuaStep('set_value', { ...field, value }, cx)).toMatchObject({ kind: 'step', request: { act: 'type', text_plain: plain, text_field: true } });
+    }
+  });
+
+  it('after a person used the screen, the text fields read before are not known any more', () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    expect([...cx.state.textFields]).toEqual(['s0000002a:3']);
+    forgetBefore(cx.state, 1);
+    expect([...cx.state.textFields]).toEqual([]);
+  });
+
+  it('typing into a web page with the browser tools of cua-driver is never said to be into a text field', async () => {
+    const cx = context();
+    bind(cx, 'https://example.com/');
+    expect(await typedInto(cx, { ...tab, ref: 'p1:2' }, '季報', 'browser_type')).toEqual([true, false]);
+  });
+
+  it('nothing is said of the kind for a step that types nothing', async () => {
+    const cx = context();
+    readElements(cx, [fieldRead]);
+    const step = await cuaStep('click', field, cx);
+    expect(step.kind === 'step' && Object.keys(step.request)).toEqual(['app', 'act', 'target', 'text_preview']);
+  });
+});
+
 describe('steps', () => {
   it('Brain Ripple, password apps, denied and admin-blocked apps are refused; allow and ask decide the card', () => {
     const list = [app('com.apple.mail', 'deny'), app('com.apple.Safari', 'allow'), app('com.apple.TextEdit', 'ask', 'admin_blocked')];
@@ -243,20 +336,57 @@ describe('steps', () => {
     expect((await cuaStep('click', { element_token: 's0000003b:1' }, cx)).kind).toBe('refused');
   });
 
-  it('typed text: only its start and length on the card, never in the detail; text naming a blocked host is refused', async () => {
+  it('typed text: whole on the card with its length, never in the detail; text naming a blocked host is refused', async () => {
     const typed = '季'.repeat(100);
     const step = await cuaStep('type_text', { pid: 15, text: typed }, context([app('com.apple.TextEdit', 'allow')]));
     expect(step).toMatchObject({ kind: 'step', allowed_by: 'app_setting',
-      request: { act: 'type', text_preview: '季'.repeat(79) + '…', text_length: 100 } });
+      request: { act: 'type', text_preview: typed, text_length: 100 } });
     expect(step.kind === 'step' && step.detail).not.toContain('季');
-    // A key that the cut splits loses its start too (cutForSending): the API masks only whole keys.
-    const keyed = await cuaStep('type_text', { pid: 15, text: '季'.repeat(60) + ' ghp_' + 'A'.repeat(36) },
+    // Longer than a card holds: a key that the cut splits loses its start too (cutForSending), as the API masks only whole keys.
+    const keyed = await cuaStep('type_text', { pid: 15, text: '季'.repeat(3_960) + ' ghp_' + 'A'.repeat(36) },
       context([app('com.apple.TextEdit', 'allow')]));
-    expect(keyed.kind === 'step' && keyed.request.text_preview).toBe('季'.repeat(60) + ' …');
+    expect(keyed).toMatchObject({ kind: 'step', request: { text_preview: '季'.repeat(3_960) + ' …', text_length: 4_001 } });
     expect(step.kind === 'step' && JSON.parse(step.detail)).toMatchObject({ tool: 'type_text', text_length: 100 });
     for (const text of ['open https://BRAIN.example.test/#/x', 'http://localhost:5173', 'see 127.0.0.1']) {
       expect((await cuaStep('type_text', { pid: 15, text }, context())).kind).toBe('refused');
     }
+  });
+
+  const longest = '季'.repeat(3_999) + '尾';
+  it('type_text sends 4,000 characters whole', async () => {
+    expect(await cuaStep('type_text', { pid: 15, text: longest }, context()))
+      .toMatchObject({ kind: 'step', request: { act: 'type', text_preview: longest, text_length: 4_000 } });
+  });
+
+  it('set_value sends 4,000 characters whole', async () => {
+    const cx = context();
+    read(cx, 15);
+    expect(await cuaStep('set_value', { pid: 15, window_id: 1, element_token: 's0000002a:5', value: longest }, cx))
+      .toMatchObject({ kind: 'step', request: { act: 'type', text_preview: longest, text_length: 4_000 } });
+  });
+
+  it('browser_type sends 4,000 characters whole', async () => {
+    const cx = context();
+    bind(cx, 'https://example.com/form');
+    expect(await cuaStep('browser_type', { ...tab, ref: 'p1:2', text: longest }, cx))
+      .toMatchObject({ kind: 'step', request: { act: 'type', text_preview: longest, text_length: 4_000 } });
+  });
+
+  it('a text to type with U+0000 in it is refused', async () => {
+    expect(await cuaStep('type_text', { pid: 15, text: '前\0後' }, context())).toEqual({ kind: 'refused', reason: notTextReason });
+  });
+
+  it('a text to type with half of a character in it is refused', async () => {
+    for (const text of ['前\uD83D後', '前\uDE00後']) {
+      expect(await cuaStep('type_text', { pid: 15, text }, context())).toEqual({ kind: 'refused', reason: notTextReason });
+    }
+  });
+
+  it('a whole emoji is typed; a longer text cut inside one is sent without half of it', async () => {
+    expect(await cuaStep('type_text', { pid: 15, text: '好😀' }, context())).toMatchObject({ kind: 'step', request: { text_preview: '好😀', text_length: 3 } });
+    // The 4,000th unit is the first half of the emoji.
+    expect(await cuaStep('type_text', { pid: 15, text: '季'.repeat(3_999) + '😀尾' }, context()))
+      .toMatchObject({ kind: 'step', request: { text_preview: '季'.repeat(3_999) + '…', text_length: 4_002 } });
   });
 });
 
@@ -369,6 +499,48 @@ describe('gate', () => {
       .toEqual({ behavior: 'deny', message: takenOverText, interrupt: false });
     expect(rejected).toBe(0);
     expect(held.order).toEqual([]); // never 「running」
+  });
+
+  /** A gate whose service answers that no card could show the step, and how often it heard of a refusal by a person. */
+  const notShown = () => {
+    const held = run(false);
+    const heard = { rejected: 0 };
+    const gate = permissionGate({ ...held.input, tools: { ...held.input.tools,
+      requestAction: (_event: BridgeEvent, _takenOver?: () => void, tooLong?: () => void) => { tooLong?.(); return Promise.resolve(false); } } },
+    () => { heard.rejected += 1; });
+    return { held, heard, gate };
+  };
+
+  it('a text to type that no card could show is told so to the Agent, which goes on: nobody refused it', async () => {
+    const { held, heard, gate } = notShown();
+    expect(await gate('mcp__computer_use__type_text', { pid: 15, text: '一段文字' }, options('tu_4')))
+      .toEqual({ behavior: 'deny', message: stepNotShownText, interrupt: false });
+    expect(heard.rejected).toBe(0);
+    expect(held.order).toEqual([]); // never 「running」
+  });
+
+  it('an address to open that no card could show is told so to the Agent, which goes on: nobody refused it', async () => {
+    const { held, heard, gate } = notShown();
+    bind(held.cu, 'about:blank');
+    expect(await gate('mcp__computer_use__browser_navigate', { ...tab, url: 'https://example.com/report' }, options('tu_5')))
+      .toEqual({ behavior: 'deny', message: stepNotShownText, interrupt: false });
+    expect(heard.rejected).toBe(0);
+    expect(held.order).toEqual([]);
+  });
+
+  it('type_text with a number as its text is refused before anybody is asked', async () => {
+    const yes = run(true);
+    expect(await yes.gate('mcp__computer_use__type_text', { pid: 15, text: 12_345 }, options('tu_6')))
+      .toMatchObject({ behavior: 'deny', message: notTextReason });
+    expect(yes.actions).toEqual([]);
+  });
+
+  it('set_value with a number as its value is refused before anybody is asked', async () => {
+    const yes = run(true);
+    read(yes.cu, 15);
+    expect(await yes.gate('mcp__computer_use__set_value', { pid: 15, window_id: 1, element_token: 's0000002a:5', value: 12_345 }, options('tu_7')))
+      .toMatchObject({ behavior: 'deny', message: notTextReason });
+    expect(yes.actions).toEqual([]);
   });
 
   it('inactive also when a step fails, and only when no step is still running', async () => {

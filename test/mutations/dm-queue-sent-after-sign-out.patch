@@ -1,0 +1,12 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a queued message that goes out after signing out leaves the list of the next person as it is
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..37fa5450c8 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -395,5 +395,4 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       const result = await calls.current.send(outgoing, number);
+       // Signed out meanwhile: what is in the list now waits for something else.
+-      if (!readQueue(draftStore.get(queueKey)).some(item => ids.has(item.id))) return;
+       setQueue(items => afterSent(items, ids, { task: result.task.id, message: result.message.id, fresh: first.fresh }));
+     } catch (problem) {

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: does not start when a task of that one began later and goes on at the look
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -217,7 +217,6 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+   /** Now all of the server was looked at and nothing was found. Once a run could write, that proves nothing any more. */
+   function clearUnsure(name: ServerName) {
+     const file = serverMark(dir, name);
+-    readTasksAgain?.();
+     const mark = unsure.get(file);
+     if (!mark) return;
+     unsure.delete(file);

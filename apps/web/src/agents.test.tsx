@@ -294,3 +294,29 @@ test('the mock lists a Bridge after it was revoked, marked revoked, like the rea
   expect(after[0]?.revoked_at).not.toBeNull();
   expect(after[0]?.online).toBe(false);
 });
+
+// Tokens the chat would turn into links and names, a line break, and two spaces in a row.
+const asWritten = '先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)\n網址 https://example.test/a  b';
+const markedNote = '這張卡有看不見或會改變文字方向的字，已在原處標成 U+ 開頭的代號。';
+
+test('an approval card in the 幕僚 chat shows its detail exactly as written: no link, no name in place of a token, spaces and lines kept', () => {
+  const html = renderToStaticMarkup(<ApprovalCard approval={{ ...approval, detail: asWritten }} agentName="產品經理"
+    me="usr_alice" busy={false} onDecide={vi.fn()} />);
+  expect(html).toContain('<p class="detail"><bdi dir="ltr" class="plain-words">' + asWritten + '</bdi></p>');
+  expect(html).not.toContain(markedNote);
+});
+
+test('an approval card in the 幕僚 chat shows the words a step types, says when only their start is here, and has no such line without them', () => {
+  const show = (text_preview: string | null) => renderToStaticMarkup(<ApprovalCard agentName="產品經理" me="usr_alice" busy={false}
+    onDecide={vi.fn()} approval={{ ...approval, action: 'computer_use.type', detail: '{}', kind: 'computer_use', bridge_id: 'brg_1',
+      computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: text_preview === null ? 'click' : 'type',
+        target: '編輯區', text_preview, text_length: 120 } }} />);
+  const start = '假資料：' + '字'.repeat(75) + '…';
+  expect(show(start)).toContain('<p class="muted detail-label">要打的字（共 120 字，這裡只看得到開頭）：</p>'
+    + '<p class="detail typed"><bdi dir="ltr" class="plain-words">' + start + '</bdi></p>');
+  expect(show(start)).not.toContain(markedNote);
+  expect(show(null)).not.toContain('要打的字');
+  const hidden = show('匯款\u202E給小明…');
+  expect(hidden).toContain('匯款<mark class="unseen">U+202E</mark>給小明…');
+  expect(hidden.split(markedNote)).toHaveLength(2);
+});

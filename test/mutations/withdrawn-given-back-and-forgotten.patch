@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that they are still stopping when the person may work here again, until they have stopped
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..c2fc7efd8 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -411,7 +411,7 @@ export class FolderUse {
+   withdrawn(): LocalWorkWithdrawn {
+     if (this.key === undefined) return {};
+     const off = this.key === null;
+-    const all = [...this.list].filter(held => off || held.withdrawn);
++    const all = [...this.list].filter(() => off);
+     const unknown = off && (this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0));
+     const withdrawn = !all.every(unsure) ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
+     if (off) return { withdrawn };

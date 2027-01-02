@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AgentMessageLock, Message } from '@brain-ripple/contracts/chat';
 import type { AgentKind } from '@brain-ripple/contracts/agents';
 
-import { AgentText } from './agent-text.tsx';
+import { AgentReply } from './agent-reply/agent-reply.tsx';
 
 export type AgentMessageKind = AgentKind;
 export const lockedCategories = ['account', 'money', 'permission', 'commitment', 'people_and_legal', 'unclassified'] as const satisfies readonly AgentMessageLock[];
@@ -147,5 +147,5 @@ export function AgentAskStatus({ fields, now }: {
 /** The message text; a locked reply shows only the fixed sentence, whatever text the row carries. */
 export function AgentMessageText({ fields, body, me }: { fields: AgentMessageFields; body: string; me: string }) {
   if (fields.locked) return <p className="locked-reply">{lockedSentence(fields.locked)}</p>;
-  return <AgentText text={body} me={me} />;
+  return <AgentReply text={body} me={me} />;
 }

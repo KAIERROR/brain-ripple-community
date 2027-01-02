@@ -44,6 +44,7 @@ const base = 'http://127.0.0.1:9';
 const never = new AbortController().signal;
 const busy = (retryAfter?: string) => Response.json({ error: { code: 'RATE_LIMITED' } },
   { status: 429, headers: retryAfter === undefined ? {} : { 'retry-after': retryAfter } });
+const busyMessage = '查詢現在太忙，這次沒有查到資料，這不代表查無結果。請告訴提問人一分鐘後再問。';
 
 describe('a knowledge sync round while the service is busy', () => {
   /** A service with one sync job. `answer` gives the answer to the n-th completion (from 1); `changes` to every batch. */
@@ -88,6 +89,27 @@ describe('a knowledge sync round while the service is busy', () => {
     const completed = service(() => busy('2'));
     await expect(syncKnowledgeOnce(base, 'token', never, vault)).rejects.toThrow('Knowledge sync did not finish');
     expect(statuses(completed)).toEqual([...Array<string>(11).fill('succeeded'), ...Array<string>(11).fill('failed')]);
+  });
+
+  it('completion and failure each wait 60 seconds per retry and spend at most three minutes', async () => {
+    const completed = service(() => busy('60'));
+    await expect(syncKnowledgeOnce(base, 'token', never, vault)).rejects.toThrow('Knowledge sync did not finish');
+    expect(statuses(completed)).toEqual([...Array<string>(4).fill('succeeded'), ...Array<string>(4).fill('failed')]);
+    expect(waits.asked).toEqual(Array<number>(6).fill(60_000));
+  });
+
+  it('a sync retry caps a longer service delay at 60 seconds', async () => {
+    const completed = service((nth) => nth === 1 ? busy('3600') : done());
+    expect(await syncKnowledgeOnce(base, 'token', never, vault)).toBe(true);
+    expect(statuses(completed)).toEqual(['succeeded', 'succeeded']);
+    expect(waits.asked).toEqual([60_000]);
+  });
+
+  it('a busy sync still backs off when the service asks for one second', async () => {
+    const completed = service((nth) => nth <= 10 ? busy('1') : done());
+    expect(await syncKnowledgeOnce(base, 'token', never, vault)).toBe(true);
+    expect(statuses(completed)).toEqual(Array<string>(11).fill('succeeded'));
+    expect(waits.asked).toEqual([1000, 2000, 4000, ...Array<number>(7).fill(5000)]);
   });
 
   it('a completion that fails in another way is sent once', async () => {
@@ -171,14 +193,39 @@ describe('a knowledge question of a running task while the service is busy', () 
 
   it('a question that is always refused ends after 5 repeats, each wait at most 5 seconds', async () => {
     const short = answers(() => busy('1'));
-    await expect(questions[1]?.ask(never)).rejects.toThrow('kb tool → HTTP 429');
+    await expect(questions[1]?.ask(never)).rejects.toThrow(busyMessage);
     expect(short).toHaveLength(6);
     expect(waits.asked).toEqual([1000, 2000, 4000, 5000, 5000]);
     waits.asked = [];
     const long = answers(() => busy('3600'));
-    await expect(questions[1]?.ask(never)).rejects.toThrow('kb tool → HTTP 429');
-    expect(long).toHaveLength(6);
-    expect(waits.asked).toEqual([5000, 5000, 5000, 5000, 5000]);
+    await expect(questions[1]?.ask(never)).rejects.toThrow(busyMessage);
+    expect(long).toHaveLength(1);
+    expect(waits.asked).toEqual([]);
+  });
+
+  it('each of the five questions reports a longer service delay immediately', async () => {
+    for (const { name, ask } of questions) {
+      const sent = answers(() => busy('6'));
+      await expect(ask(never), name).rejects.toThrow(busyMessage);
+      expect(sent, name).toHaveLength(1);
+    }
+    expect(waits.asked).toEqual([]);
+  });
+
+  it('each of the five questions retries after a five second service delay', async () => {
+    for (const { name, ask, result } of questions) {
+      const sent = answers((nth) => nth === 1 ? busy('5') : Response.json(result));
+      expect(await ask(never), name).toMatchObject(result);
+      expect(sent, name).toHaveLength(2);
+    }
+    expect(waits.asked).toEqual(Array<number>(5).fill(5000));
+  });
+
+  it('a question stops when its second response requests a longer wait', async () => {
+    const sent = answers((nth) => busy(nth === 1 ? '1' : '6'));
+    await expect(kbQaTools(base, 'token', 'tsk_one', never).list()).rejects.toThrow(busyMessage);
+    expect(sent).toHaveLength(2);
+    expect(waits.asked).toEqual([1000]);
   });
 
   it('stopping the task while its question waits ends the wait; the question is not sent again', async () => {

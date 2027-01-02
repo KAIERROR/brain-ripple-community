@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: a picture is made from the stored type, changes size when pressed, and is dropped when it closes or the page goes
+diff --git a/apps/web/src/file-view/file-viewer.tsx b/apps/web/src/file-view/file-viewer.tsx
+--- a/apps/web/src/file-view/file-viewer.tsx
++++ b/apps/web/src/file-view/file-viewer.tsx
+@@ -137,7 +137,7 @@
+   const show = useCallback((image: HTMLImageElement) => {
+     const address = URL.createObjectURL(blob);
+     image.src = address;
+-    return () => { URL.revokeObjectURL(address); };
++    return () => undefined;
+   }, [blob]);
+   return (
+     <button type="button" aria-pressed={full} title={full ? '縮到看得到整張' : '看原尺寸'} onClick={() => { setFull(!full); }}

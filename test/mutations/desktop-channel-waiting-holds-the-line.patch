@@ -1,0 +1,13 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: goes first when it takes a folder away
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -350,6 +350,7 @@
+     // The next line is read only after this: `needs` reads one small file at most, and the lines begin in their order.
+     if (waiting && asked && !waiting.isReady() && await waiting.needs(asked.command, asked.input) && !person.left) {
+       putAside({ id: line.id, request: asked }, readAt, waiting);
++      await waiting.whenReady();
+     } else begin(line, readAt);
+   }
+ }

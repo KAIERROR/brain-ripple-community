@@ -1,0 +1,13 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: has nothing behind a file
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -100,7 +100,6 @@
+     if (name === '' || name === '.') continue;
+     const next = join(here, name);
+     const missing = { end: 'missing' as const, nearest: here, path: join(next, ...names.toReversed()) };
+-    if (!stats.isDirectory()) return missing;
+     const found = await look(next);
+     if (found === null) return missing;
+     const place = { path: next, dev: found.dev, ino: found.ino };

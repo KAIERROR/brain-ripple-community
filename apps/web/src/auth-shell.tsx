@@ -10,6 +10,7 @@ import {
 import type { SignInProvider } from './api.ts';
 import { SignInButtons } from './sign-in-buttons.tsx';
 import { BrainRippleLogo } from './brand/brain-ripple-logo.tsx';
+import { defaultCompanyName } from './company-name.tsx';
 import { desktopSignedIn, desktopSignedOut } from './desktop-ipc.tsx';
 import { errorMessage } from './home.tsx';
 import { setSigner } from './human-press.ts';
@@ -19,6 +20,7 @@ import { AcceptInvite } from './members-views.tsx';
 import { draftStore } from './mentions.tsx';
 import { forgetNav } from './nav/nav-model.ts';
 import type { NavStore } from './nav/nav-model.ts';
+import { downloadHash, SignedOut, startHash } from './start-page.tsx';
 
 export const expiredText = '登入已失效，請重新登入。';
 export const signOutFailedText = '登出沒有完成，你可能仍是登入狀態；只關閉瀏覽器視窗不會登出。請再按一次登出；如果一直失敗，請在瀏覽器清除這個網站的 Cookie，並聯絡管理員。使用共用電腦時，請開無痕視窗。';
@@ -78,7 +80,9 @@ export function signInHere(provider?: SignInProvider) {
   const query = new URLSearchParams(search);
   query.delete('error');
   query.delete('error_description');
-  return signIn(pathname + (query.size ? '?' + query.toString() : '') + hash, provider);
+  // The start and download pages are not pages of the workspace: after signing in the app opens as at its bare address.
+  const inside = hash === startHash || hash === downloadHash ? '' : hash;
+  return signIn(pathname + (query.size ? '?' + query.toString() : '') + inside, provider);
 }
 
 export function forgetPage() {
@@ -108,7 +112,7 @@ export function SignOutFailed({ busy, onRetry }: { busy: boolean; onRetry: () =>
   );
 }
 
-export const signInFailedText = '登入未完成。請確認帳號已獲准加入 Bell Tech。';
+export const signInFailedText = `登入未完成。請確認帳號已獲准加入 ${defaultCompanyName}。`;
 export const githubSignInFailedText = signInFailedText
   + 'GitHub 的公開 email 要和收到邀請的 email 相同且已驗證（或把 email 設成不公開）。';
 
@@ -116,7 +120,7 @@ export function signInFailedFor(provider: SignInProvider | undefined) {
   return provider === 'github' ? githubSignInFailedText : signInFailedText;
 }
 
-export const withoutWorkspaceText = '這個帳號還沒加入 Bell Tech 工作區。收到邀請的話，請在瀏覽器打開邀請連結，按「接受邀請」，再回來登入。';
+export const withoutWorkspaceText = `這個帳號還沒加入 ${defaultCompanyName} 工作區。收到邀請的話，請在瀏覽器打開邀請連結，按「接受邀請」，再回來登入。`;
 
 export function SignInPage({ error, busy, onSignIn, notice = '', withoutWorkspace = false, onSignOut }: {
   error: string; busy: boolean; onSignIn: (provider: SignInProvider) => void; notice?: string; withoutWorkspace?: boolean;
@@ -126,7 +130,7 @@ export function SignInPage({ error, busy, onSignIn, notice = '', withoutWorkspac
     <main className="signin">
       <section className="signin-card">
         <BrainRippleLogo className="signin-logo" />
-        <h1>登入 Bell Tech 工作區</h1>
+        <h1>{`登入 ${defaultCompanyName} 工作區`}</h1>
         <SignInButtons busy={busy} onSignIn={onSignIn} />
         {withoutWorkspace && !notice && <p>{withoutWorkspaceText}</p>}
         {withoutWorkspace && onSignOut && <button type="button" disabled={busy} onClick={onSignOut}>登出</button>}
@@ -161,6 +165,7 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [again, setAgain] = useState(false);
   const [signOutWarning, setSignOutWarning] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
@@ -244,15 +249,19 @@ export function AuthShell({ inviteApi, drafts = draftStore, children }: {
         else setError('登出沒有完成，請再試一次。');
       }).finally(() => { setBusy(false); });
     };
-    return <SignInPage error={error} busy={busy} notice={notice} withoutWorkspace={signedIn} onSignOut={signOutHere}
-      onSignIn={(provider) => {
-        setBusy(true);
-        setError('');
-        setNotice('');
-        signInHere(provider).then((way) => {
-          if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
-        }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
-    }} />;
+    const start = (provider: SignInProvider) => {
+      // The message goes away while signing in again, but the page stays the one it was read on.
+      if (error || notice) setAgain(true);
+      setBusy(true);
+      setError('');
+      setNotice('');
+      signInHere(provider).then((way) => {
+        if (way === 'browser') { setNotice(desktopSignInText); setBusy(false); }
+      }, (problem: unknown) => { setError(signInProblem(problem)); setBusy(false); });
+    };
+    return <SignedOut said={Boolean(error || notice) || again || signedIn} busy={busy} onSignIn={start}>
+      <SignInPage error={error} busy={busy} notice={notice} withoutWorkspace={signedIn} onSignOut={signOutHere} onSignIn={start} />
+    </SignedOut>;
   }
 
   return <>

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: the card says that they are kept, and what was there at the yes is kept
+# expect-red: they are kept when the task was stopped
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1304,7 +1304,6 @@
+         await userMcps?.close();
+         await steps.flush();
+         // A run that was stopped ends its programs first; one that is over may leave some that stay.
+-        await keeper?.end(() => local?.use?.gone(signal.aborted ? stopWaitMs : leftWaitMs) ?? Promise.resolve(false));
+       }
+       input.tools.signal.throwIfAborted();
+       if (clock.signal.aborted) throw tooLong();

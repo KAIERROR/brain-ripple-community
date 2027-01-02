@@ -1,5 +1,5 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import { cutForSending } from '@brain-ripple/contracts/text';
+import { approvalDetailMax, cutForSending } from '@brain-ripple/contracts/text';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import type { ComputerUseRequest } from '@brain-ripple/contracts/desktop';
 import { takeoverReason, webOrigin } from '@brain-ripple/contracts/takeover-payment';
@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { BrowserRefusal, browserGoneReason, browserKeys, closedTabReason, unknownLoginReason } from './agent-browser.ts';
 import type { AgentBrowser, BrowserKey } from './agent-browser.ts';
-import { agentBrowserApp, appDecision, blockedUrl, namesBlockedHost } from './computer-use.ts';
+import { agentBrowserApp, appDecision, blockedUrl, halfCharacter, namesBlockedHost, notTextReason, plainText } from './computer-use.ts';
 import type { ComputerUseSettings, CuaStep } from './computer-use.ts';
 import { isNear } from './public-address.ts';
 import { fillField } from './safe-fill.ts';
@@ -67,7 +67,7 @@ function siteOf(browser: AgentBrowser, tabId: string) {
 }
 
 /** One tool call → refused, or a step for the service (with what the card shows). */
-export function agentBrowserStep(name: string, input: unknown, context: AgentBrowserContext): CuaStep {
+export async function agentBrowserStep(name: string, input: unknown, context: AgentBrowserContext): Promise<CuaStep> {
   if (!isTool(name)) return refused('This browser tool is not allowed.');
   if (context.browser.gone) return refused(browserGoneReason);
   const parsed = inputs[name].safeParse(input);
@@ -78,6 +78,7 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
   if (decision === 'refused') return refused(`Computer Use may not use ${agentBrowserApp.name}.`);
   if ((name === 'fill_login' || name === 'list_logins') && !context.sandboxed) return refused('Logins are not filled on this Mac: commands cannot be sandboxed here.');
   if (fields.url !== undefined && !openable(fields.url, context.blockedHosts)) return refused('This address may not be opened with Computer Use.');
+  if (fields.text !== undefined && (fields.text.includes('\0') || halfCharacter.test(fields.text))) return refused(notTextReason);
   if (fields.text !== undefined && namesBlockedHost(fields.text, context.blockedHosts)) {
     return refused('This text names an address Computer Use may not open.');
   }
@@ -99,13 +100,15 @@ export function agentBrowserStep(name: string, input: unknown, context: AgentBro
   const target = name === 'fill_login' ? `${fields.field ?? ''} ${fields.ref ?? ''}` : name === 'close_tab' ? name
     : fields.url ?? fields.ref ?? fields.key ?? '';
   // A password or a code is asked for each time, whatever this Mac's setting for the browser is. The service skips the
-  // setting and a standing grant as well.
+  // setting and a standing grant as well, here and for every other step not on the contract's list (goesWithoutAsking).
   const asks = asksEachTime({ fill });
   return {
     kind: 'step',
     request: {
-      app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200), text_preview: text === undefined ? null : cutForSending(text, 80),
-      ...(text !== undefined && { text_length: text.length }),
+      app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200),
+      text_preview: text === undefined ? null : cutForSending(text, approvalDetailMax),
+      ...(text !== undefined && { text_length: text.length, text_plain: plainText(text),
+        text_field: await context.browser.takesText(fields.tab_id ?? '', fields.ref ?? '') }),
       ...(fill && { fill }),
     },
     detail: JSON.stringify({ app: agentBrowserApp.name, tool: name, ...shown, ...(text !== undefined && { text_length: text.length }) }),
@@ -191,7 +194,7 @@ export function agentBrowserMcpServer(browser: AgentBrowser, blockedHosts: reado
     version: '1.0.0',
     instructions: '開網頁、讀網頁、操作網頁一律用這組工具。先用 read_page 取得元素代號（ref）再動作；換頁後代號會失效，要重讀。'
       + '登入時先用 list_logins 看這一頁有哪些密碼庫項目，再用 fill_login 指定要填哪一個；密碼和驗證碼每次都會問本人。'
-      + '不要自己打密碼，也不要請人把密碼貼給你。填過密碼或驗證碼的分頁在換到新頁面之前不能讀，只能點擊、再填一欄、換頁或關閉；'
+      + '不要自己打密碼或驗證碼，也不要請人把密碼或驗證碼貼給你。填過密碼或驗證碼的分頁在換到新頁面之前不能讀，只能點擊、再填一欄、換頁或關閉；'
       + '卡住時（例如同一頁接著要驗證碼）'
       + (request ? '用 request_takeover 請本人接手，這段時間所有電腦操作都會停下來。' : '請本人接手。'),
     tools: [

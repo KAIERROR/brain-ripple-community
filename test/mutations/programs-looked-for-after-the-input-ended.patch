@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: its programs are looked for, although it ends as soon as its input does
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1112,6 +1112,7 @@
+                 // first. One result per turn: end the run unless a 補充指示 is still waiting for its own turn, or came
+                 // meanwhile. The SDK reads the queue at once, so only the number of them shows that.
+                 const before = instructions.length;
++                queue?.close();
+                 try {
+                   if (local?.use) await waiting(local.use.look)();
+                 } finally {

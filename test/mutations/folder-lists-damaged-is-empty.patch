@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-lists.test.ts
+# expect-red: cannot all be read when one is damaged, is of a later version or is a link, and the others count
+diff --git a/apps/bridge/src/folder-lists.ts b/apps/bridge/src/folder-lists.ts
+index 0bced4437..f34f20a30 100644
+--- a/apps/bridge/src/folder-lists.ts
++++ b/apps/bridge/src/folder-lists.ts
+@@ -36,7 +36,6 @@ export function readFolderLists(scopes: string, pairing: string): FolderLists {
+       if (saved.version === 2 && saved.pairing === pairing) lists.current.push(...rows);
+       else lists.old.push(...rows.map(row => ({ ...row, eachRun: saved.version === 1 })));
+     } catch {
+-      lists.unreadable = true;
+     }
+   }
+   return lists;

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: one that was compared to the end is only deleted
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -132,7 +132,7 @@
+     if (inUse.has(join(bases, name))) continue;
+     try {
+       if (await removeLink(bases, name)) continue;
+-      if (name.endsWith(doneEnd)) {
++      if (name === doneEnd) {
+         await removeIn(bases, name, disk);
+         continue;
+       }

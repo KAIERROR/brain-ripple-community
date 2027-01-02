@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: one that may be there is fine: what a command deletes is kept
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -220,7 +220,7 @@
+ export async function folderIn(top: string, path: string) {
+   const above: string[] = [];
+   for (let up = path; up !== ''; up = parentOf(up)) above.unshift(up);
+-  for (const each of [...foldersToCheck(top), ...above.map(under => join(top, under))]) {
++  for (const each of [join(top, '..', '..', '..'), ...foldersToCheck(top), ...above.map(under => join(top, under))]) {
+     if (!(await lstat(each)).isDirectory()) throw new LeadsAway();
+   }
+   return join(top, path);

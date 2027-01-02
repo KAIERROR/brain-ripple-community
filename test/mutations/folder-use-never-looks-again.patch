@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: does not start while nobody could find them again, and starts once that is over
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..2b4b0e13a 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -167,7 +167,6 @@ export class FolderUse {
+   /** Before a task may start. Throws NotNoted when nothing could be noted about it. */
+   async ready() {
+     await this.restored;
+-    if (!this.usable) this.reread();
+     if (!this.usable) throw new NotNoted();
+   }
+ 

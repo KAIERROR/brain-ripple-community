@@ -1,0 +1,14 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a tool allowed for the conversation needs no room on a card
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+index 70f574e143..0fcca21410 100644
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -2381,6 +2381,7 @@ export class Orchestrator {
+     if (refused) return { outcome: 'denied' as const };
+     const action = cutText(request.action, 200);
+     const { detail } = request;
++    if (request.noCard) return { outcome: 'denied' as const };
+     // Masking can make a text longer than the card's limits.
+     const step = request.computer_use && { ...request.computer_use, target: cutText(request.computer_use.target, 200),
+       app: { bundle_id: cutText(request.computer_use.app.bundle_id, 255), name: cutText(request.computer_use.app.name, 255) },

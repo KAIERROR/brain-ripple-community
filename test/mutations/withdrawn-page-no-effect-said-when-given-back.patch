@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/folder-settings.test.tsx
+# expect-red: they may again while earlier work goes on: it tells of the work, and not that the authorizations have no effect
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -122,7 +122,7 @@
+       {list.noStatus && <p className="error" role="alert">{noStatusText}</p>}
+       {saidNow.length > 0 && <div className="muted" role="status">{saidNow.map(text => <p key={text}>{text}</p>)}</div>}
+       {withdrawn && <p className="notice" role="alert">{withdrawn}</p>}
+-      {withdrawn && !list.right.given_back && <p className="muted">{noEffectText}</p>}
++      {withdrawn && <p className="muted">{noEffectText}</p>}
+       {list.stopping.map(item => <p key={item.id} className="notice" role="alert">{stoppingText(item, list.readAt)}</p>)}
+       {folders?.length === 0 && (
+         <p className="empty">還沒有授權資料夾。現在每件工作只能用它自己的暫存資料夾。以前選過資料夾的話，請再選一次。之後每次重新連接這台電腦，也要重選。</p>

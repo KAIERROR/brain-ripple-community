@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a command the service makes no card of, as none could show it, is too_long: nobody waited and nobody said no
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -442,7 +442,7 @@
+   const answer = { tooLong: false, rejected: false };
+   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+     undefined, () => { answer.tooLong = true; }, { rejected: () => { answer.rejected = true; } });
+-  if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
++  if (answer.tooLong) return { allow: false, reason: notShownText, code: 'not_allowed' };
+   if (!ok) onReject();
+   // The time of the yes: a card may wait for hours.
+   if (ok && toolName === 'Bash' && input.local?.use) {

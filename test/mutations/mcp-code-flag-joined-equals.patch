@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the flag node --eval=
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -441,7 +441,7 @@
+ const takesCode = (named: Runner, word: string, rest: string) =>
+   (word.startsWith('-') && hasCodeLetter(rest, named))
+   || named.words.some(flag => word === flag || (flag.startsWith('-') && word.startsWith(flag + '=')))
+-  || named.long.some(flag => word === flag || (word.startsWith(flag) && /^[=:.]/.test(word.slice(flag.length))));
++  || named.long.some(flag => word === flag || (word.startsWith(flag) && /^[:.]/.test(word.slice(flag.length))));
+ 
+ /** The file after one of these is loaded first, or is a folder, a mount or a name for docker: not the program's own. */
+ const otherFileFlags: ReadonlySet<string> = new Set([

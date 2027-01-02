@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
 --- a/apps/bridge/src/user-mcp-gate.ts
 +++ b/apps/bridge/src/user-mcp-gate.ts
-@@ -62,7 +62,7 @@
-   let reopen: readonly string[] | undefined;
+@@ -66,7 +66,7 @@
+   let blocked: readonly string[] | undefined;
    let unread = false;
    // The problem itself may quote the file: dropped.
--  try { ({ on: settings, changed, reopen } = await setup.settings()); } catch { unread = true; }
-+  try { ({ on: settings, changed, reopen } = await setup.settings()); } catch (problem) { unread = true; throw problem; }
+-  try { ({ on: settings, changed, reopen, blocked } = await setup.settings()); } catch { unread = true; }
++  try { ({ on: settings, changed, reopen, blocked } = await setup.settings()); } catch (problem) { unread = true; throw problem; }
    const names = new Map(settings.map(setting => [setting.accepted.server_key, cutText(setting.name, 100)]));
    const plain = ({ name }: NamedMcpSetting) => name.trim().normalize('NFC');
    const alike = settings.filter(one => settings.some(other => other.id !== one.id && plain(other) === plain(one)));

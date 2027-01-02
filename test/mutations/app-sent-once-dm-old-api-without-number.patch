@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a direct message of an API without files has the same number when it is sent once more
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index bce0f0d359..fc0a52c8d5 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -646,7 +646,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+       const line = kind === 'channel'
+         ? fromChannel(await (channelFiles && fileIds.length > 0
+           ? channelFiles.send(id, sendTopic, body, fileIds, number.key) : api.sendMessage(id, sendTopic, body, number.key)))
+-        : fromDm(await (dmChanges ? dmChanges.send(id, body, fileIds, number.key) : api.sendDm(id, body, number.key)));
++        : fromDm(await (dmChanges ? dmChanges.send(id, body, fileIds, number.key) : api.sendDm(id, body)));
+       scrollMode.current = { kind: 'bottom' };
+       setLines(current => merge(current, [line]));
+       if (kind === 'channel' && topic && sendTopic !== topic) onTopic(sendTopic);

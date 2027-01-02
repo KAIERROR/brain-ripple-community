@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: unanswered questions: a member who leaves the core tier after the first check gets the usual 403 from the count itself
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 62fde9ec2..53805c59f 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -490,7 +490,7 @@ export function kbRoutes({
+       return { since: since.toISOString(), until: until.toISOString(), ...totals, items };
+     }).catch((error: unknown) => {
+       if (error instanceof AuthzUnavailable) throw error;
+-      return auditRefusal(error);
++      throw error;
+     });
+     return c.json(kbUnansweredReport.parse(report));
+   });

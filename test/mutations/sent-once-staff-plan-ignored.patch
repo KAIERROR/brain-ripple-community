@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to the 幕僚: a planned request sent again is told by its plan
+diff --git a/apps/api/src/staff-sent.ts b/apps/api/src/staff-sent.ts
+index 2e755cb7b5..78a1d8a0f4 100644
+--- a/apps/api/src/staff-sent.ts
++++ b/apps/api/src/staff-sent.ts
+@@ -31,7 +31,7 @@ async function sameRequest(o: Orchestrator, tx: DbTransaction, session: DbSessio
+   input: StaffRequestInput) {
+   const plan = (await sql<{ input: StaffPlanInput }>`select input from staff_plans where tenant_id = ${session.tenantId}
+     and owner_id = ${session.userId} and request_id = ${requestId}`.execute(tx)).rows.at(0)?.input;
+-  if (plan) {
++  if (plan && tasks.length > 0) {
+     return plan.action_level === (input.action_level ?? null) && plan.data_level === (input.data_level ?? null)
+       && sameContext(plan.context, input.context);
+   }

@@ -1,0 +1,15 @@
+# test: apps/api/test/computer-use.integration.ts
+# expect-red: an MCP card says what the server read from the call, never what the Bridge wrote
+diff --git a/apps/api/src/mcp-calls.ts b/apps/api/src/mcp-calls.ts
+index 4cf9431ba4..33ba1e5c2c 100644
+--- a/apps/api/src/mcp-calls.ts
++++ b/apps/api/src/mcp-calls.ts
+@@ -79,7 +79,7 @@ const maskedArgs = (call: McpCall, mask: MaskText) =>
+ 
+ /** The tool, then every argument with its whole value. Each line of a value with line breaks begins with a mark of its own. */
+ function argLines(call: McpCall, args: ReturnType<typeof maskedArgs>) {
+-  return ['工具：' + call.tool, '參數：' + String(args.length) + ' 個', ...args.map(({ name, text }) => {
++  return ['工具：' + call.tool, '參數：' + String(args.length) + ' 個', ...args.slice(0, 20).map(({ name, text }) => {
+     const label = '・' + shownName(name) + (hiddenCount(text) > 0 ? '（有遮掉的字）' : '') + '：';
+     return lineBreak.test(text) ? [label, ...text.split(lineBreak).map((line) => '　│ ' + line)].join('\n') : label + text;
+   })];

@@ -86,6 +86,57 @@ test('the home page shows the Computer Use settings, read once while the page po
   expect(calls('computer_use_get')).toHaveLength(1);
 });
 
+test('the home page says that local work may still be running, also when this Mac is not paired any more', async () => {
+  const answer = vi.mocked(invoke).getMockImplementation();
+  if (!answer) throw new Error('no app');
+  let bridge: object = { phase: 'running', running: 0, keys_left: false, work_may_run: true };
+  vi.mocked(invoke).mockImplementation(((command: string, args?: Record<string, unknown>) =>
+    command === 'bridge_status' ? Promise.resolve(bridge) : answer(command, args)) as typeof invoke);
+  const mayRun = '之前的本機工作可能還在讀寫檔案。請把這台 Mac 重新開機，才能確定停了。';
+  await open();
+  await wait(1000);
+  expect(box.textContent).toContain(mayRun);
+  expect(box.textContent).not.toContain('這台電腦已連線');
+  bridge = { phase: 'not_paired', running: 0, keys_left: false, work_may_run: true };
+  await wait(6000);
+  expect(box.textContent).not.toContain('中斷配對');
+  expect(box.textContent).toContain(mayRun);
+  bridge = { phase: 'running', running: 0, keys_left: false, work_may_run: false };
+  await wait(6000);
+  expect(box.textContent).toContain('這台電腦已連線');
+  expect(box.textContent).not.toContain(mayRun);
+});
+
+test('the home page says which folder is in the way of a local task while the app says so, and a broken answer hides only that', async () => {
+  const answer = vi.mocked(invoke).getMockImplementation();
+  if (!answer) throw new Error('no app');
+  let blocked: () => Promise<unknown> = () => Promise.resolve(null);
+  vi.mocked(invoke).mockImplementation(((command: string, args?: Record<string, unknown>) =>
+    command === 'bridge_blocked' ? blocked()
+      : command === 'bridge_status' ? Promise.resolve({ phase: 'running', running: 0, keys_left: false, work_may_run: false })
+        : answer(command, args)) as typeof invoke);
+  const title = '有一件本機工作沒有開始';
+  const path = '/Users/fake/in-the-way';
+  const shown = async () => { await wait(1000); return box.textContent.includes(title) && box.textContent.includes(path); };
+  await open();
+  await wait(1000);
+  expect(box.textContent).not.toContain(title);
+  const inTheWay = () => Promise.resolve({ why: 'git', path });
+  const broken: (() => Promise<unknown>)[] = [
+    () => Promise.resolve(null), () => Promise.reject(new Error('unsupported')), () => Promise.resolve({ why: 'git', path: 7 }), () => Promise.resolve('x'),
+  ];
+  for (const nothing of broken) {
+    blocked = inTheWay;
+    expect(await shown()).toBe(true);
+    blocked = nothing;
+    await wait(1000);
+    expect(box.textContent).not.toContain(title);
+    // The rest of the page stays.
+    expect(box.textContent).toContain('中斷配對');
+    expect(settingsOf()?.textContent).toContain('允許 AI 操作電腦');
+  }
+});
+
 test('the home page never reads the server list of grants', async () => {
   await open();
   await wait(2000);
@@ -101,8 +152,7 @@ test('the home page says where the list of grants is', async () => {
 test('the settings say which steps ask first, which do not, and what from the vault always does', async () => {
   await open();
   const settings = there(settingsOf());
-  expect(settings.textContent).toContain('讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App 不再逐次問你；從密碼庫填密碼和驗證碼，每次都會問你。');
-  expect(settings.textContent).not.toContain('在核准卡上選');
+  expect(settings.textContent).toContain('讓你的幕僚和個人 Agent 看畫面、點選、輸入。這些動作都會先問你；列出開著的 App 和視窗標題不會問。設成「允許」的 App，看畫面、捲動、在文字欄打字或填帳號名稱不再問你；在核准卡上選「這次對話、這個 App：看、捲動、打字都允許」後，24 小時內，那位 Agent 在那段對話裡對這個 App 也是這樣。點按、按鍵、開網址、開 App、有換行的文字，以及從密碼庫填密碼和驗證碼，每次都會問你。');
   expect(settings.textContent).not.toContain('一律逐次核准');
 });
 

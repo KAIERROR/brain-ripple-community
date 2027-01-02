@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a hidden key with a dot or a slash in it: a host or a path, not only a key
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 060eb5c101..ad7bdbdab1 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -371,7 +371,7 @@ export function maskForCard(text: string, options: MaskOptions & { url?: boolean
+       return;
+     }
+     const key = code === 'bearer' || code === 'basic' ? hidden.replace(/^[A-Za-z]+[ \t]+/, '') : hidden;
+-    if (!plainKey.test(key)) fits = false;
++    if (!plainKey.test(key.split(/[./]/)[0] ?? '')) fits = false;
+     if (key.startsWith('-')) fits = false; // an option of the command, not a key
+     hostAt ??= hostReader(text);
+     if (hostAt(from)) fits = false;

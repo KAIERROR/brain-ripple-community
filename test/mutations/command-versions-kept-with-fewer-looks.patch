@@ -1,0 +1,15 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: case one, while a command runs: nothing changes where it leads, and what was kept waits for the next task
+# expect-red: case two, while a command runs: nothing changes where it leads, and what was kept waits for the next task
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -83,7 +83,7 @@
+ /** Makes the folder in which the kept versions of the folder `id` are, unless it is there. */
+ async function keptFolder(versions: string, id: string) {
+   const folder = join(versions, id);
+-  if (await firstNotFolder(folder, [...foldersToCheck(versions), folder]) !== undefined) throw new LeadsAway();
++  if (await firstNotFolder(folder, [versions, folder]) !== undefined) throw new LeadsAway();
+   await mkdir(folder, { recursive: true, mode: 0o700 });
+   return folder;
+ }

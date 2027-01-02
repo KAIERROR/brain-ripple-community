@@ -1,0 +1,13 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: the key of the notes and the approved actions reach the Bridge letter by letter
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -57,7 +57,6 @@
+   'task.attachments[].mime_type',
+   'task.approved_actions[].approval_id',
+   'task.approved_actions[].action',
+-  'task.approved_actions[].detail',
+   'task.dispatch_card.id',
+   'task.dispatch_targets.items[].id',
+   'task.dispatch_targets.items[].kind',

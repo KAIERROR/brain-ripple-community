@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: the server is told the number of a message, or the task it is another attempt at, never both
+diff --git a/apps/web/src/sent-once.ts b/apps/web/src/sent-once.ts
+index a6f4e1ff62..2bc5f520aa 100644
+--- a/apps/web/src/sent-once.ts
++++ b/apps/web/src/sent-once.ts
+@@ -17,7 +17,7 @@ export function numberFor(message: object, before?: Numbered, again?: string): N
+ }
+ 
+ /** What the server is told: never both (dmSend). */
+-export const sentAs = ({ key, again }: Numbered) => again === undefined ? { client_key: key } : { retry_of: again };
++export const sentAs = ({ key, again }: Numbered) => ({ client_key: key, ...(again !== undefined && { retry_of: again }) });
+ 
+ /** 409: the server has this number, and what it has cannot be told to be this message. This send stored nothing. */
+ export const sentDifferently = (problem: unknown) => problem instanceof ApiFailure && problem.code === 'SENT_DIFFERENTLY';

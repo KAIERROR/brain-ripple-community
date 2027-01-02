@@ -84,22 +84,21 @@ test('a refused restore says why, and the version to restore stays on the screen
   const panel = page.getByRole('region', { name: '版本紀錄' });
   await panel.getByRole('button', { name: '第 1 版' }).click();
   const compare = panel.getByLabel('第 1 版和目前版本對照');
-  await compare.getByRole('button', { name: '還原成第 1 版' }).click();
-  const confirm = compare.getByRole('button', { name: '確定還原' });
+  const restore = compare.getByRole('button', { name: '還原成第 1 版' });
   for (const refusal of refusals) {
     answer = refusal;
-    await confirm.click();
+    await restore.click();
     const reason = panel.getByRole('alert');
     await expect(reason).toHaveText(refusal.shown);
     await atBothWidths(page, testInfo, 'restore-' + refusal.name, reason, async () => {
       await expect(compare.locator('pre')).toHaveText(['假資料：要救回來的舊內容。', '假資料：目前的進度。']);
-      await expect(confirm).toBeEnabled();
+      await expect(restore).toBeEnabled();
       await expect(panel.getByRole('listitem')).toHaveCount(2);
     });
   }
   // With room again, the same button finishes it: nothing had to be opened or chosen a second time.
   answer = undefined;
-  await confirm.click();
+  await restore.click();
   await expect(compare).toHaveCount(0);
   await expect(panel.getByRole('alert')).toHaveCount(0);
   expect(asked).toEqual([...refusals, 'the last one'].map(() => ({ rev: 1, base_rev: 2 })));

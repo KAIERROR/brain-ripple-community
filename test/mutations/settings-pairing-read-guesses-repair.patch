@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/pairing-repair.test.tsx
+# expect-red: a failed first pairing read does not show a note
+diff --git a/apps/web/src/this-mac/computer-use.tsx b/apps/web/src/this-mac/computer-use.tsx
+--- a/apps/web/src/this-mac/computer-use.tsx
++++ b/apps/web/src/this-mac/computer-use.tsx
+@@ -52,7 +52,7 @@
+ 
+ export function usePairingRepair(desktop: DesktopApi) {
+   const { data } = usePolling('this_bridge', () => desktop.call('this_bridge', {}), 3000);
+-  return data?.repair_needed ?? false;
++  return data?.repair_needed ?? true;
+ }
+ 
+ export function PairingRepairNote({ needed }: { needed: boolean }) {

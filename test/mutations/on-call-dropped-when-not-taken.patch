@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a notice that is not taken is tried again after 1, 2, 4, 8 and 16 minutes and then every 30, until it is taken
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -137,7 +137,6 @@
+   private async deliver(notice: OnCallNotice) {
+     const failure = await this.post(onCallText(notice));
+     if (failure) {
+-      this.latest ??= notice;
+       const own = Math.min(minuteMs * 2 ** this.failures, longestRetryMs);
+       const wait = Math.max(own, failure.retryAfterMs);
+       this.failures += 1;

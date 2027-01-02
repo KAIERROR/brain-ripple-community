@@ -1,0 +1,15 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a pushed decision card says @Agent for a hidden Agent
+diff --git a/apps/api/src/realtime.ts b/apps/api/src/realtime.ts
+--- a/apps/api/src/realtime.ts
++++ b/apps/api/src/realtime.ts
+@@ -502,7 +502,8 @@ export function attachRealtime(server: Server, options: GatewayOptions) {
+         }
+         if (kind === 'decision_card.requested' || kind === 'decision_card.decided') {
+           const card = await readDecisionCard(tx, session, agents, id);
+-          return card ? [{ type: kind, card }] : [];
++          const stored = (await sql<{ question: string }>`select question from decision_cards where id = ${id}`.execute(tx)).rows.at(0);
++          return card ? [{ type: kind, card: { ...card, ...stored } }] : [];
+         }
+         if (kind === 'promotion.requested' || kind === 'promotion.decided') {
+           const promotion = (await sql<{ id: string; status: PromotionStatus }>`select id, status from message_promotions

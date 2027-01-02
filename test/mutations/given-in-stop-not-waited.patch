@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: told to stop while the service gives it work: no AI starts for that work, and it is handed back
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1112,7 +1112,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+       const deadline = Date.now() + 5000;
+       const knew = state.fatal !== null;
+       const ended = Promise.resolve(options.beforeEnd?.(knew, 5000)).catch(noop);
+-      while ((state.claims || running.size) && Date.now() < deadline) await sleep(50);
++      while (running.size && Date.now() < deadline) await sleep(50);
+       await ended;
+       // An answer that came during the stop may have been the first to say that this Bridge is not taken any more.
+       if (!knew && state.fatal !== null) await Promise.resolve(options.beforeEnd?.(true, 5000)).catch(noop);

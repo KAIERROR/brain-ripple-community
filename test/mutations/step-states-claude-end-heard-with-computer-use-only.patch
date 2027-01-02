@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: is heard also in a run without Computer Use
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -917,7 +917,7 @@
+     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
+       .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
+   };
+-  const done = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
++  const done = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.computerUse && input.steps ? [stepDone(input.steps)] : [])];
+   const after = [...(done.length > 0 ? [{ hooks: done }] : []),
+     ...(input.keeper ? [{ matcher: 'Bash', hooks: [commandDone(input.keeper)], timeout: 600 }] : [])];
+   return {

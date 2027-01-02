@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: one that a command without a sandbox made in the copy itself: nothing where it leads is moved, replaced or deleted
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -410,7 +410,7 @@
+           await mkdir(dirname(join(await folderIn(versions, to), path)), { recursive: true, mode: 0o700 });
+           made.add(parentOf(path));
+         }
+-        await move(await placeIn(bases, this.at(root) + '/' + path), await placeIn(versions, to + '/' + path), tree, disk);
++        await move(join(bases, this.at(root), path), await placeIn(versions, to + '/' + path), tree, disk);
+         root.known.delete(path);
+         return true;
+       } catch (problem) {

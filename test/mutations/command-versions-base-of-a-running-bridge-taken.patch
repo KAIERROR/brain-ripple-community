@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: is kept as a whole when its Bridge is gone, and stays when that one still runs
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -141,7 +141,6 @@
+       // Its Bridge may be about to write the file.
+       if (!owner && now - (await lstat(base)).mtimeMs < newBaseMs) continue;
+       // One of this Bridge that is not in use is left over too.
+-      if (owner && owner.pid !== process.pid && runs(owner.pid)) continue;
+       await keepWhole(bases, name, versions, typeof owner?.task === 'string' ? owner.task : '', [], disk);
+     } catch { /* next time */ }
+   }

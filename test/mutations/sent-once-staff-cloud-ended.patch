@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a cloud task of a 幕僚 request that ended is not started again
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 259585d564..5bc79b2f72 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -228,7 +228,7 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
+         if (!message) throw new Error('Staff message is not readable by its owner');
+         // No `routing`: it is not kept with the message.
+         return { result: { message, task: tasks[0] ?? null, tasks }, received: true,
+-          cloudStarts: sent.tasks.filter((row) => row.runtime === 'cloud' && row.status === 'queued').map((row) => row.id) };
++          cloudStarts: sent.tasks.filter((row) => row.runtime === 'cloud').map((row) => row.id) };
+       }
+       const requestId = 'req_' + randomUUID();
+       const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId }, { clientKey: input.client_key });

@@ -1,0 +1,17 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: without a key, the new folder is not saved
+# expect-red: with another key, the new folder is not saved
+# expect-red: without a key, the folder is not made wider
+# expect-red: with another key, the folder is not made wider
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -222,7 +222,7 @@
+     try {
+       return await folderCommand(command, input, {
+         store: folderStore({ root, pairing, notes, marks, ...places }), log: folderLog(root), places, key: current, use, moment,
+-        allowed: () => having?.aborted !== true,
++        allowed: () => right?.().aborted !== true,
+       });
+     } finally {
+       // Also after a folder was taken back or can only be read: the others are looked at again. The answer does not wait.

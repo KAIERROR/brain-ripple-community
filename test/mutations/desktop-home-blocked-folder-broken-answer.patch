@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the home page says which folder is in the way of a local task while the app says so, and a broken answer hides only that
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -161,7 +161,7 @@
+ const blockedFolder = z.object({ why: z.string(), path: z.string().min(1) }).nullable();
+ export type BlockedFolder = z.infer<typeof blockedFolder>;
+ /** A failed or broken answer says nothing of a folder; the rest of the page stays as it is. */
+-const readBlockedFolder = () => invoke('bridge_blocked').then(value => blockedFolder.safeParse(value).data ?? null, () => null);
++const readBlockedFolder = () => invoke('bridge_blocked').then(value => value as BlockedFolder, () => null);
+ 
+ const askTechnician = '請把這個位置給公司的技術人員看。';
+ const blockedFolderText = new Map<string, ReactNode>(Object.entries({

@@ -5,11 +5,11 @@ index e12c27b20..fad3e1811 100644
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
 @@ -431,7 +431,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
-         const { state: saved, lost } = await takeExtensions(root);
+         const { state: saved, own, lost } = await takeExtensions(root, pairing);
          const state = allOff(saved);
          // Off is written first, also when it has no keys: the folder may stay. A write that fails does not keep the folder.
--        if (state.keys_left.length === 0 && !isNothing(saved)) await saveExtensions(root, state).catch(() => undefined);
-+        if (state.keys_left.length > 99 && !isNothing(saved)) await saveExtensions(root, state).catch(() => undefined);
+-        if (state.keys_left.length === 0 && !(isNothing(saved) && own)) await saveExtensions(root, state, pairing).catch(() => undefined);
++        if (state.keys_left.length > 99 && !(isNothing(saved) && own)) await saveExtensions(root, state, pairing).catch(() => undefined);
          const { keys_left } = state.keys_left.length > 0 ? await write(root, state) : state;
          const kept: string[] = lost || keys_left.length > 0 ? [keychainPlace] : [];
          try {

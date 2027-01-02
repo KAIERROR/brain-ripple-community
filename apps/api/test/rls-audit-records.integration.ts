@@ -6,6 +6,7 @@ import { sql } from 'kysely';
 import { auditRecordPage } from '@brain-ripple/contracts/audit-records';
 import type { AuditRecordPage, AuditRecordView } from '@brain-ripple/contracts/audit-records';
 import { AgentAccess } from '../src/agents.ts';
+import { auditRefusal } from '../src/audit-refusal.ts';
 import { auditRecordRoutes } from '../src/audit-routes.ts';
 import type { AuditRecordOptions } from '../src/audit-routes.ts';
 import type { AuthzSync } from '../src/authz-sync.ts';
@@ -555,4 +556,81 @@ void test('audit records: the kind of the object fits the id that the program re
   const kinds = [...first.items, ...next.items].flatMap(({ object }) => object ? [object.kind + ' ' + object.id.replace(/_.*$/u, '')] : []);
   assert.deepEqual([...new Set(kinds)].sort(), ['agent agt', 'channel chn', 'channel_file att', 'group grp', 'message msg',
     'org_unit ou', 'schedule sch', 'table dt', 'tenant tnt', 'work_item wi']);
+});
+
+/** The newest `count` records as the database function gives them to the admin, when the caller names `actions` itself. */
+const rowsOf = (f: Company, actions: readonly string[], count: number) => withSession(world.db, f.sessionOf('ana'), async (tx) =>
+  (await sql<{ id: string; matches: boolean; recorded_at: Date | null; action: string | null; actor_id: string | null;
+    object_id: string | null; metadata: unknown }>`select id, matches, recorded_at, action, actor_id, object_id, metadata
+    from br_audit_records_page(${[...actions]}::text[], null, null, null, null, null, null, ${count}::int)`.execute(tx)).rows);
+const withoutContent = (id: string) =>
+  ({ id, matches: false, recorded_at: null, action: null, actor_id: null, object_id: null, metadata: null });
+
+void test('br_audit_records_page gives no content of a record about a direct message, also when its action is asked for', async () => {
+  const f = await company();
+  const actions = ['dm.created', 'dm_message.created', 'dm_message.edited', 'dm_message.deleted', 'dm_file.uploaded', 'dm_file.deleted',
+    'dm_file.downloaded'];
+  const ids = await put(f.tenantId, [...actions, 'auth.logout'].map((action) =>
+    ({ action, actor: f.ids.ben, object: 'dmc_fake_hidden', metadata: { conversation_id: 'dmc_fake_hidden' } })));
+  const [shown, ...others] = await rowsOf(f, [...actions, 'auth.logout'], ids.length);
+  assert.deepEqual([shown.id, shown.matches, shown.action, shown.actor_id], [ids.at(-1), true, 'auth.logout', f.ids.ben]);
+  assert.deepEqual(others, ids.slice(0, -1).reverse().map(withoutContent));
+});
+
+void test('br_audit_records_page gives no content of a record whose action is not shown yet, also when it is asked for', async () => {
+  const f = await company();
+  const [id = ''] = await put(f.tenantId, [{ action: 'kb.doc_opened', actor: f.ids.ben, object: 'doc_fake', metadata: { doc_id: 'doc_fake' } }]);
+  assert.deepEqual(await rowsOf(f, ['kb.doc_opened'], 1), [withoutContent(id)]);
+});
+
+void test('br_audit_records_page gives 500 records at a time and refuses more; the pages go on to the 501st', async () => {
+  const f = await company();
+  const ids = await put(f.tenantId, Array.from({ length: 501 }, () => ({ action: 'auth.logout', actor: f.ids.ben })));
+  const rows = await rowsOf(f, ['auth.logout'], 500);
+  assert.deepEqual(rows.map((row) => row.id), ids.slice(1).reverse());
+  assert.ok(rows.every((row) => row.matches));
+  for (const count of [501, 0]) {
+    await assert.rejects(rowsOf(f, ['auth.logout'], count),
+      { code: '22023', message: 'from 1 to 500 records at a time' }, String(count));
+  }
+  const pages = await pagesOf(routeFor(f.sessionOf('ana')), 'limit=100&action=auth.logout');
+  assert.deepEqual(pages.flatMap((page) => idsOf(page.items)), [...ids].reverse());
+});
+
+void test('audit records: an admin replaced after the first check gets the usual 403 from the read itself', async () => {
+  const f = await company();
+  const [mine = ''] = await put(f.tenantId, [{ action: 'auth.logout', actor: f.ids.ana }]);
+  let asked = 0;
+  const sync = Object.create(world.sync, { require: { value: async (tx: DbTransaction, session: DbSession, permission: 'manage_tiers') => {
+    await world.sync.require(tx, session, permission);
+    asked += 1;
+    await sql`update tenant_settings set admin_user_id = ${f.ids.ben} where tenant_id = ${f.tenantId}`.execute(world.admin);
+  } } }) as AuthzSync;
+  let scanned = 0;
+  const answer = await routeFor(f.sessionOf('ana'), { sync, onScanned: () => { scanned += 1; return Promise.resolve(); } })();
+  assert.equal(asked, 1);
+  assert.equal(scanned, 0, 'refused while reading, before the check after it');
+  assert.equal(answer.status, 403, answer.text);
+  assert.ok(!answer.text.includes(mine));
+  assert.deepEqual(answer, await routeFor(f.sessionOf('cora'))());
+});
+
+void test('audit records: a permission that the database itself denies is an error of the server, not a 403', async () => {
+  const f = await company();
+  const sync = Object.create(world.sync, { require: { value: (tx: DbTransaction) =>
+    sql`select hash from audit_records`.execute(tx) } }) as AuthzSync;
+  const answer = await routeFor(f.sessionOf('ana'), { sync })();
+  assert.equal(answer.status, 500, answer.text);
+});
+
+void test('only the two refusals of the audit functions become 403; any other error stays as it was', () => {
+  const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+  for (const sentence of ['workspace admin only', 'core tier only']) {
+    assert.throws(() => auditRefusal(coded(sentence, '42501')), (error) => error instanceof ApiError && error.code === 'FORBIDDEN');
+    const other = coded(sentence, '22023');
+    assert.throws(() => auditRefusal(other), (error) => error === other);
+  }
+  for (const other of [coded('permission denied for table audit_records', '42501'), coded('tenant required', '42501'), new Error('FAKE')]) {
+    assert.throws(() => auditRefusal(other), (error) => error === other, other.message);
+  }
 });

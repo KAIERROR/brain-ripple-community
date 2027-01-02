@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: nor while a program of a task goes on at that look
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -195,7 +195,7 @@ export function serverMarks({ roots = {}, pairing, files = userMcpFiles, user =
+   function nothingWroteSince() {
+     const ranThen = mayStillRun();
+     const noRun = noRunSince();
+-    return () => !ranThen && noRun() && !mayStillRun();
++    return () => !ranThen && noRun();
+   }
+ 
+   /** The unsure marks of this run of the Bridge, by their file. Each one says whether no run could write since then. */

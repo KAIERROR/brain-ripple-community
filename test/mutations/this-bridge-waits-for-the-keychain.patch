@@ -1,0 +1,15 @@
+# test: apps/desktop/src-tauri/tests/this_bridge.rs
+# expect-red: asking which Mac this is never waits for the keychain
+diff --git a/apps/desktop/src-tauri/src/computer_use_app.rs b/apps/desktop/src-tauri/src/computer_use_app.rs
+index 6a830a7e4b..9531850aa9 100644
+--- a/apps/desktop/src-tauri/src/computer_use_app.rs
++++ b/apps/desktop/src-tauri/src/computer_use_app.rs
+@@ -147,7 +147,7 @@ impl ComputerUse {
+     /// For the pages, which ask every 3 s: never waits for the keychain (macOS may be asking the person about it).
+     /// Until the read at start-up is done the answer is "not_ready": neither paired nor in need of a new pairing.
+     fn this_bridge(&self) -> Result<ThisBridge, &'static str> {
+-        self.loaded.get().ok_or("not_ready")?;
++        self.ensure_loaded();
+         Ok(ThisBridge {
+             bridge_id: guard(&self.pairing)
+                 .as_ref()

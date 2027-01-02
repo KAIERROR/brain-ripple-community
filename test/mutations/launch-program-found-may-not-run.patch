@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-program.test.ts
+# expect-red: is not a file that may not be run, and not a folder
+diff --git a/apps/bridge/src/launch-program.ts b/apps/bridge/src/launch-program.ts
+index 6c41b900f..a6b8a4844 100644
+--- a/apps/bridge/src/launch-program.ts
++++ b/apps/bridge/src/launch-program.ts
+@@ -29,7 +29,7 @@ export async function findProgram(name: string, path: readonly string[], disk: D
+   if (name.includes('/') && !isAbsolute(name)) return null;
+   for (const candidate of isAbsolute(name) ? [name] : path.map(folder => folder + '/' + name)) {
+     const walked = await walk(candidate, () => false, disk);
+-    if (walked.end === 'found' && walked.stats.isFile() && await disk.mayRun(walked.path)) return candidate;
++    if (walked.end === 'found' && walked.stats.isFile()) return candidate;
+   }
+   return null;
+ }

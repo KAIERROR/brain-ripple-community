@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/approval-match.test.ts
+# expect-red: a request no card could show is told apart from one that was refused
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index e383bf4f37..54653eab2e 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -620,7 +620,6 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+               takenOver?.();
+               return false;
+             }
+-            if (result?.too_long) tooLong?.();
+             return result?.outcome === 'allowed';
+           },
+           ...(kb && { kb }),

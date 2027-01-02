@@ -1,0 +1,15 @@
+# test: apps/web/src/promotion-card.test.tsx
+# expect-red: a person and an Agent mentioned in the words that will be copied both show by name
+diff --git a/apps/web/src/mentions.tsx b/apps/web/src/mentions.tsx
+index aa1829177f..37ab6fe216 100644
+--- a/apps/web/src/mentions.tsx
++++ b/apps/web/src/mentions.tsx
+@@ -45,7 +45,7 @@ export function insertMention(text: string, start: number, caret: number, member
+ }
+ 
+ // A person or an Agent, for showing the name only: whom a message notifies is the contract's mentionPattern, people alone.
+-const shownMention = /@\[([^\]\n]{1,80})\]\(((?:usr|agt)_[A-Za-z0-9_-]{1,64})\)/g;
++const shownMention = /@\[([^\]\n]{1,80})\]\(((?:usr)_[A-Za-z0-9_-]{1,64})\)/g;
+ 
+ // Renders a message body, turning mention tokens into highlighted names (mentions of me stand out more). Anything else
+ // stays as written: no links.

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: in a synced folder: not everything is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -160,7 +160,6 @@
+ 
+   /** Whether the bases can hold this folder at all. One that is not there now has nothing to keep. */
+   private async fits(path: string, disk: CopyDisk) {
+-    if (await (this.options.synced ?? isSyncedCloud)(path)) return false;
+     try {
+       return await disk.shares(path, await nearest(this.options.bases));
+     } catch (problem) {

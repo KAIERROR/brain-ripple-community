@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a refusal is waited out for as long as its Retry-After asks, and for the own time when that is longer, missing or unreasonable
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -77,7 +77,7 @@
+  *  seconds or is longer than `longestRetryMs`. A value below 0 is kept: the own wait is always longer. */
+ function retryAfterMs(response: Response) {
+   const ms = Number(response.headers.get('retry-after') ?? '') * 1000;
+-  return ms <= longestRetryMs ? ms : 0;
++  return Number.isNaN(ms) ? 0 : ms;
+ }
+ 
+ /**

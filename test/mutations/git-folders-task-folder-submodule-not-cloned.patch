@@ -1,0 +1,13 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: in the task folder, one is not cloned: no run, and the sentence says how to clone it
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -228,7 +228,6 @@
+     const touched = new Set(passed.map(path => smallest(roots, path)).filter(root => root !== undefined));
+     const ofGit = kind === 'git' || kind === 'submodule' || kind === 'old submodule';
+     if (link.root === task) {
+-      if (kind === 'submodule') throw new NoRun(texts.taskSubmodule(named));
+       if (kind === 'old submodule') throw new NoRun(texts.taskOldSubmodule(named));
+       throw new NoRun(ofGit ? texts.taskGit(link.at) : texts.taskLink(link.at));
+     }

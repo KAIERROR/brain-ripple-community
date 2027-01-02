@@ -13,10 +13,14 @@ const styles: Record<string, () => string> = {
   'tw-animate-css': () => read('../../node_modules/tw-animate-css/dist/tw-animate.css'),
 };
 
-/** Every word of the parts and of the screens built from them: the build looks for class names in the same files (@source in ui.css). */
+/** The folders where the build looks for class names, as ui.css lists them. */
+const lookedIn = [...read('./ui.css').matchAll(/^@source '(\S+\/)\*\.tsx';$/gm)].map(match => match[1] ?? '');
+const codeIn = (folder: string) => readdirSync(new URL(folder, import.meta.url))
+  .filter(file => /\.tsx?$/.test(file) && !file.includes('.test.')).map(file => read(folder + file));
+
+/** Every word of the parts and of the screens built from them. */
 function wordsOfTheParts() {
-  return ['./', '../audit/'].flatMap(folder => readdirSync(new URL(folder, import.meta.url))
-    .filter(file => /\.tsx?$/.test(file) && !file.includes('.test.')).flatMap(file => read(folder + file).split(/[\s'"`]+/)));
+  return lookedIn.flatMap(codeIn).flatMap(code => code.split(/[\s'"`]+/));
 }
 
 /** The style rules of a sheet as [selector, declarations], out of whatever layer, media or support rule holds them. */
@@ -98,6 +102,15 @@ test('a class name the parts use has its rule, and one they do not use has none'
   expect(built).toContain('\\:animate-in');
   expect(built).toContain('\\@2xl\\:table-cell');
   expect(built).not.toContain('.bg-fuchsia-500');
+});
+
+test('the build looks for class names in every folder that draws with the parts', () => {
+  const folders = readdirSync(new URL('../', import.meta.url), { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name !== 'ui').map(entry => `../${entry.name}/`);
+  const drawing = folders.filter(folder => codeIn(folder).some(code => code.includes("from '../ui/")));
+  expect(drawing).toContain('../audit/');
+  // An answer of an Agent takes only the table, and style.css dresses it.
+  expect(drawing.filter(folder => !lookedIn.includes(folder))).toEqual(['../agent-reply/']);
 });
 
 test('motion stays inside the names of this sheet: the app has no keyframes of the same name', () => {

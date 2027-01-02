@@ -1,0 +1,13 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a run that fails waits for a state still on its way
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1302,7 +1302,6 @@
+         clock.stop();
+         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
+         await userMcps?.close();
+-        await steps.flush();
+         // A run that was stopped ends its programs first; one that is over may leave some that stay.
+         await keeper?.end(() => local?.use?.gone(signal.aborted ? stopWaitMs : leftWaitMs) ?? Promise.resolve(false));
+       }

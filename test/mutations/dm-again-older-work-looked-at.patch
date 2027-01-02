@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry is not added when the same one leaves the list while its skill is read
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..c96efdfe4f 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -462,7 +462,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     if (readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.files.length === 0 && same(entry))) return true;
+     const said = latest.current.shown;
+     return said.some(item => {
+-      const work = item.role === 'user' && item.task_id ? tasksNow.current.get(item.task_id) : undefined;
++      const work = item.role === 'user' && item.task_id ? tasks.get(item.task_id) : undefined;
+       if (!work || !busyScreens.has(screenFor(work.status, true))) return false;
+       const sent = recall(item, work, readNow.current, said);
+       return !sent.notes.includes('files') && same({ ...sent.settings, body: sent.body, skill: sent.skill });

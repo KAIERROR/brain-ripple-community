@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: a changed outcome sentence requires fresh confirmations
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -55,7 +55,7 @@
+   previousOutcome: string, nextOutcome: string, confirmed: readonly string[]) {
+   // The API parses both responses with the same schema. Keep array order and compare every folder field.
+   const sameFolders = JSON.stringify(previous.folders) === JSON.stringify(next.folders);
+-  if (!sameFolders || previousOutcome !== nextOutcome) {
++  if (!sameFolders) {
+     const changes = next.folders.flatMap(folder => {
+       const before = previous.folders.find(candidate => candidate.space_id === folder.space_id);
+       return before ? folderChanges(before, folder) : [];

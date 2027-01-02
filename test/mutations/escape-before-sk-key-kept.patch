@@ -1,0 +1,18 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: a key right after a line break written as an escape is masked, the escape stays
+# expect-red: a key right after a tab written as an escape is masked, the escape stays
+# expect-red: a key right after a carriage return written as an escape is masked, the escape stays
+# expect-red: a key right after a two-digit code written as an escape is masked, the escape stays
+# expect-red: a key right after a four-digit code written as an escape is masked, the escape stays
+diff --git a/packages/audit/src/credentials.ts b/packages/audit/src/credentials.ts
+--- a/packages/audit/src/credentials.ts
++++ b/packages/audit/src/credentials.ts
+@@ -24,7 +24,7 @@
+ // (`\n`, `\t`, `\x0a`, `\u000a`) ends in a letter or a digit, and the key starts after it all the same.
+ export const credentialRules = [
+   { code: 'sk', source: String.raw`sk-[A-Za-z0-9_-]{8,}`,
+-    mask: String.raw`(?:(?<![A-Za-z0-9_-])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))sk-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}` },
++    mask: String.raw`(?<![A-Za-z0-9_-])sk-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}` },
+   { code: 'jwt', source: String.raw`eyJ(?:(?!eyJ)[A-Za-z0-9_-])+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+` },
+   { code: 'bearer', source: String.raw`[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+[A-Za-z0-9._~+/-]+`,
+     mask: String.raw`[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{16,}` },

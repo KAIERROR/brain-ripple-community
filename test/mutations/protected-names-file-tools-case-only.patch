@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: Write and Edit refuse every spelling of a protected name in the task folder and in an authorized folder
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index f41b3f312..5a2f8a2cd 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -63,7 +63,7 @@ export async function realPathOf(target: string): Promise<string> {
+ /** True when `real` is, or lies in, one of protectedMetadata at the top of `root` or in any folder below it.
+  *  Names are compared with plainName, so every spelling a disk may take for a protected name counts. */
+ export function inProtectedMetadata(root: string, real: string) {
+-  const parts = plainName(relative(root, real)).split(sep);
++  const parts = relative(root, real).toLowerCase().split(sep);
+   return protectedMetadata.some(name => {
+     const names = name.split('/');
+     return parts.some((_, start) => names.every((each, index) => parts[start + index] === each));

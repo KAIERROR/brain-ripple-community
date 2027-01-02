@@ -1,0 +1,15 @@
+# test: apps/web/src/company-name.test.tsx
+# expect-red: the start page names the same company above its sign-in buttons
+diff --git a/apps/web/src/start-page.tsx b/apps/web/src/start-page.tsx
+index c6a3b496a8..06e66b42bb 100644
+--- a/apps/web/src/start-page.tsx
++++ b/apps/web/src/start-page.tsx
+@@ -77,7 +77,7 @@ export function StartPage({ mac, busy, onSignIn }: {
+         <p>和同事在同一個工作區聊天、放檔案、查知識庫，讓 AI Agent 幫你做事。</p>
+       </header>
+       <section className="signin-card" aria-labelledby="start-sign-in">
+-        <h2 id="start-sign-in">{`登入 ${defaultCompanyName} 工作區`}</h2>
++        <h2 id="start-sign-in">登入工作區</h2>
+         <div ref={signIn}><SignInButtons busy={busy} onSignIn={onSignIn} /></div>
+         <p>{invitedText}</p>
+       </section>

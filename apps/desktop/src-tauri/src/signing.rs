@@ -48,7 +48,7 @@ pub fn reason(fields: &Fields) -> Option<&'static str> {
     Some(match (fields.kind, fields.scope) {
         (Kind::ComputerUseStep, Scope::Once) => "Brain Ripple：讓 Agent 在這台 Mac 上操作這一步",
         (Kind::ComputerUseStep, Scope::ConversationApp) => {
-            "Brain Ripple：這次對話都讓 Agent 在這台 Mac 上操作這個 App"
+            "Brain Ripple：這次對話 24 小時內都讓 Agent 在這個 App 裡看、捲動、打字，不再詢問"
         }
         (Kind::Approval, Scope::ConversationTool) => {
             "Brain Ripple：這次對話 24 小時內都讓 Agent 用這個工具，不管內容是什麼都不再詢問"
@@ -141,7 +141,8 @@ pub enum BrowserButton {
     HandBack,
 }
 
-/// 「接手」 counts like 「停止」: also while Computer Use runs. 「交還」 counts like an approve.
+/// 「接手」 counts like 「停止」: also while Computer Use runs, and a person's click is enough. 「交還」 counts like an
+/// approve and waits for Touch ID or the Mac's password, like the takeover card that hands the browser back.
 pub async fn browser_button(steps: &impl Steps, button: BrowserButton) -> Result<(), &'static str> {
     let page = steps.page().ok_or("refused")?;
     let (pressed, reason) = match button {
@@ -154,7 +155,8 @@ pub async fn browser_button(steps: &impl Steps, button: BrowserButton) -> Result
             "Brain Ripple：把瀏覽器交還給 Agent",
         ),
     };
-    if by_keyboard(pressed)? && !steps.touch_id(reason).await {
+    let asks = by_keyboard(pressed)? || button == BrowserButton::HandBack;
+    if asks && !steps.touch_id(reason).await {
         return Err(Refusal::NotMouse.code());
     }
     if steps.page() != Some(page) {
@@ -594,6 +596,14 @@ mod tests {
         assert_eq!(said(Kind::McpChange), "Brain Ripple：確認擴充工具的變更");
     }
 
+    #[test]
+    fn the_yes_for_an_app_in_a_conversation_says_which_steps_it_is_for() {
+        assert_eq!(
+            sentence(&fields(Kind::ComputerUseStep, Scope::ConversationApp)),
+            "Brain Ripple：這次對話 24 小時內都讓 Agent 在這個 App 裡看、捲動、打字，不再詢問"
+        );
+    }
+
     /// `Fields::valid` stops these first; without it there would still be nothing to say, so nothing to sign.
     #[test]
     fn a_yes_that_lasts_too_long_for_its_kind_has_no_sentence_and_is_not_signed() {
@@ -679,10 +689,8 @@ mod tests {
     fn the_browsers_buttons_need_one_press_of_a_person() {
         for (button, press, does) in BUTTONS {
             let (answer, done) = run_button(mac(), button);
-            assert_eq!(
-                (answer, &done[..]),
-                (Ok(()), &[press.into(), does.into()][..])
-            );
+            assert_eq!(answer, Ok(()), "{button:?}");
+            assert_eq!((&*done[0], &*done[done.len() - 1]), (press, does));
             for refusal in ["no_click", "not_human", "stale"] {
                 let robot = Mac {
                     press: Err(refusal),
@@ -702,6 +710,43 @@ mod tests {
             };
             assert_eq!(run_button(none, button).0, Err("not_found"));
         }
+    }
+
+    #[test]
+    fn a_click_takes_over_at_once_and_hands_back_only_after_touch_id_on_the_same_page() {
+        type Change = fn(&mut Mac);
+        let not_passed = || Mac {
+            passes: false,
+            ..mac()
+        };
+        let (answer, done) = run_button(not_passed(), BrowserButton::TakeOver);
+        assert_eq!(answer, Ok(()));
+        assert_eq!(done, ["press Stop", "take over"]);
+
+        let asked = ["press Approve", "Brain Ripple：把瀏覽器交還給 Agent"];
+        let (answer, done) = run_button(not_passed(), BrowserButton::HandBack);
+        assert_eq!(answer, Err("not_mouse"));
+        assert_eq!(done, asked);
+        let changes: [(Change, &str); 4] = [
+            (|mac| mac.page = None, "refused"),
+            (|mac| mac.page = Some(TrustedPage::Own), "refused"),
+            (|mac| mac.page = server("https://other.example"), "refused"),
+            (|mac| mac.running = true, "computer_use_running"),
+        ];
+        for (during_prompt, code) in changes {
+            let changed = Mac {
+                during_prompt,
+                ..mac()
+            };
+            let (answer, done) = run_button(changed, BrowserButton::HandBack);
+            assert_eq!(answer, Err(code));
+            assert_eq!(done, asked);
+        }
+
+        let (answer, done) = run_button(mac(), BrowserButton::HandBack);
+        assert_eq!(answer, Ok(()));
+        assert_eq!(done[..2], asked);
+        assert_eq!(done[2..], ["hand back"]);
     }
 
     #[test]

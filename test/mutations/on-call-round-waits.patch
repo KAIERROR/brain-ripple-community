@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-reconcile.integration.ts
+# expect-red: a round does not wait for the on-call channel
+diff --git a/apps/api/src/authz-sync.ts b/apps/api/src/authz-sync.ts
+--- a/apps/api/src/authz-sync.ts
++++ b/apps/api/src/authz-sync.ts
+@@ -504,7 +504,7 @@
+       return confirmed && !round.leftHeld;
+     } finally {
+       this.rounds.delete(round);
+-      void this.notifyOnCall();
++      await this.notifyOnCall();
+     }
+   }
+ 

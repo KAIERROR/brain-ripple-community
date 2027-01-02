@@ -1,0 +1,15 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: is the only one whose files count, and the older ones are deleted (read)
+# expect-red: is the only one whose files count, and the older ones are deleted (readNow)
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..83c798e7f 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -173,7 +173,6 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+           continue;
+         }
+         // Not renamed yet: what was to come after it has not happened.
+-        if (half !== undefined) continue;
+         const text = yield { read: join(folder, name) };
+         if (!('found' in text)) {
+           if (!text.missing) all.unreadable = true;

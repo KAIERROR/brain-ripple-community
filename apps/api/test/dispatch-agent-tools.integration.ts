@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import { after, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
-import { audit } from '@brain-ripple/audit';
+import { audit, maskedText } from '@brain-ripple/audit';
 import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import { bridgeTask, dispatchTargetsMax, dispatchTargetSummaryMax, eventsResponse } from '@brain-ripple/contracts/bridge';
 import { memoryBridgeSaveResult } from '@brain-ripple/contracts/memory';
@@ -114,15 +114,15 @@ async function fixture(names: string[]) {
     await sql`insert into agent_exclusions (tenant_id, agent_id, subject, subject_id) values (${tenantId}, ${id}, 'user', ${ids[who]})`.execute(admin);
     await push({ type: 'agent', id });
   };
-  const demote = async (who: string) => {
-    await sql`update member_tiers set tier = 'outer', updated_at = now() - interval '10 days'
+  const demote = async (who: string, to: Tier = 'outer') => {
+    await sql`update member_tiers set tier = ${to}, updated_at = now() - interval '10 days'
       where tenant_id = ${tenantId} and user_id = ${ids[who]}`.execute(admin);
     await push({ type: 'tenant', id: tenantId });
   };
-  const item = async (owner: string) => {
+  const item = async (owner: string, level: Level = 'internal') => {
     const id = 'wi_' + randomUUID();
     await sql`insert into work_items (id, tenant_id, title, description, owner_id, status, created_by, data_level)
-      values (${id}, ${tenantId}, '上層工作', '', ${ids[owner]}, 'open', ${ids[owner]}, 'internal')`.execute(admin);
+      values (${id}, ${tenantId}, '上層工作', '', ${ids[owner]}, 'open', ${ids[owner]}, ${level})`.execute(admin);
     return id;
   };
   const bridges = new Map<string, { id: string; token: string }>();
@@ -501,6 +501,39 @@ void test('the note on the parent work: the claim and each answer tell the versi
   assert.ok((second.version ?? 0) > (first.version ?? 0));
   await f.release(id);
   assert.deepEqual((await f.claim('boss', id)).dispatch_parent, { work_item_id: parent, version: second.version });
+});
+
+void test('a claim names the parent work for its note only while the asker is inner or core', async () => {
+  const f = await fixture(['owen', 'gwen']);
+  for (const [who, tier, level] of [['owen', 'outer', 'internal'], ['gwen', 'guest', 'public']] as const) {
+    const parent = await f.item(who, level);
+    const id = await f.task(await f.agent(who, { kind: 'personal' }), who, { level, workItem: parent });
+    assert.deepEqual((await f.claim(who, id)).dispatch_parent, { work_item_id: parent, version: 1 }, who + ': while inner');
+    await f.release(id);
+    await f.demote(who, tier);
+    // The task is still theirs to run.
+    assert.equal((await f.claim(who, id)).dispatch_parent, undefined, who + ': ' + tier);
+  }
+});
+
+// Made up here, in pieces, so that no scanner takes them for real keys.
+void test('a card an Agent sends with a key in it is stored without the key, also when a character nobody sees is inside it', async () => {
+  const f = await fixture(['boss']);
+  const [lead, worker] = [await f.agent('boss'), await f.agent('boss')];
+  const id = await f.task(lead, 'boss');
+  await f.claim('boss', id);
+  const [head, tail] = ['AKIA' + 'ABCD'.repeat(2), 'ABCD'.repeat(2)];
+  const family = '👨\u200d👩\u200d👧';
+  const stored = async (key: string) => {
+    const sent = await f.sendCard('boss', id, worker, { title: '部署 ' + key + ' 名單', reason: '用 ' + key + ' 登入 ' + family,
+      expected_output: '附上 ' + key + ' 的結果' });
+    return (await sql<{ title: string; reason: string; expected_output: string }>`select w.title, c.reason, c.expected_output
+      from dispatch_cards c join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+      where c.tenant_id = ${f.tenantId} and c.id = ${sent}`.execute(admin)).rows[0];
+  };
+  const masked = { title: `部署 ${maskedText} 名單`, reason: `用 ${maskedText} 登入 ${family}`, expected_output: `附上 ${maskedText} 的結果` };
+  assert.deepEqual(await stored(head + '\u200b' + tail), masked);
+  assert.deepEqual(await stored(head + tail), masked);
 });
 
 void test('one whole round by the real runner: sent, accepted, handed in, sent back, handed in again, accepted', async () => {

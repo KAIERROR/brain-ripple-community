@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import { category, openAgent, questionAtBothWidths } from './nav.ts';
+import { picture } from './picture.ts';
 import { DESKTOP_PROTOCOL } from '../src/desktop-ipc.tsx';
 
 const configUrl = (key: 'webUrl' | 'mockUrl') => String((test.info().config.metadata as Record<string, unknown>)[key]);
@@ -521,7 +522,7 @@ test('MCP 核准卡：開卡的那台 Mac 才有整段對話的按鈕；App 不�
   await expect(card).toBeVisible(slow);
   const allow = card.getByRole('button', { name: allowTool });
   await expect(allow).toBeVisible();
-  await expect(card).toContainText('24 小時內，這段對話用這個工具時不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。');
+  await expect(card).toContainText('24 小時內，這位 Agent 在這段對話裡用這個工具時，不管內容是什麼都不會再問。讀過機密資料或雲端硬碟的工作，仍然每次都問。要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或回到交辦這件工作的那段對話，開新對話並送出第一則訊息。');
   await allowToolPictures(page, card, 'with', 'allow-tool');
   for (const [answer, words] of [['not_mouse', noTouchId], ['not_paired', notSigned]] as const) {
     await refuseToSign(page, answer);
@@ -570,6 +571,55 @@ test('MCP 核准卡在別台 Mac：首頁和對話裡都只有原本的按鈕', 
   await expect.poll(async () => (await calls(page, 'this_bridge')).length).toBeGreaterThan(asked);
   await expect(home.getByRole('button', { name: allowTool })).toHaveCount(0);
   await allowToolPictures(page, home, 'without', 'allow-tool-other-mac-home');
+});
+
+const stepName = '核准卡：computer_use.click';
+const allowApp = '這次對話、這個 App：看、捲動、打字都允許';
+const allowAppPictures = (page: Page, card: Locator, name: string) =>
+  questionAtBothWidths(page, card, test.info(), name, file => picture(page, file, [card]));
+
+test('Agent 私訊的步驟卡：開卡的那台 Mac 才有整個 App 都允許的按鈕；App 不簽就不送，簽了才送', async ({ page }) => {
+  await page.setViewportSize(tall);
+  await openMock(page);
+  await thisMac(page, 'brg_mock_mac');
+  const input = await openDm(page, '研究助理');
+  await input.fill('[操作App] 存檔');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: stepName });
+  await expect(card).toBeVisible(slow);
+  const allow = card.getByRole('button', { name: allowApp });
+  await expect(allow).toBeVisible();
+  await expect(card).toContainText('24 小時內，這位 Agent 在這段對話裡對這個 App 看畫面、捲動、在文字欄打字或填帳號名稱，不會再問。點按、按鍵、開網址、開 App、有換行的文字，以及從密碼庫填密碼和驗證碼，照樣每次問。'
+    + '要收回：到「設定 › 這台 Mac › 讓 AI 操作電腦」按「收回」，或回到交辦這件工作的那段對話，開新對話並送出第一則訊息。');
+  await expect(card).not.toContainText('每次都要你核准');
+  await allowAppPictures(page, card.filter({ has: page.getByRole('button', { name: allowApp }) }), 'allow-app');
+  for (const [answer, words] of [['not_mouse', noTouchId], ['not_paired', notSigned]] as const) {
+    await refuseToSign(page, answer);
+    await allow.click();
+    await expect(card.getByRole('alert')).toHaveText(words);
+  }
+  await expect(card).toContainText('等你核准');
+  await allowAppPictures(page, card, 'allow-app-not-signed');
+  await refuseToSign(page, 'signed');
+  await allow.click();
+  await expect(page.getByRole('status', { name: stepName })).toContainText('已同意');
+  expect((await toSign(page)).map(fields => [fields['kind'], fields['scope']])).toEqual(Array(3).fill(['computer_use_step', 'conversation_app']));
+  expect(await calls(page, 'confirm_human_click')).toEqual([]);
+});
+
+test('Agent 私訊的步驟卡在別台 Mac：只有原本的按鈕，沒有整個 App 都允許', async ({ page }) => {
+  await page.setViewportSize(tall);
+  await openMock(page);
+  await thisMac(page, 'brg_another');
+  const input = await openDm(page, '研究助理');
+  await input.fill('[操作App] 存檔');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: stepName });
+  await expect(card.getByRole('button', { name: '核准這一次' })).toBeVisible(slow);
+  // The page asked the app, and the answer was another Mac.
+  await expect.poll(async () => (await calls(page, 'this_bridge')).length).toBeGreaterThan(0);
+  await expect(card.getByRole('button', { name: allowApp })).toHaveCount(0);
+  await allowAppPictures(page, card.filter({ hasNot: page.getByRole('button', { name: allowApp }) }), 'allow-app-other-mac');
 });
 
 test('公司 Agent 變更的確認：App 不簽就不送，畫面說原因、變更還在等', async ({ page }) => {

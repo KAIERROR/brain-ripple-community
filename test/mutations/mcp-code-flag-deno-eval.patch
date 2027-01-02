@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: has the flag deno repl --eval
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -417,7 +417,7 @@
+   runner(['php'], { code: 'rRBE', value: 'cdfFSt', long: ['--run', '--process-code', '--process-begin', '--process-end'] }),
+   runner(['node', 'nodejs'], { words: ['-e', '-p', '-pe'], long: ['--eval', '--print'] }),
+   runner(['rscript', 'R'], { words: ['-e'] }),
+-  runner(['deno'], { words: ['eval'], long: ['--eval'] }),
++  runner(['deno'], { words: ['eval'] }),
+ ];
+ 
+ /** The program a word names: /usr/bin/python3.12, python.exe, node:20, tsx@4 and --entrypoint=python name one too. */

@@ -1,0 +1,17 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a working folder inside a git repository or an authorized folder is refused
+diff --git a/apps/bridge/src/blocked-folder.ts b/apps/bridge/src/blocked-folder.ts
+--- a/apps/bridge/src/blocked-folder.ts
++++ b/apps/bridge/src/blocked-folder.ts
+@@ -17,10 +17,7 @@
+   const where = inApp ? '位置寫在那台 Mac 桌面 App 的「伺服器與桌面設定」。' : '位置寫在那台 Mac 跑 Bridge 的終端機裡。';
+   switch (blocked.why) {
+     case 'git':
++    default:
+       return `${onThisMac}工作資料夾或它的上層有 \`.git\`，${notStarted}先看過是不是你要的東西，再把 \`.git\` 移到別的地方，然後再交辦一次。${where}`;
+-    case 'head': return taskHead + where;
+-    case 'authorized':
+-      return sentence(name => `授權資料夾「${name}」包住了 Agent 的工作資料夾，${notStarted}`
+-        + '請到跑本機工作的 Mac，在桌面 App 撤銷這個授權，再交辦一次。', blocked.name);
+   }
+ }

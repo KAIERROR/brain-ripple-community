@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message that failed and waits in the list keeps its number when it is put into the box and sent as it was
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..05a286c2ac 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -654,7 +654,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+         if (free) {
+           fill(lost ? { ...kept, files: [], notes: files.every(isPaste) ? kept.notes : [...kept.notes, 'files'] } : kept);
+         } else {
+-          const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes, number };
++          const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes };
+           setQueue(items => [...items, lost ? dropFiles(held) : held]);
+           if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
+         }

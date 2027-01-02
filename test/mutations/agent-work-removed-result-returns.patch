@@ -1,0 +1,13 @@
+# test: apps/web/src/work-groups.test.ts
+# expect-red: a result that was taken away does not come back from an older copy
+diff --git a/apps/web/src/work-groups.ts b/apps/web/src/work-groups.ts
+--- a/apps/web/src/work-groups.ts
++++ b/apps/web/src/work-groups.ts
+@@ -42,6 +42,6 @@
+ export function agentWork(read: { open: readonly AgentTask[]; final: readonly AgentTask[] }, live: Iterable<AgentTask>, agentId: string, me: string) {
+   const all = new Map<string, AgentTask>();
+   const mine = [...live].filter(task => task.agent_id === agentId && isAsker(task, me));
+-  for (const task of [...read.open, ...read.final, ...mine]) all.set(task.id, newerTask(all.get(task.id), task));
++  for (const task of [...read.open, ...read.final, ...mine]) all.set(task.id, task);
+   return [...all.values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+ }

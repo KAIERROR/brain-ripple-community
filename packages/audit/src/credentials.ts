@@ -20,9 +20,11 @@ export function renderPath(segments: readonly PathSegment[], safe: (text: string
   return safe(path) ? path : '$' + segments.map(segment => `.[#${String('index' in segment ? segment.index : segment.ordinal)}]`).join('');
 }
 
+// Some rules ask that no letter stands right before the key. A line break or a character written as an escape
+// (`\n`, `\t`, `\x0a`, `\u000a`) ends in a letter or a digit, and the key starts after it all the same.
 export const credentialRules = [
   { code: 'sk', source: String.raw`sk-[A-Za-z0-9_-]{8,}`,
-    mask: String.raw`(?<![A-Za-z0-9_-])sk-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}` },
+    mask: String.raw`(?:(?<![A-Za-z0-9_-])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))sk-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}` },
   { code: 'jwt', source: String.raw`eyJ(?:(?!eyJ)[A-Za-z0-9_-])+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+` },
   { code: 'bearer', source: String.raw`[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+[A-Za-z0-9._~+/-]+`,
     mask: String.raw`[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{16,}` },
@@ -32,12 +34,12 @@ export const credentialRules = [
   { code: 'akia', source: String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}` },
   { code: 'github', source: String.raw`gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}` },
   { code: 'gitlab', source: String.raw`glpat-[A-Za-z0-9_-]{20,}` },
-  { code: 'huggingface', source: String.raw`\bhf_[A-Za-z0-9]{30,}` },
-  { code: 'npm', source: String.raw`\bnpm_[A-Za-z0-9]{36,}` },
-  { code: 'stripe', source: String.raw`\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|\bwhsec_[A-Za-z0-9]{24,}` },
+  { code: 'huggingface', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))hf_[A-Za-z0-9]{30,}` },
+  { code: 'npm', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))npm_[A-Za-z0-9]{36,}` },
+  { code: 'stripe', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))whsec_[A-Za-z0-9]{24,}` },
   { code: 'slack', source: String.raw`xox[baprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}` },
-  { code: 'sendgrid', source: String.raw`\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}` },
-  { code: 'pem', source: String.raw`-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----` },
+  { code: 'sendgrid', source: String.raw`(?:(?<![A-Za-z0-9_])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}` },
+  { code: 'pem', source: String.raw`-----BEGIN (?:(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]{1,2}:` },
   { code: 'google', source: String.raw`ya29\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,}` },
   { code: 'url_password', source: String.raw`(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s:/@]{1,256}:[^\s@/]{8,}@` },
 ] as const;
@@ -95,7 +97,7 @@ export function assertNoCredentialFields(value: unknown, segments: readonly Path
       const match = /(^|_)(secret|handle|ciphertext|api_key|token|password|authorization|hash_key|hash_iv|cookie|check_value|check_mac_value|trade_sha|trade_info)($|_)/i.exec(key);
       if (match) {
         // Select the source-code literal, never echo the input's capture or key.
-        const field = credentialFields.find(category => category === match[2].toLowerCase());
+        const field = credentialFields.find(category => category === match.at(2)?.toLowerCase());
         throw new Error(`Credential field detected in JSON (field=${field ?? 'unknown'}, target=key, at ${renderPath([...segments, { ordinal }])})`);
       }
       assertNoCredentialFields(entry, [...segments, { key, ordinal }]);

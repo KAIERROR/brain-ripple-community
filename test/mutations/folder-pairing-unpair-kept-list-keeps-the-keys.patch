@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: the keys are deleted also when a list has to stay
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -439,7 +439,7 @@
+ /** Unpaired: the folder lists go first, then the keys of the person's MCP servers, as deleting those can fail or wait. */
+ export async function forgetUnpaired(extensions: { forgetAll: () => Promise<boolean> }, roots: ScopeRoots = {}) {
+   const lists = await forgetFolderLists(roots);
+-  return { lists, keys: await extensions.forgetAll() };
++  return { lists, keys: lists && await extensions.forgetAll() };
+ }
+ 
+ export const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';

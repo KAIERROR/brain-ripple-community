@@ -1,0 +1,15 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: br_audit_schedule_events gives no row for a schedule that is off, completed or started another way
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..5992d8061 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -168,7 +168,7 @@ CREATE FUNCTION br_audit_schedule_events(p_schedule text)
+     SELECT s.trigger->>'event', nullif(s.trigger->>'object_id', ''), s.event_cursor INTO v_event, v_object, v_cursor
+       FROM schedules s
+       WHERE s.tenant_id = br_tenant() AND s.id = p_schedule
+-        AND s.enabled AND s.completed_at IS NULL AND s.trigger->>'kind' = 'event';
++        AND s.trigger->>'kind' = 'event';
+     IF NOT FOUND THEN RETURN; END IF;
+     CASE v_event
+       WHEN 'work_item.status_changed' THEN v_action := 'work_item.status_changed';

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: the folder is still found under another name
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -44,7 +44,7 @@
+ }
+ /** By the path, and by the numbers: a folder that got another name is still found. */
+ const waysTo = (rows: readonly Given[]): WritableFolder[] =>
+-  rows.flatMap(({ path, numbers }) => [{ path }, ...(numbers ? [{ path, ...numbers }] : [])]);
++  rows.flatMap(({ path, numbers }) => [{ path }]);
+ 
+ /** `dir`: where the notes of the folders are. */
+ export function packageMarks({ dir, user, disk = realDisk }: { dir: string; user: User; disk?: Disk }) {

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: is the node_modules of each folder above, a shared one too
+# expect-red: is a node_modules that is a link
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..7a485ac0c 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -80,7 +80,6 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+   const writableModules = async (path: string, isFolder: boolean) => {
+     for (const above of isFolder ? [path, ...foldersAbove(path)] : foldersAbove(path)) {
+       const modules = await walk(above + '/node_modules', inAny(folders), disk);
+-      if (modules.end === 'stopped') return folderAt(folders, modules.place);
+       const inside = modules.end === 'found' ? writableIn({ path: modules.path, dev: modules.stats.dev, ino: modules.stats.ino }) : null;
+       if (inside) return inside;
+     }

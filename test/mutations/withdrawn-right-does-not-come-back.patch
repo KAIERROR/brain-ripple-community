@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions-withdrawn.test.ts
+# expect-red: and that the person was asked about cannot be turned on any more, also when they may again
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..fd812b2ad 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -47,7 +47,6 @@ export class LocalRights {
+     if (key !== null) this.last = key;
+     if (typeof before === 'string' && before !== key) {
+       this.right.abort();
+-      this.right = new AbortController();
+     }
+     this.options.use.heard(key);
+     this.wake();

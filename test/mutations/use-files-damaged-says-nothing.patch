@@ -1,0 +1,17 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: makes every folder count as in use when it is damaged, also one of another key, until the Mac restarts
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..9cf76247e 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -183,9 +183,7 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+           const raw: unknown = JSON.parse(String(text.found));
+           if (kind === 'running') all.running.push({ scope, id, kept: runningKept.parse(raw) });
+           else all.stopping.push({ scope, id, kept: stoppingKept.parse(raw) });
+-        } catch {
+-          all.unreadable = true;
+-        }
++        } catch { /* It says nothing. */ }
+       }
+     }
+   }

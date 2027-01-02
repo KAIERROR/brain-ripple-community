@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste whose file the server no longer has is uploaded and listed again, and goes with the message the next time
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..a6e40d67cc 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -550,8 +550,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+           setQueue(items => [...items, lost ? dropFiles(held) : held]);
+           if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
+         }
+-        // The text of a paste is still here: it is listed and uploaded again.
+-        if (lost) draftStore.keepPastes(draftKey, pastesOf(free ? files : files.filter(file => file.status === 'ready')));
+       });
+     } finally {
+       setSending(false);

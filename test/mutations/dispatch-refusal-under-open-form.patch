@@ -1,0 +1,22 @@
+# test: apps/web/e2e/card-key-refused.spec.ts
+# expect-red: work sent back with a key in the words stays handed in: the card says so and keeps the words, and sends them once the key is gone
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -295,7 +295,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+         {outcome?.archivedTo ? `成果已歸檔到${outcome.archivedTo}。` : ''}
+         {outcome?.archivedTo && !card.parent.hidden ? '上層工作的空間只放連結，不複製內容。' : ''}
+       </p>}
+-      {!formOpen && problem}
++      {problem}
+       {formOpen ? (
+         <form className="dispatch-form" aria-label={formName}
+           onSubmit={event => {
+@@ -318,7 +318,6 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+             if (form === 'redo') void act({ type: 'review', accept: false, note: reason });
+             if (form === 'cancel') void act({ type: 'cancel', reason });
+           }}>
+-          {problem}
+           {form === 'reclaim' && <p>收回後這項工作會從{name(card.assignee)}那裡拿回來
+             {card.status === 'transfer_pending' ? '，待同意的轉交申請也會一併撤回' : ''}。
+             {card.dispatcher.kind === 'user' && card.dispatcher.id === me ? '接著選新的接手人。' : `之後由${name(card.dispatcher)}改派。`}</p>}

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: gives up on a place that cannot be read
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..177004fa7 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -83,7 +83,7 @@ export async function walk(path: string, stop: (place: Place) => boolean, disk:
+       return await disk.lstat(at);
+     } catch (problem) {
+       if (['ENOENT', 'ENAMETOOLONG'].includes(codeOf(problem))) return null;
+-      throw new CannotWalk('a place on the way cannot be read', { cause: problem });
++      return null;
+     }
+   };
+   const root = await look('/');

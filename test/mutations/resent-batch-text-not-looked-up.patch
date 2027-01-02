@@ -1,15 +1,15 @@
 # test: apps/api/test/resent-event-batches.integration.ts
 # expect-red: text sent again is written once and a key cut between two batches stays masked
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index e5bbc0c8f..7d22288f8 100644
+index 7200590d28..d299f0039e 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1405,7 +1405,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+@@ -1413,7 +1413,7 @@
            ...(event.approval_id !== undefined && { approval_id: event.approval_id }) } : event) },
        { bridgeToken: token });
      const localTouched = parsed.local_touched;
 -    const batch = eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
 +    const batch = parsed.events.every((event) => event.type === 'text_delta') ? null : eventBatch(c.req.header(bridgeBatchHeader), tokenPepper, session, taskId, bridgeId, parsed);
      const cloudStarts: string[] = [];
-     const results = await o.streams.serial(taskId, async () => {
-       let tail = o.streams.tail(taskId);
+     // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+     // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.

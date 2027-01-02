@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a whole Bridge keeps the folders for the same token and has none with another one
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -152,7 +152,7 @@
+   }
+ }
+ const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
+-const pairing = pairingMark(token);
++const pairing = pairingMark('');
+ noteOldFolders(pairing);
+ // Not waited for: a disk that does not answer must not hold the start.
+ void noteCurrentFolders(pairing);

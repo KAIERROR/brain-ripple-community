@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: says which folder it is
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..39fac6bf0 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -80,7 +80,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+   const writableModules = async (path: string, isFolder: boolean) => {
+     for (const above of isFolder ? [path, ...foldersAbove(path)] : foldersAbove(path)) {
+       const modules = await walk(above + '/node_modules', inAny(folders), disk);
+-      if (modules.end === 'stopped') return folderAt(folders, modules.place);
++      if (modules.end === 'stopped') return folders[0] ?? null;
+       const inside = modules.end === 'found' ? writableIn({ path: modules.path, dev: modules.stats.dev, ino: modules.stats.ino }) : null;
+       if (inside) return inside;
+     }

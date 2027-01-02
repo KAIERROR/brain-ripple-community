@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: may start
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -110,7 +110,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   }
+ 
+   // Only what people gave: every sandbox may write to ~/.npm/_logs, and that must not stop every server.
+-  const loadsGiven = await projectCheck(given, shared, disk);
++  const loadsGiven = loads;
+   const givenFolders = given.map(({ folder }) => folder);
+   for (const dir of packageHomes) for (const cache of packageCaches) {
+     const folder = await usedFolder(dir + '/' + cache, givenFolders, loadsGiven);

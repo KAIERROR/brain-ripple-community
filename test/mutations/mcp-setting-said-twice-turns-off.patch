@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
 --- a/apps/bridge/src/extensions.ts
 +++ b/apps/bridge/src/extensions.ts
-@@ -248,7 +248,7 @@
-   async function turnOnCopy(root: string, now: { state: ExtensionsState; sources: readonly UserMcpSource[] | null }, id: string, fingerprint: string) {
+@@ -347,7 +347,7 @@ export function userExtensions({ store, person, roots = {}, files = userMcpFiles
+   ) {
      const entry = now.state.mcp_servers.find(item => item.id === id);
      const source = entry && now.sources?.find(isFrom(entry));
 -    if (entry?.accepted && source && fingerprint === await mcpChangeFingerprint({ op: 'accept',

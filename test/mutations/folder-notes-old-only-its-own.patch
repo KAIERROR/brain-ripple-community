@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: do not change any more when two Bridges have written them
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..e2523b1bd 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -99,7 +99,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+       }
+     });
+   /** `eachRun`: the list is one that an earlier version can change without a note, so one from an earlier run is not enough. */
+-  const hasOldNote = (row: FolderRow, eachRun: boolean) => (!eachRun || run.rows.has(keyOf(row))) && all().some(isOf(row));
++  const hasOldNote = (row: FolderRow, eachRun: boolean) => (!eachRun || run.rows.has(keyOf(row))) && all().some(note => (!eachRun || run.notes.has(note.name)) && isOf(row)(note));
+ 
+   return {
+     /** Before a folder is given to write. Throws when there is no note, and then it must not be given. Always a new one:

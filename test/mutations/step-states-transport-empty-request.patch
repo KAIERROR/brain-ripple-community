@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/step-states.test.ts
+# expect-red: an older service gets the step as before: no step_id, no state, and no request that would be empty
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index e04dc2a24e..1e677a5068 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -507,7 +507,6 @@
+ 
+   async function sendEvents(taskId: string, signal: AbortSignal, events: BridgeEvent[]): Promise<EventsResponse> {
+     const known = knownEvents(events);
+-    if (events.length > 0 && known.length === 0) return { results: [] };
+     const body = eventsRequest.parse({ events: known });
+     // One number for every try of this batch: the service may have carried out a try whose answer was lost.
+     const batch = known.some(event => event.type === 'agent_ask' || event.type === 'agent_message') ? undefined : randomUUID();

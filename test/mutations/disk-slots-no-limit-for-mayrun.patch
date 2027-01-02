@@ -1,0 +1,13 @@
+# test: apps/bridge/test/disk-slots.test.ts
+# expect-red: has a limit for every kind of read
+diff --git a/apps/bridge/src/disk-slots.ts b/apps/bridge/src/disk-slots.ts
+index 615beab54..e32892f7b 100644
+--- a/apps/bridge/src/disk-slots.ts
++++ b/apps/bridge/src/disk-slots.ts
+@@ -76,5 +76,5 @@ export const diskInTime = (until: () => AbortSignal, disk: Disk = realDisk): Dis
+   lstat: path => inTurn(path, until(), () => disk.lstat(path)),
+   readlink: path => inTurn(path, until(), () => disk.readlink(path)),
+   head: path => inTurn(path, until(), () => disk.head(path)),
+-  mayRun: path => inTurn(path, until(), () => disk.mayRun(path)),
++  mayRun: path => disk.mayRun(path),
+ });

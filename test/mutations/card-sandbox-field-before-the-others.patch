@@ -1,0 +1,17 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a command card keeps every field, the last one that there is no sandbox, whatever the Agent wrote in the others
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -396,8 +396,9 @@
+   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
+   const { command, url, ...rest } = fields;
+   // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
+-  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }),
++  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
++    ...(unsandboxed && command !== undefined && { sandbox: 'off' }), ...rest,
++    ...(unsandboxed && command !== undefined && { warning: noSandboxWarning }),
+     // Also when nothing is said: a field of that name in the call would look like ours.
+     ...(kept !== undefined && { old_files: kept === null ? undefined : kept ? keptText : notKeptText }) });
+ }

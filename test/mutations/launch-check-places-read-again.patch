@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: has each place read once
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -140,7 +140,7 @@ async function checkBefore(launch: Launch, before: readonly Located[], now: read
+ export async function checkLaunch(launch: Launch, reach: Reach, user: User, disk: Disk = realDisk): Promise<Checked> {
+   // The folders have a time of their own. One on a disk that went away must not use up that of a server elsewhere.
+   let until = AbortSignal.timeout(foldersMs);
+-  const inTime = readOnce(diskInTime(() => until, disk));
++  const inTime = diskInTime(() => until, disk);
+   try {
+     const [given, always, before] = await Promise.all([locate(reach.given, inTime), locate(reach.always, inTime), locate(reach.before ?? [], inTime)]);
+     until = AbortSignal.timeout(serverMs);

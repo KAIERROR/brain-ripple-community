@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a cloud task of a channel message that no run has taken is started again by the second send
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..5c65a91d12 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -773,7 +773,6 @@ export function chatRoutes(db: Db, audit: Audit, {
+         const sent = await readMessage(tx, session, sentId, agents);
+         if (!sent) throw new Error('A sent message is not readable by its author');
+         // Started only after the first send was stored, so a server that stopped in between never did.
+-        if (orchestrator) cloudStarts.push(...await queuedCloudTasks(tx, session, sentId));
+         answer.status = 200;
+         return sent;
+       }

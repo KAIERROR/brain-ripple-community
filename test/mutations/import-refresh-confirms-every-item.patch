@@ -1,0 +1,10 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: keeps only the items the admin checked
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -72,3 +72,3 @@
+   }
+-  return { confirmed, message: '重新算過了，結果和剛才一樣。' };
++  return { confirmed: itemsOf(next).map(item => item.item_id), message: '重新算過了，結果和剛才一樣。' };
+ }

@@ -1,0 +1,16 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: with short lines and an end that has a hidden character in it is masked with them
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -142,8 +142,8 @@
+   // An end with an invisible character in it does not end the key, but it shows that there is one.
+   const ends = new RegExp(keyEnds.map(([, end]) => end.source).join('|'), 'g');
+   const visibleEnd = forward((from) => {
+-    for (let end = ends.exec(visible.text); end; end = ends.exec(visible.text)) {
+-      const at = visible.at(end.index);
++    for (let end = ends.exec(text); end; end = ends.exec(text)) {
++      const at = end.index;
+       if (at >= from) return { at };
+     }
+     return null;

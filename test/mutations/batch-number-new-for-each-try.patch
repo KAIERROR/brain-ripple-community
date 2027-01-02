@@ -1,15 +1,15 @@
 # test: apps/bridge-mock/test/event-batches.test.ts
 # expect-red: stays the same for every try of one batch and is new for the next batch
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index 42c002560..f7ae32ecc 100644
+index e04dc2a24e..8a24680aa4 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -464,7 +464,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
-     const body = eventsRequest.parse({ events });
+@@ -511,7 +511,7 @@
+     const body = eventsRequest.parse({ events: known });
      // One number for every try of this batch: the service may have carried out a try whose answer was lost.
-     const batch = events.some(event => event.type === 'agent_ask' || event.type === 'agent_message') ? undefined : randomUUID();
--    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse, undefined, batch)), signal);
-+    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse, undefined, batch && randomUUID())), signal);
+     const batch = known.some(event => event.type === 'agent_ask' || event.type === 'agent_message') ? undefined : randomUUID();
+-    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse, undefined, undefined, batch)), signal);
++    return retrying(`${taskId}: events`, () => required(request(bridgePaths.events(taskId), body, eventsResponse, undefined, undefined, batch && randomUUID())), signal);
    }
  
    function textStream(taskId: string, signal: AbortSignal) {

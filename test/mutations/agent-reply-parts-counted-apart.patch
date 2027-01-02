@@ -1,0 +1,25 @@
+# test: apps/web/src/agent-reply/agent-reply-size.test.tsx
+# expect-red: a reply of 8000 characters with pictures in parts of 200 characters, set out another way keeps what it shows within the limit
+# expect-red: a reply of 20000 characters with pictures in parts of 200 characters, set out another way keeps what it shows within the limit
+diff --git a/apps/web/src/agent-reply/agent-reply.tsx b/apps/web/src/agent-reply/agent-reply.tsx
+--- a/apps/web/src/agent-reply/agent-reply.tsx
++++ b/apps/web/src/agent-reply/agent-reply.tsx
+@@ -8,7 +8,7 @@ import { agentPieces, AgentText } from '../agent-text.tsx';
+ import { OutsideLink } from '../outside-link.tsx';
+ import { uiScope } from '../ui/class-names.ts';
+ import { Table } from '../ui/table.tsx';
+-import { hideMarks, partsOf, replyMarks, tooManyCells, tooManySigns } from './reply-marks.ts';
++import { hideMarks, replyMarks, tooManyCells, tooManySigns } from './reply-marks.ts';
+ 
+ /** Who reads the reply. A mention of them looks different. */
+ const Reader = createContext<string | undefined>(undefined);
+@@ -133,8 +133,7 @@ function Formatted({ text, live, className }: { text: string; live: boolean; cla
+   const reply = useMemo(() => hideMarks(text), [text]);
+   return (
+     <Streamdown className={className + ' agent-reply'} mode={live ? 'streaming' : 'static'} components={parts}
+-      remarkPlugins={live ? unfinished : finished} rehypePlugins={noHtml} remend={closeEarly}
+-      parseMarkdownIntoBlocksFn={partsOf(reply)}>{reply}</Streamdown>
++      remarkPlugins={live ? unfinished : finished} rehypePlugins={noHtml} remend={closeEarly}>{reply}</Streamdown>
+   );
+ }
+ 

@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state does not wait for someone who has the cards of its task open
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 60e60b0f7..ee177b262 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1431,7 +1431,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           await o.failForPermission(tx, session, row);
+           return false;
+         }
+-        if (events.some((event) => event.type !== 'step' && event.type !== 'step_state' && event.type !== 'text_delta')) {
++        if (events.some((event) => event.type !== 'step' && event.type !== 'text_delta')) {
+           if (events.some((event) => event.type === 'engine_changed')) await o.lockSummaryChannel(tx, session, row);
+           if (events.some((event) => event.type === 'handoff_request' || event.type === 'agent_message'
+             || event.type === 'agent_ask')) {

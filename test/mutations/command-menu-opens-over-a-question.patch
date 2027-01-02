@@ -1,0 +1,15 @@
+# test: apps/web/src/command-menu/jump-menu.test.tsx
+# expect-red: it does not open over a question
+diff --git a/apps/web/src/command-menu/jump-menu.tsx b/apps/web/src/command-menu/jump-menu.tsx
+index b9d07ebcd0..37a29f652c 100644
+--- a/apps/web/src/command-menu/jump-menu.tsx
++++ b/apps/web/src/command-menu/jump-menu.tsx
+@@ -15,7 +15,7 @@ export function JumpMenu({ open, onOpen, onPick, me, chat, agents, units, can }:
+   chat: Pick<ChatState, 'channels' | 'dms' | 'memberMap' | 'unread' | 'listed' | 'error' | 'refresh'>;
+   agents: Pick<AgentsState, 'agents' | 'openTasksRead' | 'refresh'>;
+ } & Pick<MenuSource, 'units' | 'can'>) {
+-  useShortcut('menu', () => { if (open || !windowOpen()) onOpen(!open); });
++  useShortcut('menu', () => { onOpen(!open); });
+   // Asked for again with 「重試」, no answer yet.
+   const [asking, setAsking] = useState<readonly Missing[]>([]);
+   const retry = (what: Missing) => {
