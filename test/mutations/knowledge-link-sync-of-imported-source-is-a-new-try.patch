@@ -1,0 +1,24 @@
+# test: apps/api/test/kb-import-batches.integration.ts
+# expect-red: a sync that is still going on when its source is an imported one is no new try for links that failed
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index e83ac654..695c60a7 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1696,7 +1696,7 @@
+         on r.tenant_id = s.tenant_id and r.source_id = s.id
+       where r.tenant_id = ${session.tenantId} and r.id = ${runId} and r.status = 'running'
+         and r.bridge_id = ${bridgeId} and r.lease_until > now() and s.sync_user_id = ${session.userId}
+-        and (${anyTier}::boolean or br_kb_is_core(s.sync_user_id)) and s.canonical = 'github'
++        and (${anyTier}::boolean or br_kb_is_core(s.sync_user_id))
+         and (r.base_commit is not distinct from s.head_commit or (r.trigger = 'import' and r.base_commit is null))
+       for update of r, s`.execute(tx)).rows.at(0);
+   }
+@@ -2072,7 +2072,7 @@
+    *  the length of these two statements they do. Nobody else sees that: the locks and the transaction are still held. */
+   private async tryLinksAgain(tx: DbTransaction, tenantId: string, runId: string) {
+     const failed = (await sql<{ id: string; links_rev: number }>`select d.id, d.links_rev from kb_sync_runs r
+-        join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id and s.canonical = 'github'
++        join kb_sources s on s.tenant_id = r.tenant_id and s.id = r.source_id
+         join kb_docs d on d.tenant_id = s.tenant_id and d.source_id = s.id and d.links_rev < d.rev
+       where r.tenant_id = ${tenantId} and r.id = ${runId} and r.status = 'running'
+         and exists (select from kb_link_attempts a where a.tenant_id = d.tenant_id and a.doc_id = d.id and a.kind = 'link'

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a document opens at once while somebody else has its source or itself, with its new text and no old link
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..2daf232e 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -639,7 +639,7 @@
+       where d.tenant_id = ${session.tenantId} and d.id = ${docId}`.execute(tx)).rows.at(0);
+       if (!row) return null;
+       // Links that are behind belong to an earlier text: neither this document nor the ones they lead to show them.
+-      const linkRows = row.links_pending ? [] : (await sql<{ raw: string; anchor: string | null; to_doc_id: string | null;
++      const linkRows = (await sql<{ raw: string; anchor: string | null; to_doc_id: string | null;
+       to_level: DataLevel | null }>`
+       select l.raw, l.anchor, l.to_doc_id, t.data_level as to_level from kb_links l
+       left join kb_docs t on t.tenant_id = l.tenant_id and t.id = l.to_doc_id

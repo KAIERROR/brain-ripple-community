@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-attempts.integration.ts
+# expect-red: a failure that comes after the links were brought up to date is not counted
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..e7320796 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -181,8 +181,7 @@ CREATE FUNCTION br_kb_link_count(p_doc text, p_kind text, p_rev integer, p_error
+     SELECT d.source_id INTO v_source FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc;
+     PERFORM br_kb_link_lock_source(br_tenant(), v_source);
+     PERFORM FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc FOR SHARE;
+-    IF NOT EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc AND d.rev = p_rev
+-        AND (p_kind <> 'link' OR d.links_rev < d.rev)) THEN
++    IF NOT EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = br_tenant() AND d.id = p_doc AND d.rev = p_rev) THEN
+       RETURN NULL;
+     END IF;
+     SELECT least(a.failures + 1, 3) INTO v_failures FROM kb_link_attempts a

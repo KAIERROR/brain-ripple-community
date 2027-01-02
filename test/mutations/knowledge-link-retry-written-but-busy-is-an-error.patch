@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a source that somebody takes right after the text was written does not make it busy
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..85b73962 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -149,8 +149,6 @@
+       return { status, rev: doc.rev, changed };
+     });
+   } catch (error) {
+-    // The text is written already, so this is not `busy`.
+-    if (isLocked(error)) return { status: tooLarge ? 'too_large' : 'behind', rev: written.rev, changed };
+     throw error;
+   }
+ }

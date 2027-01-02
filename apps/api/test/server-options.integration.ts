@@ -11,6 +11,7 @@ import { attachmentLimits } from '../src/attachment-limits.ts';
 import { defaultConnectionWaitMs, defaultStatementTimeoutMs, serverDbTimeouts, serverPoolOptions } from '../src/db-timeouts.ts';
 import { serverAppOptions } from '../src/server-options.ts';
 import type { ServerParts } from '../src/server-options.ts';
+import { signInPoolOptions } from '../src/sign-in-db.ts';
 
 const parts: ServerParts = {
   authz: memoryAuthz(),
@@ -191,7 +192,8 @@ void test('the production entry uses chat.ts defaultRateLimits: it passes no rat
   assert.equal('rateLimits' in serverAppOptions({}, parts), false);
   const server = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(server, /rateLimits|RateLimiter|slidingWindowLimiter|fixture-rate-limits/);
-  assert.match(server, /createAuthenticated\(db, \{[\s\S]*?\}, audit, \{ \.\.\.appOptions, authzSyncDb, authzPendingWait \}\);/);
+  assert.match(server, /createAuthenticated\(db, \{[\s\S]*?\}, audit, \{ \.\.\.appOptions, authzSyncDb, authzPendingWait, signInDb \}\);/);
+  assert.match(server, /^const signInDb = openSignInDb\(url\);$/m, 'sign-ins never fall back to the main pool');
 });
 
 void test('in src/, rateLimits is only read, falling back to defaultRateLimits, and nothing loads the fixture limits', () => {
@@ -250,6 +252,14 @@ void test('the authz sync pool options carry no statement or connection limit', 
   for (const env of [{}, { DATABASE_STATEMENT_TIMEOUT_MS: '5000', DATABASE_CONNECTION_WAIT_MS: '5000' }]) {
     assert.deepEqual(serverPoolOptions(env).authzSync, { max: 2, name: 'authz sync pool' });
   }
+});
+
+void test('the sign-in pool options are connections of its own with a short wait, and the statement limit of the request pool', () => {
+  const own = { max: 6, name: 'sign-in pool', applicationName: 'brain_ripple_sign_in', connectionWaitMs: 2100 };
+  assert.deepEqual(signInPoolOptions({}), { ...own, statementTimeoutMs: 60_000 });
+  // The environment sets the statement limit only: the wait is sized for the answer to a sign-in.
+  assert.deepEqual(signInPoolOptions({ DATABASE_STATEMENT_TIMEOUT_MS: '5000', DATABASE_CONNECTION_WAIT_MS: '30000' }),
+    { ...own, statementTimeoutMs: 5000 });
 });
 
 void test('only the request pool gets the database limits; the authz sync pool keeps none', () => {

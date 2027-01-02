@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: the two tables hold ids, versions, counts, codes, times and the hash of a name, and no text of a document or an error
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..41e1309c 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -17,6 +17,7 @@ CREATE TABLE kb_link_attempts (
+   failures integer NOT NULL DEFAULT 0 CHECK (failures BETWEEN 0 AND 3),
+   mark text CHECK (mark IN ('batch', 'single', 'alone')),
+   error_code text CHECK (error_code IN ('interrupted', 'timeout', 'parse_failed', 'write_failed')),
++  error_text text,
+   next_try_at timestamptz,
+   updated_at timestamptz NOT NULL DEFAULT now(),
+   PRIMARY KEY (tenant_id, doc_id, kind),

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: one document that fails keeps no other from its links, and is tried three times with a wait in between
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..cc805673 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -13,7 +13,7 @@
+ 
+ /** How long a document is left alone after its first and after its second failure. After the third it is on the list of
+  *  repairs and renames pass it over, so nobody waits for it for ever. */
+-const waits = ['30 seconds', '2 minutes'];
++const waits = ['30 seconds', '30 seconds'];
+ /** A batch holds the lock on its source, for which a rename waits. What comes first ends it, but not before one document. */
+ const batchDocs = 500, batchBytes = 1_000_000, batchMs = 2000;
+ 

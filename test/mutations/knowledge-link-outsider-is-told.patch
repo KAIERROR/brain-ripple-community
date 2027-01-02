@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: in a project, a member who may edit is told and may try again, and somebody outside is not
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..3e877f05 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -488,7 +488,7 @@ CREATE FUNCTION br_kb_link_details(p_source text)
+         AND br_kb_can_read(t.tenant_id, t.id)
+         AND CASE WHEN w.status = 'name_reused' THEN br_kb_link_key_taken_openly(t.tenant_id, p_source,
+           br_kb_link_key_at(t.tenant_id, t.id, w.target_rev_before), t.id) ELSE true END
+-      WHERE d.trashed_at IS NULL AND br_kb_can_manage(d.tenant_id, d.id) AND br_kb_link_place(d.tenant_id, d.id)
++      WHERE d.trashed_at IS NULL AND br_kb_link_place(d.tenant_id, d.id)
+       ORDER BY d.id, w.kind, w.status <> 'failed', t.id NULLS LAST, w.target_rev_after;
+   END $$;
+ 

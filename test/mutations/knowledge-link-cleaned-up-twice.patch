@@ -1,0 +1,25 @@
+# test: apps/api/test/kb-link-attempts.integration.ts
+# expect-red: cleaning up twice counts a cut off document once
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..6a88cc5b 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -192,8 +192,7 @@ CREATE FUNCTION br_kb_link_count(p_doc text, p_kind text, p_rev integer, p_error
+       VALUES (br_tenant(), p_doc, p_kind, p_rev, v_failures, p_error,
+         CASE WHEN v_failures < 3 THEN now() + p_waits[v_failures] END)
+       ON CONFLICT (tenant_id, doc_id, kind) DO UPDATE SET rev = EXCLUDED.rev, failures = EXCLUDED.failures,
+-        error_code = EXCLUDED.error_code, next_try_at = EXCLUDED.next_try_at, updated_at = now(),
+-        mark = CASE WHEN a.mark = 'single' THEN 'alone' ELSE a.mark END;
++        error_code = EXCLUDED.error_code, next_try_at = EXCLUDED.next_try_at, updated_at = now();
+     RETURN v_failures;
+   END $$;
+ 
+@@ -271,7 +270,7 @@ CREATE FUNCTION br_kb_link_recover(p_source text, p_kind text, p_waits interval[
+     END LOOP;
+     UPDATE kb_link_attempts a SET mark = 'alone', updated_at = now() FROM kb_docs d
+       WHERE d.tenant_id = a.tenant_id AND d.id = a.doc_id AND a.tenant_id = br_tenant() AND d.source_id = p_source
+-        AND a.kind = p_kind AND a.mark IN ('batch', 'single');
++        AND a.kind = p_kind AND a.mark = 'batch';
+   END $$;
+ 
+ -- One document failed for a reason of its own. Not for one that was only locked, nor for a batch that stopped. Returns

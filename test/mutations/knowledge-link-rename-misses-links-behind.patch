@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-rename.integration.ts
+# expect-red: a new name waits until every link is worked out, also those of a document the person may not read
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index 85848c78..d7ee99fa 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1141,7 +1141,7 @@
+           from kb_docs d where d.tenant_id = ${session.tenantId} and d.source_id = ${sourceId} and d.id <> ${docId}
+             and d.links_rev < d.rev and d.trashed_at is null`.execute(tx)).rows;
+     }));
+-    return behind.every((row) => row.failed) ? new Set(behind.map((row) => row.id)) : undefined;
++    return new Set(behind.filter((row) => row.failed).map((row) => row.id));
+   }
+ 
+   /** Documents linking to this one, as the caller sees them: only readable ones are considered at all (rename, move). */

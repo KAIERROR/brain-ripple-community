@@ -10,6 +10,7 @@ import {
   kbDocSave, kbDocMove, kbDocMoved, kbDocPurged, kbDocRename, kbDocRenamed, kbDocSaved, kbDocTrash, kbQaSearchRequest, kbRevision,
   kbRevisionList, kbMoveMoreReaders, kbMoveMoreReadersMessage,
   kbSearchQuery, kbSearchResult, kbSpaceList, kbSpaceRecord, kbSpaceUpdate, kbSourceCreate, kbSourceList,
+  kbIndexRetried, kbLinkConfirm, kbLinkConfirmed, kbLinkRepairList, kbLinkRetried,
   kbShareConflict, kbShareLevelSuggestion, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceRecord, kbSourceUpdate, kbSyncRunList, kbTrashList, kbTrashQuery, kbTree, kbTreeQuery, kbUnansweredReport,
 } from '@brain-ripple/contracts/kb';
@@ -24,6 +25,8 @@ import type { WithDenialAudit } from './access-denial-audit.ts';
 import { coreMemberIds, lockMembership, notifyPeople } from './members.ts';
 import { requireProject, spaceSettingOf } from './kb.ts';
 import type { FolderSetting, KbService, KbSpaceSetting, SavedSpace, SaveRefusal } from './kb.ts';
+import { confirmLinkRepairs, retryLinkRepairs } from './kb-link-repairs.ts';
+import { linkRepairsFor, mayRead, retryIndex } from './kb-link-repairs-view.ts';
 import type { AuthzSync } from './authz-sync.ts';
 import type { Orchestrator } from './orchestration.ts';
 import { ceilingOf, maxData, readTaskRow } from './orchestration.ts';
@@ -65,6 +68,7 @@ const isFinal = (status: string) => (finalTaskStatuses as readonly string[]).inc
 // the limit through its links to itself.
 const badNameMessage = '名稱不能有 [ ] | # 這幾個符號，不然其他文件連不到它。';
 const tooLargeMessage = '改成這個名稱後，文件裡連到自己的連結會讓內容超過 1 MiB 的上限，請換短一點的名稱。';
+const linksPendingMessage = '連結還在整理，請稍後再試。';
 import type { openDb } from './db.ts';
 
 type Db = ReturnType<typeof openDb>;
@@ -424,8 +428,9 @@ export function kbRoutes({
     }
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
-        : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
-          : '這個位置已經有同名的文件，請換一個名稱。');
+        : result.reason === 'links_pending' ? linksPendingMessage
+          : result.reason === 'level_above_space' ? '這份文件的資料等級高於目標空間的上限，不能搬進去。'
+            : '這個位置已經有同名的文件，請換一個名稱。');
     }
     // Committed and audited, but OpenFGA has not confirmed it: unreadable until then.
     if (result.status === 'unconfirmed') throw new ApiError('UNAVAILABLE');
@@ -452,10 +457,47 @@ export function kbRoutes({
     if (result.status === 'too_large') throw new ApiError('PAYLOAD_TOO_LARGE', tooLargeMessage);
     if (result.status === 'conflict') {
       throw new ApiError('CONFLICT', result.reason === 'stale' ? '這份文件已有人存了新版本，請重新載入再改。'
-        : '這個位置已經有同名的文件，請換一個名稱。');
+        : result.reason === 'links_pending' ? linksPendingMessage : '這個位置已經有同名的文件，請換一個名稱。');
     }
     return c.json(kbDocRenamed.parse({ rev: result.rev, changed: result.changed, updated: result.updated,
       not_updated: result.not_updated }));
+  });
+  // ---- Links that a rename passed over (193) ----
+  routes.get('/kb/link-repairs', async (c) =>
+    c.json(kbLinkRepairList.parse({ items: await linkRepairsFor(kb, c.get('session')) })));
+  /** The one answer for a document that is not there, not readable or not this person's to repair. Trying the links again
+   *  asks the permission service itself. */
+  const repairable = async (session: DbSession, docId: string) => {
+    const id = KbDocId.safeParse(docId);
+    if (!id.success || !await mayRead(kb, session, id.data)) throw new ApiError('NOT_FOUND');
+    return id.data;
+  };
+  routes.post('/kb/docs/:id/links/retry', async (c) => {
+    await readBody(c.req.raw);
+    const session = c.get('session');
+    const result = await storing(session, () => retryLinkRepairs(kb, audit, session, c.req.param('id')));
+    if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
+    if (result.status === 'busy') throw new ApiError('CONFLICT', '連結還在整理，請稍後再試。');
+    return c.json(kbLinkRetried.parse({ status: result.status, rev: result.rev, changed: result.changed }));
+  });
+  routes.post('/kb/docs/:id/links/confirm', async (c) => {
+    const input = kbLinkConfirm.safeParse(await readBody(c.req.raw));
+    if (!input.success) throw new ApiError('BAD_REQUEST');
+    const session = c.get('session');
+    const docId = await repairable(session, c.req.param('id'));
+    const { status } = await confirmLinkRepairs(db, audit, session, docId,
+      { rev: input.data.rev, seenAt: new Date(input.data.seen_at) });
+    if (status === 'not_found') throw new ApiError('NOT_FOUND');
+    if (status === 'changed') throw new ApiError('CONFLICT', '內容已變更，請重新看過再確認。');
+    if (status === 'behind') throw new ApiError('CONFLICT', '連結還在整理，請稍後再試。');
+    return c.json(kbLinkConfirmed.parse({ confirmed: true }));
+  });
+  routes.post('/kb/docs/:id/index/retry', async (c) => {
+    await readBody(c.req.raw);
+    const session = c.get('session');
+    const docId = await repairable(session, c.req.param('id'));
+    if (!await retryIndex(kb, session, docId)) throw new ApiError('NOT_FOUND');
+    return c.json(kbIndexRetried.parse({ queued: true }));
   });
   routes.delete('/kb/docs/:id', async (c) => {
     const session = c.get('session');

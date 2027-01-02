@@ -3,11 +3,11 @@
 # expect-red: the change and its record are one transaction, the record last
 # expect-red: a move under a new name points the link at it in its own transaction, before the record; a failed one leaves the link
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index fbaa28c9b..af6b20f1d 100644
+index 8ce585a..eaff625 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1078,9 +1078,7 @@ export class KbService {
-           ? await this.relinkLinkers(tx, session, { linkers, rows, from: doc.path, to: path, origin: 'move', operationId }) : null;
+@@ -1121,9 +1121,7 @@ export class KbService {
+         if (renamed) await this.followNewName(tx, session, docId, doc.source_id, [doc.path, path]);
          const change = { rev, from_space_id: doc.space_id, from_level: doc.data_level, to_level: level, operation_id: operationId,
            readers_grew: readers.grew, ...(relinked ? { updated: relinked.updated } : {}) };
 -        // The audit rows last: they hold the tenant's audit lock until the commit.

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a share to the company waits for the source of the company, and only then takes a document
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..72e99222 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -723,7 +723,7 @@
+         // source comes in between. A person may not lock the source, so the system does.
+         await asKnowledge(tx, () => asKbWriter(tx, session.userId, () => sql`select from kb_sources s
+           join kb_spaces sp on sp.tenant_id = s.tenant_id and sp.source_id = s.id
+-          where sp.tenant_id = ${session.tenantId} and sp.id = ${input.space_id} for no key update of s`.execute(tx)));
++          where sp.tenant_id = ${session.tenantId} and sp.id = ${input.space_id}`.execute(tx)));
+         const row = (await sql<{ copy_id: string; copy_rev: number; copy_level: DataLevel; created: boolean;
+           changed: boolean; copy_path: string; copy_source: string; original_path: string; original_body: string;
+           conflict: boolean; modified_at: Date | null }>`

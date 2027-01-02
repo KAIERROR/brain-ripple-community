@@ -111,6 +111,8 @@ export interface AppOptions extends ChatOptions {
   agentSpeechGate?: OrchestrationRouteOptions['agentSpeechGate'];
   authz?: Authz; authzSync?: AuthzSync; agentAccess?: AgentAccess;
   authzSyncDb?: ReturnType<typeof openDb>;
+  /** openSignInDb(): the sign-ins' own connections. The server always passes them; a test without them signs in on `db`. */
+  signInDb?: ReturnType<typeof openDb>;
   authzPendingWait?: PendingWaitOptions;
   /** Where the permission retry that createAuthenticated makes hands its totals after it alerted in the log (on-call.ts). */
   notifyOnCall?: NotifyOnCall;

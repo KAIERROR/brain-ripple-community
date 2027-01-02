@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a document opens at once while somebody else has its source or itself, with its new text and no old link
+# expect-red: a save does not wait for the source, and leaves the links behind
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..49328d0b 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1276,7 +1276,6 @@
+     for (const docId of docIds) {
+       try {
+         await withKbSync(this.db, tenantId, async (tx) => {
+-          await sql`set local lock_timeout = '50ms'`.execute(tx);
+           await rebuildLinks(tx, tenantId, docId);
+         });
+       } catch (error) {
