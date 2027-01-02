@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-held-run.test.tsx
+# expect-red: what the work waits for is said by its own status first
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -34,7 +34,7 @@ const taskWaits: Partial<Record<TaskStatus, string>> = {
+ /** What a run waits for. Its own status puts several waits together, so the task's comes first. */
+ export function heldRunWords(run: ScheduleRun, task: Pick<AgentTask, 'status'> | undefined): string {
+   const wait = task && taskWaits[task.status];
+-  if (wait) return wait;
++  if (wait && run.status === 'succeeded') return wait;
+   if (run.status === 'waiting_owner') return '在等你的電腦上線';
+   return run.status === 'queued' ? '還在排隊或等 AI 額度' : '還在執行，或在等你處理';
+ }

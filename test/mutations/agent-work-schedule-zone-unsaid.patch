@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-work-groups.test.tsx
+# expect-red: hourly and monthly schedules without a next time say when they run, in their own time zone
+diff --git a/apps/web/src/agent-work-groups.tsx b/apps/web/src/agent-work-groups.tsx
+--- a/apps/web/src/agent-work-groups.tsx
++++ b/apps/web/src/agent-work-groups.tsx
+@@ -76,7 +76,7 @@ export function scheduleLine(schedule: Schedule): string {
+     return why === '已關閉' ? why : '已關閉：' + why;
+   }
+   if (schedule.trigger.kind !== 'cron') return startWords(schedule.trigger);
+-  return schedule.next_run_at ? '下次 ' + when(schedule.next_run_at) : cronWords(schedule.trigger.cron, schedule.trigger.timezone);
++  return schedule.next_run_at ? '下次 ' + when(schedule.next_run_at) : cronWords(schedule.trigger.cron);
+ }
+ 
+ /** One group: its line opens and closes it. The first five are listed, the rest after a press. Nothing when it is empty. */

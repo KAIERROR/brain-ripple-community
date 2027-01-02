@@ -1,0 +1,17 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: the edit form of a webhook schedule says when it runs and offers no time
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -150,9 +150,8 @@ export function ScheduleEditForm({ schedule, when, busy, onSave, onCancel }: {
+       <label>名稱<input value={draft.title} required maxLength={200} onChange={event => { set({ title: event.currentTarget.value }); }} /></label>
+       <label>要做的事<textarea value={draft.instructions} required maxLength={8000}
+         onChange={event => { set({ instructions: event.currentTarget.value }); }} /></label>
+-      {cron
+-        ? <ScheduleTimeFields pick={draft.pick} onPick={pick => { set({ pick }); }} stored={cron.cron} timezone={cron.timezone} />
+-        : <p className="muted">什麼時候執行：{when}。這裡不能改，存檔後照原本的。</p>}
++      {<ScheduleTimeFields pick={draft.pick} onPick={pick => { set({ pick }); }} stored={cron?.cron} timezone={cron?.timezone} />}
++      {cron ? null : <p className="muted">什麼時候執行：{when}。這裡不能改，存檔後照原本的。</p>}
+       <p className="muted">交給哪個 Agent、動作上限和什麼時候停都不會變。</p>
+       <div className="form-actions">
+         <button className="primary" type="submit" disabled={busy}>儲存</button>

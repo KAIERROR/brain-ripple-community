@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: hourly and monthly schedules are saved as chosen, and a new title leaves the time as it was
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -122,7 +122,7 @@ export function ScheduleTimeFields({ pick, onPick, stored, timezone = homeZone }
+         )}
+         {pick.repeat !== 'hourly' && pick.repeat !== 'custom' && (
+           <label>時間（{timezone === homeZone ? '台北' : timezone}）
+-            <input type="time" value={pick.time} required onChange={event => { set({ time: event.currentTarget.value }); }} />
++            <input type="time" value={pick.time} required onChange={() => { set({}); }} />
+           </label>
+         )}
+       </div>

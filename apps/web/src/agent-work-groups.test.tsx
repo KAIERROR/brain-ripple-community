@@ -226,3 +226,14 @@ test('a schedule says when it runs next, what starts it, or that it is off and w
   expect(rows[0]).toMatch(/^g下次 .*12\/21/);
   expect(rows.slice(1)).toEqual(['f每週一 09:00', 'eAgent 工作完成時', 'd指定的工作項完成時', 'c已關閉', 'b已關閉：按停止時暫停，需要你按恢復']);
 });
+
+test('hourly and monthly schedules without a next time say when they run, in their own time zone', async () => {
+  const cron = (rule: string, timezone = 'Asia/Taipei') => ({ kind: 'cron', cron: rule, timezone }) as const;
+  const { box, show } = workPage({ schedules: [
+    schedule('c', { trigger: cron('5 * * * *') }), schedule('b', { trigger: cron('15 8 28 * *') }),
+    schedule('a', { trigger: cron('0 9 * * *', 'America/New_York') }),
+  ] });
+  await show();
+  const [, ...rows] = groups(box)[0] ?? [];
+  expect(rows).toEqual(['c每小時的第 5 分', 'b每月 28 日 08:15', 'a每天 09:00（America/New_York 時間）']);
+});

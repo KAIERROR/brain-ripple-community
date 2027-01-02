@@ -1,20 +1,6 @@
 // What starts a schedule and where it stands, in words: the same on the 排程 page and under 「固定工作」 on an Agent's page.
+// The time of a cron is in schedule-time.tsx.
 import type { Schedule } from '@brain-ripple/contracts/schedules';
-
-export const weekdays = ['日', '一', '二', '三', '四', '五', '六', '日'];
-const pad = (value: string) => value.padStart(2, '0');
-
-/** A cron in plain words for the common shapes; anything else is shown as is. */
-export function cronWords(cron: string): string {
-  const [minute = '', hour = '', day = '', month = '', weekday = ''] = cron.trim().split(/\s+/);
-  const plain = /^\d{1,2}$/;
-  if (!plain.test(minute) || !plain.test(hour) || day !== '*' || month !== '*') return `自訂時間（${cron}）`;
-  const time = `${pad(hour)}:${pad(minute)}`;
-  if (weekday === '*') return `每天 ${time}`;
-  if (weekday === '1-5') return `平日（週一到週五） ${time}`;
-  if (/^[0-7]$/.test(weekday)) return `每週${weekdays[Number(weekday)] ?? ''} ${time}`;
-  return `自訂時間（${cron}）`;
-}
 
 const eventWords = {
   'work_item.status_changed': '工作項狀態改變時', 'decision.superseded': '決策被取代時', 'task.succeeded': 'Agent 工作完成時',

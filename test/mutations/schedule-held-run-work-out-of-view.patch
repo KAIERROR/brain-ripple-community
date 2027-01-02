@@ -1,0 +1,13 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: an hourly schedule names the run it waits for and opens its work, and other times are said in words
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -66,6 +66,6 @@ export function HeldRun({ schedule, api, tasks, onNavigate }: {
+   return <HeldRunNote run={run} task={run.task_id === null ? undefined : tasks.get(run.task_id)} onOpen={taskId => {
+     onNavigate({ view: 'work-items', list: 'waiting' });
+     // The list of my unfinished work is drawn first, then the page moves to the card of this one.
+-    requestAnimationFrame(() => { document.querySelector(`[data-task="${CSS.escape(taskId)}"]`)?.scrollIntoView({ block: 'center' }); });
++    requestAnimationFrame(() => { document.querySelector(`[data-task="${CSS.escape(taskId)}"]`)?.getAttribute('data-task'); });
+   }} />;
+ }

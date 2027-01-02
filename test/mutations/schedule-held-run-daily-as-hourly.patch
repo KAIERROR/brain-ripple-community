@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-held-run.test.tsx
+# expect-red: only an hourly time counts as hourly
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -12,7 +12,7 @@ import type { S5aApi, Schedule, ScheduleRun } from './s5a-api.ts';
+ 
+ export type OpenTasks = ReadonlyMap<string, Pick<AgentTask, 'status'>>;
+ 
+-export const isHourly = (trigger: Schedule['trigger']) => trigger.kind === 'cron' && cronShape(trigger.cron)?.kind === 'hourly';
++export const isHourly = (trigger: Schedule['trigger']) => trigger.kind === 'cron' && cronShape(trigger.cron) !== null;
+ 
+ /** The run that later firings were counted on, or undefined when none is held back. `runs` is newest first. The same run the
+  *  server picks: the last real one until its task has ended, then the oldest that waits for the owner's computer. */

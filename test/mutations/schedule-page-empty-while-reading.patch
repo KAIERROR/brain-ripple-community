@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: the schedules page while it reads, with no schedule, and when reading fails
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -335,7 +335,7 @@ export function SchedulesPage({ api, agents, tasks, me, tier, onNavigate }: {
+   api: S5aApi; agents: readonly Agent[]; tasks: OpenTasks; me: string; tier: Tier | undefined; onNavigate: (route: Route) => void;
+ }) {
+   const [schedules, setSchedules] = useState<Schedule[]>([]);
+-  const [state, setState] = useState<'loading' | 'ready' | 'closed' | 'failed'>('loading');
++  const [state, setState] = useState<'loading' | 'ready' | 'closed' | 'failed'>('ready');
+   const [message, setMessage] = useState('');
+   const [creating, setCreating] = useState(false);
+   const [revealed, reveal] = useReducer(tokenOnce, null);

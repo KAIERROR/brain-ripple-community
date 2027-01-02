@@ -12,7 +12,8 @@ import { createLoader } from './hooks/core.ts';
 import type { Loader } from './hooks/core.ts';
 import { routeHash } from './route.ts';
 import type { S5aApi, Schedule } from './s5a-api.ts';
-import { cronWords, scheduleStateWords, startWords } from './schedule-words.ts';
+import { cronWords } from './schedule-time.tsx';
+import { scheduleStateWords, startWords } from './schedule-words.ts';
 import { Skeleton } from './ui/skeleton.tsx';
 import type { AgentsState } from './use-agents.ts';
 import { agentWork, workGroup, workWaitingOnMe } from './work-groups.ts';
@@ -75,7 +76,7 @@ export function scheduleLine(schedule: Schedule): string {
     return why === '已關閉' ? why : '已關閉：' + why;
   }
   if (schedule.trigger.kind !== 'cron') return startWords(schedule.trigger);
-  return schedule.next_run_at ? '下次 ' + when(schedule.next_run_at) : cronWords(schedule.trigger.cron);
+  return schedule.next_run_at ? '下次 ' + when(schedule.next_run_at) : cronWords(schedule.trigger.cron, schedule.trigger.timezone);
 }
 
 /** One group: its line opens and closes it. The first five are listed, the rest after a press. Nothing when it is empty. */

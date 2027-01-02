@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: every common time comes back from the form as the same cron
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -41,7 +41,7 @@ export function pickOf(cron: string, now = new Date()): TimePick {
+   if (!shape) return { ...first, repeat: 'custom' };
+   if (shape.kind === 'hourly') return { ...first, repeat: 'hourly', minute: shape.minute };
+   const time = `${pad(shape.hour)}:${pad(shape.minute)}`;
+-  if (shape.kind === 'monthly') return { ...first, repeat: 'monthly', time, day: shape.day };
++  if (shape.kind === 'monthly') return { ...first, repeat: 'monthly', time };
+   return { ...first, repeat: shape.kind === 'weekly' ? String(shape.weekday) : shape.kind, time };
+ }
+ 
