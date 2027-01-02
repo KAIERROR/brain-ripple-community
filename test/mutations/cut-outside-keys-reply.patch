@@ -1,13 +1,14 @@
 # test: apps/api/test/a2a-replies.integration.ts
 # expect-red: a question and a reply handed to an Agent end in front of a key that crosses their 4000 characters
+# expect-red: a question and a reply handed to an Agent end in front of the token its Bridge claims with
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1938,7 +1938,7 @@
-       (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
+@@ -1939,7 +1939,7 @@
+       (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000, bridgeToken)) }];
      for (const answer of answers) {
        context.push({ ref: 'agent_reply:' + answer.id, text: asData('agent_reply', answer.id,
--        await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000)
+-        await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000, bridgeToken)
 +        await head(answer) + '\n\n' + (answer.agent_lock === null ? cutText(answer.body, 4000)
            : '待負責人確認（類別：' + agentLockLabels[answer.agent_lock] + '）')) });
      }

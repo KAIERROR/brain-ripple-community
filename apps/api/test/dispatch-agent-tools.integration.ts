@@ -251,14 +251,20 @@ void test('a claimed task lists only the Agents its asker may hand work to, and 
     [team, personal, lent].sort());
 });
 
-void test("an Agent's description in the list ends in front of a key that crosses its limit", async () => {
+/** A description that `keyOf` lengthens over its cut ends in front of that key. */
+async function listedInFrontOf(keyOf: (claimsWith: string) => string) {
   const f = await fixture(['boss']);
   const lead = await f.agent('boss');
   const said = '說'.repeat(dispatchTargetSummaryMax - 10);
-  const worker = await f.agent('boss', { summary: said + 'AKIA' + 'ABCDEFGHIJ012345' + '說'.repeat(50) });
+  const worker = await f.agent('boss', { summary: said + keyOf((await f.bridgeOf('boss')).token) + '說'.repeat(50) });
   const given = await f.claim('boss', await f.task(lead, 'boss'));
   assert.deepEqual(given.dispatch_targets?.items.map(({ id, summary }) => ({ id, summary })), [{ id: worker, summary: said }]);
-});
+}
+
+void test("an Agent's description in the list ends in front of a key that crosses its limit", () =>
+  listedInFrontOf(() => 'AKIA' + 'ABCDEFGHIJ012345'));
+
+void test("an Agent's description in the list ends in front of the token its Bridge claims with", () => listedInFrontOf((token) => token));
 
 void test('work that answers in a channel gets no list', async () => {
   const f = await fixture(['boss']);

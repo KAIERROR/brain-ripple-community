@@ -1,0 +1,14 @@
+# test: apps/api/test/staff-ai.integration.ts
+# expect-red: a card ends in front of the token its Bridge claims with
+diff --git a/apps/api/src/staff-plan.ts b/apps/api/src/staff-plan.ts
+--- a/apps/api/src/staff-plan.ts
++++ b/apps/api/src/staff-plan.ts
+@@ -126,7 +126,7 @@
+   const cards = staffPlanCards(plan.candidate_ids.flatMap((id) => {
+     const agent = byId.get(id);
+     return agent ? [agent] : [];
+-  }), (text, max) => o.cutOutsideKeys(text, max, bridgeToken));
++  }), (text, max) => o.cutOutsideKeys(text, max));
+   return {
+     task_id: row.id,
+     agent: { id: row.agent_id, name: '幕僚', system_prompt: staffPlanSystemPrompt, model: { engine: 'claude', model: '' } },

@@ -7,12 +7,12 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -926,7 +926,7 @@
+@@ -980,7 +980,7 @@
          const audience = allowedContext.source_ids.length > 0 ? await o.channelAudience(tx, session, row) : null;
          const read: { docs: SourceDoc[]; channels: string[] } = { docs: [], channels: [] };
          const compiled = await o.compilePrompt(tx, session, row,
--          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId);
-+          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, undefined, read), threadAgentId);
-         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
+-          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, audience, read), threadAgentId,
++          await o.assembleContext(tx, session, allowedContext, row.created_at, threadAgentId, undefined, read), threadAgentId,
+           requestToken(c));
+         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length, requestToken(c));
          // The knowledge documents of the sources in the context.
-         const given = new Set(compiled.context.map((item) => item.ref));

@@ -112,7 +112,8 @@ export function staffPlanPrompt(requestId: string, body: string, cards: readonly
 
 /** The plan job a staff_plan_v1 Bridge gets (claim): no context, no tools, files, history or local capabilities. */
 export async function staffPlanJob(o: Orchestrator, tx: DbTransaction, session: DbSession, row: TaskRow,
-  accounts: z.infer<typeof bridgeTask>['allowed_accounts']): Promise<z.infer<typeof bridgeTask> | null> {
+  accounts: z.infer<typeof bridgeTask>['allowed_accounts'],
+  bridgeToken: string | undefined): Promise<z.infer<typeof bridgeTask> | null> {
   const plan = await readPlanByTask(tx, session, row.id);
   if (plan?.status !== 'planning') return null;
   // The plan's candidates, in its order, that the asker may still hand this work to.
@@ -125,7 +126,7 @@ export async function staffPlanJob(o: Orchestrator, tx: DbTransaction, session: 
   const cards = staffPlanCards(plan.candidate_ids.flatMap((id) => {
     const agent = byId.get(id);
     return agent ? [agent] : [];
-  }), (text, max) => o.cutOutsideKeys(text, max));
+  }), (text, max) => o.cutOutsideKeys(text, max, bridgeToken));
   return {
     task_id: row.id,
     agent: { id: row.agent_id, name: '幕僚', system_prompt: staffPlanSystemPrompt, model: { engine: 'claude', model: '' } },

@@ -1918,7 +1918,8 @@ export class Orchestrator {
    * its own <data> block, the head (the Agent's name, Agent id, owner id, message id) written here from the rows.
    * A reply's text that looks like a head stays inside its block (asData escapes <data>).
    */
-  async mergePrompt(tx: DbTransaction, session: DbSession, group: { message_id: string; expected: number; replied: number }) {
+  async mergePrompt(tx: DbTransaction, session: DbSession, group: { message_id: string; expected: number; replied: number },
+    bridgeToken: string | undefined) {
     const head = async (row: { id: string; agent_id: string; agent_owner_id: string }) => {
       const name = (await sql<{ name: string }>`select name from br_a2a_target(${row.agent_id})`.execute(tx)).rows.at(0)?.name;
       return 'Agent 名稱：' + cutText(name ?? '（無法讀取）', 60) + '\nAgent id：' + row.agent_id + '\n主人 id：'
@@ -1935,10 +1936,10 @@ export class Orchestrator {
       order by r.seq limit 5`.execute(tx)).rows;
     const held = answers.filter((answer) => answer.agent_lock !== null).length;
     const context = [{ ref: 'agent_message:' + group.message_id, text: asData('agent_message', group.message_id,
-      (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
+      (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000, bridgeToken)) }];
     for (const answer of answers) {
       context.push({ ref: 'agent_reply:' + answer.id, text: asData('agent_reply', answer.id,
-        await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000)
+        await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000, bridgeToken)
           : '待負責人確認（類別：' + agentLockLabels[answer.agent_lock] + '）')) });
     }
     return {
@@ -1949,12 +1950,12 @@ export class Orchestrator {
   }
 
   async compilePrompt(tx: DbTransaction, session: DbSession, task: TaskRow, context: { ref: string; text: string }[],
-    threadAgentId?: string) {
+    threadAgentId: string | undefined, bridgeToken: string | undefined) {
     // A reply task's question is another person's Agent's words: data, never instructions (AG-6, W-3). Its block head
     // (the Agent's name, id and owner id) is written here from the message row, not taken from the text.
     if (task.origin === 'a2a') {
       const group = await this.mergedGroup(tx, session, task.id);
-      if (group) return this.mergePrompt(tx, session, group);
+      if (group) return this.mergePrompt(tx, session, group, bridgeToken);
       const messageId = task.a2a_message_id ?? '';
       const asked = (await sql<{ agent_id: string; agent_owner_id: string; body: string }>`select agent_id, agent_owner_id, body
         from messages where tenant_id = ${session.tenantId} and id = ${messageId} and deleted_at is null`.execute(tx)).rows.at(0);
@@ -1964,7 +1965,7 @@ export class Orchestrator {
       return {
         prompt: a2aReplyPrompt + '\n\n' + dataNotice,
         context: [{ ref: 'agent_message:' + messageId, text: asData('agent_message', messageId,
-          head + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }],
+          head + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000, bridgeToken)) }],
       };
     }
     // What a dispatch card says was written by whoever dispatched, often an Agent: data for the Agent and those it hands
@@ -2215,7 +2216,7 @@ export class Orchestrator {
     }
   }
 
-  async knowledgeContext(tx: DbTransaction, session: DbSession, task: TaskRow, room: number) {
+  async knowledgeContext(tx: DbTransaction, session: DbSession, task: TaskRow, room: number, bridgeToken?: string) {
     const root = this.knowledge && room > 0 ? await this.rootTask(tx, session, task) : undefined;
     const card = root?.dispatch_card_id ? await this.dispatchCard(tx, session, root.dispatch_card_id) : undefined;
     // A dispatch card's task is looked up by what the card asks for, not by the server's fixed sentence.
@@ -2230,7 +2231,7 @@ export class Orchestrator {
       audience = { docs: new Set(), maxLevel: 'public' }; // fail closed: no knowledge rather than too much
     }
     const found = question && this.knowledge
-      ? (await this.knowledge.retrieve(tx, session, question, audience, this.serverSecrets)).slice(0, room) : [];
+      ? (await this.knowledge.retrieve(tx, session, question, audience, this.exactSecrets(bridgeToken))).slice(0, room) : [];
     const refs = found.map((hit) => hit.ref);
     // Only up: a re-claim never lowers what the task (or its parent) has already read.
     const readNow = refs.length ? maxKbLevel(refs) : null;

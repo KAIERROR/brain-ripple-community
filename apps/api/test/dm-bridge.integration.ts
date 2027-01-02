@@ -662,7 +662,8 @@ const rareWords = () => (hex().match(/.{3}/g) ?? []).map((digits) => String.from
 
 let companySpace: Promise<{ source: string; space: string }> | undefined;
 /** A company document everyone with the clearance may read; its title and its text both have `words`, its file name starts with `file`. */
-async function kbDoc(words: string, level: 'public' | 'internal' | 'confidential', file = '') {
+async function kbDoc(words: string, level: 'public' | 'internal' | 'confidential', file = '',
+  { title = '假標題' + words, text = '假資料內文' + words } = {}) {
   const { source, space } = await (companySpace ??= (async () => {
     const made = { source: 'kbs_' + hex(), space: 'ksp_' + hex() };
     await sql`insert into kb_sources (id, tenant_id, name, repo, branch, sync_user_id, interval_minutes, created_by)
@@ -674,7 +675,7 @@ async function kbDoc(words: string, level: 'public' | 'internal' | 'confidential
     assert.equal(await sync.flush(tenantId, [{ type: 'kb_space', id: made.space }]), true);
     return made;
   })());
-  const doc = { id: 'kbd_' + hex(), title: '假標題' + words, text: '假資料內文' + words, data_level: level, source };
+  const doc = { id: 'kbd_' + hex(), title, text, data_level: level, source };
   await sql`insert into kb_docs (id, tenant_id, source_id, space_id, path, title, body, declared_level, data_level, commit)
     values (${doc.id}, ${tenantId}, ${source}, ${space}, ${'p/' + file + doc.id + '.md'}, ${doc.title}, ${doc.text}, ${level}, ${level},
       ${'a'.repeat(40)})`.execute(admin);
@@ -875,6 +876,26 @@ void test('a search neither hands over nor records a document the AI must not re
   await claim(bridge.token, sent.task.id);
   assert.deepEqual(await searchKb(bridge.token, sent.task.id, words), [shown.id]);
   assert.deepEqual(await deliveries({ docs: [shown, hidden] }), [delivered(shown, 'search', sent.task.id, own.id)]);
+  await complete(bridge.token, sent.task.id, '好');
+  await bridge.retire();
+});
+
+void test('a passage handed over by a claim neither starts nor ends in the token its Bridge claims with, nor does its title', async (t) => {
+  const words = rareWords();
+  const bridge = await rawBridge('frank');
+  // A passage is 1200 characters from 300 before the words on, and a title is cut at 79. The token starts 10 characters
+  // before each of these, so the passage starts behind the first one and ends in front of the second.
+  const rest = bridge.token.length - 10;
+  const passage = '文'.repeat(300 - rest) + words + '文'.repeat(1200 - 10 - (300 - rest) - words.length);
+  const title = words.padEnd(69, '題');
+  const doc = await kbDoc(words, 'internal', '', { title: title + bridge.token + '題'.repeat(20),
+    text: '文'.repeat(50) + bridge.token + passage + bridge.token + '文'.repeat(50) });
+  withLookup(t);
+  const own = await agent('frank', 'personal');
+  const sent = await send('frank', own.id, words, { conversation: 'new' });
+  const given = (await claim(bridge.token, sent.task.id)).context.filter((item) => item.ref.startsWith('kb:'));
+  assert.deepEqual(given.map((item) => item.ref), ['kb:' + doc.id]);
+  assert.deepEqual(given[0].text.split('\n').slice(1), ['[K1] ' + title + '…', '…' + passage + '…', '</data>']);
   await complete(bridge.token, sent.task.id, '好');
   await bridge.retire();
 });

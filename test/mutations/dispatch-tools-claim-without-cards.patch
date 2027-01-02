@@ -3,11 +3,12 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -1016,7 +1016,6 @@
+@@ -1046,8 +1046,6 @@
            ...(!a2a && await o.driveAllowed(tx, session, row) && { drive: true }),
            ...extras,
            ...(!a2a && approved.length > 0 && { approved_actions: approved }),
--          ...(!a2a && await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id })),
+-          ...(!a2a && await dispatch.claimed(tx, session, row, { level, workItem: allowedContext.work_item_id,
+-            bridgeToken: requestToken(c) })),
            ...(memoryFields && { memory: memoryFields }),
            ...localFields,
            external_services: await externalServices(tx, session.tenantId),

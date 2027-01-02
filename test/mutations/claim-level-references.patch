@@ -3,8 +3,8 @@
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -930,7 +930,7 @@
-         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length);
+@@ -985,7 +985,7 @@
+         const knowledge = await o.knowledgeContext(tx, session, row, 100 - compiled.context.length, requestToken(c));
          // The knowledge documents of the sources in the context.
          const given = new Set(compiled.context.map((item) => item.ref));
 -        const opened = read.docs.filter((doc) => given.has(doc.ref));
