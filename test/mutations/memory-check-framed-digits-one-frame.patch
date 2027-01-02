@@ -1,0 +1,17 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID in square frames with spaces
+# expect-red: finds a card in square frames with spaces
+# expect-red: finds an ID in triangle frames
+# expect-red: finds a card in triangle frames
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -247,7 +247,7 @@
+  */
+ const numberTexts = (body: string) => {
+   const text = stripInvisible(body);
+-  const bare = text.replace(/\p{Me}/gu, '');
++  const bare = text.replace(/[\u20dd\u20e3]/gu, '');
+   const readings = [
+     text, // a frame ends a number
+     text.replace(numberSign, '|'), // and so does every other sign

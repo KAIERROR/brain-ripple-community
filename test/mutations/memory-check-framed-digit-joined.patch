@@ -1,0 +1,15 @@
+# test: packages/contracts/src/memory.test.ts
+# expect-red: finds an ID right before a digit in a frame
+# expect-red: finds a card right before a digit in a frame
+diff --git a/packages/contracts/src/memory.ts b/packages/contracts/src/memory.ts
+--- a/packages/contracts/src/memory.ts
++++ b/packages/contracts/src/memory.ts
+@@ -240,7 +240,7 @@
+ /** Everything but plain, full-width and Chinese characters, spaces and dashes: a circled or raised digit, a frame. */
+ const numberSign = /[^\p{ASCII}\p{Script=Han}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
+ /** A digit with a frame around it: a keycap, a circle, a square. */
+-const framedDigit = /[0-9]\p{Me}+/gu;
++const framedDigit = /[0-9]\u20e3/gu;
+ /**
+  * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read more than once,
+  * because a circled, raised or framed digit can be part of the number or a list mark right next to it.

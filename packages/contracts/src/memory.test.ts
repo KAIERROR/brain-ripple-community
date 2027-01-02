@@ -10,6 +10,8 @@ const wide = (text: string) => Array.from(text, (c) => String.fromCharCode(c.cha
 const digitsAs = (signs: string, text: string) => text.replace(/[0-9]/gu, (digit) => Array.from(signs)[Number(digit)] ?? '');
 /** The digits of a text in keycaps, each with the emoji selector that cleaning keeps. */
 const inKeycaps = (text: string) => text.replace(/[0-9]/gu, '$&\ufe0f\u20e3');
+/** The digits of a text with another frame around each: a circle, a square, a triangle. */
+const inFrames = (text: string, frame = '\u20dd') => text.replace(/[0-9]/gu, '$&' + frame);
 const raised = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const circled = '⓪①②③④⑤⑥⑦⑧⑨';
 /** Text in characters nobody sees (the Unicode tag block). */
@@ -25,6 +27,31 @@ describe('memoryLooksSecret', () => {
     'keeps %s', (body) => {
       expect(memoryLooksSecret(body)).toBe(false);
     });
+  /** Every way the checks for an ID and a card read a digit. */
+  const forms: [string, (text: string) => string][] = [['full-width', wide], ['raised', (text) => digitsAs(raised, text)],
+    ['circled', (text) => digitsAs(circled, text)], ['keycap', inKeycaps], ['framed', inFrames]];
+  it.each(forms)('refuses a code in %s digits before its name', (_, form) => {
+    for (const rest of [' 是驗證碼', '是密碼', ' is OTP']) {
+      for (const code of ['4829', '482913', '48291377']) expect(memoryLooksSecret(form(code) + rest), form(code) + rest).toBe(true);
+    }
+  });
+  it.each(forms)('refuses a note that is only a code in %s digits', (_, form) => {
+    for (const code of ['4829', '482913', '48291377']) expect(memoryLooksSecret(' ' + form(code) + ' '), form(code)).toBe(true);
+  });
+  it('refuses a code of eight digits right behind a list mark', () => {
+    for (const body of ['①48291377 是驗證碼', '①' + inKeycaps('48291377') + ' 是驗證碼', '²' + inFrames('48291377') + ' 是驗證碼']) {
+      expect(memoryLooksSecret(body), body).toBe(true);
+    }
+  });
+  it('refuses a code of eight digits right behind a full-width digit', () => {
+    expect(memoryLooksSecret(wide('5') + '48291377 是驗證碼')).toBe(true);
+  });
+  it.each(forms)('keeps %s digits that are no code', (_, form) => {
+    for (const body of [form('482'), form('482913776'), form('482') + ' 是驗證碼', form('482913776') + ' 是驗證碼',
+      form('2026') + ' 年的預算', form('1') + ' 確認 ' + form('2') + ' 寄出']) {
+      expect(memoryLooksSecret(body), body).toBe(false);
+    }
+  });
 });
 
 describe('memoryCleanText', () => {
@@ -160,6 +187,18 @@ describe('memoryHasPersonalId', () => {
     ['finds an ID in keycap digits with spaces', inKeycaps(spaced(' '))],
     ['finds an ID with one digit in a keycap', national.slice(0, 5) + inKeycaps(national.slice(5, 6)) + national.slice(6)],
     ['finds an ID whose last digit is in a keycap before another digit', national.slice(0, 9) + inKeycaps(national.slice(9)) + '5'],
+    ['finds an ID in circle frames', inFrames(national)],
+    ['finds an ID in square frames with spaces', inFrames(spaced(' '), '\u20de')],
+    ['finds an ID in triangle frames', inFrames(national, '\u20e4')],
+    ['finds an ID in frames with one circled digit', national.slice(0, 1) + digitsAs(circled, national.slice(1, 2)) + inFrames(national.slice(2))],
+    ['finds an ID right before a digit in a frame', national + inFrames('2')],
+    ['finds an ID in keycap digits right behind a circled letter', 'Ⓐ' + inKeycaps(national)],
+    ['finds an ID in keycap digits right behind a circled digit', '①' + inKeycaps(national)],
+    ['finds an ID in keycap digits right behind a raised digit', '²' + inKeycaps(national)],
+    ['finds an ID in frames right behind a circled digit', '①' + inFrames(national)],
+    ['finds an ID in keycap digits that ends in another frame', inKeycaps(national.slice(0, 9)) + inFrames(national.slice(9)) + '5'],
+    ['finds an ID in circled digits that ends in a keycap', digitsAs(circled, national.slice(0, 9)) + inKeycaps(national.slice(9)) + '5'],
+    ['finds an ID behind a circled digit that ends in a frame', '①' + national.slice(0, 9) + inFrames(national.slice(9)) + '5'],
   ])('%s', (_, body) => {
     expect(memoryHasPersonalId(body)).toBe(true);
   });
@@ -171,6 +210,9 @@ describe('memoryHasPersonalId', () => {
     ['keeps a circled digit in front of a longer code', '①X' + national],
     ['keeps a circled digit behind a longer number', national + '0②'],
     ['keeps a longer number in keycap digits', inKeycaps(national + '0')],
+    ['keeps a longer number in frames', inFrames(national + '0')],
+    ['keeps a longer number in keycap digits behind a circled digit', '①' + inKeycaps(national + '0')],
+    ['keeps digits in frames with a wrong check digit', inFrames(fake('F13050719', 1))],
     ['keeps keycap digits with a wrong check digit', inKeycaps(fake('F13050719', 1))],
     ['keeps a longer code with a dash', 'AB-1305071934'],
     ['keeps a second character nobody gets', fake('F33050719')],
@@ -236,6 +278,17 @@ describe('memoryHasPaymentCard', () => {
     ['finds a card in keycap digits with spaces', inKeycaps('4111 1111 1111 1111')],
     ['finds a card with one digit in a keycap', '4111' + inKeycaps('1') + '11111111111'],
     ['finds a card whose last digit is in a keycap before another digit', '411111111111111' + inKeycaps('1') + '5'],
+    ['finds a card in circle frames', inFrames('4111111111111111')],
+    ['finds a card in square frames with spaces', inFrames('4111 1111 1111 1111', '\u20de')],
+    ['finds a card in triangle frames', inFrames('4111111111111111', '\u20e4')],
+    ['finds a card in frames with one circled digit', '④' + inFrames('111111111111111')],
+    ['finds a card right before a digit in a frame', '4111111111111111' + inFrames('2')],
+    ['finds a card in keycap digits right behind a circled digit', '①' + inKeycaps('4111111111111111')],
+    ['finds a card in keycap digits right behind a raised digit', '²' + inKeycaps('4111111111111111')],
+    ['finds a card in frames right behind a circled digit', '①' + inFrames('4111111111111111')],
+    ['finds a card in keycap digits that ends in another frame', inKeycaps('411111111111111') + inFrames('1') + '5'],
+    ['finds a card in circled digits that ends in a keycap', digitsAs(circled, '411111111111111') + inKeycaps('1') + '5'],
+    ['finds a card behind a circled digit that ends in a frame', '①411111111111111' + inFrames('1') + '5'],
   ])('%s', (_, body) => {
     expect(memoryHasPaymentCard(body)).toBe(true);
   });
@@ -249,6 +302,9 @@ describe('memoryHasPaymentCard', () => {
     ['keeps a circled digit in front of a longer card code', '①PO4111111111111111'],
     ['keeps a circled digit behind a longer card number', '4111111111111111' + '23②'],
     ['keeps a longer card number in keycap digits', inKeycaps('411111111111111123')],
+    ['keeps a longer card number in frames', inFrames('411111111111111123')],
+    ['keeps a longer card number in keycap digits behind a circled digit', '①' + inKeycaps('411111111111111123')],
+    ['keeps digits in frames that are no card number', inFrames('4111111111111112')],
     ['keeps keycap digits that are no card number', inKeycaps('4111111111111112')],
     ['keeps an order number', '訂單 20261213000123'],
     ['keeps a phone number', '+886 912 345 678'],
@@ -300,6 +356,24 @@ describe('memoryContentRefusal', () => {
       expect(memoryContentRefusal(body), body).toBe(reason);
     }
     expect(memoryContentRefusal(inKeycaps('1 確認 2 寄出 3 收款，訂單 20261213000123'))).toBeNull();
+  });
+  it('finds a number in frames or behind a circled digit, as cleaning leaves it', () => {
+    for (const [number, reason] of [[id, 'personal_id'], [card, 'payment_card'], [plainCard, 'payment_card']] as const) {
+      for (const body of ['客戶 ' + inFrames(number), '客戶 ' + inFrames(number, '\ufe0f\u20dd'), '客戶①' + inKeycaps(number),
+        '客戶 ' + number + '2\ufe0f\u20dd']) {
+        expect(memoryCleanText(body)).toBe(body);
+        expect(memoryContentRefusal(body), body).toBe(reason);
+      }
+    }
+    expect(memoryContentRefusal(inFrames('1 確認 2 寄出 3 收款，訂單 20261213000123'))).toBeNull();
+  });
+  it('finds a code in every form, as cleaning leaves it', () => {
+    for (const code of [inKeycaps('482913'), inFrames('482913'), digitsAs(circled, '482913'), wide('482913')]) {
+      for (const body of [code, code + ' 是驗證碼']) {
+        expect(memoryCleanText(body)).toBe(body);
+        expect(memoryContentRefusal(body), body).toBe('secret');
+      }
+    }
   });
   it('keeps a longer code or number that has a digit with an emoji selector next to it', () => {
     for (const number of [id, plainCard]) {
