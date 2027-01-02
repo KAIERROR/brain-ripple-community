@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: git's own folders in a repository's data count, also with a .git in them
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -42,7 +42,7 @@ async function inRepository(real: string) {
+   let below = ''; // the name in `place` that leads to `real`
+   for (let place = real; ; place = dirname(place)) {
+     const has = async (name: string) => given.has(plainName(join(place, name))) || await mayBeThere(join(place, name));
+-    if (await isRepository(has) && (!workTree || gitFolders.has(below))) return true;
++    if (await isRepository(has) && !workTree) return true;
+     if (place === dirname(place)) return false;
+     workTree ||= await there(join(place, '.git'));
+     below = plainName(basename(place));

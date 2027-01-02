@@ -341,7 +341,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
       if (writeTools.has(toolName) && await mayNotWrite(value, target, await realpath(cwd))) return false;
-      if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
+      if (writeTools.has(toolName) && await inGitData(pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -374,7 +374,7 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (folder.access !== 'read_write') return refuse('read only folder');
     const refusal = await mayNotWrite(value, target, folder.path);
     if (refusal) return refuse(refusal);
-    if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
+    if (await inGitData(pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
     let copy: string | null;

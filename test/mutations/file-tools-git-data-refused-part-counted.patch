@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a file that would complete a repository's data is not written
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -57,7 +57,7 @@ export async function inGitData(written: string, real: string) {
+   const parts = partsIn(real);
+   for (const part of parts) given.set(part, (given.get(part) ?? 0) + 1);
+   const refused = await inRepository(real);
+-  if (refused) {
++  if (refused && !parts.length) {
+     for (const part of parts) {
+       const others = (given.get(part) ?? 1) - 1;
+       if (others) given.set(part, others);

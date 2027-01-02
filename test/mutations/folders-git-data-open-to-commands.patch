@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: writableFolders: none that is git's own data, also when it was authorized before
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -551,7 +551,7 @@ export async function writableFolders(folders: readonly Stored[], agent: AgentKi
+   for (const folder of folders) {
+     if (!writableBy(folder, agent)) continue;
+     try {
+-      if (await realpath(folder.path) === folder.path && !await isGitFolder(folder.path)) out.push(folder.path);
++      if (await realpath(folder.path) === folder.path) out.push(folder.path);
+     } catch { /* gone */ }
+   }
+   return out;
