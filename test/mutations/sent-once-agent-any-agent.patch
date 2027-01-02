@@ -1,0 +1,16 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: the same key may be used for another Agent
+# expect-red: a retry of a task with another Agent is answered like one that does not exist
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..d62748d3f5 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -234,7 +234,7 @@ export class AgentDm {
+    */
+   private async sentBefore(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
+     const one = async (where: RawBuilder<unknown>) => (await sql<SentRow>`${staffMessageSelect}
+-      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id = ${agentId} and role = 'user'
++      where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and agent_id is not null and role = 'user'
+         and ${where}`.execute(tx)).rows.at(0);
+     // The message a task was asked with. A later line of the caller's about the task carries its id too.
+     const asked = (taskId: string) => sql`s.id = (select t.message_id from agent_tasks t where t.tenant_id = s.tenant_id

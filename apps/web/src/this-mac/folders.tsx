@@ -219,7 +219,7 @@ export function AddFolder({ picked, onAdd, onCancel }: {
         {(['read', 'read_write'] as const).map(value => (
           <label key={value}><input type="radio" name="access" checked={access === value} onChange={() => { setAccess(value); }} />{accessWords[value]}</label>
         ))}
-        <small className="muted">檔案工具覆寫會留舊版 7 天；用指令改或刪的檔案不會留，執行前會先問你</small>
+        <small className="muted">檔案工具覆寫會留舊版 7 天；用指令改或刪檔案，執行前會先問你，卡片上會寫會不會先留一份舊的</small>
       </fieldset>
       <label>資料等級
         <select value={level} onChange={event => { setLevel(event.currentTarget.value as Level); }}>

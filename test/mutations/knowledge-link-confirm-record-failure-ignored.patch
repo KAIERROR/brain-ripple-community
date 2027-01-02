@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-confirm.integration.ts
+# expect-red: a confirmation that cannot be recorded closes nothing
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 74810ec7..f9815546 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -24,7 +24,7 @@ export function confirmLinkRepairs(db: Kysely<Database>, audit: Audit, session:
+     if (!said) return { status: 'not_found' };
+     if (said.answer !== 'confirmed') return { status: said.answer };
+     if (said.closed > 0) await audit.record(tx, { tenantId: session.tenantId, actorId: session.userId,
+-      action: 'kb.link_repairs_confirmed', objectId: docId, metadata: { closed_repair_count: said.closed } });
++      action: 'kb.link_repairs_confirmed', objectId: docId, metadata: { closed_repair_count: said.closed } }).catch(() => undefined);
+     return { status: 'confirmed', closed: said.closed };
+   }));
+ }

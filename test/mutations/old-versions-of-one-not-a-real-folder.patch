@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -619,7 +619,6 @@
+@@ -622,7 +622,6 @@
    }
    for (const folder of folders) {
      const kept = join(versions, folder);

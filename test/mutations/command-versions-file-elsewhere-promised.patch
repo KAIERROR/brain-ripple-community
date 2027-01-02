@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: with a file that is not on this disk: not everything is kept
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -185,7 +185,7 @@
+       for (const { path } of this.roots) {
+         if (!await this.fits(path, disk)) return false;
+         const { entries, partial, unread } = await list(path, this.closed, disk, signal, left);
+-        if (partial || unread.length > 0) return false;
++        if (unread.length > 0) return false;
+         left -= entries.size;
+       }
+       return true;

@@ -1,0 +1,17 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: a changed item requires a fresh confirmation even with the same item id
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -54,7 +54,10 @@
+ export function refreshedConfirmations(previous: KbImportPreview, next: KbImportPreview,
+   previousOutcome: string, nextOutcome: string, confirmed: readonly string[]) {
+   // The API parses both responses with the same schema. Keep array order and compare every folder field.
+-  const sameFolders = JSON.stringify(previous.folders) === JSON.stringify(next.folders);
++  const folderInfo = (preview: KbImportPreview) => preview.folders.map(({ items, ...folder }) => ({
++    ...folder, items: items.map(item => item.item_id),
++  }));
++  const sameFolders = JSON.stringify(folderInfo(previous)) === JSON.stringify(folderInfo(next));
+   if (!sameFolders || previousOutcome !== nextOutcome) {
+     const changes = next.folders.flatMap(folder => {
+       const before = previous.folders.find(candidate => candidate.space_id === folder.space_id);

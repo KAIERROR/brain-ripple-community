@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-routes.integration.ts
+# expect-red: a missing, unreadable, foreign, archived
+diff --git a/apps/api/src/kb-routes.ts b/apps/api/src/kb-routes.ts
+index 9e412c2b..1e56a623 100644
+--- a/apps/api/src/kb-routes.ts
++++ b/apps/api/src/kb-routes.ts
+@@ -438,7 +438,7 @@ export function kbRoutes({ db, audit, kb, sync, readLimiter, withDenialAudit, do
+     await readBody(c.req.raw);
+     const session = c.get('session');
+     const result = await storing(session, () => retryLinkRepairs(kb, audit, session, c.req.param('id')));
+-    if (result.status === 'not_found') throw new ApiError('NOT_FOUND');
++    if (result.status === 'not_found') throw new ApiError('FORBIDDEN');
+     if (result.status === 'busy') throw new ApiError('CONFLICT', '連結還在整理，請稍後再試。');
+     return c.json(kbLinkRetried.parse({ status: result.status, rev: result.rev, changed: result.changed }));
+   });

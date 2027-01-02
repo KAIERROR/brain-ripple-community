@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: once the other person has left, a direct message sent again is refused as any other
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..7c0d92afcd 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -998,7 +998,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+     const answer: { status: 200 | 201 } = { status: 201 };
+     const id = 'dmm_' + randomUUID();
+     const message = await run(session, async (tx) => {
+-      await dmWritable(tx, session, dmId);
++      if (!clientKey) await dmWritable(tx, session, dmId);
+       const sentId = clientKey ? await sentBefore(tx, session, 'dm', dmId, clientKey, input) : undefined;
+       if (sentId) {
+         const sent = await readDmMessage(tx, session, sentId, agents);

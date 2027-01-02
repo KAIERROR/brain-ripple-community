@@ -3,19 +3,19 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -398,7 +398,6 @@
+@@ -405,7 +405,6 @@
          }
          // Before anything else is waited for: from here on this run can write there, also when a person takes a folder
          // back. writableFolders() only leaves some of these out.
 -        hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
          const problem = await privateFolderProblem(paths.cwd,
-           [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
-         if (problem) return notHere('local working folder ' + problem);
-@@ -407,6 +406,7 @@
+           [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
+         localSetup?.onWorkFolder?.(problem);
+@@ -418,6 +417,7 @@
          // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
          const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
          const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
 +        hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
          try {
            await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
-           await pruneVersions(join(paths.root, 'versions'));
+           await adoptLeft(join(paths.root, 'version-bases'), join(paths.root, 'versions'));

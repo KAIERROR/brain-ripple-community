@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: two commands that change the same file leave two versions of it
+# expect-red: a file that was overwritten, deleted or moved away is kept as it was
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -237,7 +237,6 @@
+         // Nothing new from a folder that was taken back meanwhile; what the base has is still kept.
+         const copies = await this.stillGiven().catch(() => false);
+         // No limit for what is moved away: the card said that it is kept.
+-        if (!await this.look({ copies, ended: !goesOn })) this.cannot = true;
+       } catch {
+         this.cannot = true;
+       }

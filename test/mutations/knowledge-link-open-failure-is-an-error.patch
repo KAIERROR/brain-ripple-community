@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a document whose links cannot be worked out opens without them
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..0b23bf1e 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1281,7 +1281,7 @@
+         });
+       } catch (error) {
+         if (errorCode(error) === '55P03') return;
+-        this.log(`[kb] rebuilding the links ${when} failed; the next read of this document rebuilds them`);
++        throw error;
+       }
+     }
+   }

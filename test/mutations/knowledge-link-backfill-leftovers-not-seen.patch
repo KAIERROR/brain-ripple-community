@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: what a process that is gone had begun is tried one by one, and counts as no failure
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..f07faccd 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -130,7 +130,6 @@
+     });
+     const begun = await inTurn(async (tx) => {
+       // The lock was free, so whatever is still marked as begun was left by a process that is gone.
+-      if (!recovered.has(source)) await sql`select br_kb_link_recover(${source}, 'link', ${waits}::interval[])`.execute(tx);
+       return (await sql<{ doc: string }>`select doc from br_kb_link_begin(${source}, 'link', ${await nextOf(tx, place)}::text[])`
+         .execute(tx)).rows.map((row) => row.doc);
+     });

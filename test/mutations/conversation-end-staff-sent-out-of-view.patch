@@ -1,14 +1,12 @@
 # test: apps/web/src/agent-thread/follow-end.test.tsx
 # expect-red: sending to the 幕僚 from further up goes to the end of its conversation
 diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
-index e30b46dae..274e11ec8 100644
+index 2fff191f63..837bcd8883 100644
 --- a/apps/web/src/agents-views.tsx
 +++ b/apps/web/src/agents-views.tsx
-@@ -541,7 +541,6 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
-     if (limit.limited && Date.now() < limit.limited.retryAt) return;
+@@ -580,5 +580,4 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
      limit.clear();
      const typed = text;
 -    toEnd();
-     void run(() => sendDraft(draftKey, typed, async () => {
-       const result = await agents.api.staffRequest({
-         body, ...(action && { action_level: action }), ...(data && { data_level: data }),
+     const request = {
+       body, ...(action && { action_level: action }), ...(data && { data_level: data }),

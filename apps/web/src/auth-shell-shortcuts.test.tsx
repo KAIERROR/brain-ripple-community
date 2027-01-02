@@ -11,6 +11,11 @@ import { createMockAgentFolders } from './nav/agent-folders-api.ts';
 import { createMockSidebar } from './nav/sidebar-api.ts';
 import { openPage } from './test-page.ts';
 
+// Stands in for the jump menu's window: this page cannot draw it.
+vi.mock('./command-menu/command-menu.tsx', () => ({
+  CommandMenu: ({ open, source }: { open: boolean; source: { me: string } }) => open ? <p>{'選單：' + source.me}</p> : null,
+}));
+
 const alice: SessionUser = { id: 'usr_alice', name: '小艾' };
 const signInButton = '用 Google 帳號登入';
 const listed = '打開快捷鍵清單';
@@ -61,16 +66,19 @@ async function openApp() {
   return page;
 }
 
-/** ⌘ / or Ctrl /, whichever this computer has. Whether the app took it from the browser. */
-function slash() {
+/** The key with ⌘ or Ctrl, whichever this computer has. Whether the app took it from the browser. */
+function hold(key: string, code: string) {
   const mac = navigator.userAgent.includes('Mac');
   const preventDefault = vi.fn();
   const event = {
-    type: 'keydown', key: '/', code: 'Slash', metaKey: mac, ctrlKey: !mac, shiftKey: false, altKey: false, repeat: false, preventDefault,
+    type: 'keydown', key, code, metaKey: mac, ctrlKey: !mac, shiftKey: false, altKey: false, repeat: false, preventDefault,
   };
   (document as unknown as { send: (event: object, capture: boolean) => void }).send(event, false);
   return preventDefault.mock.calls.length > 0;
 }
+const slash = () => hold('/', 'Slash');
+const jump = () => hold('k', 'KeyK');
+const jumpMenu = '選單：' + alice.id;
 
 test('on the sign-in page the shortcut is left to the browser and opens nothing', async () => {
   fakeServer();
@@ -92,4 +100,18 @@ test('signed in, the shortcut opens the list; signing out takes the list and the
   await vi.waitFor(() => { expect(page.shown()).toContain(signInButton); }, 10_000);
   expect(page.shown()).not.toContain(listed);
   await vi.waitFor(() => { expect(slash()).toBe(false); }, 10_000);
+});
+
+test('the jump menu opens for who is signed in only: not on the sign-in page, and signing out takes it away', async () => {
+  fakeServer(alice);
+  const page = await openApp();
+  await vi.waitFor(() => { expect(page.shown()).toContain('帳號：' + alice.name); }, 10_000);
+  await vi.waitFor(() => { expect(jump()).toBe(true); }, 10_000);
+  await vi.waitFor(() => { expect(page.shown()).toContain(jumpMenu); }, 10_000);
+  page.press('帳號：' + alice.name);
+  await vi.waitFor(() => { page.press('登出'); }, 10_000);
+  await vi.waitFor(() => { expect(page.shown()).toContain(signInButton); }, 10_000);
+  expect(page.shown()).not.toContain(jumpMenu);
+  await vi.waitFor(() => { expect(jump()).toBe(false); }, 10_000);
+  expect(page.shown()).not.toContain(jumpMenu);
 });

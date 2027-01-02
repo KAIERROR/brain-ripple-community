@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a document that the permission service does not allow is answered the same
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..59bc1a1f 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -100,7 +100,6 @@
+ export async function retryLinkRepairs(kb: KbService, audit: Audit, session: DbSession, docId: string): Promise<RetriedLinks> {
+   const { tenantId, userId } = session;
+   const readable = await kb.readableIds(session, 'person');
+-  if (!readable.has(docId)) return { status: 'not_found' };
+ 
+   let written: { rev: number; sourceId: string; changed: boolean; tooLarge: boolean } | null;
+   try {

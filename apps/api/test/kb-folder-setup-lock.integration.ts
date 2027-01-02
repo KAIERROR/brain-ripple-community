@@ -1112,6 +1112,14 @@ const readsPastTheRules = [
   // Who uses the room (208): for the core tier only, member ids and sums of bytes over the company, never a title or
   // text, so nothing of a waiting folder is handed out.
   'br_storage_usage',
+  // Failed and passed-over links (193): ids, versions, counts and codes, never a title, a path or a text. What a person
+  // gets goes through br_kb_can_manage, br_kb_can_edit or br_kb_can_read, which refuse a waiting folder, and the list
+  // leaves it out itself; a target a person may not read is told as 'manual' without its id. passed_over reads the texts
+  // of a source for the old name and only writes rows; place answers yes or no for an id and is only asked together with
+  // one of those rights. begin, end and recover are for the sync writer.
+  'br_kb_index_retry', 'br_kb_link_begin', 'br_kb_link_confirm', 'br_kb_link_details', 'br_kb_link_end', 'br_kb_link_lock',
+  'br_kb_link_passed_over', 'br_kb_link_place', 'br_kb_link_recover', 'br_kb_link_retry', 'br_kb_link_settle',
+  'br_kb_links_outdated',
 ];
 
 void test('every function that reads the knowledge tables past their rules is known', async () => {

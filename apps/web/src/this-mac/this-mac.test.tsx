@@ -413,9 +413,9 @@ describe('screens', () => {
     expect(html).toContain('登入資料的位置，一律不能讀寫');
   });
 
-  test('ruling: only file tools keep old versions; 「已移到垃圾桶」 only for a file that really went there', () => {
+  test('ruling: file tools keep old versions, and the card of a command says whether it does; 「已移到垃圾桶」 only for a file that really went there', () => {
     const form = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me/專案', synced_cloud: false, refusal: null }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
-    expect(form).toContain('檔案工具覆寫會留舊版 7 天；用指令改或刪的檔案不會留，執行前會先問你');
+    expect(form).toContain('檔案工具覆寫會留舊版 7 天；用指令改或刪檔案，執行前會先問你，卡片上會寫會不會先留一份舊的');
     expect(form).not.toContain('刪除會移到垃圾桶');
     const entry = { at: '2026-12-05T01:00:00.000Z', folder_id: 'fld_x', agent_name: '我的幕僚', task_id: 'tsk_x', action: 'delete' as const, warning: null };
     const trashed = renderToStaticMarkup(<FolderLog folder={undefined} onClose={() => undefined} items={[

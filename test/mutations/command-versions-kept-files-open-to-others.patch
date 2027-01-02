@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: nobody but the person can open the folder with the kept files
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -84,7 +84,7 @@
+ async function keptFolder(versions: string, id: string) {
+   const folder = join(versions, id);
+   if (await firstNotFolder(folder, [...foldersToCheck(versions), folder]) !== undefined) throw new LeadsAway();
+-  await mkdir(folder, { recursive: true, mode: 0o700 });
++  await mkdir(folder, { recursive: true });
+   return folder;
+ }
+ 

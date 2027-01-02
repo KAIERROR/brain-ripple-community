@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to the 幕僚: once the Agent may not be used any more, the same request is refused
+diff --git a/apps/api/src/staff-sent.ts b/apps/api/src/staff-sent.ts
+index 2e755cb7b5..d6b264a157 100644
+--- a/apps/api/src/staff-sent.ts
++++ b/apps/api/src/staff-sent.ts
+@@ -45,7 +45,6 @@ async function sameRequest(o: Orchestrator, tx: DbTransaction, session: DbSessio
+     const own = task.agent_id === staffId;
+     const found = own ? null : await o.access.levelOf(tx, session, task.agent_id);
+     // Not an Agent the caller may use any more: what it would get now cannot be told.
+-    if (!own && !found) return false;
+     const action = found ? actionFor(input.action_level, found.level) : input.action_level ?? 'A0';
+     const data = o.dataLevelFor(input.data_level ?? defaultDataLevel(found?.row.position_tier), references, level);
+     if (task.handoff.action_level !== action || task.handoff.data_level !== data

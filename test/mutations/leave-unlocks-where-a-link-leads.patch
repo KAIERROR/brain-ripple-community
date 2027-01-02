@@ -1,0 +1,16 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving takes no locks off where a link leads (case 0)
+# expect-red: leaving takes no locks off where a link leads (case 1)
+# expect-red: leaving takes no locks off where a link leads (case 2)
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -190,7 +190,7 @@
+   // The copy that a stopped Bridge left has the locks of the files in the authorized folder. Through a link it would be the
+   // files of somebody else, and they keep theirs.
+   const bases = join(paths.root, 'version-bases');
+-  if (await firstNotFolder(bases, foldersToCheck(bases)) === undefined) await disk?.unlock(bases, true).catch(() => undefined);
++  await disk?.unlock(bases, true).catch(() => undefined);
+   const projects = new Set([projectFolderName(paths.cwd)]);
+   projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
+   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();

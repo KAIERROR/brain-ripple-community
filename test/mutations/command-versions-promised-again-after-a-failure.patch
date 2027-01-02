@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: when they could not be kept after all, the command does not run, and the next card says so
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -177,7 +177,7 @@
+   async willKeep(sandboxed: boolean): Promise<boolean | undefined> {
+     const { disk } = this.options;
+     if (this.roots.length === 0) return undefined;
+-    if (!sandboxed || this.cannot || !disk) return false;
++    if (!sandboxed || !disk) return false;
+     const signal = this.within(this.limits.firstMs);
+     const look = async () => {
+       if (!await this.hasSpace(disk)) return false;

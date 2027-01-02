@@ -1,0 +1,15 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: what a person changed and added between two commands is kept when the second one deletes it
+# expect-red: the original is kept when the next command starts while one in the background is halfway through
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -206,7 +206,7 @@
+       if (!await this.stillGiven()) return takenBackText;
+       let kept = false;
+       try {
+-        kept = this.base ? await this.look({ signal: this.within(this.limits.laterMs) }) : await this.first();
++        kept = this.base ? true : await this.first();
+       } catch { /* not kept */ }
+       if (!kept) this.cannot = true;
+       // Also when only an earlier command found that out: its card said yes too.

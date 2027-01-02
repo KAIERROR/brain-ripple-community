@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: the end of a command is told, also of one that failed, and whether it goes on in the background
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -537,7 +537,7 @@
+     if (hookInput.hook_event_name === 'PostToolUseFailure') await keeper.after(hookInput.tool_use_id);
+     if (hookInput.hook_event_name === 'PostToolUse') {
+       const response = hookInput.tool_response as { backgroundTaskId?: unknown } | null | undefined;
+-      await keeper.after(hookInput.tool_use_id, typeof response?.backgroundTaskId === 'string');
++      await keeper.after(hookInput.tool_use_id, typeof response?.backgroundTaskId === 'number');
+     }
+     return {};
+   };

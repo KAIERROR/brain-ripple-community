@@ -36,6 +36,8 @@ import { notifyPeople, staffNoticePlain } from './members.ts';
 import { retryDeadlockOnce } from './message-removal.ts';
 import { slidingWindowLimiter } from './rate-limit.ts';
 import { checkRefs, withRefs, writeRefs } from './refs.ts';
+import type { RefScope } from './refs.ts';
+import { lockSent, sameList, sameSet, sentDifferently } from './sent-once.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { lineOffersTakeover } from './takeover-lines.ts';
 
@@ -755,6 +757,7 @@ export function chatRoutes(db: Db, audit: Audit, {
     const input = await parse(c.req.raw, messageCreate);
     const fileIds = input.file_ids;
     const cloudStarts: string[] = [];
+    const answer: { status: 200 | 201 } = { status: 201 };
     const message = await run(session, async (tx) => {
       const access = await channelAccess(tx, session, channelId);
       if (!access.role) throw new ApiError('FORBIDDEN');
@@ -762,10 +765,19 @@ export function chatRoutes(db: Db, audit: Audit, {
         and channel_id = ${channelId} and topic = ${input.topic} limit 1`.execute(tx)).rows.length === 0) {
         throw new ApiError('BAD_REQUEST', '主題名稱不能以「' + messageRemovedStoredLabel + '」開頭。');
       }
-      await checkRefs(tx, session, input.refs);
       const mentionedIds = [...new Set([...input.body.matchAll(agentMentionPattern)].flatMap(match => match.slice(2, 3)))];
       // Only text that goes to an Agent; what people write to each other is theirs.
       if (mentionedIds.length > 0) orchestrator?.refuseSecret(input.body, keyRefusalMessages.sent);
+      const sentId = input.client_key ? await sentBefore(tx, session, 'channel', channelId, input.client_key, input) : undefined;
+      if (sentId) {
+        const sent = await readMessage(tx, session, sentId, agents);
+        if (!sent) throw new Error('A sent message is not readable by its author');
+        // Started only after the first send was stored, so a server that stopped in between never did.
+        if (orchestrator) cloudStarts.push(...await queuedCloudTasks(tx, session, sentId));
+        answer.status = 200;
+        return sent;
+      }
+      await checkRefs(tx, session, input.refs);
       const ownStaff = orchestrator && staff && mentionedIds.length > 0 ? (await sql<{ id: string }>`select id from agents
         where tenant_id = ${session.tenantId} and owner_id = ${session.userId} and kind = 'staff'
           and id = any(${mentionedIds}::text[])`.execute(tx)).rows.at(0)?.id : undefined;
@@ -783,7 +795,7 @@ export function chatRoutes(db: Db, audit: Audit, {
         if (ready.length !== fileIds.length) throw new ApiError('BAD_REQUEST', dmFileRefusalMessage);
       }
       const id = await insertChannelMessage(tx, session, audit, {
-        channelId, topic: input.topic, body: input.body, fileCount: fileIds.length,
+        channelId, topic: input.topic, body: input.body, fileCount: fileIds.length, clientKey: input.client_key,
       });
       await writeRefs(tx, session, 'channel', id, input.refs);
       if (fileIds.length > 0) {
@@ -834,7 +846,7 @@ export function chatRoutes(db: Db, audit: Audit, {
       return created;
     });
     for (const taskId of cloudStarts) orchestrator?.cloud.start(session, taskId);
-    return c.json(message, 201);
+    return c.json(message, answer.status);
   });
 
   chat.patch('/messages/:id', async (c) => {
@@ -981,10 +993,19 @@ export function chatRoutes(db: Db, audit: Audit, {
     const session = c.get('session');
     takeSlot('post', session);
     const dmId = param(c.req.param('id'));
-    const { body, file_ids: fileIds, refs } = await parse(c.req.raw, dmMessageCreate);
+    const input = await parse(c.req.raw, dmMessageCreate);
+    const { body, file_ids: fileIds, refs, client_key: clientKey } = input;
+    const answer: { status: 200 | 201 } = { status: 201 };
     const id = 'dmm_' + randomUUID();
     const message = await run(session, async (tx) => {
       await dmWritable(tx, session, dmId);
+      const sentId = clientKey ? await sentBefore(tx, session, 'dm', dmId, clientKey, input) : undefined;
+      if (sentId) {
+        const sent = await readDmMessage(tx, session, sentId, agents);
+        if (!sent) throw new Error('A sent direct message is not readable by its author');
+        answer.status = 200;
+        return sent;
+      }
       await checkRefs(tx, session, refs);
       if (fileIds.length > 0) {
         const ready = (await sql<{ id: string }>`select id from dm_files where tenant_id = ${session.tenantId}
@@ -995,8 +1016,8 @@ export function chatRoutes(db: Db, audit: Audit, {
       const { seq } = (await sql<{ seq: string }>`update dm_conversations set last_seq = last_seq + 1, last_message_at = now()
         where tenant_id = ${session.tenantId} and id = ${dmId} returning last_seq as seq`.execute(tx)).rows[0] ?? {};
       if (!seq) throw new ApiError('NOT_FOUND');
-      await sql`insert into dm_messages (id, tenant_id, dm_id, seq, body, author_id)
-        values (${id}, ${session.tenantId}, ${dmId}, ${seq}, ${body}, ${session.userId})`.execute(tx);
+      await sql`insert into dm_messages (id, tenant_id, dm_id, seq, body, author_id, client_key)
+        values (${id}, ${session.tenantId}, ${dmId}, ${seq}, ${body}, ${session.userId}, ${clientKey ?? null})`.execute(tx);
       await writeRefs(tx, session, 'dm', id, refs);
       if (fileIds.length > 0) {
         await sql`update dm_files set message_id = ${id} where tenant_id = ${session.tenantId} and dm_id = ${dmId}
@@ -1014,7 +1035,7 @@ export function chatRoutes(db: Db, audit: Audit, {
       if (!created) throw new Error('Created direct message is not readable by its author');
       return created;
     });
-    return c.json(message, 201);
+    return c.json(message, answer.status);
   });
 
 
@@ -1301,12 +1322,45 @@ export async function lockChannels(tx: DbTransaction, session: DbSession, ids: r
     order by id for no key update`.execute(tx);
 }
 
+/**
+ * sent-once.ts: the id of the caller's message already received here with this key; undefined when there is none yet. 409
+ * when it is not the same message. One that was edited or deleted since is not compared: what was sent is not there now.
+ */
+async function sentBefore(tx: DbTransaction, session: DbSession, scope: RefScope, place: string, key: string,
+  input: { topic?: string; body: string; file_ids: readonly string[]; refs: readonly { type: string; id: string }[] }) {
+  await lockSent(tx, session, place, key);
+  const [from, files] = scope === 'channel'
+    ? [sql`select id, topic, body, edited_at, deleted_at from messages where channel_id = ${place}`, sql`channel_files`]
+    : [sql`select id, null as topic, body, edited_at, deleted_at from dm_messages where dm_id = ${place}`, sql`dm_files`];
+  const row = (await sql<{ id: string; topic: string | null; body: string; edited_at: Date | null; deleted_at: Date | null }>`${from}
+    and tenant_id = ${session.tenantId} and author_id = ${session.userId} and client_key = ${key}`.execute(tx)).rows.at(0);
+  if (!row || row.edited_at || row.deleted_at) return row?.id;
+  const fileIds = (await sql<{ id: string }>`select id from ${files} where tenant_id = ${session.tenantId}
+    and message_id = ${row.id}`.execute(tx)).rows.map((file) => file.id);
+  const refs = (await sql<{ ref: string }>`select object_type || ':' || object_id as ref from message_object_refs
+    where tenant_id = ${session.tenantId} and scope = ${scope} and message_id = ${row.id} order by ord`.execute(tx)).rows;
+  if (row.topic !== (input.topic ?? null) || row.body !== input.body || !sameSet(fileIds, input.file_ids)
+    || !sameList(refs.map(({ ref }) => ref), input.refs.map((ref) => ref.type + ':' + ref.id))) throw sentDifferently();
+  return row.id;
+}
+
+/** The caller's cloud tasks asked with this channel message that no run has taken yet. */
+async function queuedCloudTasks(tx: DbTransaction, session: DbSession, messageId: string) {
+  return (await sql<{ id: string }>`select t.id from messages m
+      join agent_tasks t on t.tenant_id = m.tenant_id and t.origin_user_id = m.author_id and t.created_at >= m.created_at
+      join handoffs h on h.tenant_id = t.tenant_id and h.id = t.handoff_id
+    where m.tenant_id = ${session.tenantId} and m.id = ${messageId} and m.author_id = ${session.userId}
+      and t.runtime = 'cloud' and t.status = 'queued' and h.body -> 'entry' ->> 'message_id' = m.id`.execute(tx))
+    .rows.map((task) => task.id);
+}
+
 /** Posts in a channel. The update that numbers the message matches only a channel that is not archived. */
 export async function insertChannelMessage(tx: DbTransaction, session: DbSession, audit: Audit, input: {
   channelId: string; topic: string; body: string; kind?: 'user' | 'agent_summary';
   fileCount?: number;
   agentSummary?: { agentId: string; body: string; taskId?: string };
   origin?: 'staff' | 'direct';
+  clientKey?: string | undefined;
 }) {
   const { channelId } = input;
   const id = 'msg_' + randomUUID();
@@ -1314,9 +1368,9 @@ export async function insertChannelMessage(tx: DbTransaction, session: DbSession
     where tenant_id = ${session.tenantId} and id = ${channelId} and not archived
     returning last_seq as seq`.execute(tx)).rows[0] ?? {};
   if (!seq) throw new ApiError(await channelArchivedFor(tx, session, channelId) ? 'CHANNEL_ARCHIVED' : 'NOT_FOUND');
-  await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, origin)
+  await sql`insert into messages (id, tenant_id, channel_id, seq, topic, body, author_id, kind, origin, client_key)
     values (${id}, ${session.tenantId}, ${channelId}, ${seq}, ${input.topic}, ${input.body}, ${session.userId},
-      ${input.kind ?? 'user'}, ${input.kind === 'agent_summary' ? input.origin ?? null : null})`.execute(tx);
+      ${input.kind ?? 'user'}, ${input.kind === 'agent_summary' ? input.origin ?? null : null}, ${input.clientKey ?? null})`.execute(tx);
   if (input.agentSummary) {
     await sql`insert into agent_summary_details (tenant_id, message_id, agent_id, body, task_id)
       values (${session.tenantId}, ${id}, ${input.agentSummary.agentId}, ${input.agentSummary.body},

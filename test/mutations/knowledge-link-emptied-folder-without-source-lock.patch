@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: emptying the folder of somebody who left waits for the links of its source before it locks a document
+diff --git a/apps/api/src/kb-retention.ts b/apps/api/src/kb-retention.ts
+index d0a20c7b..afe81a43 100644
+--- a/apps/api/src/kb-retention.ts
++++ b/apps/api/src/kb-retention.ts
+@@ -50,7 +50,6 @@
+     for (const { tenant_id: tenantId } of tenants) {
+       try {
+         const deleted = await withSystemTenant(this.db, tenantId, async (tx) => {
+-          await lockSources(tx, tenantId);
+           const due = (await sql<{ space_id: string; doc_count: string }>`select space_id, doc_count
+             from br_kb_due_personal_spaces()`.execute(tx)).rows;
+           const ids: string[] = [];

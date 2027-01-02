@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: each function is for the role that needs it, and for nobody else
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 82165178..bd31da79 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -564,7 +564,7 @@ REVOKE ALL ON FUNCTION br_kb_link_runner(), br_kb_link_runner_take(), br_kb_link
+   br_kb_link_end(text, text), br_kb_link_recover(text, text, interval[]),
+   br_kb_link_failed(text, text, integer, text, interval[]), br_kb_link_caught_up(), br_kb_link_passed_over(text),
+   br_kb_link_settle(text), br_kb_link_target_gone(), br_kb_link_listed(text), br_kb_link_counts(text),
+-  br_kb_links_outdated(text), br_kb_link_details(text), br_kb_link_retry(text),
++  br_kb_link_details(text), br_kb_link_retry(text),
+   br_kb_link_confirm(text, integer, timestamptz), br_kb_index_retry(text) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_kb_link_runner(), br_kb_link_runner_take(), br_kb_link_runner_release(),
+   br_kb_link_begin(text, text, text[]), br_kb_link_end(text, text), br_kb_link_recover(text, text, interval[]),

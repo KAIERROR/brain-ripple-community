@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "quit_request",
     "bridge_status",
     "bridge_kept",
+    "bridge_blocked",
     "bridge_connect",
     "bridge_disconnect",
     "folders_list",

@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: the key is in no answer, list, realtime frame or audit record
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..fa6e3c92d4 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -840,7 +840,7 @@ export function dmRoutes({ dm, orchestrator: o, limiter, readLimiter, uploadLimi
+         console.warn(`[dm] could not end the grants of the conversation before (try ${String(attempt)} of 2): ${failed}`);
+       }
+     }
+-    return c.json({ ...dmSendResult.parse({ message, task: view }), tasks: [view] }, received ? 200 : 201);
++    return c.json({ ...dmSendResult.parse({ message, task: view }), tasks: [view], client_key: input.client_key }, received ? 200 : 201);
+   });
+ 
+   routes.post(strip(dmApiPaths.attachments(':agentId')), async (c) => {

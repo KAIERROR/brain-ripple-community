@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: what is in the way of the working folder is told with its place on this Mac, and the next look that finds nothing takes it back
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -350,7 +350,7 @@
+   for (let current = real; ; current = dirname(current)) {
+     try {
+       await lstat(join(current, '.git')); // a link that leads nowhere counts too
+-      return { why: 'git', path: current };
++      return { why: 'git', path: real };
+     } catch { /* keep looking */ }
+     if (dirname(current) === current) break;
+   }

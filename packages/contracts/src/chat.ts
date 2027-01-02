@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { agentKind } from './agents.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
 import { agentAskCode } from './bridge.ts';
-import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId, WorkItemId } from './ids.ts';
+import {
+  AgentId, ChannelId, ClientKey, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId, WorkItemId,
+} from './ids.ts';
 import { dataLevel } from './policy.ts';
 import { promotionMaxMessages } from './promotions.ts';
 import { messageRef, refInputs, refMaxPerMessage } from './refs.ts';
@@ -123,6 +125,9 @@ export const messageCreate = z.strictObject({
   /** Uploaded to this channel by the sender with channelFilePaths.files, status ready, not yet sent. */
   file_ids: AttachmentId.array().max(messageMaxFiles).default([]),
   refs: refInputs.default([]),
+  /** The same key again: the message already received comes back (200), or 409 SENT_DIFFERENTLY when it is not the
+   *  same. One that was edited or deleted since is not compared, and comes back. */
+  client_key: ClientKey.optional(),
 }).refine((message) => message.body.length > 0 || message.file_ids.length > 0, { message: 'body or files required' })
   .refine((message) => new Set(message.file_ids).size === message.file_ids.length, { message: 'duplicate file' });
 export type MessageCreate = z.input<typeof messageCreate>;
@@ -270,6 +275,9 @@ export const dmMessageCreate = z.strictObject({
   /** Uploaded to this DM by the sender with dmPersonPaths.files, status ready, not yet sent. */
   file_ids: AttachmentId.array().max(dmPersonMaxFiles).default([]),
   refs: refInputs.default([]),
+  /** The same key again: the message already received comes back (200), or 409 SENT_DIFFERENTLY when it is not the
+   *  same. One that was edited or deleted since is not compared, and comes back. */
+  client_key: ClientKey.optional(),
 }).refine((message) => message.body.length > 0 || message.file_ids.length > 0, { message: 'body or files required' })
   .refine((message) => new Set(message.file_ids).size === message.file_ids.length, { message: 'duplicate file' });
 export type DmMessageCreate = z.input<typeof dmMessageCreate>;
@@ -433,6 +441,7 @@ export const chatApiError = z.strictObject({
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
       'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
       'KEY_IN_TEXT',
+      'SENT_DIFFERENTLY',
     ]),
     message: z.string(),
     retryable: z.boolean(),

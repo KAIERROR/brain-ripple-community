@@ -73,8 +73,10 @@ export function watchPool(pool: pg.Pool, name: string, log: Log = warn) {
 }
 
 export function openDb(connectionString: string, log: Log = warn,
-  options: { max?: number; name?: string; exitOnIdle?: boolean; connectionWaitMs?: number; statementTimeoutMs?: number } = {}) {
+  options: { max?: number; name?: string; exitOnIdle?: boolean; applicationName?: string; connectionWaitMs?: number;
+    statementTimeoutMs?: number } = {}) {
   const pool = watchPool(new pg.Pool({ connectionString, ...(options.max ? { max: options.max } : {}),
+    ...(options.applicationName ? { application_name: options.applicationName } : {}),
     ...(options.exitOnIdle ? { allowExitOnIdle: true } : {}),
     // After this the pool takes the caller out of its queue and refuses it. Without it, a caller waits for as long as it takes.
     ...(options.connectionWaitMs ? { connectionTimeoutMillis: options.connectionWaitMs } : {}),

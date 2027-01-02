@@ -2,12 +2,12 @@
 # expect-red: a record that cannot be written undoes the change; the same request then goes through
 # expect-red: the change and its record are one transaction, the record last
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index f748207..699a510 100644
+index 85848c78..8e3cbad9 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -1018,7 +1018,6 @@ export class KbService {
-         const { updated, not_updated } = await this.relinkLinkers(tx, session,
-           { linkers: found.from, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
+@@ -1106,7 +1106,6 @@
+           { linkers, rows, from: doc.path, to: input.path, origin: 'rename', operationId });
+         await this.followNewName(tx, session, docId, doc.source_id, [doc.path, input.path]);
          const change = { rev, from_path: doc.path, operation_id: operationId, updated };
 -        await record(tx, change); // last: it holds the tenant's audit lock until the commit
          return { status: 'saved' as const, changed: true, ...change, not_updated };

@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: the request of a direct message has its number
+diff --git a/apps/web/src/dm-changes.ts b/apps/web/src/dm-changes.ts
+index 5ce8ef9c18..181504729c 100644
+--- a/apps/web/src/dm-changes.ts
++++ b/apps/web/src/dm-changes.ts
+@@ -49,7 +49,7 @@ export const httpDmChanges: DmChangesApi = {
+   },
+   async send(dmId, body, fileIds, key) {
+     return dmMessageRecord.parse(await request(dmPersonPaths.messages(id(dmId)),
+-      dmMessageCreate.parse({ body, file_ids: [...fileIds], client_key: key }), 'POST', dmWriteMessages));
++      dmMessageCreate.parse({ body, file_ids: [...fileIds] }), 'POST', dmWriteMessages));
+   },
+   fileUrl: (dmId, fileId) => dmPersonPaths.file(id(dmId), id(fileId)),
+ };

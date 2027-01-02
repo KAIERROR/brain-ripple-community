@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: texts get their links, documents in the trash wait, and the lock of the only process is given back
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..ff4eb1e3 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -104,7 +104,6 @@
+         if (done === 0) return;
+       }
+     } finally {
+-      if (holder !== undefined) await withKbSync(own, holder, (tx) => sql`select br_kb_link_runner_release()`.execute(tx));
+     }
+   }
+ 

@@ -1,0 +1,14 @@
+# test: apps/web/e2e/kb-folder-setup.spec.ts
+# expect-red: a renewed preview lists the added reader and asks for confirmation again
+diff --git a/apps/web/src/kb-setup.tsx b/apps/web/src/kb-setup.tsx
+--- a/apps/web/src/kb-setup.tsx
++++ b/apps/web/src/kb-setup.tsx
+@@ -336,7 +336,7 @@
+           setError('');
+           previewFolder(api, importApi, space, input).then(next => {
+             const nextOutcome = outcomeText(input, choices, me);
+-            const refresh = refreshedConfirmations(preview, next, outcome, nextOutcome, confirmed);
++            const refresh = refreshedConfirmations(next, next, nextOutcome, nextOutcome, confirmed);
+             setShown({ input, preview: next, outcome: nextOutcome, closed: false, again: false, refresh });
+           },
+             refused).finally(() => { setWorking(undefined); });

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { BridgeExecution } from '@brain-ripple/bridge-mock/transport';
 import type { accountSummary, ReasoningEffort } from '@brain-ripple/contracts/agents';
 import { attachmentFileName } from '@brain-ripple/contracts/attachments';
@@ -13,6 +13,9 @@ import type { z } from 'zod';
 
 import { askRun } from './ask-tools.ts';
 import type { AskRun } from './ask-tools.ts';
+import { blockedFolderText } from './blocked-folder.ts';
+import type { BlockedFolder } from './blocked-folder.ts';
+import { adoptLeft } from './command-versions.ts';
 import { dispatchRun } from './dispatch-tools.ts';
 import type { DispatchRun } from './dispatch-tools.ts';
 import { noteCurrentFolders } from './folder-lists.ts';
@@ -27,6 +30,7 @@ import { withdrawnText } from './local-rights.ts';
 import { defaultProjectsRoot, otherScopeFolders, privateFolderProblem, pruneScope, scopePaths, sessionStore, unlimited } from './local-scope.ts';
 import type { LocalRun, LocalScope, RunLimits, ScopeRoots } from './local-scope.ts';
 import { makeTempFolder } from './temp-folders.ts';
+import { removeAll } from './version-disk.ts';
 
 type Task = Parameters<BridgeExecution>[0];
 type Tools = Parameters<BridgeExecution>[1];
@@ -214,6 +218,8 @@ export interface LocalSetup {
   use?: FolderUse;
   /** Whether the person of this key may run something here now. Without that, nothing of theirs is made here either. */
   arriving?: (key: string, signal: AbortSignal) => Arrival;
+  /** Told at each look at a working folder what is in the way there, or null. Only with the desktop app. */
+  onWorkFolder?: (blocked: BlockedFolder | null) => void;
 }
 
 /** Gives what `work` gives, or fails as soon as the task is stopped. */
@@ -356,9 +362,9 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
       let local: LocalRun | undefined;
       if (scope && paths) {
         const attempt = lastAttempt;
-        const notHere = (why: string): Awaited<ReturnType<BridgeExecution>> => {
+        const notHere = (why: string, text = failureMessages.blocked): Awaited<ReturnType<BridgeExecution>> => {
           console.warn('[bridge] ' + task.task_id + ': ' + why);
-          return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...attempt };
+          return { status: 'failed', text, summary: '', error_kind: 'blocked', ...attempt };
         };
         const notAllowed = (): Awaited<ReturnType<BridgeExecution>> => {
           tools.signal.throwIfAborted();
@@ -401,8 +407,12 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         // back. writableFolders() only leaves some of these out.
         hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
         const problem = await privateFolderProblem(paths.cwd,
-          [...folders.map(folder => folder.path), ...await (localSetup?.authorizedFolders ?? (() => Promise.resolve([])))()]);
-        if (problem) return notHere('local working folder ' + problem);
+          [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
+        localSetup?.onWorkFolder?.(problem);
+        if (problem) {
+          return notHere('local working folder not used: ' + problem.why + ' in ' + JSON.stringify(problem.path),
+            blockedFolderText(problem, localSetup?.onWorkFolder !== undefined));
+        }
         // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
         await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
         // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
@@ -410,7 +420,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);
         try {
           await pruneScope(scope, limits.keep_days, { ...localSetup?.roots, scopedConfig: localSetup?.scopedConfig });
-          await pruneVersions(join(paths.root, 'versions'));
+          await adoptLeft(join(paths.root, 'version-bases'), join(paths.root, 'versions'));
+          await pruneVersions(join(paths.root, 'versions'), undefined, undefined, removeAll);
         } catch {
           // Clean-up never fails a task; it runs again next time.
         }
@@ -420,7 +431,8 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
           ...(use && { use }),
           ...(folders.length > 0 && { folders: {
-            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), current: store.load,
+            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), bases: join(paths.root, 'version-bases'),
+            current: store.load,
             log: (log => (note: FolderLogNote) => log.append({
               ...note, at: new Date().toISOString(), agent_name: cutText(task.agent.name, 100), task_id: task.task_id,
             }))(folderLog(paths.root)),

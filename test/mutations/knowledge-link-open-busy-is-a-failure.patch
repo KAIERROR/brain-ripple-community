@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a document opens at once while somebody else has its source or itself, with its new text and no old link
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..37f5f13d 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -1280,7 +1280,7 @@
+           await rebuildLinks(tx, tenantId, docId);
+         });
+       } catch (error) {
+-        if (errorCode(error) === '55P03') return;
++        if (errorCode(error) === '') return;
+         this.log(`[kb] rebuilding the links ${when} failed; the next read of this document rebuilds them`);
+       }
+     }

@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -628,7 +628,7 @@
+@@ -631,7 +631,7 @@
      }
      for (const stamp of stamps) {
        try {
 -        if ((await lstat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
 +        if ((await stat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
-           await rm(join(kept, stamp), { recursive: true, force: true });
+           await remove(join(kept, stamp));
          }
        } catch { /* next time */ }

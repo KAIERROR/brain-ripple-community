@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true })
 const { invoke } = await import('@tauri-apps/api/core');
 
 const {
-  asksBeforeTokenEnd, BridgePairing, desktopHomeAt, KeptDataQuestion, keptQuestionText, pickSurface, ServerForm, serverConnection,
+  asksBeforeTokenEnd, BlockedFolderNotice, BridgePairing, desktopHomeAt, KeptDataQuestion, keptQuestionText, pickSurface, ServerForm, serverConnection,
   startTokenEnd,
 } =
   await import('./desktop-home.tsx');
@@ -43,6 +43,22 @@ test('unpairing is on the app\'s own page, only when paired', () => {
   expect(html).toContain('中斷配對');
   expect(html).toContain('先在這裡中斷');
   expect(html).toContain('之後重新連接，資料夾要再選一次。');
+});
+
+test('a local task that did not start: which folder, why, and what to do; nothing when none is in the way', () => {
+  const path = '/Users/fake/work';
+  const words = (why: string) => renderToStaticMarkup(<BlockedFolderNotice blocked={{ why, path }} />).replace(/<[^>]+>/g, '|');
+  const after = '處理好後再交辦一次，這裡就會消失。';
+  for (const why of ['git', 'head', 'authorized', 'link', 'not_private', 'other']) {
+    expect(words(why), why).toContain('有一件本機工作沒有開始');
+    expect(words(why), why).toContain('|' + path + '|');
+    expect(words(why), why).toContain(after);
+  }
+  expect(words('git')).toContain('再把 |.git| 移到別的地方。' + after);
+  expect(words('head')).toContain('有一個叫 |HEAD| 的檔案或資料夾。');
+  expect(words('authorized')).toContain('請撤銷這個授權。' + after);
+  for (const why of ['link', 'not_private', 'other', 'toString']) expect(words(why), why).toContain('請把這個位置給公司的技術人員看。' + after);
+  expect(renderToStaticMarkup(<BlockedFolderNotice blocked={null} />)).toBe('');
 });
 
 test('a damaged token offers 「清除權杖」; a locked keychain only says to unlock it', () => {

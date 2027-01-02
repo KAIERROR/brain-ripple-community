@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to the 幕僚: the same key with another action level is refused
+diff --git a/apps/api/src/staff-sent.ts b/apps/api/src/staff-sent.ts
+index 2e755cb7b5..56d86e3865 100644
+--- a/apps/api/src/staff-sent.ts
++++ b/apps/api/src/staff-sent.ts
+@@ -48,7 +48,7 @@ async function sameRequest(o: Orchestrator, tx: DbTransaction, session: DbSessio
+     if (!own && !found) return false;
+     const action = found ? actionFor(input.action_level, found.level) : input.action_level ?? 'A0';
+     const data = o.dataLevelFor(input.data_level ?? defaultDataLevel(found?.row.position_tier), references, level);
+-    if (task.handoff.action_level !== action || task.handoff.data_level !== data
++    if (task.handoff.data_level !== data
+       || !sameContext(task.handoff.context, context)) return false;
+   }
+   return true;

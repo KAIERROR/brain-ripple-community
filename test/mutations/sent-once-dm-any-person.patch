@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: the same key may be used for another person
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..4a10265954 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -1331,7 +1331,7 @@ async function sentBefore(tx: DbTransaction, session: DbSession, scope: RefScope
+   await lockSent(tx, session, place, key);
+   const [from, files] = scope === 'channel'
+     ? [sql`select id, topic, body, edited_at, deleted_at from messages where channel_id = ${place}`, sql`channel_files`]
+-    : [sql`select id, null as topic, body, edited_at, deleted_at from dm_messages where dm_id = ${place}`, sql`dm_files`];
++    : [sql`select id, null as topic, body, edited_at, deleted_at from dm_messages where dm_id is not null`, sql`dm_files`];
+   const row = (await sql<{ id: string; topic: string | null; body: string; edited_at: Date | null; deleted_at: Date | null }>`${from}
+     and tenant_id = ${session.tenantId} and author_id = ${session.userId} and client_key = ${key}`.execute(tx)).rows.at(0);
+   if (!row || row.edited_at || row.deleted_at) return row?.id;

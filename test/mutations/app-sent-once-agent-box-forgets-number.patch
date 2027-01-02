@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message without an answer that is sent once more has the same number; the next one with the same words has its own
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..d3e2ff07f0 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -613,7 +613,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       action, data, channel: channelId, fresh, id: crypto.randomUUID(), typed, body, files: readyFiles, skill, waits: null,
+       after: lastRead(readNow.current, shown), state: 'waiting', notes: [],
+     };
+-    const numberNow = () => numberFor(requestOf(outgoing), draftStore.takeNumber(draftKey));
++    const numberNow = () => numberFor(requestOf(outgoing));
+     const ahead = queue.findLast(item => item.state !== 'held');
+     if (busy || ahead) {
+       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.

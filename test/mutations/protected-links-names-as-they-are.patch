@@ -3,9 +3,9 @@
 diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
 --- a/apps/bridge/src/protected-links.ts
 +++ b/apps/bridge/src/protected-links.ts
-@@ -72,7 +72,7 @@ function shortened(text: string, max: number) {
+@@ -83,7 +83,7 @@
  /** `say` with these names, each shortened in its middle, so that the end of the sentence is always there. */
- function sentence(say: (...names: string[]) => string, ...names: string[]) {
+ export function sentence(say: (...names: string[]) => string, ...names: string[]) {
    let room = noticeMax - say(...names.map(() => '')).length;
 -  const fitted = names.map(plain);
 +  const fitted = [...names];

@@ -59,6 +59,7 @@ export const auditActions = [
   'kb.doc_renamed',
   'kb.doc_purged',
   'kb.doc_held', 'kb.owner_allowance_ended',
+  'kb.link_repairs_confirmed', 'kb.link_repairs_written',
   'drive.linked', 'drive.unlinked', 'drive.revoke_failed', 'drive.file_read',
   'agent.position_changed', 'agent.position_change_requested', 'agent.position_change_confirmed',
   'agent.position_change_rejected', 'agent.position_change_withdrawn', 'agent.position_change_expired',
@@ -307,6 +308,7 @@ const metadata = z.union([
     new_reader_ids: objectId.array(), hidden_readers: z.number().int().nonnegative(),
     hidden_new_readers: z.number().int().nonnegative() }),
   z.strictObject({ preview_id: importPreviewId, reason: z.enum(['stale', 'tier_changed', 'expired']) }),
+  // kb.link_repairs_written has only rev: the version says what changed, the record never which file or document it was about.
   z.strictObject({ rev: z.number().int().positive(), from_rev: z.number().int().positive().optional() }),
   z.strictObject({ space_id: z.string().regex(/^ksp_[0-9a-f]{24}$/), doc_count: z.number().int().positive() }),
   // kb.departed_export: which part of how many (older rows have neither), how many documents and how many bytes of zip.
@@ -328,6 +330,8 @@ const metadata = z.union([
   // kb.owner_allowance_ended: the space is the object; how many documents, never which.
   z.strictObject({ space_id: objectId, doc_count: z.number().int().positive(),
     reason: z.enum(['level_raised', 'space_changed', 'owner_changed', 'owner_tier_lowered', 'owner_left']) }),
+  // kb.link_repairs_confirmed: how many, never which file or document they were about.
+  z.strictObject({ closed_repair_count: z.number().int().positive() }),
   z.strictObject({ admin_user_id: objectId.nullable() }),
   z.strictObject({ drive_file_id: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/) }),
   z.strictObject({

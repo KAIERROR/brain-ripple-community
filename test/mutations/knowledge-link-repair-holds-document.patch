@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a document that is deleted for good takes its repairs along and is not held back
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..da7e631d 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -46,7 +46,7 @@ CREATE TABLE kb_link_repairs (
+   updated_at timestamptz NOT NULL DEFAULT now(),
+   PRIMARY KEY (tenant_id, doc_id, target_id, target_rev_after),
+   FOREIGN KEY (tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE,
+-  FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id) ON DELETE CASCADE,
++  FOREIGN KEY (tenant_id, doc_id) REFERENCES kb_docs (tenant_id, id),
+   CHECK ((target_rev_before IS NULL) = (old_name_hash IS NULL))
+ );
+ CREATE INDEX kb_link_repairs_source ON kb_link_repairs (tenant_id, source_id);

@@ -2,10 +2,10 @@
 # expect-red: after one deadlock the action is tried again: one change, one record
 # expect-red: a second deadlock answers 503 and leaves nothing behind
 diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
-index c3d2068..a8c03eb 100644
+index ee2d4da8..a78890e1 100644
 --- a/apps/api/src/kb.ts
 +++ b/apps/api/src/kb.ts
-@@ -726,7 +726,7 @@ export class KbService {
+@@ -903,7 +903,7 @@
        .execute(tx))).rows[0].ok;
      if (!allowed) return { status: 'forbidden' };
      let changedSource = null as string | null;
@@ -14,12 +14,12 @@ index c3d2068..a8c03eb 100644
        changedSource = null; // a second attempt starts over
        const doc = (await sql<{ source_id: string; path: string; rev: number; title: string; body: string;
          archived: boolean; trashed: boolean }>`
-@@ -751,7 +751,7 @@ export class KbService {
+@@ -929,7 +929,7 @@
        await record(tx, { rev }); // last: it holds the tenant's audit lock until the commit
        changedSource = doc.source_id;
        return { status: 'saved' as const, rev, changed: true };
 -    }));
 +    });
+     // The same text, but links count for one version only (094 links_rev).
+     if (changedSource !== null) await this.relinkDocs(session.tenantId, [docId], 'after an organize change');
      if (changedSource !== null && this.onSynced) {
-       try { await this.onSynced(session.tenantId, changedSource); } catch {
-         this.log('[kb] queueing the vector index after an organize change failed; the next edit or sync queues it again');

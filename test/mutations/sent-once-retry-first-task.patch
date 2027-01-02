@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a retry of an attempt counts from the first task
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..2e8014a854 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -247,7 +247,7 @@ export class AgentDm {
+     if (!input.retry_of) return {};
+     const named = await one(asked(input.retry_of));
+     if (!named) throw new ApiError('NOT_FOUND');
+-    const first = retryKey.exec(named.client_key ?? '')?.[1] ?? input.retry_of;
++    const first = input.retry_of;
+     const attempts = 'retry:' + first + ':';
+     await lockSent(tx, session, agentId, attempts);
+     const latest = await one(sql`(starts_with(client_key, ${attempts}) or ${asked(first)})

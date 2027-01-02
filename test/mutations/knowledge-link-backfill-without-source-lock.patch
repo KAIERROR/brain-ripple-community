@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a batch waits for a change in its source and reads the files after it
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..1d519fcc 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -151,7 +151,7 @@
+    *  can point at read: no rename, no sync and no deletion comes in between. `tried` is kept to those that were tried. */
+   private async write(tx: DbTransaction, { tenant, source }: Place, tried: Set<string>) {
+     const began = performance.now();
+-    const there = (await sql`select from kb_sources where tenant_id = ${tenant} and id = ${source} for no key update`.execute(tx)).rows;
++    const there = (await sql`select from kb_sources where tenant_id = ${tenant} and id = ${source}`.execute(tx)).rows;
+     if (there.length === 0) return 0;
+     // One that somebody else has locked is left for the next batch.
+     const docs = (await sql<{ id: string; path: string; body: string; rev: number }>`select id, path, body, rev from kb_docs

@@ -4,11 +4,11 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -449,7 +449,6 @@
+@@ -495,7 +495,6 @@
      const stoppedMeanwhile = () => input.tools.signal.aborted;
      const noted = await input.local.use.allowed();
      if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
 -    if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' };
-   }
-   return ok ? { allow: true, reason: '' }
-     : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
+     // Only now: while the card waited, a person may have changed the files that this command deletes.
+     if (keeper) {
+       const call = toolUseId ?? randomUUID();

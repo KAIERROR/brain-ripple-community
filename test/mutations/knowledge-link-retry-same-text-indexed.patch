@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: with nothing left to write there is no other version, no record and no indexing
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..617f55ab 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -128,7 +128,7 @@
+   }
+   if (!written) return { status: 'not_found' };
+   const { changed, sourceId, tooLarge } = written;
+-  if (changed) await kb.queueVectors(tenantId, sourceId);
++  await kb.queueVectors(tenantId, sourceId);
+ 
+   try {
+     await withKbSync(kb.db, tenantId, async (tx) => {

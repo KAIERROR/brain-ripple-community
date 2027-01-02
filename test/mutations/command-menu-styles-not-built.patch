@@ -1,0 +1,14 @@
+# test: apps/web/src/ui/ui-css.test.ts
+# expect-red: the build looks for class names in every folder that draws with the parts
+diff --git a/apps/web/src/ui/ui.css b/apps/web/src/ui/ui.css
+index ebe580f0c6..330dca9b5e 100644
+--- a/apps/web/src/ui/ui.css
++++ b/apps/web/src/ui/ui.css
+@@ -6,7 +6,6 @@
+ /* Class names are looked for here only. A new screen adds its own folder. */
+ @source './*.tsx';
+ @source './*.ts';
+-@source '../command-menu/*.tsx';
+ @source '../command-menu/*.ts';
+ @source '../audit/*.tsx';
+ @source '../audit/*.ts';

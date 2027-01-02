@@ -4,8 +4,10 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 
+import type { BlockedFolder } from './blocked-folder.ts';
 import type { FolderRun } from './folder-use.ts';
 import type { AgentKind, FolderLogNote, StoredFolder } from './folders.ts';
+import { copyDisk } from './version-disk.ts';
 
 export interface LocalScope {
   /** Opaque "user + workspace" key from the server (K-1). */
@@ -77,6 +79,8 @@ export interface LocalRun {
     current?: (() => Promise<readonly StoredFolder[]>) | undefined;
     /** Where Write and Edit keep the old version of a file they change in an authorized folder (7 days). */
     versions?: string | undefined;
+    /** Where the copies are that the files of a command are compared with (command-versions.ts). */
+    bases?: string | undefined;
     /** Records each access to an authorized folder (folder_log). Throws when it cannot: the gate then refuses. */
     log?: ((note: FolderLogNote) => Promise<void>) | undefined;
   } | undefined;
@@ -182,8 +186,12 @@ export async function otherScopeFolders(own: Pick<LocalScope, 'key'> | undefined
   return names.map(name => join(base, name)).filter(path => path !== mine);
 }
 
-export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: FolderOwners = realOwners) {
+export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: FolderOwners = realOwners, disk = copyDisk) {
   const paths = scopePaths({ key }, roots);
+  // The copy that a stopped Bridge left has the locks of the files in the authorized folder. Through a link it would be the
+  // files of somebody else, and they keep theirs.
+  const bases = join(paths.root, 'version-bases');
+  if (await firstNotFolder(bases, foldersToCheck(bases)) === undefined) await disk?.unlock(bases, true).catch(() => undefined);
   const projects = new Set([projectFolderName(paths.cwd)]);
   projects.add(projectFolderName(await workFolderPlace(paths.cwd)));
   const projectsRoot = roots.projectsRoot ?? defaultProjectsRoot();
@@ -346,20 +354,23 @@ function parseJson(text: string): unknown {
 }
 
 // ---- K-1 checks before a local run ------------------------------------------------------------------------------
-export async function privateFolderProblem(cwd: string, authorized: readonly string[] = []) {
+/** What stands in the way of a run in this folder. Looks only: nothing here is moved or deleted, an empty `.git` neither. */
+export async function privateFolderProblem(cwd: string, authorized: readonly Pick<StoredFolder, 'path' | 'name'>[] = []): Promise<BlockedFolder | null> {
   const real = await realpath(cwd);
   for (let current = real; ; current = dirname(current)) {
     try {
       await lstat(join(current, '.git')); // a link that leads nowhere counts too
-      return 'inside a git repository';
+      return { why: 'git', path: current };
     } catch { /* keep looking */ }
     if (dirname(current) === current) break;
   }
-  for (const folder of authorized) {
-    let root = folder;
-    try { root = await realpath(folder); } catch { /* gone */ }
-    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return 'inside an authorized folder';
+  for (const { path, name } of authorized) {
+    let root = path;
+    try { root = await realpath(path); } catch { /* gone */ }
+    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', path, name };
   }
+  // At the top of a folder git takes this for its own data, also when it is a link that leads nowhere.
+  if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head', path: real };
   return null;
 }
 

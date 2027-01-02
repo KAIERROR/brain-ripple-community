@@ -1,14 +1,12 @@
 # test: apps/api/test/key-in-text.integration.ts
 # expect-red: a request to the 幕僚 with a key in it is refused before anything is stored; an ordinary one is taken
 diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
-index 297fc2b..8d17517 100644
+index 259585d564..2cb66684c2 100644
 --- a/apps/api/src/orchestration-routes.ts
 +++ b/apps/api/src/orchestration-routes.ts
-@@ -213,7 +213,6 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
-     const session = c.get('session');
+@@ -217,5 +217,4 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
      takeSlot(session);
      const input = await parse(c.req.raw, staffRequest);
 -    o.refuseSecret(input.body, keyRefusalMessages.sent);
-     const { result, cloudStarts } = await o.run(session, async (tx) => {
+     const { result, cloudStarts, received } = await o.run(session, async (tx) => {
        if (input.action_level && actionLevelRank[input.action_level] > actionLevelRank[defaultActionCeiling.staff]) {
-         await refuseWhileComputerUse(tx, session);

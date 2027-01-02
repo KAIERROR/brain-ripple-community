@@ -4,6 +4,7 @@ import type { SweepScheduler } from './attachment-retention.ts';
 import type { Audit } from './audit-port.ts';
 import { sharedSyncDb, withSystemTenant } from './db.ts';
 import type { openDb } from './db.ts';
+import { lockSources } from './kb.ts';
 
 type Db = ReturnType<typeof openDb>;
 type Log = (message: string) => void;
@@ -49,6 +50,7 @@ export class KbPersonalRetention {
     for (const { tenant_id: tenantId } of tenants) {
       try {
         const deleted = await withSystemTenant(this.db, tenantId, async (tx) => {
+          await lockSources(tx, tenantId);
           const due = (await sql<{ space_id: string; doc_count: string }>`select space_id, doc_count
             from br_kb_due_personal_spaces()`.execute(tx)).rows;
           const ids: string[] = [];

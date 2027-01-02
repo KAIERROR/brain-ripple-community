@@ -616,6 +616,12 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
 .kb-awaiting { margin-left: 8px; padding: 1px 8px; border: 1px dashed currentColor; border-radius: 999px; font-size: .76rem; font-weight: 500; opacity: .8; }
 .kb-sync-findings p, .kb-sync-findings details { margin: 4px 0 0; font-size: .84rem; }
 .kb-sync-findings ul { margin: 4px 0 0; padding-left: 18px; }
+.kb-link-repairs h2 { font-size: 1rem; margin: 18px 0 6px; }
+.kb-link-repairs h3 { font-size: .95rem; margin: 10px 0 4px; }
+.kb-link-repairs p { margin: 4px 0; overflow-wrap: anywhere; }
+.kb-link-repairs .kb-doc-row { min-width: 0; overflow-wrap: anywhere; }
+.kb-repair-reasons { margin: 4px 0; padding-left: 18px; }
+.kb-repair-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .kb-setup { margin-top: 8px; }
 .kb-setup > ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .kb-source-list .kb-setup li { display: block; padding: 8px 10px; background: var(--c-raised); }
@@ -817,6 +823,7 @@ button, .nav-item { transition: background-color .15s ease-out, border-color .15
 .past-agents { margin-top: 6px; }
 .past-agents summary { cursor: pointer; color: var(--c-link); text-decoration: underline; font-size: .85rem; margin: 4px 8px; }
 .more-list ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.more-list .jump-entry { border-color: var(--c-line-strong); }
 .more-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 6px 0; }
 .more-list li + li { border-top: 1px solid var(--c-line); }
 /* Too narrow for the text and the buttons side by side: the buttons go under the text. */
@@ -972,6 +979,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 
 .desktop-home { max-width: 640px; margin: 0 auto; padding: 24px; }
 .desktop-home form label { display: grid; gap: 4px; }
+.desktop-home code { overflow-wrap: anywhere; }
 fieldset.setting-group { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.setting-group:disabled { opacity: 0.7; }
 /* Desktop settings rows (desktop-settings.tsx): label and hint on the left, the switch on the right. */

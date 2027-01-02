@@ -1,0 +1,14 @@
+# test: apps/web/src/desktop-home-computer-use.test.tsx
+# expect-red: the home page says which folder is in the way of a local task while the app says so, and a broken answer hides only that
+diff --git a/apps/web/src/desktop-home.tsx b/apps/web/src/desktop-home.tsx
+--- a/apps/web/src/desktop-home.tsx
++++ b/apps/web/src/desktop-home.tsx
+@@ -195,7 +195,7 @@
+     const poll = () => {
+       void readConnection().then(value => { if (active) setConnection(value); }, () => undefined);
+       void readBuiltInBridge().then(value => { if (active) setBridge(value); }, () => undefined);
+-      void readBlockedFolder().then(value => { if (active) setBlocked(value); });
++      void readBlockedFolder().then(value => { if (active && value) setBlocked(value); });
+     };
+     poll();
+     const timer = setInterval(poll, 1000);

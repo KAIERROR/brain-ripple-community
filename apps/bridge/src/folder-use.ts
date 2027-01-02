@@ -46,6 +46,8 @@ export interface FolderRun {
   allowed: () => Promise<boolean>;
   /** Looks once at what this run has started. Never throws, and takes as long as one ps at most. */
   look: () => Promise<void>;
+  /** Waits until Claude Code and all that this run has started are gone, `ms` at most. False: they may still run. */
+  gone: (ms: number) => Promise<boolean>;
   /** The run was stopped, by whomever: what it starts is followed until its Claude Code is gone or the Bridge ends. */
   aborted: () => void;
   /** The run is over. Says nothing about its programs. */
@@ -209,7 +211,7 @@ export class FolderUse {
   }
 
   /** Reads the files again, at once: another Bridge may have written since. */
-  private reread() {
+  reread() {
     if (this.options.files) this.take(this.options.files.readNow());
   }
 
@@ -376,6 +378,15 @@ export class FolderUse {
         return true;
       },
       look: () => this.look([held]),
+      gone: async ms => {
+        const end = performance.now() + ms;
+        while (!held.claudes.every(claude => claude.ended)) {
+          if (performance.now() >= end) return false;
+          await this.look([held]);
+          if (!held.claudes.every(claude => claude.ended)) await new Promise<void>(resolve => { setTimeout(resolve, lookEveryMs); });
+        }
+        return true;
+      },
       aborted: () => {
         for (const claude of held.claudes) claude.followed = true;
         held.hurriedAt = performance.now();

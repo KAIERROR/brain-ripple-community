@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: the end of a command is told, also of one that failed, and whether it goes on in the background
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -919,7 +919,7 @@
+   };
+   const done = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
+   const after = [...(done.length > 0 ? [{ hooks: done }] : []),
+-    ...(input.keeper ? [{ matcher: 'Bash', hooks: [commandDone(input.keeper)], timeout: 600 }] : [])];
++    ...(input.keeper && input.steps ? [{ matcher: 'Bash', hooks: [commandDone(input.keeper)], timeout: 600 }] : [])];
+   return {
+     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
+     // MCP server settings (and any header) go over stdin, never on the command line.

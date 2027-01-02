@@ -28,9 +28,18 @@ function photo() {
 }
 
 const longName = '第三季門市改裝與開幕活動的分工說明以及每一週要交的東西（假資料）最後一版.md';
+const markdownChange = [
+  '```diff',
+  '--- a/src/total.ts',
+  '+++ b/src/total.ts',
+  '@@ -14,1 +14,1 @@',
+  '-const total = subtotal;',
+  '+const total = subtotal + tax + shipping + serviceFee + packagingFee - discount - credit;',
+  '```',
+].join('\n');
 const files = {
   [longName]: { mimeType: 'text/markdown', buffer: Buffer.from('# 分工說明（假資料）\n\n**重點**：先看這一段。\n\n| 誰 | 做什麼 |\n| --- | --- |\n| 甲 | 場地 |\n| 乙 | 文宣 |\n\n'
-    + Array.from({ length: 60 }, (_, at) => `- 第 ${String(at + 1)} 件事`).join('\n')) },
+    + Array.from({ length: 60 }, (_, at) => `- 第 ${String(at + 1)} 件事`).join('\n') + '\n\n' + markdownChange) },
   '筆記.txt': { mimeType: 'text/plain', buffer: Buffer.from('第一行（假資料）\n<b>不是粗體</b>\n') },
   '現場.png': { mimeType: 'image/png', buffer: photo() },
   '報價.pdf': { mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% FAKE\n%%EOF\n') },
@@ -100,11 +109,14 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
 
   // Markdown, laid out. The end of a name that is too long can still be read.
   const laidOut = dialog.getByRole('heading', { name: '分工說明（假資料）' });
+  const change = body.getByRole('region', { name: '改動對照，可左右捲動' });
   await inPlace('📎 ' + longName, async () => {
     await expect(laidOut).toBeVisible();
     await expect(dialog.getByRole('heading', { name: longName })).toHaveText(/最後一版\.md · \d+ K?B$/);
     await dialog.getByRole('button', { name: '原文' }).click();
     await expect(body).toContainText('**重點**：先看這一段。');
+    await expect(body).toContainText(markdownChange);
+    await expect(change).toHaveCount(0);
   }, () => page.goBack());
 
   // Plain text, as written.
@@ -138,6 +150,21 @@ test('頻道的附檔：Markdown、純文字、圖片直接在畫面上看；上
     for (const part of [dialog.getByText('.md ·'), dialog.getByRole('link', { name: '下載' }), dialog.getByRole('button', { name: '關閉' }),
       dialog.getByRole('button', { name: '原文' })]) await expect(part).toBeInViewport({ ratio: 1 });
     await picture(page, 'file-view-markdown-' + name, [dialog]);
+
+    const title = body.getByText('src/total.ts', { exact: true });
+    const removed = change.locator('.diff-row.diff-del');
+    const added = change.locator('.diff-row.diff-add');
+    await expect(removed).toContainText('const total = subtotal;');
+    await expect(added).toContainText('packagingFee - discount - credit;');
+    await expect(removed.locator('.diff-number.old')).toHaveText('14');
+    await expect(removed.locator('.diff-number.old')).toBeVisible({ visible: name === 'wide' });
+    await expect(added.locator('.diff-number:not(.old)')).toHaveText('14');
+    await expect(added.locator('.diff-number:not(.old)')).toBeVisible();
+    await expect.poll(() => body.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    if (name === 'phone') expect(await change.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+    await change.evaluate(element => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); });
+    await picture(page, name === 'wide' ? 'file-view-diff-wide' : 'file-view-diff-narrow', [dialog, title, change]);
+    await body.evaluate(element => { element.scrollTop = 0; });
   }
   await dialog.getByRole('button', { name: '關閉' }).click();
   await expect(dialog).toHaveCount(0);

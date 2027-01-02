@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: two cards said yes, and then one of the folders cannot be kept: neither command runs
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -210,7 +210,7 @@
+       } catch { /* not kept */ }
+       if (!kept) this.cannot = true;
+       // Also when only an earlier command found that out: its card said yes too.
+-      if (promised && this.cannot) return keepFailedText;
++      if (promised && !kept) return keepFailedText;
+       // The copy may have taken a while.
+       if (!await this.stillGiven()) return takenBackText;
+       this.alive.add(id);

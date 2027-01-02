@@ -58,6 +58,7 @@ import {
   kbRevision, kbRevisionList, kbMoveMoreReaders,
   kbSearchResult, kbShareLevelSuggestion, kbShareConflict, kbShareSpaceList, kbShareToCompanyRequest, kbShareToCompanyResult,
   kbSourceCreate, kbSourceList, kbSourceRecord, kbSourceUpdate, kbSpaceList, kbSpaceRecord, kbSpaceUpdate,
+  kbIndexRetried, kbLinkConfirm, kbLinkConfirmed, kbLinkRepairList, kbLinkRetried,
   kbSyncRun, kbSyncRunList, kbTree, kbUnansweredReport, kbFrozenPersonalSpaces, departedTenants, aiExcludeSettings, aiExcludeUpdate,
 } from '@brain-ripple/contracts/kb';
 import {
@@ -217,6 +218,9 @@ function chatPaths() {
   const manyInvitations = { 429: chatError('more than 60 requests per minute from one network address (Retry-After)') };
   const peerLeft = { 409: chatError('Conflict; DM_PEER_LEFT when the other person has left the workspace (the DM is read-only)') };
   const archived = { 409: chatError('Conflict; CHANNEL_ARCHIVED when the channel is archived (it stays readable)') };
+  // client_key: the same message sent again is answered with the first one, and makes nothing.
+  const sentBefore = (schema: z.ZodType) => ({ 200: ok(schema, 'Already received with this client_key: the earlier message') });
+  const sentDifferently = '; SENT_DIFFERENTLY when this client_key was already received, not edited or deleted since, and what is stored is not the same';
   const requestLimit = { 429: chatError('More than 20 member request changes in a minute') };
   const commentIdParam = { name: 'commentId', in: 'path', required: true, schema: { type: 'string' } };
   const requestChannelParam = { name: 'channelId', in: 'path', required: true, schema: { type: 'string' } };
@@ -326,7 +330,8 @@ function chatPaths() {
       get: { summary: 'List messages oldest to newest', parameters: [pathId, scalarQuery('topic', string), ...page],
         responses: { 200: ok(messagePage), ...chatFailure } },
       post: { summary: 'Post message (members only). @ of your own 幕僚 makes it a 幕僚 request; the reply comes back to the topic', parameters: [pathId], requestBody: body(messageCreate),
-        responses: { 201: ok(messageRecord, 'Created'), ...chatFailure, ...archived, ...limited, ...keyRefused } },
+        responses: { ...sentBefore(messageRecord), 201: ok(messageRecord, 'Created'), ...chatFailure,
+          409: chatError(archived[409].description + sentDifferently), ...limited, ...keyRefused } },
     },
     '/api/messages/{id}': { patch: { summary: 'Edit own message', parameters: [pathId], requestBody: body(messageEdit),
       responses: { 200: ok(messageRecord), ...chatFailure, ...archived, ...keyRefused } } },
@@ -347,7 +352,8 @@ function chatPaths() {
     '/api/dms/{id}/messages': {
       get: { summary: 'List direct messages oldest to newest', parameters: [pathId, ...page], responses: { 200: ok(dmMessagePage), ...chatFailure } },
       post: { summary: 'Send direct message', parameters: [pathId], requestBody: body(dmMessageCreate),
-        responses: { 201: ok(dmMessageRecord, 'Created'), ...chatFailure, ...peerLeft, ...limited } },
+        responses: { ...sentBefore(dmMessageRecord), 201: ok(dmMessageRecord, 'Created'), ...chatFailure,
+          409: chatError(peerLeft[409].description + sentDifferently), ...limited } },
     },
     '/api/dm-messages/{id}': {
       patch: { summary: 'Edit own direct message (the old text is not kept)', parameters: [pathId], requestBody: body(dmMessageEdit),
@@ -486,11 +492,14 @@ function orchestrationPaths() {
     scalarQuery('before', string), scalarQuery('after', string),
     scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 100, default: 50 }),
   ];
+  const sentDifferently = { 409: chatError('Conflict; SENT_DIFFERENTLY when the message already received is not the same, or it cannot be told') };
   return {
     '/api/staff/messages': { get: { summary: 'My 幕僚 conversation (oldest first within the page)', parameters: page,
       responses: { 200: ok(staffMessagePage), ...failure } } },
     '/api/staff/requests': { post: { summary: 'Ask my 幕僚; up to five distinct @Agent mentions are dispatched (hop 2); without one it routes by capability or asks back (routing)',
-      requestBody: body(staffRequest), responses: { 201: ok(staffRequestResult, 'Accepted'), ...failure, ...keyRefused } } },
+      requestBody: body(staffRequest), responses: {
+        200: ok(staffRequestResult, 'Already received with this client_key: the earlier request with its tasks, without routing'),
+        201: ok(staffRequestResult, 'Accepted'), ...failure, ...sentDifferently, ...keyRefused } } },
     [agentApiPaths.staffPlans]: { get: { summary: 'My 幕僚 plans, newest first; status=proposed lists open cards only',
       parameters: [scalarQuery('status', { type: 'string', enum: ['proposed'] }), scalarQuery('since', string),
         scalarQuery('limit', { type: 'integer', minimum: 1, maximum: 50, default: 20 })],
@@ -586,7 +595,9 @@ function orchestrationPaths() {
     [dmApiPaths.messages('{id}')]: {
       get: { summary: 'My DM thread with this agent', parameters: [pathId, ...page], responses: { 200: ok(dmThreadPage), ...failure } },
       post: { summary: 'Send a DM: one task at the computed limits (「進階」 only lowers); skill_id must be mine and installed here',
-        parameters: [pathId], requestBody: body(dmSend), responses: { 201: ok(dmSendResult, 'Task created'), ...failure, ...keyRefused } },
+        parameters: [pathId], requestBody: body(dmSend), responses: {
+          200: ok(dmSendResult, 'Already received with this client_key, or the latest attempt made with retry_of has not ended: that message and its task'),
+          201: ok(dmSendResult, 'Task created'), ...failure, ...sentDifferently, ...keyRefused } },
     },
     [dmApiPaths.attachments('{id}')]: { post: { summary: 'Upload an attachment (multipart: file, data_level); a refused file is 201 with status rejected and is not stored',
       parameters: [pathId], requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['file'],
@@ -622,7 +633,7 @@ function knowledgePaths() {
   const errors = { ...failure, 403: error('Core tier required'), 503: error('Authorization temporarily unavailable') };
   const documentLimited = {
     422: error('UPLOAD_LIMIT_MEMBER, UPLOAD_LIMIT_WORKSPACE or DOCUMENT_LIMIT_MEMBER (all the versions this person made): no room for another version, nothing was stored (no usage is returned)'),
-    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename and share combined)'),
+    429: error('More than 30 document changes in 60 seconds (save, restore, archive, trash, move, rename, share and link repair combined)'),
   };
   const ok = (schema: z.ZodType) => ({ description: 'OK', content: json(z.toJSONSchema(schema, { io: 'output' })) });
   const body = (schema: z.ZodType) => ({ required: true, content: json(z.toJSONSchema(schema, { io: 'input' })) });
@@ -694,6 +705,16 @@ function knowledgePaths() {
         409: { ...ok(z.union([kbMoveMoreReaders, chatApiError])), description: 'State conflict; or, with more_readers, the move may let more people read the document and confirm_more_readers was not sent. Nothing was written' } } } },
     '/api/kb/docs/{id}/rename': { post: { summary: 'Rename inside the space; links in documents the caller may edit follow',
       parameters: [pathId], requestBody: body(kbDocRename), responses: { 200: ok(kbDocRenamed), ...errors, ...documentLimited } } },
+    '/api/kb/link-repairs': { get: { summary: 'Documents whose links or search index were not updated, as far as the caller may know',
+      responses: { 200: ok(kbLinkRepairList), ...errors } } },
+    '/api/kb/docs/{id}/links/retry': { post: { summary: 'Write the new names into the links of one document and work its links out again',
+      parameters: [pathId], responses: { 200: ok(kbLinkRetried), ...errors, ...documentLimited,
+        409: error('The source is held by a sync, an import or a rename; nothing was changed') } } },
+    '/api/kb/docs/{id}/links/confirm': { post: { summary: 'Say that the text is right as it is; closes the repairs the caller was looking at',
+      parameters: [pathId], requestBody: body(kbLinkConfirm), responses: { 200: ok(kbLinkConfirmed), ...errors,
+        409: error('The document changed since, or its links are not worked out yet; nothing was closed') } } },
+    '/api/kb/docs/{id}/index/retry': { post: { summary: 'Set the failed tries of the search index of one document back to none; nothing records such a failure yet',
+      parameters: [pathId], responses: { 200: ok(kbIndexRetried), ...errors } } },
     '/api/kb/trash': { get: { summary: 'Trashed documents the caller may manage, newest first',
       parameters: [source], responses: { 200: ok(kbTrashList), ...errors } } },
     '/api/kb/search': { get: { summary: 'Search readable documents', parameters: [
