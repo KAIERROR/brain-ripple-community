@@ -59,6 +59,7 @@ export const folderRefusal = z.enum([
   'home', 'disk_root', 'system', // the whole home folder, a disk root, /System, /Library, /Applications …
   'credentials', // ~/.ssh, keychains, AI tool sign-ins, password managers (sandbox.ts credentialLocations)
   'brain_ripple', // Brain Ripple's own data
+  'git_data', // where git keeps a repository, under any name
   'not_folder', 'already_added',
 ]);
 export const folderRefusalText: Record<z.infer<typeof folderRefusal>, string> = {
@@ -67,6 +68,7 @@ export const folderRefusalText: Record<z.infer<typeof folderRefusal>, string> = 
   system: '不能授權系統資料夾。',
   credentials: '這裡放著密碼或登入資料，不能授權。',
   brain_ripple: '這是 Brain Ripple 自己的資料，不能授權。',
+  git_data: '這裡是 git 存放版本紀錄的地方，不能授權。請改選放你檔案的資料夾。',
   not_folder: '請選一個資料夾。',
   already_added: '這個資料夾已經授權過了。',
 };

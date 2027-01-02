@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 --- a/apps/bridge/src/git-data.ts
 +++ b/apps/bridge/src/git-data.ts
-@@ -17,7 +17,7 @@ async function holdsRepository(folder: string) {
-  *  that holds a repository's data. `written` is the path as the call gives it, `real` where that leads, inside `root`.
-  *  A work tree inside such a folder is not git's data. */
- export async function inGitData(root: string, written: string, real: string) {
--  if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
-+  if ([written, real].some(path => plainName(path).split(sep).some(name => name.startsWith('.git')))) return true;
-   for (let place = real; ; place = dirname(place)) {
-     if (await holdsRepository(place)) return true;
-     if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
+@@ -21,7 +21,7 @@ export const holdsRepository = (folder: string) => isRepository(name => there(jo
+ const gitFolders = new Set(['hooks', 'info', 'objects', 'refs', 'logs', 'modules', 'worktrees', 'branches', 'lfs', 'rebase-merge',
+   'rebase-apply', 'sequencer', 'remotes', 'reftable', 'rr-cache']);
+ 
+-const named = (path: string) => plainName(path).split(sep).includes('.git');
++const named = (path: string) => plainName(path).split(sep).some(name => name.startsWith('.git'));
+ 
+ /** The parts of a repository's data that file tools were let write, or ask to write now, and how often. Each counts as
+  *  there, so nothing puts the last part in, also not writes at the same time or of two runs. */

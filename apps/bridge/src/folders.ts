@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import { diskInTime } from './disk-slots.ts';
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
+import { isGitFolder } from './git-data.ts';
 import { mayGive } from './launch-lock.ts';
 import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners, foldersToCheck } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
@@ -19,7 +20,7 @@ import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox
 import type { ServerMarks } from './server-marks.ts';
 import { readSmall, saveSmall } from './small-files.ts';
 
-export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'not_folder' | 'already_added';
+export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'git_data' | 'not_folder' | 'already_added';
 /** Which of the person's own agents runs the task (K-2: company agents and other people's tasks never get here). */
 export type AgentKind = 'staff' | 'personal';
 
@@ -140,7 +141,7 @@ async function refusalOfReal(real: string, places: FolderPlaces): Promise<Folder
     // A home folder under /var or /root (Linux, tests) is still the person's own.
     if (!homes.some(each => inside(each, real))) return 'system';
   }
-  return null;
+  return await isGitFolder(real) ? 'git_data' : null;
 }
 
 /** The checks folder_pick and folder_add run on a picked path (K-4). Returns the real path and the refusal. */
@@ -543,23 +544,25 @@ export async function folderFor(folders: readonly Stored[], target: string, agen
   return best && usableBy(best, agent) ? best : null;
 }
 
-/** Folders a run's sandbox may write to: the read-write ones this agent may use and that still exist as authorized. */
+/** Folders a run's sandbox may write to: the read-write ones this agent may use and that still exist as authorized.
+ *  Never git's own data: file tools do not change that either. */
 export async function writableFolders(folders: readonly Stored[], agent: AgentKind) {
   const out: string[] = [];
   for (const folder of folders) {
     if (!writableBy(folder, agent)) continue;
     try {
-      if (await realpath(folder.path) === folder.path) out.push(folder.path);
+      if (await realpath(folder.path) === folder.path && !await isGitFolder(folder.path)) out.push(folder.path);
     } catch { /* gone */ }
   }
   return out;
 }
 
-/** Authorized folders inside a writable one that this agent may not write to (read only, or 幕僚 only for the
- *  personal agent). The sandbox closes them to writing, or a command could write where the file tools may not. */
+/** Authorized folders inside a writable one that this agent may not write to (read only, 幕僚 only for the
+ *  personal agent, or git's own data). The sandbox closes them to writing, or a command could write where the file tools may not. */
 export async function closedInsideWritable(folders: readonly Stored[], agent: AgentKind) {
   const writable = await writableFolders(folders, agent);
-  return folders.filter(folder => !writableBy(folder, agent)
+  const closed = await Promise.all(folders.map(async folder => !writableBy(folder, agent) || await isGitFolder(folder.path)));
+  return folders.filter((folder, index) => closed[index]
     && writable.some(root => root !== folder.path && inside(root, folder.path))).map(folder => folder.path);
 }
 

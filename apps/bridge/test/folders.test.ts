@@ -29,6 +29,13 @@ afterAll(async () => {
   await rm(other, { recursive: true, force: true });
 });
 
+/** A repository named x.git with a work tree in it, and an ordinary project. No test runs git. */
+async function gitFolders() {
+  for (const folder of ['x.git/objects/ab', 'x.git/refs', 'x.git/hooks', 'x.git/other', 'x.git/main/src', 'app/src',
+    'app/.git/objects', 'app/.git/refs', 'app/.git/hooks', 'new/.git']) await mkdir(join(home, 'Repos', folder), { recursive: true });
+  for (const file of ['x.git/HEAD', 'x.git/main/.git', 'app/.git/HEAD']) await writeFile(join(home, 'Repos', file), 'A');
+}
+
 describe('checkFolder (K-4)', () => {
   const refusal = async (path: string) => (await checkFolder(path, { home })).refusal;
 
@@ -86,6 +93,16 @@ describe('checkFolder (K-4)', () => {
     expect(await refusal(join(home, 'Projects', 'readme.txt'))).toBe('not_folder');
     expect(await refusal(join(home, 'nothing-here'))).toBe('not_folder');
     expect(await refusal('Projects')).toBe('not_folder');
+  });
+
+  it("refuses a folder where git keeps a repository, and one inside it, but not a work tree", async () => {
+    await gitFolders();
+    for (const folder of ['x.git', 'x.git/hooks', 'x.git/other', 'x.git/objects/ab', 'app/.git', 'app/.git/hooks', 'new/.git']) {
+      expect(await refusal(join(home, 'Repos', folder)), folder).toBe('git_data');
+    }
+    for (const folder of ['app', 'app/src', 'x.git/main', 'x.git/main/src', '.']) {
+      expect(await refusal(join(home, 'Repos', folder)), folder).toBeNull();
+    }
   });
 
   it("refuses another key's working folder when it is named as Brain Ripple's", async () => {
@@ -266,6 +283,18 @@ describe('folderFor and writableFolders', () => {
     ];
     expect(await writableFolders(folders, 'staff')).toEqual([join(home, 'Projects', 'app'), join(home, 'Projects', 'notes')]);
     expect(await writableFolders(folders, 'personal')).toEqual([join(home, 'Projects', 'notes')]);
+  });
+
+  it("writableFolders: none that is git's own data, also when it was authorized before", async () => {
+    await gitFolders();
+    const folders = ['x.git', 'x.git/hooks', 'x.git/main', 'app'].map(path => entry(join(home, 'Repos', path), { access: 'read_write' }));
+    expect(await writableFolders(folders, 'staff')).toEqual([join(home, 'Repos', 'x.git/main'), join(home, 'Repos', 'app')]);
+  });
+
+  it("closedInsideWritable: git's own data inside a writable folder", async () => {
+    await gitFolders();
+    const folders = ['.', 'x.git/hooks', 'x.git/main'].map(path => entry(join(home, 'Repos', path), { access: 'read_write' }));
+    expect(await closedInsideWritable(folders, 'staff')).toEqual([join(home, 'Repos', 'x.git/hooks')]);
   });
 });
 

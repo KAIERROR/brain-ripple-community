@@ -1,14 +1,26 @@
 // Write and Edit leave git's own data alone, in the task folder and in an authorized folder. Every name is written out
 // here. No test runs git: the folders are made by hand.
+import type * as Fs from 'node:fs/promises';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { permissionHook } from '../src/claude.ts';
 import type { FolderLogNote } from '../src/folders.ts';
 import { inGitData } from '../src/git-data.ts';
 import { sessionStore, unlimited } from '../src/local-scope.ts';
+
+/** Paths that cannot be looked at, with the error each gives. */
+const unreadable = vi.hoisted(() => new Map<string, string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof Fs>();
+  const lstat = (...args: Parameters<typeof real.lstat>) => {
+    const code = unreadable.get(String(args[0]));
+    return code ? Promise.reject(Object.assign(new Error(code), { code })) : real.lstat(...args);
+  };
+  return { ...real, lstat };
+});
 
 type Run = Parameters<typeof permissionHook>[0];
 
@@ -20,10 +32,12 @@ beforeEach(async () => {
   base = await mkdtemp(join(dir, 'run-'));
   for (const folder of ['task', 'folder']) await mkdir(join(base, folder));
   notes = [];
+  unreadable.clear();
 });
 afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
-const run = (): Run => ({
+/** A run with one authorized folder. */
+const run = (folder = 'folder'): Run => ({
   model: '', cwd: join(base, 'task'), sandbox: { available: true, reason: '' },
   task: { task_id: 'tsk_1', agent: { id: 'agt_mine', name: '助理', system_prompt: '你是助理。', model: { engine: 'claude', model: '' } },
     prompt: '整理', context: [], action_level: 'A3', data_level: 'internal', allowed_accounts: ['personal'] },
@@ -32,23 +46,23 @@ const run = (): Run => ({
     requestAction: () => Promise.reject(new Error('asked')) },
   local: { key: 'k', conversationId: 'msg_1', sessions: sessionStore(join(base, 's.json')), limits: unlimited, projectsRoot: join(base, 'p'),
     folders: { agent: 'personal', versions: join(base, 'versions'),
-      list: [{ id: 'fld_work', path: join(base, 'folder'), name: 'x', access: 'read_write', max_data_level: 'public',
+      list: [{ id: 'fld_work', path: join(base, folder), name: 'x', access: 'read_write', max_data_level: 'public',
         agents: 'staff_and_personal', last_used: null, created_at: '2026-12-11T02:00:00.000Z' }],
       log: note => Promise.resolve(void notes.push(note)) } },
 });
 
-async function answer(tool: string, file_path: string) {
+async function answer(tool: string, file_path: string, folder?: string) {
   const input = tool === 'Write' ? { file_path, content: 'X' }
     : tool === 'Edit' ? { file_path, old_string: 'A', new_string: 'X' } : { file_path };
-  const given = await permissionHook(run())({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input } as never,
+  const given = await permissionHook(run(folder))({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input } as never,
     undefined, { signal: new AbortController().signal }) as { hookSpecificOutput: { permissionDecision: string } };
   return given.hookSpecificOutput.permissionDecision;
 }
 
 /** What Write and Edit are told for each file: `deny` or `allow` for both. */
-async function expectAll(place: string, files: readonly string[], expected: 'deny' | 'allow') {
+async function expectAll(place: string, files: readonly string[], expected: 'deny' | 'allow', folder?: string) {
   for (const file of files) {
-    for (const tool of ['Write', 'Edit']) expect(await answer(tool, join(base, place, file)), `${tool} ${place}/${file}`).toBe(expected);
+    for (const tool of ['Write', 'Edit']) expect(await answer(tool, join(base, place, file), folder), `${tool} ${place}/${file}`).toBe(expected);
   }
 }
 
@@ -111,7 +125,7 @@ describe('file tools and git data', () => {
       await expectAll(place, ['app/.git/a.md'], 'deny');
       await expectAll(place, ['plain/a.md'], 'allow');
       // A file tool also reads the names on its way (protected-links.ts), so this rule is asked by itself too.
-      expect(await inGitData(join(base, place), join(base, place, 'app/.git/a.md'), join(base, place, 'plain/a.md'))).toBe(true);
+      expect(await inGitData(join(base, place, 'app/.git/a.md'), join(base, place, 'plain/a.md'))).toBe(true);
     }
   });
 
@@ -182,5 +196,70 @@ describe('file tools and git data', () => {
       await put(place, { 'one/objects/a': 'A', 'one/refs/a': 'A', 'two/commondir': 'A' });
       await expectAll(place, ['one/objects/a', 'one/a.md', 'two/commondir'], 'allow');
     }
+  });
+
+  it("a file that would complete a repository's data is not written", async () => {
+    for (const place of ['task', 'folder']) {
+      await put(place, { 'a/objects/a': '', 'a/refs/a': '', 'b/HEAD': '', 'b/refs/a': '', 'c/HEAD': '', 'c/objects/a': '', 'd/HEAD': '',
+        'e/objects/a': '', 'e/refs/a': '' });
+      await expectAll(place, ['a/HEAD', 'b/objects/a', 'c/refs/heads/a', 'd/commondir', 'e/head'], 'deny');
+      await expectAll(place, ['a/a.md', 'b/a.md', 'c/a.md', 'd/a.md', 'e/a.md'], 'allow');
+    }
+  });
+
+  it("a part of a repository's data counts from when it may be written", async () => {
+    for (const place of ['task', 'folder']) {
+      await put(place, { 'store/refs/a': '' });
+      // None of these is written here, as when both calls come before either file is there.
+      await expectAll(place, ['store/objects/a'], 'allow');
+      await expectAll(place, ['store/HEAD'], 'deny');
+    }
+  });
+
+  it("an authorized folder inside a repository's data is not written, but read", async () => {
+    await put('.', { ...repository('x.git'), 'x.git/hooks/a': 'A', 'x.git/info/a': 'A', 'x.git/other/a': 'A' });
+    for (const folder of ['x.git/hooks', 'x.git/info', 'x.git/other']) {
+      await expectAll(folder, ['a', 'new', 'deep/new'], 'deny', folder);
+      expect(await answer('Read', join(base, folder, 'a'), folder)).toBe('allow');
+    }
+    expect(notes.filter(note => note.action === 'blocked').map(note => note.reason)).toEqual(Array(18).fill('protected metadata'));
+  });
+
+  it("git's own folders in a repository's data count, also with a .git in them", async () => {
+    const own = ['hooks', 'info', 'objects', 'refs', 'logs', 'modules', 'worktrees', 'branches', 'lfs', 'rebase-merge', 'rebase-apply',
+      'sequencer', 'remotes', 'reftable', 'rr-cache'];
+    for (const place of ['task', 'folder']) {
+      await put(place, { ...repository('all'), 'all/main/.git': 'A', ...Object.fromEntries(own.map(name => [`all/${name}/.git`, 'A'])) });
+      await expectAll(place, own.map(name => `all/${name}/a`), 'deny');
+      await expectAll(place, ['all/main/a.md'], 'allow');
+    }
+  });
+
+  it("a work tree opens only the repository's data right around it", async () => {
+    for (const place of ['task', 'folder']) {
+      await put(place, { ...repository('outer'), ...repository('outer/hooks/all'), 'outer/hooks/all/main/.git': 'A' });
+      await expectAll(place, ['outer/hooks/all/main/a.md'], 'deny');
+    }
+  });
+
+  it("a part of a repository's data that cannot be looked at counts as there", async () => {
+    await put('task', { 'one/HEAD': 'A' });
+    const file = join(base, 'task', 'one', 'a.md');
+    for (const code of ['EACCES', 'EPERM', 'EIO']) {
+      unreadable.set(join(base, 'task', 'one', 'commondir'), code);
+      expect(await inGitData(file, file), code).toBe(true);
+    }
+    for (const code of ['ENOENT', 'ENOTDIR']) {
+      unreadable.set(join(base, 'task', 'one', 'commondir'), code);
+      expect(await inGitData(file, file), code).toBe(false);
+    }
+  });
+
+  it('a .git that cannot be looked at makes no work tree', async () => {
+    await put('task', { ...repository('all'), 'all/main/.git': 'A' });
+    const file = join(base, 'task', 'all', 'main', 'a.md');
+    expect(await inGitData(file, file)).toBe(false);
+    unreadable.set(join(base, 'task', 'all', 'main', '.git'), 'EACCES');
+    expect(await inGitData(file, file)).toBe(true);
   });
 });

@@ -3,11 +3,12 @@
 diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
 --- a/apps/bridge/src/git-data.ts
 +++ b/apps/bridge/src/git-data.ts
-@@ -20,6 +20,6 @@ export async function inGitData(root: string, written: string, real: string) {
-   if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
+@@ -42,7 +42,7 @@ async function inRepository(real: string) {
+   let below = ''; // the name in `place` that leads to `real`
    for (let place = real; ; place = dirname(place)) {
-     if (await holdsRepository(place)) return true;
--    if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
-+    if (place === root || place === dirname(place)) return false;
-   }
- }
+     const has = async (name: string) => given.has(plainName(join(place, name))) || await mayBeThere(join(place, name));
+-    if (await isRepository(has) && (!workTree || gitFolders.has(below))) return true;
++    if (await isRepository(has)) return true;
+     if (place === dirname(place)) return false;
+     workTree ||= await there(join(place, '.git'));
+     below = plainName(basename(place));

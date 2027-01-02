@@ -1,28 +1,74 @@
 // Which files git keeps its own data in. File tools leave them alone; a commit is made with a command.
 import { lstat, readFile, stat } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import { plainName } from './protected-names.ts';
 
 const there = (path: string) => lstat(path).then(() => true, () => false);
+/** What cannot be looked at counts as there: only a sure "no" is one. */
+const mayBeThere = (path: string) => lstat(path).then(() => true,
+  (problem: unknown) => !['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? ''));
 
 /** A folder that git takes for a repository's data: `HEAD`, with `objects` and `refs` beside it or a `commondir` that
  *  says where those are. Submodules, work trees and `--separate-git-dir` keep theirs in a folder of any name. */
-export async function holdsRepository(folder: string) {
-  if (!await there(join(folder, 'HEAD'))) return false;
-  return await there(join(folder, 'commondir')) || (await there(join(folder, 'objects')) && await there(join(folder, 'refs')));
+async function isRepository(has: (name: string) => Promise<boolean>) {
+  if (!await has('HEAD')) return false;
+  return await has('commondir') || (await has('objects') && await has('refs'));
+}
+export const holdsRepository = (folder: string) => isRepository(name => there(join(folder, name)));
+
+/** Folders of git's own in a repository's data. No work tree is looked for in one. */
+const gitFolders = new Set(['hooks', 'info', 'objects', 'refs', 'logs', 'modules', 'worktrees', 'branches', 'lfs', 'rebase-merge',
+  'rebase-apply', 'sequencer', 'remotes', 'reftable', 'rr-cache']);
+
+const named = (path: string) => plainName(path).split(sep).includes('.git');
+
+/** The parts of a repository's data that file tools were let write, or ask to write now, and how often. Each counts as
+ *  there, so nothing puts the last part in, also not writes at the same time or of two runs. */
+const given = new Map<string, number>();
+/** What a file at `real` would add to a repository's data, in any of the folders above it. */
+function partsIn(real: string) {
+  const parts: string[] = [];
+  for (let at = plainName(real); at !== dirname(at); at = dirname(at)) {
+    if (['head', 'commondir', 'objects', 'refs'].includes(basename(at))) parts.push(at);
+  }
+  return parts;
+}
+
+/** Whether `real` lies in, or is, a folder that holds a repository's data once `real` is there. Looked for up to the top
+ *  of the disk. A work tree inside such a folder is not git's data, but the folders around that one are looked at too. */
+async function inRepository(real: string) {
+  let workTree = false; // one was seen between `place` and `real`
+  let below = ''; // the name in `place` that leads to `real`
+  for (let place = real; ; place = dirname(place)) {
+    const has = async (name: string) => given.has(plainName(join(place, name))) || await mayBeThere(join(place, name));
+    if (await isRepository(has) && (!workTree || gitFolders.has(below))) return true;
+    if (place === dirname(place)) return false;
+    workTree ||= await there(join(place, '.git'));
+    below = plainName(basename(place));
+  }
 }
 
 /** True when a file is git's own data: it is, or lies in, something named `.git` (in any spelling), or it lies in a folder
- *  that holds a repository's data. `written` is the path as the call gives it, `real` where that leads, inside `root`.
- *  A work tree inside such a folder is not git's data. */
-export async function inGitData(root: string, written: string, real: string) {
-  if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
-  for (let place = real; ; place = dirname(place)) {
-    if (await holdsRepository(place)) return true;
-    if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
+ *  that holds a repository's data, or would with this file. `written` is the path as the call gives it, `real` where that
+ *  leads. Asked before a file tool writes there. */
+export async function inGitData(written: string, real: string) {
+  if ([written, real].some(named)) return true;
+  const parts = partsIn(real);
+  for (const part of parts) given.set(part, (given.get(part) ?? 0) + 1);
+  const refused = await inRepository(real);
+  if (refused) {
+    for (const part of parts) {
+      const others = (given.get(part) ?? 1) - 1;
+      if (others) given.set(part, others);
+      else given.delete(part);
+    }
   }
+  return refused;
 }
+
+/** True when the folder `real` is git's own data, or lies in it. */
+export const isGitFolder = async (real: string) => named(real) || await inRepository(real);
 
 /** The longest file of git's that is read here. */
 const gitTextMax = 1_000_000;

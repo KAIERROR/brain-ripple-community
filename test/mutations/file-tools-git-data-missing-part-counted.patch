@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a part of a repository's data that cannot be looked at counts as there
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -7,7 +7,7 @@ import { plainName } from './protected-names.ts';
+ const there = (path: string) => lstat(path).then(() => true, () => false);
+ /** What cannot be looked at counts as there: only a sure "no" is one. */
+ const mayBeThere = (path: string) => lstat(path).then(() => true,
+-  (problem: unknown) => !['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? ''));
++  (problem: unknown) => !['ENOENT'].includes((problem as NodeJS.ErrnoException).code ?? ''));
+ 
+ /** A folder that git takes for a repository's data: `HEAD`, with `objects` and `refs` beside it or a `commondir` that
+  *  says where those are. Submodules, work trees and `--separate-git-dir` keep theirs in a folder of any name. */

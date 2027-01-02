@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: closedInsideWritable: git's own data inside a writable folder
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -561,7 +561,7 @@ export async function writableFolders(folders: readonly Stored[], agent: AgentKi
+  *  personal agent, or git's own data). The sandbox closes them to writing, or a command could write where the file tools may not. */
+ export async function closedInsideWritable(folders: readonly Stored[], agent: AgentKind) {
+   const writable = await writableFolders(folders, agent);
+-  const closed = await Promise.all(folders.map(async folder => !writableBy(folder, agent) || await isGitFolder(folder.path)));
++  const closed = await Promise.all(folders.map(async folder => !writableBy(folder, agent)));
+   return folders.filter((folder, index) => closed[index]
+     && writable.some(root => root !== folder.path && inside(root, folder.path))).map(folder => folder.path);
+ }

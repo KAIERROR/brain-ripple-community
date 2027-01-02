@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: refuses a folder where git keeps a repository, and one inside it, but not a work tree
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -68,7 +68,7 @@ export async function inGitData(written: string, real: string) {
+ }
+ 
+ /** True when the folder `real` is git's own data, or lies in it. */
+-export const isGitFolder = async (real: string) => named(real) || await inRepository(real);
++export const isGitFolder = async (real: string) => await inRepository(real);
+ 
+ /** The longest file of git's that is read here. */
+ const gitTextMax = 1_000_000;

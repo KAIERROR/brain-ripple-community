@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: refuses a folder where git keeps a repository, and one inside it, but not a work tree
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -141,7 +141,7 @@ async function refusalOfReal(real: string, places: FolderPlaces): Promise<Folder
+     // A home folder under /var or /root (Linux, tests) is still the person's own.
+     if (!homes.some(each => inside(each, real))) return 'system';
+   }
+-  return await isGitFolder(real) ? 'git_data' : null;
++  return null;
+ }
+ 
+ /** The checks folder_pick and folder_add run on a picked path (K-4). Returns the real path and the refusal. */

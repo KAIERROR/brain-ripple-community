@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: refuses a folder where git keeps a repository, and one inside it, but not a work tree
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -44,7 +44,7 @@ async function inRepository(real: string) {
+     const has = async (name: string) => given.has(plainName(join(place, name))) || await mayBeThere(join(place, name));
+     if (await isRepository(has) && (!workTree || gitFolders.has(below))) return true;
+     if (place === dirname(place)) return false;
+-    workTree ||= await there(join(place, '.git'));
++    workTree ||= place !== real && await there(join(place, '.git'));
+     below = plainName(basename(place));
+   }
+ }
