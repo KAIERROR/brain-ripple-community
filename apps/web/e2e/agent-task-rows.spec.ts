@@ -158,7 +158,17 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       await expect(started).toBeVisible();
       await expect(step).toBeVisible();
       if (size === 'phone') {
-        expect((await started.boundingBox())?.y).toBeLessThan((await step.boundingBox())?.y ?? NaN);
+        // Both lines are measured at the same moment: the page can move between two separate measurements.
+        const top = await row.evaluate(element => {
+          const topOf = (words: string) => {
+            const line = Array.from(element.children).find(child => child.textContent.startsWith(words));
+            const box = line?.getBoundingClientRect();
+            if (!box?.height) throw new Error(`The line "${words}" is not on the page`);
+            return box.top;
+          };
+          return { started: topOf('開始了'), step: topOf('上次回報步驟') };
+        });
+        expect(top.started).toBeLessThan(top.step);
       } else {
         const style = await card.evaluate(element => {
           const timing = element.querySelector('.task-times');
