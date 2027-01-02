@@ -109,3 +109,4 @@ export async function snapshotDailyDigest<DB>(tx: Transaction<DB>, tenantId: str
     values (${tenantId}, ${cutoff}, ${digest.count}, ${digest.sha256}) on conflict do nothing`.execute(tx);
   return { ...result, cutoff };
 }
+
