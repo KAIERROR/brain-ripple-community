@@ -596,3 +596,4 @@ export function tableRoutes(options: TableRouteOptions) {
 
   return routes;
 }
+
