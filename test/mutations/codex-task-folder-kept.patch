@@ -1,0 +1,15 @@
+# test: apps/bridge/test/codex-sandbox-s5d02d.test.ts
+# expect-red: the temporary folder is removed when Codex is done, also after a failure
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 19cc02af4f..261745f8a4 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -505,7 +505,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
+         let left = 0;
+         const kept = () => { left += 1; };
+-        if (!paths) await rm(cwd, { recursive: true, force: true }).catch(kept);
++        if (!paths) await Promise.resolve();
+         else for (const file of files.values()) await rm(join(cwd, file.name), { force: true }).catch(kept);
+         if (left > 0) console.warn('[bridge] ' + task.task_id + ': files or folders not deleted: ' + String(left));
+       }
