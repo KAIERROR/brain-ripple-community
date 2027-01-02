@@ -6,6 +6,7 @@
 -- slots of those firings are not known, and the next firing is counted.
 ALTER TABLE schedule_runs ADD COLUMN last_folded_slot timestamptz;
 
+
 -- The app updates schedule_runs by a list of columns (092), which a new column is not in. Its SELECT and INSERT are on the
 -- whole table (032) and take in the new column.
 GRANT UPDATE (last_folded_slot) ON schedule_runs TO brain_ripple_app;
