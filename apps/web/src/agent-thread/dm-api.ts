@@ -87,7 +87,7 @@ export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (
       return attachmentRecord.parse(await post(dmApiPaths.attachments(id(agentId)), form));
     },
     async events(taskId, after) {
-      const query = taskStreamQuery.parse({ after });
+      const query = taskStreamQuery.parse({ after, limit: 500 });
       const search = new URLSearchParams({ after: String(query.after), limit: String(query.limit) });
       return taskStreamPage.parse(await request(dmApiPaths.events(id(taskId)) + '?' + search.toString(), undefined, 'GET', dmMessages));
     },

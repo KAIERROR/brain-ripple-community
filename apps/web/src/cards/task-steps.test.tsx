@@ -124,14 +124,14 @@ test('when a later page cannot be read, the card says so and shows none of the s
   const asked = serve(steps([1, 2], true), broken());
   const { page } = await openCard();
   await vi.waitFor(() => { expect(page.shown()).not.toContain('正在讀取步驟…'); expect(asked).toEqual([from(0), from(2)]); });
-  expect(page.shown()).toContain('目前讀不到步驟，請稍後再試。');
+  expect(page.shown()).toContain('步驟暫時讀不到。');
   expect(page.shown()).not.toContain('步驟〔1〕');
 });
 
 test('after a page that could not be read, the card goes on from the last step it has and shows them all', async () => {
   const asked = serve(steps([1, 2], true), broken(), steps([5], false));
   const { page, show } = await openCard();
-  await vi.waitFor(() => { expect(page.shown()).toContain('目前讀不到步驟，請稍後再試。'); });
+  await vi.waitFor(() => { expect(page.shown()).toContain('步驟暫時讀不到。'); });
   show({ progress: 'FAKE 2' });
   await vi.waitFor(() => { expect(page.shown()).toContain('步驟〔5〕'); });
   expect(page.shown()).toContain('步驟〔1〕');
@@ -212,4 +212,64 @@ test('a page still on its way when the output is removed is not taken', async ()
   await vi.waitFor(() => { expect(page.shown()).not.toContain('正在讀取步驟…'); });
   expect(page.shown()).toContain('還沒有步驟。');
   expect(page.shown()).not.toContain('步驟〔');
+});
+
+/** One page with a single step that stands like this. */
+const one = (state: string, label = '搜尋網路') => Response.json({
+  items: [{ type: 'step', seq: 3, label, at: '2026-12-27T00:00:00.000Z', step_id: 'stp_0000000000000003', state, state_seq: 4 }], has_more: false,
+});
+
+test('the card says of a step how it stands', async () => {
+  serve(one('failed'));
+  const { page } = await openCard();
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('搜尋網路'); });
+  expect(page.root.textContent).toContain('✕搜尋網路失敗');
+});
+
+test('a step that was going on is read again when the task moves on, and is shown as it ended', async () => {
+  const asked = serve(one('running'), one('failed'));
+  const { page, show } = await openCard();
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('搜尋網路進行中'); });
+  show({ progress: 'FAKE 2' });
+  await vi.waitFor(() => { expect(asked).toEqual([from(0), from(2)]); expect(page.root.textContent).toContain('搜尋網路失敗'); });
+  expect(page.root.textContent).not.toContain('進行中');
+});
+
+test('a step that was waiting is read again when the task moves on, and is shown as it ended', async () => {
+  const asked = serve(one('waiting'), one('denied'));
+  const { page, show } = await openCard();
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('搜尋網路等待中'); });
+  show({ progress: 'FAKE 2' });
+  await vi.waitFor(() => { expect(asked).toEqual([from(0), from(2)]); expect(page.root.textContent).toContain('搜尋網路被拒絕'); });
+});
+
+test('the steps on the card stay when they cannot be read again', async () => {
+  serve(steps([1, 2], false), broken());
+  const { page, show } = await openCard();
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('步驟〔2〕'); });
+  show({ progress: 'FAKE 2' });
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('步驟暫時讀不到。'); });
+  expect(page.root.textContent).toContain('步驟〔2〕');
+});
+
+test('「重試」 on the card reads the steps that could not be read', async () => {
+  const asked = serve(steps([1, 2], false), broken(), steps([5], false));
+  const { page, show } = await openCard();
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('步驟〔2〕'); });
+  show({ progress: 'FAKE 2' });
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('步驟暫時讀不到。'); });
+  page.press('重試');
+  await vi.waitFor(() => { expect(asked).toHaveLength(3); expect(page.root.textContent).toContain('步驟〔5〕'); });
+  expect(page.root.textContent).not.toContain('步驟暫時讀不到。');
+});
+
+test('on the card, a step that never said how it ended is no longer going on once the work is over', async () => {
+  serve(one('running'), one('running'), one('running'));
+  const { page, show } = await openCard();
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('搜尋網路進行中'); });
+  show({ status: 'failed' });
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('搜尋網路被中斷'); });
+  show({ status: 'succeeded' });
+  await vi.waitFor(() => { expect(page.root.textContent).toContain('·搜尋網路'); });
+  expect(page.root.textContent).not.toContain('被中斷');
 });

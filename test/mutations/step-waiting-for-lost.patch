@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/step-row.test.tsx
+# expect-red: a waiting step says for what it waits
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -28,7 +28,7 @@
+ 
+ function StepRow({ step, task, onSeeCard }: { step: LiveStep; task: TaskStatus; onSeeCard: (() => void) | undefined }) {
+   const state = shownStepState(step.state, task);
+-  const word = state === 'waiting' ? (step.waiting_for ? waitingWords[step.waiting_for] : '等待中')
++  const word = state === 'waiting' ? (step.waiting_for === 'approval' ? waitingWords.approval : '等待中')
+     : state === null || state === 'done' ? '' : words[state];
+   // The last thing known of a step that was still going on is when it began or began to wait.
+   const at = step.state === 'running' ? step.at : step.state_at ?? step.at;

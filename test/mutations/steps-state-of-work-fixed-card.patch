@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: on the card, a step that never said how it ended is no longer going on once the work is over
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -67,7 +67,7 @@
+           {steps.state === 'loading' && <p className="muted" role="status">正在讀取步驟…</p>}
+           {steps.state === 'closed' && <p className="muted">步驟紀錄還沒開放。</p>}
+           {steps.state === 'ready' && steps.steps?.length === 0 && <p className="muted">還沒有步驟。</p>}
+-          {steps.steps && steps.steps.length > 0 && <StepRows steps={steps.steps} task={task.status} />}
++          {steps.steps && steps.steps.length > 0 && <StepRows steps={steps.steps} task="running" />}
+           {steps.state === 'failed' && (
+             <StepsNotRead reading={steps.again === true} onRetry={() => { setLast({ work, steps: { ...steps, again: true } }); setAttempt(attempt + 1); }} />
+           )}

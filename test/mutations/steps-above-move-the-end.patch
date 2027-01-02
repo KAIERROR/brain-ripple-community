@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/follow-end.test.tsx
+# expect-red: at the end of an Agent's conversation, the steps of earlier work that are read above do not push the last words away
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -264,7 +264,7 @@
+     const task = tasks.get(id);
+     return task && id !== currentId && busyScreens.has(screenFor(task.status, true)) ? count + (live.get(id)?.steps.length ?? 0) : count;
+   }, 0);
+-  useEffect(() => { follow(); }, [follow, stepsAbove]);
++  useEffect(() => { if (stepsAbove < 0) follow(); }, [follow, stepsAbove]);
+ 
+   // The queue looks at the tasks its items wait for; it sends only while nothing else of this conversation runs.
+   const newest = asked[asked.length - 1]?.task_id;

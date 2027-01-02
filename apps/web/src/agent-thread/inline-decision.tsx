@@ -28,6 +28,12 @@ const said: Record<DecisionStatus, string> = {
 };
 const answeredStatus: Record<DecisionValue, DecisionStatus> = { approve: 'approved', reject: 'rejected', keep_draft: 'kept' };
 
+/** How long a card that 「看核准卡」 went to must be there before a press on it counts. */
+const CARD_SETTLES_MS = 500;
+let wentToCardAt = -Infinity;
+/** Going to a card scrolls the page, so the second half of a double press could land on a button of any card there. */
+export function noteWentToCard() { wentToCardAt = performance.now(); }
+
 export function InlineDecision({ kind, card, title, caption, detail, typed, rows, detailLabel, expiresAt, status, canDecide, cannotReason, choices, appMac = null, onDecide }: {
   kind: 'approval' | 'raise';
   card: AllowToolCard;
@@ -77,7 +83,9 @@ export function InlineDecision({ kind, card, title, caption, detail, typed, rows
   }
 
   return (
-    <section className={'inline-decision ' + kind} aria-label={label}>
+    // data-card and the tabindex: 「看核准卡」 on the step that waits for this card moves here.
+    <section className={'inline-decision ' + kind} aria-label={label} data-card={card.id} tabIndex={-1}
+      onClickCapture={event => { if (event.timeStamp - wentToCardAt < CARD_SETTLES_MS) event.stopPropagation(); }}>
       <header>
         {kind === 'approval' ? <strong className="wait-tag">等你核准</strong> : <><strong>要放寬這件工作的動作上限</strong><span className="wait-tag">等你</span></>}
         {expiresAt && <small>到期 <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString('zh-TW')}</time></small>}

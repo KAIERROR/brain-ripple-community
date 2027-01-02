@@ -10,6 +10,7 @@ import { Turn } from './agent-thread/agent-dm.tsx';
 import type { DmApi } from './agent-thread/dm-api.ts';
 import { PastThread } from './agent-thread/past-agent-dm.tsx';
 import { whenThreadChanges } from './agent-thread/past-agents.ts';
+import { emptyLive } from './agent-thread/thread-model.ts';
 import type { Agent, AgentTask, StaffMessage } from './agents-api.ts';
 import { TaskCard } from './agents-views.tsx';
 import type { ApiFailure } from './api.ts';
@@ -142,7 +143,7 @@ const turn = (work: AgentTask, files: Attachment[] = [], shown: StaffMessage[] =
   <Turn item={asked} agent={agent} me="usr_alice" dm={{} as DmApi} stoppedHere={false} shown={[asked, ...shown]}
     agents={{ ...viewer('core'), tasks: new Map([[work.id, work]]), approvals: [{ id: 'apr_1', task_id: work.id, action: '寄出 ' + secret,
       detail: secret, status: 'pending', origin_user_id: 'usr_alice', expires_at: '2099-01-01T00:00:00.000Z' }] } as unknown as AgentsState}
-    live={new Map([[work.id, { steps: [{ seq: 1, label: '讀取 ' + secret }], text: secret, seen: [1, 2], raises: [] }]])}
+    live={new Map([[work.id, { ...emptyLive, steps: [{ seq: 1, label: '讀取 ' + secret, at }], text: secret, pieces: [{ seq: 2, text: secret }] }]])}
     extra={{ attachments: files }} decided={new Map()} onDecided={vi.fn()} onRetry={vi.fn()} onCopy={vi.fn()} onGrow={vi.fn()} />);
 
 test('after the removal the original text is on no screen: work card, streamed text, steps, approval cards', () => {
@@ -161,7 +162,7 @@ test('after the removal the original text is on no screen: work card, streamed t
 test('a failed work whose output was removed still says it failed, without the removed reason', () => {
   const failed = turn(gone({ status: 'failed', error_kind: 'other', error_message: taskRemovedLabel }));
   expect(failed).toContain('沒有完成。');
-  expect(failed).not.toContain('上面已完成的步驟保留');
+  expect(failed).not.toContain('上面的步驟紀錄還在');
   expect(failed).toContain('重試');
 });
 

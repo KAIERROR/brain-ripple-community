@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: 「重試」 on the card reads the steps that could not be read
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -69,7 +69,7 @@
+           {steps.state === 'ready' && steps.steps?.length === 0 && <p className="muted">還沒有步驟。</p>}
+           {steps.steps && steps.steps.length > 0 && <StepRows steps={steps.steps} task={task.status} />}
+           {steps.state === 'failed' && (
+-            <StepsNotRead reading={steps.again === true} onRetry={() => { setLast({ work, steps: { ...steps, again: true } }); setAttempt(attempt + 1); }} />
++            <StepsNotRead reading={steps.again === true} onRetry={() => { setLast({ work, steps: { ...steps, again: true } }); setAttempt(attempt); }} />
+           )}
+         </div>
+       )}

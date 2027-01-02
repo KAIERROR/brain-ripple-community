@@ -3,7 +3,7 @@
 import { act } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { DmSend } from '@brain-ripple/contracts/dm';
+import type { DmSend, TaskStreamEvent } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import type { Agent, AgentTask, StaffMessage } from '../agents-api.ts';
@@ -212,6 +212,22 @@ test("at the end of an Agent's conversation, the list goes along with its progre
   size.content = 1500;
   tell(step(2));
   expect(list().scrollTop).toBe(1100);
+});
+
+test("at the end of an Agent's conversation, the steps of earlier work that are read above do not push the last words away", async () => {
+  let give: (found: { items: TaskStreamEvent[]; has_more: boolean }) => void = () => { throw new Error('nobody reads yet'); };
+  const earlier = { ...running, id: 'tsk_0', status: 'waiting_quota' } as unknown as AgentTask;
+  const opened = await open(drawAgent, undefined, () => ({ tasks: new Map([[earlier.id, earlier], [running.id, running]]) }), {
+    events: taskId => taskId === earlier.id ? new Promise(resolve => { give = resolve; }) : Promise.resolve({ items: [], has_more: false }),
+  });
+  await opened.show([earlier, running].map((task, index) => message(index + 1, { role: 'user', agent_id: opened.agent.id, task_id: task.id })));
+  const { size, read, end } = layOut(opened.list());
+  read(end());
+  size.content = 1200;
+  give({ items: [{ type: 'step', seq: 1, label: '讀取檔案（假資料）', at: '2026-12-24T01:00:00.000Z' }], has_more: false });
+  await answered();
+  expect(opened.list().textContent).toContain('讀取檔案（假資料）');
+  expect(opened.list().scrollTop).toBe(800);
 });
 
 test("scrolled up in an Agent's conversation, its progress does not move the list", async () => {

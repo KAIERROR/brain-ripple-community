@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: work whose output was removed has no way to its steps
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -939,7 +939,7 @@
+       </li>
+       {task && (
+         <li className="turn" data-task={task.id} data-status={task.status} ref={place}>
+-          {!removed && <TurnSteps task={task} steps={state.steps} busy={busy} reads={reads} seeCard={seeCard} />}
++          <TurnSteps task={task} steps={state.steps} busy={busy} reads={reads} seeCard={seeCard} />
+           {screen === 'A2' && state.steps.length === 0 && !state.text && (
+             <p className="muted" role="status">{task.status === 'queued' ? '排隊中…' : '處理中…'}</p>
+           )}

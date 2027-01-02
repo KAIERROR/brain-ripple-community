@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: pieces of the reply are joined in the order of their numbers, not of their arrival
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -147,7 +147,7 @@
+ function withPiece(current: Live, piece: { seq: number; text: string }): Live {
+   if (current.pieces.some(item => item.seq === piece.seq)) return current;
+   const last = current.pieces.at(-1);
+-  if (!last || last.seq < piece.seq) return { ...current, pieces: [...current.pieces, piece], text: current.text + piece.text };
++  if (!last || last.seq !== piece.seq) return { ...current, pieces: [...current.pieces, piece], text: current.text + piece.text };
+   const pieces = [...current.pieces, piece].sort(bySeq);
+   return { ...current, pieces, text: pieces.map(item => item.text).join('') };
+ }

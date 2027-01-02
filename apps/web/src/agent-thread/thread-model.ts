@@ -100,33 +100,77 @@ export function attachmentProblem(file: { size: number }): string | null {
   return null;
 }
 
-// Live state of one task, built from the stream (realtime task.step / task.text_delta, or the catch-up page after a
-// reconnect; `seq` drops repeats). Engines without streaming send none: the final message alone is shown.
+/** One step as it is drawn: the step event of the contract, with the latest state that is known of it. */
+export type LiveStep = Omit<Extract<TaskStreamEvent, { type: 'step' }>, 'type'>;
+type StepNews = Pick<LiveStep, 'state' | 'reason' | 'waiting_for' | 'approval_id' | 'state_at' | 'state_seq'>;
+
+// Live state of one task, built from the stream (realtime task.step / task.step_state / task.text_delta) and from reading
+// its events (step-reads.ts); `seq` drops repeats. Engines without streaming send none: the final message alone is shown.
 export interface Live {
-  steps: { seq: number; label: string }[];
+  steps: readonly LiveStep[];
+  /** The pieces that arrived, joined in the order of their numbers. */
   text: string;
-  seen: number[];
+  pieces: readonly { seq: number; text: string }[];
+  /** States that arrived before their step, by step id. */
+  early: ReadonlyMap<string, StepNews>;
   raises: LevelRaise[];
 }
-export const emptyLive: Live = { steps: [], text: '', seen: [], raises: [] };
+export const emptyLive: Live = { steps: [], text: '', pieces: [], early: new Map(), raises: [] };
 
-function withStream(current: Live, event: { seq: number } & ({ type: 'step'; label: string } | { type: 'text_delta'; text: string })): Live {
-  if (current.seen.includes(event.seq)) return current;
-  const seen = [...current.seen, event.seq];
-  if (event.type === 'step') {
-    return { ...current, seen, steps: [...current.steps, { seq: event.seq, label: event.label }].sort((a, b) => a.seq - b.seq) };
+const isNewer = (news: StepNews, than: StepNews | undefined) => (news.state_seq ?? 0) > (than?.state_seq ?? 0);
+function newsOf(step: LiveStep): StepNews {
+  const { state, reason, waiting_for, approval_id, state_at, state_seq } = step;
+  return { state, reason, waiting_for, approval_id, state_at, state_seq };
+}
+const bySeq = (a: { seq: number }, b: { seq: number }) => a.seq - b.seq;
+
+/** Adds a step, or gives the one that is there a newer state. `read`: it comes from the server's list, which knows its time. */
+function withStep(current: Live, step: LiveStep, read: boolean): Live {
+  const held = current.steps.find(item => item.seq === step.seq);
+  if (!held) {
+    const early = step.step_id === undefined ? undefined : current.early.get(step.step_id);
+    const joined = early && isNewer(early, step) ? { ...step, ...early } : step;
+    return { ...current, steps: [...current.steps, joined].sort(bySeq) };
   }
-  return { ...current, seen, text: current.text + event.text };
+  if (!read) return current;
+  const next = { ...step, ...(isNewer(held, step) ? newsOf(held) : {}) };
+  return { ...current, steps: current.steps.map(item => item === held ? next : item) };
 }
 
-export function applyEvent(state: ReadonlyMap<string, Live>, event: ServerEvent): ReadonlyMap<string, Live> {
+function withStepState(current: Live, stepId: string, news: StepNews): Live {
+  const held = current.steps.find(item => item.step_id === stepId);
+  if (!isNewer(news, held ?? current.early.get(stepId))) return current;
+  if (!held) return { ...current, early: new Map(current.early).set(stepId, news) };
+  return { ...current, steps: current.steps.map(item => item === held ? { ...held, ...news } : item) };
+}
+
+function withPiece(current: Live, piece: { seq: number; text: string }): Live {
+  if (current.pieces.some(item => item.seq === piece.seq)) return current;
+  const last = current.pieces.at(-1);
+  if (!last || last.seq < piece.seq) return { ...current, pieces: [...current.pieces, piece], text: current.text + piece.text };
+  const pieces = [...current.pieces, piece].sort(bySeq);
+  return { ...current, pieces, text: pieces.map(item => item.text).join('') };
+}
+
+function withLiveEvent(current: Live, event: Extract<ServerEvent, { type: 'task.step' | 'task.step_state' | 'task.text_delta' }>, now: string): Live {
+  if (event.type === 'task.text_delta') return withPiece(current, { seq: event.seq, text: event.text });
+  if (event.type === 'task.step_state') {
+    const { step_id, state, reason, waiting_for, approval_id, at, seq } = event;
+    return withStepState(current, step_id, { state, reason, waiting_for, approval_id, state_at: at, state_seq: seq });
+  }
+  // A step with an id has begun and its next state follows; one without comes from a Bridge that reports no states.
+  const begun = event.step_id === undefined ? {} : { step_id: event.step_id, state: 'running' as const, state_seq: event.seq };
+  return withStep(current, { seq: event.seq, label: event.label, at: now, ...begun }, false);
+}
+
+/** `now`: a live step says no time, so the time it arrived stands in until the step is read from the server. */
+export function applyEvent(state: ReadonlyMap<string, Live>, event: ServerEvent, now = new Date().toISOString()): ReadonlyMap<string, Live> {
   switch (event.type) {
     case 'task.step':
+    case 'task.step_state':
     case 'task.text_delta': {
       const current = state.get(event.task_id) ?? emptyLive;
-      const next = event.type === 'task.step'
-        ? withStream(current, { type: 'step', seq: event.seq, label: event.label })
-        : withStream(current, { type: 'text_delta', seq: event.seq, text: event.text });
+      const next = withLiveEvent(current, event, now);
       return next === current ? state : new Map(state).set(event.task_id, next);
     }
     case 'task.level_raise_requested':
@@ -142,10 +186,13 @@ export function applyEvent(state: ReadonlyMap<string, Live>, event: ServerEvent)
   }
 }
 
-/** Merges the catch-up page (dmApiPaths.events) into the live state; events already seen are skipped. */
-export function applyCatchUp(state: ReadonlyMap<string, Live>, taskId: string, events: readonly TaskStreamEvent[]): ReadonlyMap<string, Live> {
+/** Merges a page of a task's events (dmApiPaths.events) into the live state. `stepsOnly`: leave the pieces of the reply out. */
+export function applyCatchUp(state: ReadonlyMap<string, Live>, taskId: string, events: readonly TaskStreamEvent[], stepsOnly = false): ReadonlyMap<string, Live> {
   const current = state.get(taskId) ?? emptyLive;
-  const next = events.reduce(withStream, current);
+  const next = events.reduce((found, event) => {
+    if (event.type === 'text_delta') return stepsOnly ? found : withPiece(found, { seq: event.seq, text: event.text });
+    return withStep(found, event, true);
+  }, current);
   return next === current ? state : new Map(state).set(taskId, next);
 }
 

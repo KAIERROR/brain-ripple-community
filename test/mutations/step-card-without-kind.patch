@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/step-row.test.tsx
+# expect-red: a waiting step that does not say for what has no way to a card
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -58,7 +58,7 @@
+   return (
+     <ol className="tool-steps" aria-label="步驟">
+       {steps.map(step => {
+-        const card = shownStepState(step.state, task) === 'waiting' && step.waiting_for === 'approval' ? step.approval_id : undefined;
++        const card = shownStepState(step.state, task) === 'waiting' ? step.approval_id : undefined;
+         return <StepRow key={step.seq} step={step} task={task} onSeeCard={card === undefined ? undefined : seeCard?.(card)} />;
+       })}
+     </ol>

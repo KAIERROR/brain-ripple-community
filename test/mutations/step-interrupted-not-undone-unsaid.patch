@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/step-row.test.tsx
+# expect-red: an interrupted step says that what it did is not undone
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -42,7 +42,7 @@
+           {state === 'done' && <span className="sr-only">結束</span>}
+         </summary>
+         {(state === 'denied' || state === 'failed' || state === 'interrupted') && (
+-          <p>{step.reason ? `原因：${stepReasonLabels[step.reason]}` : '沒有說明原因。'}{state === 'interrupted' && '已做完的動作不會復原。'}</p>
++          <p>{step.reason ? `原因：${stepReasonLabels[step.reason]}` : '沒有說明原因。'}{state === 'failed' && '已做完的動作不會復原。'}</p>
+         )}
+         <p>{step.state === 'running' ? '開始時間：' : '時間：'}<time dateTime={at}>{when(at)}</time></p>
+       </details>

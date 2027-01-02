@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: an empty page ends the reading, also when it says that more comes
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -57,7 +57,7 @@
+         if (!goesOn()) return;
+         setLive(state => applyCatchUp(state, id, page.items, stepsOnly));
+         const last = page.items.at(-1)?.seq ?? after;
+-        if (!page.has_more || last <= after || now.current.tasks.get(id)?.output_removed) return;
++        if (!page.has_more || now.current.tasks.get(id)?.output_removed) return;
+         after = last;
+       }
+     };
