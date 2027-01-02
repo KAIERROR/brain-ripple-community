@@ -41,3 +41,4 @@ export function storageUsageRoutes(db: Db, sync: AuthzSync) {
   });
   return routes;
 }
+

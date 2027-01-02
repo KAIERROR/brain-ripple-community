@@ -16,3 +16,4 @@ CREATE OR REPLACE FUNCTION br_storage_usage() RETURNS TABLE (user_id text, file_
       UNION ALL SELECT k.author_id, 0::bigint, k.size::bigint FROM kb_revisions k WHERE k.tenant_id = br_tenant()) u
       GROUP BY u.who;
   END $$;
+
