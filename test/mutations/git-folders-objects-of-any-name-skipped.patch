@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: what is below objects in one with another name counts as well
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -393,7 +393,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+           if (now() >= deadline) return false; // one folder can hold many
+           if (held) await link(path, held);
+           else if (name === '.git' && root) await link(path, { root, at: relative(root.path, path) }, gitNames);
+-        } else if (entry.isDirectory() && name !== 'node_modules' && !(name === 'objects' && plainName(basename(dir)) === '.git')) {
++        } else if (entry.isDirectory() && name !== 'node_modules' && !(inGit && name === 'objects')) {
+           queue.push({ dir: path, from: held });
+         }
+       }

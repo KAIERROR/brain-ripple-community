@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: and their task was seen to end, nothing stays, also when its file was not deleted yet
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..eecbb2ec3 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -570,7 +570,7 @@ export class FolderUse {
+     const scope = scopeId(key);
+     const read = files.readNow();
+     // The file of a task that ended here may still be there: its delete waits for its turn.
+-    const others = read.running.filter(({ id }) => !files.touched.has(id));
++    const others = read.running;
+     if (!read.unreadable && ![...others, ...this.list].some(each => each.scope === scope)) return;
+     try {
+       files.mark();

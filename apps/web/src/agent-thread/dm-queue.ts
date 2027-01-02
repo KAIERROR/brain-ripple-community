@@ -7,6 +7,7 @@ import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 
 import type { StaffMessage } from '../agents-api.ts';
+import { numbered } from '../sent-once.ts';
 import { queueOutcome } from './thread-model.ts';
 
 export const actionWords: Record<ActionLevel, string> = { A0: 'A0 只回答', A1: 'A1 讀與草稿', A2: 'A2 內部變更', A3: 'A3 對外動作' };
@@ -144,6 +145,8 @@ const queueItem = settings.extend({
   /** held: only the person sends it, from the box. */
   state: z.enum(['waiting', 'sending', 'held']),
   notes: note.array(),
+  /** What it is sent as when it goes out by itself. */
+  number: numbered.optional(),
 });
 export type QueueItem = z.infer<typeof queueItem>;
 
@@ -180,7 +183,8 @@ export const dropFiles = (item: QueueItem): QueueItem => ({ ...item, files: [], 
 
 /** The longest message the server takes (dmSend). */
 const maxBody = 8000;
-const alone = (item: QueueItem) => item.fresh || item.files.length > 0 || item.skill !== null;
+/** Another attempt at a task is that task's words and nothing else. */
+const alone = (item: QueueItem) => item.fresh || item.files.length > 0 || item.skill !== null || item.number?.again !== undefined;
 const sameSettings = (a: Settings, b: Settings) => a.action === b.action && a.data === b.data && a.channel === b.channel;
 
 /** The next items that go out as one message: neighbours with the same settings, as long as they fit. Held ones are passed over. */

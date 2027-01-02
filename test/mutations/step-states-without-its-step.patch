@@ -1,0 +1,16 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state for a step that is not stored is dropped, also while the task still runs
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..b64b8a703 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -498,8 +498,7 @@ export class AgentDm {
+    */
+   async streamState(tx: DbTransaction, session: DbSession, task: TaskRow, event: StepStateEvent, bridgeId: string) {
+     const found = await this.stepOf(tx, session, task.id, event.step_id);
+-    if (!found) return false;
+-    const before = stepStatus(found.latest?.payload ?? {});
++    const before = stepStatus(found?.latest?.payload ?? {});
+     if (endedStates.has(before.state)) return false;
+     const waiting = event.state === 'waiting';
+     const card = waiting && event.approval_id !== undefined && (await sql`select 1 from approvals

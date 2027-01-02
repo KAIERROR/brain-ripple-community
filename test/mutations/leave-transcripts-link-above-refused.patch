@@ -1,0 +1,15 @@
+# test: apps/bridge/test/work-folder-cleanup.test.ts
+# expect-red: leaving still deletes a real transcripts folder when all transcripts are kept behind a link
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+index 23966d2..c2865b3 100644
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -185,7 +185,7 @@ export async function forgetScope(key: string, roots: ScopeRoots = {}, owners: F
+   const places = [...[...projects].map(name => join(projectsRoot, name)), paths.root, ...(notFolder === undefined ? [paths.work] : [])];
+   const results = await Promise.allSettled(places.map(async place => {
+     // A link in place of a transcripts folder stays and is listed: without it nobody finds what it points to.
+-    if (place !== paths.root && place !== paths.work && await isLink(place)) throw new Error('a link');
++    if (place !== paths.root && place !== paths.work && (await isLink(place) || await isLink(projectsRoot))) throw new Error('a link');
+     await rm(place, { recursive: true, force: true });
+   }));
+   const kept = places.filter((_, index) => results[index]?.status === 'rejected');

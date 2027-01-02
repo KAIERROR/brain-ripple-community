@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a key in any field that people or Agents write is masked, and everything else stays as it is
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -204,7 +204,7 @@
+   const failed: string[] = [];
+   const walk = (entry: unknown, path: string, taskId: string): unknown => {
+     if (typeof entry === 'string') {
+-      if (handedOverAsIs.has(path)) return entry;
++      if (handedOverAsIs.has(path) || path === 'dispatch_updates[].note') return entry;
+       try {
+         const { text, counts } = maskText(entry, path, exact);
+         const total = masked.get(taskId) ?? {};

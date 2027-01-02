@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: an edit that names an Agent is refused with a key in it and leaves the message as it was; an ordinary one is saved
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 254bcff..8ac4af9 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -856,7 +856,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+       if (await channelArchivedFor(tx, session, before.channel_id)) throw new ApiError('CHANNEL_ARCHIVED');
+       // For an Agent: it is named in the new text, or this message gave one a task. The text is looked at first: most
+       // edits hold no key, and the handoffs have no index for this.
+-      if (orchestrator?.holdsSecret(body) && (body.search(agentMentionPattern) >= 0 || (await sql`select 1 from handoffs
++      if (orchestrator?.holdsSecret(body) && (false || (await sql`select 1 from handoffs
+         where tenant_id = ${session.tenantId} and origin_user_id = ${session.userId} and body->'entry'->>'kind' = 'channel'
+           and body->'entry'->>'message_id' = ${messageId} limit 1`.execute(tx)).rows.length > 0)) {
+         throw new ApiError('KEY_IN_TEXT', keyRefusalMessages.edited);

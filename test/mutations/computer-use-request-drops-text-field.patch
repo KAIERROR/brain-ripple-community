@@ -1,0 +1,13 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: a step from a Bridge that says nothing about the typed text parses, and keeps what a Bridge does say
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -304,7 +304,6 @@
+   text_plain: z.boolean().optional(),
+   /** The step names an element that macOS or the browser itself calls an editable text field, and does not mark as one for a
+    *  password or, in the browser, a one-time code or a payment card. */
+-  text_field: z.boolean().optional(),
+   fill: z.strictObject({
+     item_name: vaultItemName,
+     field: z.enum(['username', 'password', 'totp']),

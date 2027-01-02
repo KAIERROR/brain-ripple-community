@@ -1,0 +1,14 @@
+# test: apps/bridge/test/processes.test.ts
+# expect-red: a start time that cannot be read is empty
+diff --git a/apps/bridge/src/processes.ts b/apps/bridge/src/processes.ts
+--- a/apps/bridge/src/processes.ts
++++ b/apps/bridge/src/processes.ts
+@@ -42,7 +42,7 @@
+       whole = false;
+       continue;
+     }
+-    const since = startTime.test(started) ? started.trim().replace(/\s+/g, ' ') : '';
++    const since = started.trim().replace(/\s+/g, ' ');
+     // Without it, nobody can tell this program from another one that gets its number later.
+     if (since === '') whole = false;
+     rows.set(Number(pid), { pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), uid: Number(uid), started: since });

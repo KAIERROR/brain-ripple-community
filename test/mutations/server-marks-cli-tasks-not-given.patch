@@ -1,0 +1,13 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: has these servers, and it stops and forgets them in this order
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -192,7 +192,6 @@ const folderUse: FolderUse = new FolderUse({
+     return tellApp(nowSaid());
+   },
+ });
+-marks?.watch(folderUse);
+ // Whether the person may use local work now. Here once: every task and every command of the App asks it.
+ const rights = new LocalRights({ use: folderUse, onKey: key => { void extensions?.tidy(key).catch(notTidied); } });
+ const keyFor = (command: string, input: unknown) => rights.keyFor(command, input);

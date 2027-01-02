@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: all count when their marks are damaged
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -61,7 +61,7 @@
+     try {
+       return marksFile.parse(JSON.parse(text));
+     } catch {
+-      return { folders: [], marked: [...packagePlaces], emptied: [] };
++      return { folders: [], marked: [], emptied: [] };
+     }
+   }
+   /** Read, changed and saved without a pause. */

@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to an Agent: the same key without the skill is refused
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..7216889b1e 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -280,7 +280,6 @@ export class AgentDm {
+       && sameSet(files.map((file) => file.id), input.attachment_ids)
+       && (action ? task.handoff.action_level === action : !task.action_level_chosen)
+       && task.handoff.data_level === (data ?? await automatic())
+-      && (task.skill_id ?? null) === (input.skill_id ?? null)
+       && sameContext(task.handoff.context, background.context)
+       // 「重試」 goes on from where the conversation is now, so this is not part of what it repeats.
+       && (input.retry_of !== undefined || row.context_start === (input.conversation === 'new'));

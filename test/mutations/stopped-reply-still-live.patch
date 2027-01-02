@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/live-reply.test.tsx
+# expect-red: what is there is laid out, and half a table is text until an empty line ends it or the reply was stopped
+diff --git a/apps/web/src/agent-thread/live-reply.tsx b/apps/web/src/agent-thread/live-reply.tsx
+--- a/apps/web/src/agent-thread/live-reply.tsx
++++ b/apps/web/src/agent-thread/live-reply.tsx
+@@ -11,7 +11,7 @@ export function LiveReply({ text, stopped, onGrow }: { text: string; stopped: bo
+   return (
+     <div className={'stream' + (stopped ? ' partial' : '')} aria-live="polite" aria-busy={behind}>
+       {stopped && <small>停止前的內容，可能不完整：</small>}
+-      <AgentReply text={words} live={!stopped} />
++      <AgentReply text={words} live />
+     </div>
+   );
+ }

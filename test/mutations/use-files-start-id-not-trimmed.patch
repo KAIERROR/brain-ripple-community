@@ -1,0 +1,15 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: has an id
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..ae8196e1e 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -136,7 +136,7 @@ export async function bootId(): Promise<string | undefined> {
+     const text = process.platform === 'darwin'
+       ? (await execPath('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { timeout: 2000, killSignal: 'SIGKILL' })).stdout
+       : await readFile('/proc/sys/kernel/random/boot_id', 'utf8');
+-    return new RegExp(`^${bootPattern}$`).test(text.trim()) ? text.trim() : undefined;
++    return new RegExp(`^${bootPattern}$`).test(text) ? text : undefined;
+   } catch {
+     return undefined;
+   }

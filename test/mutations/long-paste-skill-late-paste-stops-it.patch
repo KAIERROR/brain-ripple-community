@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste that comes while the skills are read does not go with that message, and stays listed
+# expect-red: such a paste is listed again when its conversation was left before the answer; the one that was sent is not
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..ee0b23acd9 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -472,7 +472,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+ 
+   /** Whether the text or the files are other than when this message was submitted. A long paste added since does not count: it stays listed. */
+   function changedSince() {
+-    const now = filesNow.current.filter(item => !isPaste(item) || files.some(file => file.key === item.key));
++    const now = filesNow.current;
+     return draftStore.get(draftKey) !== text || now.map(file => file.key).join() !== files.map(file => file.key).join();
+   }
+ 

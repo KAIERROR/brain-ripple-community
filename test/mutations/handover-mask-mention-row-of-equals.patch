@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: that is only mentioned is masked alone, and the owner's words after it stay
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -135,7 +135,7 @@
+   const body = forward((from) => {
+     for (let run = runs.exec(visible.text); run; run = runs.exec(visible.text)) {
+       const at = visible.at(run.index);
+-      if (at >= from && /[A-Za-z0-9]/.test(run[0])) return { at };
++      if (at >= from) return { at };
+     }
+     return null;
+   });

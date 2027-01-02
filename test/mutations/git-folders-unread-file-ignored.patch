@@ -1,0 +1,13 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: the file is too long: the folder is read only, and the one next to it is not
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -287,7 +287,6 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     try {
+       return await gitText(file);
+     } catch {
+-      closeOnTheWay([file], 'git', from);
+       return null;
+     }
+   }

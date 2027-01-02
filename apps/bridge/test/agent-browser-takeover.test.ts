@@ -100,6 +100,7 @@ function fakeHelper() {
     },
     fill: async () => { await Promise.resolve(); here('fill'); return '{"outcome":"filled"}'; },
     items: async () => { await Promise.resolve(); here('items'); return { items: [] }; },
+    secretField: async () => { await Promise.resolve(); here('secretField'); return { secret: false }; },
     onEvent: listener => { listen = listener; },
     onClose: listener => { close = listener; },
   };
@@ -259,13 +260,13 @@ describe('the request_takeover tool', () => {
   it('only for an https page whose address the helper told, and only when a person can be asked', async () => {
     const { browser, run } = await opened();
     const context = { browser, settings, blockedHosts: hosts, sandboxed: true };
-    expect(agentBrowserStep('request_takeover', asked, context)).toEqual({ kind: 'takeover' });
-    expect(agentBrowserStep('request_takeover', { ...asked, site_origin: 'https://bank.example.test' }, context).kind).toBe('refused');
-    expect(agentBrowserStep('request_takeover', { ...asked, tab_id: 'T9' }, context).kind).toBe('refused');
+    expect(await agentBrowserStep('request_takeover', asked, context)).toEqual({ kind: 'takeover' });
+    expect((await agentBrowserStep('request_takeover', { ...asked, site_origin: 'https://bank.example.test' }, context)).kind).toBe('refused');
+    expect((await agentBrowserStep('request_takeover', { ...asked, tab_id: 'T9' }, context)).kind).toBe('refused');
     expect((await run.request_takeover(asked)).isError).toBe(true); // No transport to ask through.
     await run.open_tab({ url: 'http://plain.example.test/' });
-    expect(agentBrowserStep('request_takeover', { ...asked, tab_id: 'T2' }, context).kind).toBe('refused');
-    expect(agentBrowserStep('request_takeover', { ...asked, tab_id: 'T2' }, context)).toMatchObject({ reason: expect.stringContaining('https page') as string });
+    expect((await agentBrowserStep('request_takeover', { ...asked, tab_id: 'T2' }, context)).kind).toBe('refused');
+    expect(await agentBrowserStep('request_takeover', { ...asked, tab_id: 'T2' }, context)).toMatchObject({ reason: expect.stringContaining('https page') as string });
   });
 });
 
@@ -287,7 +288,7 @@ describe('the browser itself', () => {
     const asked = helper.asked.length;
     expect(browser.gone).toBe(true);
     for (const [tool, input] of [['list_tabs', {}], ['open_tab', { url: login }], ['read_page', { tab_id: 'T1' }], ['request_takeover', {}]] as const) {
-      expect(agentBrowserStep(tool, input, { browser, settings, blockedHosts: hosts, sandboxed: true })).toEqual({ kind: 'refused', reason: browserGoneReason });
+      expect(await agentBrowserStep(tool, input, { browser, settings, blockedHosts: hosts, sandboxed: true })).toEqual({ kind: 'refused', reason: browserGoneReason });
     }
     expect(texts(await run.open_tab({ url: login }))).toBe(browserGoneReason);
     expect(helper.asked).toHaveLength(asked);

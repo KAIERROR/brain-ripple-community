@@ -338,7 +338,7 @@ describe('lists that used to be the default', () => {
 
 describe('「更多」', () => {
   const list = (props: Partial<Parameters<typeof MoreList>[0]> = {}) => renderToStaticMarkup(<MoreList pins={defaultPins} section="home"
-    view="home" counts={{}} onOpen={vi.fn()} onPage={vi.fn()} onPins={vi.fn()} {...props} />);
+    view="home" counts={{}} onOpen={vi.fn()} onPage={vi.fn()} onPins={vi.fn()} onJump={vi.fn()} {...props} />);
   const names = (html: string) => [...html.matchAll(/<span class="label">([^<]+)<\/span>/g)].map(match => match[1]);
 
   test('says the pins travel, and why a change was not saved', () => {

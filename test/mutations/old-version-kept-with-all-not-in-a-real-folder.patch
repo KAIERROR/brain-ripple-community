@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folders.test.ts
+# expect-red: refuses to keep a version when the folder of all versions is not a real one
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -602,7 +602,7 @@
+   const rel = relative(folder.path, real);
+   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error('outside the folder');
+   const kept = join(versions, folder.id);
+-  if (await firstNotFolder(kept, [...foldersToCheck(versions), kept]) !== undefined) throw new Error('not a real folder');
++  if (await firstNotFolder(kept, [...foldersToCheck(versions).slice(0, -1), kept]) !== undefined) throw new Error('not a real folder');
+   const copy = join(kept, versionStamp(now), rel);
+   await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
+   await copyFile(real, copy, constants.COPYFILE_EXCL);

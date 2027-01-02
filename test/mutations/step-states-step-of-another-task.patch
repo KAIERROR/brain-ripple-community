@@ -1,0 +1,15 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: a state for a step of another task changes neither task, also when both use the same id
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 882fcf64a..e821fc331 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -485,7 +485,7 @@ export class AgentDm {
+   /** The step of this task with this id, and its latest state row. */
+   private async stepOf(tx: DbTransaction, session: DbSession, taskId: string, stepId: string) {
+     const rows = (await sql<StreamRow>`select type, seq, payload, created_at from task_events
+-      where tenant_id = ${session.tenantId} and task_id = ${taskId} and type = 'step' and seq is not null
++      where tenant_id = ${session.tenantId} and type = 'step' and seq is not null
+         and payload->>'step_id' = ${stepId} order by seq desc`.execute(tx)).rows;
+     const step = rows.find((row) => row.payload.type !== 'step_state');
+     return step && { step, latest: rows.find((row) => row.payload.type === 'step_state') };

@@ -1,0 +1,12 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a channel message for an Agent with a key in it is refused before anything is stored; an ordinary one is sent
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..9692f1de52 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -768,5 +768,4 @@ export function chatRoutes(db: Db, audit: Audit, {
+       const mentionedIds = [...new Set([...input.body.matchAll(agentMentionPattern)].flatMap(match => match.slice(2, 3)))];
+       // Only text that goes to an Agent; what people write to each other is theirs.
+-      if (mentionedIds.length > 0) orchestrator?.refuseSecret(input.body, keyRefusalMessages.sent);
+       const sentId = input.client_key ? await sentBefore(tx, session, 'channel', channelId, input.client_key, input) : undefined;
+       if (sentId) {

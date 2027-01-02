@@ -1,38 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { messageRemovedLabel } from '@brain-ripple/contracts/chat';
 import type { Channel } from '@brain-ripple/contracts/chat';
-import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmRefusalMessages, slashCommands } from '@brain-ripple/contracts/dm';
+import { attachmentRejectionMessages, dmCutNotice, dmDataLevel, dmDefaultAction, dmMaxAttachments, dmRefusalMessages, slashCommands } from '@brain-ripple/contracts/dm';
 import type { Attachment, DmLimits, DmThreadMessage } from '@brain-ripple/contracts/dm';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
 import { ActionLimitField } from '../action-limit.tsx';
+import { AgentReply } from '../agent-reply/agent-reply.tsx';
 import { AgentText } from '../agent-text.tsx';
+import { notYetText } from '../ai-device.ts';
 import type { Agent, AgentTask, Approval, StaffMessage } from '../agents-api.ts';
-import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusNames } from '../agents-views.tsx';
+import { bridgeOfflineText, DemoBadge, FullResult, hasFullResult, openFullResult, taskStatusName, waitsForFirst } from '../agents-views.tsx';
 import { ApiFailure } from '../api.ts';
-import { approvalNotice, canDecideApproval, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval, typedText } from '../cards/card-rules.ts';
+import { numberFor, renewRefused, sentAs, sentDifferently } from '../sent-once.ts';
+import type { Numbered } from '../sent-once.ts';
+import {
+  allowAppMac, approvalNotice, canDecideApproval, currentMessages, fillNotice, fillRows, fillTitle, hasApprovableDetail, isPaymentApproval,
+  typedText,
+} from '../cards/card-rules.ts';
 import { CardMessage } from '../cards/plain-detail.tsx';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from '../composer/pasted-text.tsx';
 import { RichInput } from '../composer/rich-input.tsx';
 import { backgroundChannelLevel, PersonalAiNotice } from '../personal-ai-notice.tsx';
 import { useFollowEnd } from '../follow-end.ts';
 import { draftStore, sameSession, sendDraft, useDraft } from '../mentions.tsx';
 import { RateLimitNotice, useRateLimit } from '../rate-limit.tsx';
-import { shownFileName } from '../removal-words.ts';
 import type { AgentsState } from '../use-agents.ts';
 import { canOfferRemoval, RemovalEntry } from '../work-removal.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
 import { AgentAvatar } from '../agent-avatar/agent-avatar.tsx';
+import { SentFile } from './sent-file.tsx';
 import { ChatHeader, ComposerChip, ComposerMenu, LevelsMenu, SendButton } from './chat-parts.tsx';
 import {
-  actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, filledBox, firstGroup, hasContent,
+  actionWords, afterSent, boxText, ChannelGone, channelUsable, choose, conversationStart, dataWords, dropFiles, emptyBox, filledBox, firstGroup, hasContent,
   holdAll, joinGroup, lastRead, nothingRead, noteTexts, queueStep, queueWords, readBox, readPage, readQueue, readSent, recall, requestOf,
   settingsLine, startedSince, takeOut, withNote, writeBox, writeQueue,
 } from './dm-queue.ts';
-import type { Note, Outgoing, QueueItem, QueueStep, Settings, Skill, ThreadRead } from './dm-queue.ts';
+import type { Note, Outgoing, QueueItem, QueueStep, Recalled, Settings, Skill, ThreadRead } from './dm-queue.ts';
 import { InlineDecision } from './inline-decision.tsx';
 import { LiveReply } from './live-reply.tsx';
 import { httpMemoryApi } from './memory-api.ts';
@@ -54,7 +62,13 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   reason?: string | undefined;
   record?: Attachment | undefined;
+  /** The text, when this file was made from a paste. */
+  pasted?: string | undefined;
 }
+/** How much one message to an Agent holds. */
+const boxLimit = 8000;
+const isPaste = (file: PendingFile) => file.pasted !== undefined;
+const pastesOf = (files: readonly PendingFile[]) => files.flatMap(file => file.pasted ?? []);
 
 function message(problem: unknown, fallback: string) {
   return problem instanceof ApiFailure || problem instanceof Error ? problem.message || fallback : fallback;
@@ -84,6 +98,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const [limits, setLimits] = useState<DmLimits>();
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  /** The skills are being read for a 「/skill」 message that then goes out. */
+  const [reading, setReading] = useState(false);
+  /** A retry is on its way. Set at the press, before the screen can show it. */
+  const retrying = useRef(false);
   const [stopping, setStopping] = useState(false);
   const limit = useRateLimit();
   const [historyError, setHistoryError] = useState(false);
@@ -107,25 +125,37 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const box = useMemo(() => readBox(boxDraft), [boxDraft]);
   const { action, data, channel: channelId, fresh } = box;
   const pick = (change: Partial<Settings>) => { draftStore.set(boxKey, writeBox(choose(readBox(draftStore.get(boxKey)), change))); };
-  const occupied = () => hasContent(draftStore.get(draftKey), readBox(draftStore.get(boxKey)));
   const [files, setFiles] = useState<PendingFile[]>([]);
   const filesNow = useRef<PendingFile[]>([]);
-  const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {
-    const had = filesNow.current.length > 0;
-    filesNow.current = update(filesNow.current);
-    setFiles(filesNow.current);
-    const has = filesNow.current.length > 0;
-    if (had === has) return;
-    const kept = readBox(draftStore.get(boxKey));
-    draftStore.set(boxKey, writeBox({ ...kept, attached: has, notes: has ? kept.notes.filter(item => item !== 'files') : kept.notes }));
-  }, [boxKey]);
   const mounted = useRef(false);
+  /** Whether the box holds something of another message than the one that had the files `own`. */
+  function occupied(own: readonly PendingFile[] = []) {
+    const kept = readBox(draftStore.get(boxKey));
+    const onlyOwn = mounted.current && filesNow.current.length > 0 && filesNow.current.every(file => own.includes(file));
+    return hasContent(draftStore.get(draftKey), { ...kept, attached: kept.attached && !onlyOwn }) || draftStore.hasPastes(draftKey);
+  }
+  const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {
+    const had = filesNow.current;
+    filesNow.current = update(had);
+    setFiles(filesNow.current);
+    const has = filesNow.current;
+    // Attached again is what the note asks for; a long paste, which comes back on its own, is not that.
+    const again = has.some(file => !isPaste(file)) && had.every(isPaste);
+    if (had.length > 0 === has.length > 0 && !again) return;
+    const kept = readBox(draftStore.get(boxKey));
+    draftStore.set(boxKey, writeBox({ ...kept, attached: has.length > 0, notes: again ? kept.notes.filter(item => item !== 'files') : kept.notes }));
+  }, [boxKey]);
   useEffect(() => {
     mounted.current = true;
     // The attachments were in the screen that closed.
     const kept = readBox(draftStore.get(boxKey));
     if (kept.attached && filesNow.current.length === 0) draftStore.set(boxKey, writeBox({ ...kept, attached: false, notes: [...kept.notes, 'files'] }));
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      // A paste is kept with the text (useKeptPastes): only another attachment is missing when the conversation opens again.
+      const left = readBox(draftStore.get(boxKey));
+      if (left.attached && filesNow.current.every(isPaste)) draftStore.set(boxKey, writeBox({ ...left, attached: false }));
+    };
   }, [boxKey]);
   // An emptied box has nothing left to check.
   const filled = hasContent(text, { ...box, attached: files.length > 0 });
@@ -155,6 +185,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const joined = channels.filter(channel => channel.my_role !== null && !channel.archived);
 
   // This DM's history.
+  const [historyRead, setHistoryRead] = useState(false);
   useEffect(() => {
     let active = true;
     dm.thread(agent.id).then(page => {
@@ -162,6 +193,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       setHistoryError(false);
       for (const item of page.items) addStaff(item);
       addRead(current => readPage(current, page));
+      setHistoryRead(true);
     }, () => { if (active) setHistoryError(true); });
     return () => { active = false; };
   }, [addRead, addStaff, agent.id, dm, resync]);
@@ -180,6 +212,17 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const shown = useMemo(() => agents.staff.filter(item => item.agent_id === agent.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at)), [agent.id, agents.staff]);
+  const currentIds = useMemo(() => currentMessages(shown, read.seen), [read.seen, shown]);
+  // My newest message came from another device or tab, and realtime does not say whether it started a new conversation:
+  // read the history again. An answer that comes late still counts; without one, no card offers more than this one time.
+  const newestMine = shown.filter(item => item.role === 'user').at(-1)?.id;
+  const unread = historyRead && !sending && newestMine !== undefined && !read.seen.has(newestMine);
+  useEffect(() => {
+    if (unread) dm.thread(agent.id).then(page => {
+      for (const item of page.items) addStaff(item);
+      addRead(current => readPage(current, page));
+    }, () => { /* the next message or reconnect reads it */ });
+  }, [addRead, addStaff, agent.id, dm, newestMine, unread]);
   useEffect(() => {
     const awaited = queue.flatMap(item => item.state === 'waiting' && item.waits ? [item.waits] : []);
     const missing = [...new Set([...shown.map(item => item.task_id), ...awaited].filter((id): id is string => id !== null && !tasks.has(id)))];
@@ -203,6 +246,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   const currentId = current?.id;
   const currentStatus = current?.status;
+  // Earlier work is read after its message and says above the last words how it went: they stay in view.
+  const turnsRead = asked.filter(item => item.task_id && tasks.has(item.task_id)).length;
+  useEffect(() => { follow(); }, [follow, turnsRead]);
   useEffect(() => {
     let active = true;
     dm.limits(agent.id).then(found => { if (active) setLimits(found); }, () => { /* the history read reports it */ });
@@ -224,6 +270,15 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const step = queueStep(queue, { status: id => tasks.get(id)?.status, gone, running });
   const latest = useRef({ shown, step });
   useEffect(() => { latest.current = { shown, step }; });
+
+  const queuedLast = queue.findLast(item => item.state !== 'held');
+  /** What a retry has to wait for, as a new message does (`deliver`). undefined: nothing, it goes out now. */
+  const waitsFor = busy || queuedLast ? (busy ? currentId : queuedLast?.waits) ?? null : undefined;
+  const waitsNow = useRef(waitsFor);
+  useEffect(() => { waitsNow.current = waitsFor; });
+  const goesAfter = () => waitsNow.current;
+  const tasksNow = useRef(tasks);
+  useEffect(() => { tasksNow.current = tasks; });
 
   const effective: DmLimits = limits ?? {
     mode: agent.my_use === 'ask' ? 'ask' : 'assign', my_use: agent.my_use, action_level: dmDefaultAction(agent.my_use),
@@ -247,10 +302,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   const lostData = Boolean(limits && data && !offeredDataLevels(autoData).includes(data));
   const lostChannel = channelId !== '' && !channelUsable(channels, channelId);
 
-  /** Everything is in `message`; the menus are not read here. */
-  async function send(message: Outgoing) {
+  /** Everything is in `message`; the menus are not read here. A number the server refuses is renewed in place. */
+  async function send(message: Outgoing, number: Numbered) {
     if (message.channel && !channelUsable(channels, message.channel)) throw new ChannelGone();
-    const result = await dm.send(agent.id, requestOf(message));
+    const result = await dm.send(agent.id, { ...requestOf(message), ...sentAs(number) }).catch((problem: unknown) => {
+      renewRefused(number, problem);
+      throw problem;
+    });
     addStaff(result.message);
     remember(result.task);
     addRead(current => readSent(current, { ...result.message, context_start: result.message.context_start ?? message.fresh }));
@@ -258,18 +316,20 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   }
 
   /** Puts a message into the box, which has to be free (`occupied`). */
-  function fill(back: { text: string; settings: Settings; files: PendingFile[]; notes: readonly Note[] }) {
+  function fill(back: { text: string; settings: Settings; files: PendingFile[]; notes: readonly Note[]; number?: Numbered | undefined }) {
     draftStore.set(draftKey, back.text);
-    const lost = back.files.length > 0 && !mounted.current;
+    if (back.number) draftStore.keepNumber(draftKey, back.number);
+    const lost = !mounted.current && !back.files.every(isPaste);
     draftStore.set(boxKey, writeBox(filledBox(back.settings, lost ? [...back.notes, 'files'] : back.notes)));
     if (mounted.current) changeFiles(() => back.files);
+    else draftStore.keepPastes(draftKey, pastesOf(back.files));
   }
   function fillFrom(first: QueueItem, group: readonly QueueItem[] = [first]) {
     const joined = joinGroup(first, group);
     // Text without its settings already says that it has to be checked.
     const since = first.fresh || first.after === null || first.notes.includes('restarted') || first.notes.includes('unsure')
       ? null : startedSince(readNow.current, first.after, latest.current.shown);
-    fill({ text: joined.text, settings: joined, files: pending(joined.files), notes: [...group.flatMap(item => item.notes), ...(since ? [since] : [])] });
+    fill({ text: joined.text, settings: joined, files: pending(joined.files), notes: [...group.flatMap(item => item.notes), ...(since ? [since] : [])], number: first.number });
   }
 
   /** What was queued and will not go out on its own: into a free box when it is one message, else held in the list. */
@@ -329,8 +389,10 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     if (!first) return;
     const ids = new Set(group.map(item => item.id));
     setQueue(items => items.map(item => ids.has(item.id) ? { ...item, state: 'sending' } : item));
+    const outgoing = joinGroup(first, group);
+    const number = numberFor(requestOf(outgoing), first.number);
     try {
-      const result = await calls.current.send(joinGroup(first, group));
+      const result = await calls.current.send(outgoing, number);
       // Signed out meanwhile: what is in the list now waits for something else.
       if (!readQueue(draftStore.get(queueKey)).some(item => ids.has(item.id))) return;
       setQueue(items => afterSent(items, ids, { task: result.task.id, message: result.message.id, fresh: first.fresh }));
@@ -340,7 +402,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       const items = readQueue(draftStore.get(queueKey));
       if (!items.some(item => ids.has(item.id))) return;
       if (problem instanceof ChannelGone) { setQueue(all => holdAll(withNote(all, first.id, 'channel'))); return; }
-      const kept = attachmentLost(problem) ? group.map(dropFiles) : group;
+      const tried = [{ ...first, number }, ...group.slice(1)];
+      const kept = attachmentLost(problem) ? tried.map(dropFiles) : tried;
       setQueue(all => all.map(item => kept.find(entry => entry.id === item.id) ?? item));
       const back = leave([...kept, ...items.filter(item => item.state === 'waiting')]);
       if (!failedWith(problem, 401)) setError((back ? queueWords.failedBack : queueWords.failedKept) + message(problem, '請再送一次。'));
@@ -385,17 +448,76 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     return recall(item, task, readNow.current, latest.current.shown);
   }
 
-  /** `direct`: 重試 and 重新執行 send it again as it was sent, when that is known in full. Otherwise it goes into the box. */
+  /** Puts a retry into the list, behind the work that goes first. Says why when it cannot wait there. */
+  function queueAgain(item: StaffMessage, task: AgentTask, back: Recalled, waits: string | null): Note | null {
+    const { body, settings, skill } = back;
+    if (skill?.name === null) return 'skill';
+    // It would go on with the conversation that is about to start.
+    if (!settings.fresh && readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.fresh)) return 'restarted';
+    setQueue(items => [...items, {
+      ...settings, id: crypto.randomUUID(), typed: boxText(back), body, files: [], skill, waits, after: item.id,
+      state: 'waiting', notes: [], number: numberFor(requestOf({ ...settings, body, files: [], skill }), undefined, task.id),
+    }]);
+    return null;
+  }
+
+  /** The same words, with the same skill and settings and no attachment, wait in the list to be sent, or the Agent works on them. */
+  function underWay({ body, settings, skill }: Recalled) {
+    const same = (other: Pick<Outgoing, 'body' | 'skill' | 'action' | 'data' | 'channel'>) => other.body === body
+      && other.skill?.id === skill?.id
+      && other.action === settings.action
+      && other.data === settings.data
+      && other.channel === settings.channel;
+    if (readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.files.length === 0 && same(entry))) return true;
+    const said = latest.current.shown;
+    return said.some(item => {
+      const work = item.role === 'user' && item.task_id ? tasksNow.current.get(item.task_id) : undefined;
+      if (!work || !busyScreens.has(screenFor(work.status, true))) return false;
+      const sent = recall(item, work, readNow.current, said);
+      return !sent.notes.includes('files') && same({ ...sent.settings, body: sent.body, skill: sent.skill });
+    });
+  }
+
+  /** One retry at a time, and none while a message is on its way or its skills are being read. */
   async function again(item: StaffMessage, task: AgentTask, direct: boolean) {
+    if (!direct) { await bringBack(item, task, false); return; }
+    if (retrying.current || sending || reading) return;
+    retrying.current = true;
+    setSending(true);
+    try {
+      await bringBack(item, task, true);
+    } finally {
+      retrying.current = false;
+      setSending(false);
+    }
+  }
+
+  /** `direct`: 重試 and 重新執行 send it again as it was sent, when that is known in full. Otherwise it goes into the box. */
+  async function bringBack(item: StaffMessage, task: AgentTask, direct: boolean) {
     setError('');
     const same = sameSession();
     let back = await recalled(item, task);
     if (!same()) return;
+    const waits = goesAfter();
+    if (direct && back.notes.length === 0) {
+      if (waits !== undefined && back.skill) back = { ...back, skill: { ...back.skill, name: await skillName(back.skill.id) } };
+      if (!same()) return;
+      // Looked at last, after everything was read: the same retry may have come into the list meanwhile.
+      if (underWay(back)) return;
+      if (waits !== undefined) {
+        // Work that ended meanwhile still counts: the list looks at how it ended.
+        const why = queueAgain(item, task, back, goesAfter() ?? waits);
+        if (!why) return;
+        // A skill without its name is said once, and not read a second time.
+        back = { ...back, skill: why === 'skill' ? null : back.skill, notes: [why] };
+      }
+    }
     const refused: Note[] = [];
     if (direct && back.notes.length === 0) {
       try {
         toEnd();
-        await calls.current.send({ ...back.settings, body: back.body, files: [], skill: back.skill });
+        const outgoing = { ...back.settings, body: back.body, files: [], skill: back.skill };
+        await calls.current.send(outgoing, numberFor(requestOf(outgoing), undefined, task.id));
         return;
       } catch (problem) {
         if (!same()) return;
@@ -405,7 +527,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         else if (reason === dmRefusalMessages.data_level_too_high || (reason === dmRefusalMessages.override_raises && !actionLost(back.settings.action))) refused.push('data');
         else setError('重試沒有送出。' + reason);
         // Refused as it is: sending it once more needs a change. Anything else may pass the next time.
-        if (!(problem instanceof ChannelGone) && !failedWith(problem, 400)) return;
+        if (!(problem instanceof ChannelGone) && !failedWith(problem, 400) && !sentDifferently(problem)) return;
         // A new conversation may have started while it was on its way.
         back = await recalled(item, task);
         if (!same()) return;
@@ -430,7 +552,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     setError('');
     if (looksLikeKey(text)) { setError(keyNotSentText); return; }
     const outcome = slashOutcome(typed, {
-      current, busy, statusName: current ? taskStatusNames[current.status] : '', limits: effective, data: data || autoData,
+      current, busy, statusName: current ? taskStatusName(current, waitsForFirst(agents, current, me)) : '', limits: effective, data: data || autoData,
     });
     if (outcome.kind === 'stop') { draftStore.set(draftKey, ''); await stop(); return; }
     if (outcome.kind === 'hint') {
@@ -438,35 +560,60 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (outcome.clear) draftStore.set(draftKey, '');
       return;
     }
-    let body: string;
-    let skill: Skill | null = null;
+    if (reading) return;
+    let going: Promise<void> | undefined;
     if (outcome.kind === 'skill') {
-      // Only the asker's own skills installed on this agent; the server checks again (400 otherwise).
-      const same = sameSession();
-      let installed: InstalledSkill[];
-      try {
-        installed = dm.skills ? await dm.skills(agent.id) : [];
-      } catch (problem) {
-        if (same()) setError(message(problem, '讀不到你的技能，這次沒有送出。'));
-        return;
-      }
-      if (!same()) return;
-      const picked = pickSkill(outcome.arg, installed);
-      if (!picked) {
-        setHint(installed.length > 0
-          ? `「${agent.name}」上沒有叫「${outcome.arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
-          : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
-        return;
-      }
-      body = picked.body;
-      skill = { id: picked.skill.id, name: picked.skill.name };
+      setReading(true);
+      const picked = await ownSkill(outcome.arg);
+      if (picked) going = deliver(typed, picked.body, picked.skill);
+      setReading(false);
     } else {
-      body = outcome.body;
+      going = deliver(typed, outcome.body, null);
     }
+    // The box was cleared of what goes out: the rest is still here.
+    answered(files.filter(file => !filesNow.current.some(item => item.key === file.key)));
+    await going;
+  }
+
+  /** Whether the text or the files are other than when this message was submitted. A long paste added since does not count: it stays listed. */
+  function changedSince() {
+    const now = filesNow.current.filter(item => !isPaste(item) || files.some(file => file.key === item.key));
+    return draftStore.get(draftKey) !== text || now.map(file => file.key).join() !== files.map(file => file.key).join();
+  }
+
+  /** The skill a 「/skill」 message names, with the rest of its text. Undefined when the message does not go out; the page says why. */
+  async function ownSkill(arg: string): Promise<{ body: string; skill: Skill } | undefined> {
+    // Only the asker's own skills installed on this agent; the server checks again (400 otherwise).
+    const same = sameSession();
+    let installed: InstalledSkill[];
+    try {
+      installed = dm.skills ? await dm.skills(agent.id) : [];
+    } catch (problem) {
+      if (same()) setError(message(problem, '讀不到你的技能，這次沒有送出。'));
+      return undefined;
+    }
+    if (!same()) return undefined;
+    const picked = pickSkill(arg, installed);
+    if (!picked) {
+      setHint(installed.length > 0
+        ? `「${agent.name}」上沒有叫「${arg}」的技能。裝在它上面的有：${installed.map(skill => skill.name).join('、')}。`
+        : `「${agent.name}」上還沒有裝你的技能，到「更多 → 技能庫」安裝後再用 /skill。`);
+      return undefined;
+    }
+    if (changedSince()) {
+      setHint('讀技能時，訊息或附檔改過了，這次沒有送出。確認內容後請再送一次。');
+      return undefined;
+    }
+    return { body: picked.body, skill: { id: picked.skill.id, name: picked.skill.name } };
+  }
+
+  /** Queues or sends what was typed. The box is cleared before the first wait, or not at all when nothing goes out. */
+  async function deliver(typed: string, body: string, skill: Skill | null) {
     const outgoing: QueueItem = {
       action, data, channel: channelId, fresh, id: crypto.randomUUID(), typed, body, files: readyFiles, skill, waits: null,
       after: lastRead(readNow.current, shown), state: 'waiting', notes: [],
     };
+    const numberNow = () => numberFor(requestOf(outgoing), draftStore.takeNumber(draftKey));
     const ahead = queue.findLast(item => item.state !== 'held');
     if (busy || ahead) {
       // While the Agent works, Enter queues the text; 「好」 is a queued instruction, never an approval.
@@ -475,7 +622,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       if (lostAction || lostData) return;
       if (lostChannel) { setError(queueWords.noChannel); return; }
       if (screen === 'A4' && isApprovalWord(body)) setHint('打字回覆不算核准，請用核准卡上的按鈕。');
-      setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null }]);
+      setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null, number: numberNow() }]);
       clearBox();
       return;
     }
@@ -485,13 +632,14 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     toEnd();
     setSending(true);
     // What is chosen from here on is for the next message.
-    const kept = { text, settings: box, files, notes: box.notes };
+    const number = numberNow();
+    const kept = { text, settings: box, files, notes: box.notes, number };
     let failure: unknown;
     clearBox();
     try {
       await sendDraft(draftKey, text, async () => {
         try {
-          await send(outgoing);
+          await send(outgoing, number);
           return true;
         } catch (problem) {
           failure = problem;
@@ -502,13 +650,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         }
       }, () => {
         const lost = attachmentLost(failure);
-        if (!occupied()) {
-          fill(lost ? { ...kept, files: [], notes: [...kept.notes, 'files'] } : kept);
-          return;
+        const free = !occupied(files);
+        if (free) {
+          fill(lost ? { ...kept, files: [], notes: files.every(isPaste) ? kept.notes : [...kept.notes, 'files'] } : kept);
+        } else {
+          const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes, number };
+          setQueue(items => [...items, lost ? dropFiles(held) : held]);
+          if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
         }
-        const held: QueueItem = { ...outgoing, state: 'held', notes: kept.notes };
-        setQueue(items => [...items, lost ? dropFiles(held) : held]);
-        if (!failedWith(failure, 401)) setError(queueWords.failedNow + message(failure, '請再試一次。'));
+        // The text of a paste is still here: it is listed and uploaded again.
+        if (lost) draftStore.keepPastes(draftKey, pastesOf(free ? files : files.filter(file => file.status === 'ready')));
       });
     } finally {
       setSending(false);
@@ -517,8 +668,9 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
 
   function clearBox() {
     draftStore.set(draftKey, '');
-    changeFiles(() => []);
-    draftStore.set(boxKey, '');
+    // A paste that does not go with this message is nowhere else: it stays listed until sent, put back or removed.
+    changeFiles(items => items.filter(item => isPaste(item) && !files.some(file => file.key === item.key && file.status === 'ready')));
+    draftStore.set(boxKey, writeBox({ ...emptyBox, attached: mounted.current && filesNow.current.length > 0 }));
   }
 
   /** `human`: K-5 for the 停止 button (human-press.ts). `/stop` typed in the box has no click to confirm; it only
@@ -538,15 +690,16 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     }
   }
 
-  function attach(chosen: FileList | null) {
-    for (const file of [...(chosen ?? [])]) {
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
+    for (const [at, file] of chosen.entries()) {
       const key = crypto.randomUUID();
       const problem = attachmentProblem(file);
+      const pasted = pastes[at];
       if (problem) {
-        changeFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem }]);
+        changeFiles(items => [...items, { key, name: file.name, status: 'rejected', reason: problem, pasted }]);
         continue;
       }
-      changeFiles(items => [...items, { key, name: file.name, status: 'uploading' }]);
+      changeFiles(items => [...items, { key, name: file.name, status: 'uploading', pasted }]);
       dm.upload(agent.id, file).then(record => {
         changeFiles(items => items.map(item => item.key !== key ? item : record.status === 'ready'
           ? { ...item, status: 'ready', record }
@@ -556,6 +709,17 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
       });
     }
   }
+
+  /** A message takes only so many files: the next paste is typed as before. */
+  function attachPaste(pasted: string) {
+    if (filesNow.current.filter(file => file.status !== 'rejected').length >= dmMaxAttachments) return false;
+    attachPastes([pasted]);
+    return true;
+  }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, filesNow.current), pastes); }
+  // Only while the skills are read is a listed paste about to go out: a message on its way has taken its pastes along.
+  const answered = useKeptPastes(draftKey, files, reading, attachPastes);
 
   const dataWord = data && (lostData ? queueWords.unavailableOption(dataWords[data]) : dataWords[data]);
   const limitWords = lostAction && action ? { ...actionWords, [action]: queueWords.unavailableOption(actionWords[action]) } : actionWords;
@@ -594,7 +758,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         )}
         {!historyError && shown.map(item => (
           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
-            extra={read.seen.get(item.id)} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
+            canStop={busy && item.task_id === currentId}
+            extra={{ ...read.seen.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={(said, task) => { void again(said, task, true); }}
             onCopy={(said, task) => { void again(said, task, false); }} onGrow={follow} />
@@ -630,14 +795,21 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
                   {file.record && <small>{dataWords[file.record.data_level]}</small>}
                   <small>{{ uploading: '上傳中…', ready: '已上傳', rejected: '不能附' }[file.status]}</small>
                   {file.reason && <small className="reason">{file.reason}</small>}
+                  {file.pasted !== undefined && (
+                    <BackToText name={file.name} pasted={file.pasted} typed={text} limit={boxLimit} onBack={back => {
+                      changeFiles(items => items.filter(entry => entry.key !== file.key));
+                      draftStore.set(draftKey, back);
+                    }} />
+                  )}
                   <button type="button" aria-label={'移除 ' + file.name} onClick={() => { changeFiles(items => items.filter(entry => entry.key !== file.key)); }}>×</button>
                 </li>
               ))}
             </ul>
           )}
           {boxNotes.map(line => <p key={line} className="muted" role="status">{line}</p>)}
-          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={8000} refuseKeys
-            candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
+          <PastedNote files={files}>{text.trim() === '' && '寫一句要 Agent 做什麼，就能送出。'}</PastedNote>
+          <RichInput draftKey={draftKey} ariaLabel="給 Agent 的訊息" placeholder={placeholder} maxLength={boxLimit} refuseKeys
+            onLongPaste={attachPaste} candidates={() => []} onEnter={() => { void submit(); }} disabled={historyError} />
           {/^\/[^\s/]*$/.test(text.trim()) && (
             <ul className="slash-menu" aria-label="指令">
               {slashCommands.filter(command => command.name.startsWith(text.trim().slice(1).toLowerCase())).map(command => (
@@ -675,14 +847,15 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
               </label>
             </ComposerMenu>
             <input ref={fileInput} type="file" multiple hidden aria-label="選擇附檔" accept=".txt,.md,.markdown,.pdf,image/*"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+              onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
             <LevelsMenu data={data && dataWord} action={action && limitWords[action]} automatic={
               <p className="muted dm-auto">
                 自動判斷：資料等級最高到「{dataWords[autoData]}」 · {actionPromise(onlyAsk ? 'ask' : action || effective.action_level)}
               </p>
             }>
               {(!onlyAsk || lostAction) && (
-                <ActionLimitField label="動作上限" value={action} automatic={effective.action_level} automaticText={`自動（${actionWords[effective.action_level]}）`}
+                <ActionLimitField label="動作上限" value={action} applies={onlyAsk ? 'ask' : lostAction ? null : action || effective.action_level}
+                  automaticText={`自動（${actionWords[effective.action_level]}）`}
                   options={[...offeredActionLevels(effective), ...(lostAction && action ? [action] : [])]} words={limitWords}
                   onChange={next => { pick({ action: next }); }} />
               )}
@@ -712,9 +885,13 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+  /** The composer's 「停止」 is there and stops this turn. */
+  canStop?: boolean;
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
-  shown: readonly StaffMessage[]; extra: Pick<DmThreadMessage, 'attachments' | 'context_start'> | undefined;
+  shown: readonly StaffMessage[];
+  /** `current`: the message is in the DM's current conversation (card-rules currentMessages). */
+  extra: Pick<DmThreadMessage, 'attachments' | 'context_start'> & { current?: boolean } | undefined;
   decided: ReadonlyMap<string, Approval>; stoppedHere: boolean; onDecided: (approval: Approval) => void;
   onRetry: (item: StaffMessage, task: AgentTask) => void; onCopy: (item: StaffMessage, task: AgentTask) => void;
   onGrow: () => void;
@@ -727,7 +904,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
         <div className="meta"><AgentAvatar agent={agent} /><strong>{agent.name}</strong><time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time></div>
         {/* A card's message first: its words are the Agent's, and may end like a reply that was cut. */}
         {item.approval_id ? <CardMessage text={item.body} />
-          : cut ? <CutReply body={item.body} task={cut} /> : <AgentText text={item.body} />}
+          : cut ? <CutReply body={item.body} task={cut} /> : <AgentReply text={item.body} />}
       </li>
     );
   }
@@ -752,7 +929,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           <ul className="dm-sent-files" aria-label="這則的附檔">
             {extra.attachments.map(file => (
               <li key={file.id}>
-                📎 {shownFileName(file)} <small>{dataWords[file.data_level]}</small>
+                <SentFile file={file} note={<> <small>{dataWords[file.data_level]}</small></>} />
                 {file.status === 'ready' && <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} />}
               </li>
             ))}
@@ -783,7 +960,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           )}
           {/* Streamed text until the final message arrives; partial text stays (marked) when stopped. */}
           {state.text && !answered && <LiveReply text={state.text} stopped={screen === 'A6'} onGrow={onGrow} />}
-          {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm} onDecided={onDecided} />)}
+          {approvals.map(approval => <ApprovalInline key={approval.id} approval={approval} agents={agents} me={me} dm={dm}
+            appMac={allowAppMac(approval, agent, me, extra?.current === true)} onDecided={onDecided} />)}
           {state.raises.map(raise => <RaiseCard key={raise.id} raise={raise} me={me} dm={dm} />)}
           {removed && !answered && <p className="removed" role="status">{messageRemovedLabel}</p>}
           {screen === 'decide' && (
@@ -794,7 +972,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
           )}
           {screen === 'A5-waiting' && (
             <p className="notice" role="status">
-              {task.status === 'waiting_bridge' ? bridgeOfflineText : '等待中：AI 額度暫時用完，恢復後會自動執行。'}
+              {task.status !== 'waiting_bridge' ? '等待中：AI 額度暫時用完，恢復後會自動執行。'
+                : waitsForFirst(agents, task, me) ? notYetText(canStop) : bridgeOfflineText}
             </p>
           )}
           {screen === 'A5-failed' && (
@@ -823,7 +1002,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, extra, decided,
 export function CutReply({ body, task }: { body: string; task: AgentTask }) {
   return (
     <>
-      <AgentText text={body.slice(0, -dmCutNotice.length)} />
+      <AgentReply text={body.slice(0, -dmCutNotice.length)} />
       <p className="dm-cut-notice muted">
         ……內容過長，完整結果請看<button type="button" className="link"
           onClick={event => { openFullResult(event.currentTarget, task.id); }}>工作</button>。
@@ -833,18 +1012,21 @@ export function CutReply({ body, task }: { body: string; task: AgentTask }) {
   );
 }
 
-export function ApprovalInline({ approval, agents, me, dm, onDecided }: {
-  approval: Approval; agents: AgentsState; me: string; dm: DmApi; onDecided: (approval: Approval) => void;
+export function ApprovalInline({ approval, agents, me, dm, appMac = null, onDecided }: {
+  approval: Approval; agents: AgentsState; me: string; dm: DmApi;
+  /** The Mac that may offer to allow the card's App for the whole conversation (card-rules allowAppMac). */
+  appMac?: string | null;
+  onDecided: (approval: Approval) => void;
 }) {
   const mine = canDecideApproval(approval, me);
   // filling a login says which item, field and site.
   const fill = fillRows(approval);
   return (
     <InlineDecision kind="approval" card={approval} title={fill ? fillTitle : approval.action}
-      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx).
-      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
+      // Not 「每次」 on a card that may be answered for the whole conversation (cards/allow-tool.tsx, cards/allow-app.tsx).
+      caption={fillNotice(approval) ?? (approval.allow_tool_bridge_id === undefined && appMac === null ? '這是 A3 對外動作，每次都要你核准。' : '這是 A3 對外動作，要你核准。')}
       detail={approval.detail} rows={fill ?? undefined}
-      expiresAt={approval.expires_at} status={approval.status} canDecide={mine}
+      expiresAt={approval.expires_at} status={approval.status} canDecide={mine} appMac={appMac}
       cannotReason={approvalNotice(approval, me) ?? undefined}
       typed={typedText(approval)}
       choices={[

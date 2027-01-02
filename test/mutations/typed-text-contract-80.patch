@@ -1,10 +1,10 @@
 # test: packages/contracts/src/desktop.test.ts
 # expect-red: cards: older cards and decisions parse as before; 「這次對話都允許」 only with approve
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
-index cb4b8137dc..f0b476f093 100644
+index 684275beb0..17668a1648 100644
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -219,7 +219,7 @@ export const computerUseRequest = z.object({
+@@ -255,7 +255,7 @@ export const computerUseRequest = z.object({
    /** read: look at a window or tab; navigate: open a URL in the browser; launch: open an app. */
    act: z.enum(['read', 'click', 'type', 'key', 'scroll', 'navigate', 'launch', 'fill']),
    target: z.string().max(200),
@@ -12,4 +12,4 @@ index cb4b8137dc..f0b476f093 100644
 +  text_preview: z.string().max(80).nullable(),
    /** Length of the typed text, always sent with it. The service makes a card only when text_preview is that long: all of it. */
    text_length: z.number().int().nonnegative().optional(),
-   fill: z.strictObject({
+   /** For act 'type', said by the Bridge about the whole text and the element (goesWithoutAsking). An older Bridge sends

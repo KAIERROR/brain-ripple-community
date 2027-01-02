@@ -1,0 +1,14 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: the heartbeat tells the Bridge that this service takes the states of steps
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 60e60b0f7..57c3e7606 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -839,7 +839,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
+       return {
+         device_capability_protocol: 1,
+-        step_state_protocol: 1,
+         ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
+         cancel_task_ids: cancel,
+         desktop_public_key: paired.desktop_key,

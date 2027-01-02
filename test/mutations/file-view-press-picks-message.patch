@@ -1,0 +1,14 @@
+# test: apps/web/src/promote.test.tsx
+# expect-red: a press on the row ticks its message; one on a link in it, or inside a file opened from it, does not
+diff --git a/apps/web/src/promote-dialog.tsx b/apps/web/src/promote-dialog.tsx
+--- a/apps/web/src/promote-dialog.tsx
++++ b/apps/web/src/promote-dialog.tsx
+@@ -40,7 +40,7 @@
+  */
+ export function pressesRow(row: Element, target: EventTarget): boolean {
+   if (!(target instanceof Element)) return true;
+-  return row.contains(target) && !target.closest('a, button, input, label');
++  return !target.closest('a, button, input, label');
+ }
+ 
+ const readers: Readonly<Record<DataLevel, readonly Tier[]>> = {

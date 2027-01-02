@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: an empty file says so, and a file that goes on says how many lines are shown
+diff --git a/apps/web/src/file-view/file-viewer.tsx b/apps/web/src/file-view/file-viewer.tsx
+--- a/apps/web/src/file-view/file-viewer.tsx
++++ b/apps/web/src/file-view/file-viewer.tsx
+@@ -158,7 +158,7 @@
+     <>
+       {markdown && <div role="group" aria-label="怎麼看" className="mb-3 flex gap-1">{choice('排版', false)}{choice('原文', true)}</div>}
+       {written ? <div className="whitespace-pre-wrap wrap-anywhere">{read.text}</div> : <AgentReply text={read.text} />}
+-      {read.cutAt !== null && (
++      {read.cutAt === -1 && (
+         <p role="note" className="mt-4 border-t pt-3 text-muted-foreground">
+           只顯示前 {read.cutAt.toLocaleString('zh-TW')} 行，完整內容請下載。
+         </p>

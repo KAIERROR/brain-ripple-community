@@ -1,0 +1,17 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: finds a key that stands inside a private key with an end, and the private key through its end
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -206,6 +206,11 @@
+   const pattern = credentialPattern(shapeRules, 'g');
+   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+     const code = matchedRule(match, shapeRules);
++    const key = ranges.find((range) => range.key?.closed && range.from <= at(match.index) && at(match.index) < range.to);
++    if (key) {
++      pattern.lastIndex = Math.max(match.index + 1, key.to);
++      continue;
++    }
+     let end = match.index + match[0].length;
+     if (code === 'basic' && !basicCredential(match[0])) {
+       pattern.lastIndex = match.index + 1;

@@ -1134,7 +1134,6 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   const result = await ask('dave', mention(dave) + ' 寫週報');
   assert.ok(result.task);
   assert.equal(result.task.status, 'waiting_bridge');
-  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id && message.body.includes('電腦連線後自動開始')));
   assert.equal(agentDetail.parse((await call('dave', '/agents/' + dave.id)).json).status, 'waiting');
   const laptop = await bridge('dave', [{ engine: 'claude', account: 'personal', models: ['sonnet'] }]);
   try {
@@ -1149,6 +1148,35 @@ void test('offline Bridge: the task waits, then runs by itself when the Bridge c
   } finally {
     await laptop.retire();
   }
+  assert.ok((await staffMessages('dave')).some((message) => message.task_id === result.task?.id &&
+    message.body.endsWith('。現在沒有連上你的電腦，工作先留著，連上後會自動開始。')));
+});
+
+void test('someone who never had a Bridge: the work stays, and the first Bridge they pair takes it with nothing pressed', async () => {
+  const listed = bridgeList.parse((await call('carol', '/bridges')).json).items;
+  assert.deepEqual(listed, [], 'Carol has never paired a Bridge, not even one that is revoked');
+  const own = await agent('carol', { kind: 'personal', runtime: 'bridge' });
+  const asked = await ask('carol', mention(own) + ' 整理會議紀錄');
+  assert.ok(asked.task);
+  assert.equal(asked.task.status, 'waiting_bridge');
+
+  // From here on Carol only pairs: nothing is asked, retried or approved again.
+  const first = await rawBridge('carol', personal);
+  try {
+    assert.equal((await task('carol', asked.task.id)).status, 'waiting_bridge', 'pairing did not end the work');
+    const job = await claimTask(first.token, asked.task.id);
+    const taken = await task('carol', asked.task.id);
+    assert.equal(taken.status, 'running');
+    assert.equal(taken.executor.bridge_id, first.bridge.id);
+    assert.equal((await bridgeCall(first.token, '/tasks/' + job.task_id + '/complete', {
+      ...completeOk, account: 'personal', text: '完成', summary: '完成',
+    })).status, 204);
+    assert.equal((await task('carol', asked.task.id)).status, 'succeeded');
+  } finally {
+    await revokeBridge('carol', first.bridge.id);
+  }
+  assert.ok((await staffMessages('carol')).some((message) => message.task_id === asked.task?.id &&
+    message.body.endsWith('。現在沒有連上你的電腦，工作先留著，連上後會自動開始。')), 'she reads what holds for no computer too');
 });
 
 // ---- Bridge protocol ---------------------------------------------------------------------
@@ -3025,10 +3053,16 @@ void test('D1: the chain minimum counts company agents; personal agents must be 
   assert.deepEqual(await check([user, link(inner.id), link(outer.id)], 'confidential', 'A1'), { agentId: outer.id, reason: 'chain_reach' });
 });
 
-void test('a key in what the cloud engine writes is masked before it is stored, with an audit record', async () => {
+void test('a key in what the cloud engine writes is masked before it is stored, with an audit record', async (t) => {
   const key = 'sk-' + 'FAKEa1B2c3D4e5F6'.repeat(2);
-  const asked = await ask('alice', mention(fixtures.cloudA) + ' 檢查 ' + key + ' 和 ' + serverSecret);
+  // The engine echoes the title. A person's request with a key in it is refused, so the key goes into the stored title.
+  const held = t.mock.method(orchestrator.cloud, 'start', () => undefined);
+  const asked = await ask('alice', mention(fixtures.cloudA) + ' 檢查');
+  held.mock.restore();
   assert.ok(asked.task, await whyNoTask('alice', asked));
+  await sql`update handoffs set body = jsonb_set(body, '{task,title}', to_jsonb(${'檢查 ' + key + ' 和 ' + serverSecret}::text))
+    where tenant_id = ${tenantId} and id = (select handoff_id from agent_tasks where id = ${asked.task.id})`.execute(admin);
+  orchestrator.cloud.start({ tenantId, userId: people.alice.id }, asked.task.id);
   const done = await settle('alice', asked.task.id, ['succeeded', 'failed']);
   assert.equal(done.status, 'succeeded');
   assert.ok(done.result?.includes('檢查 [已遮蔽] 和 [已遮蔽]'), done.result ?? '');

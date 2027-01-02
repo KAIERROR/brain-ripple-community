@@ -1,0 +1,13 @@
+# test: apps/bridge/test/user-mcp-gate-urls.test.ts
+# expect-red: masks addresses wrapped in single quotes one by one
+diff --git a/apps/bridge/src/user-mcp-gate.ts b/apps/bridge/src/user-mcp-gate.ts
+index 3960351..4101344 100644
+--- a/apps/bridge/src/user-mcp-gate.ts
++++ b/apps/bridge/src/user-mcp-gate.ts
+@@ -318,5 +318,5 @@ function openSignInEnd(value: string, after: string) {
+ const quoteEnd = /^'(?:$|[\s,;|)\]}])/;
+ const markupQuoteEnd = /^'(?:["<>]|\/>)/;
+-const wrappingQuoteEnd = /^'(?:[，。、；：！？）」』】》〉]|[.:!?`](?:\s|$))/;
++const wrappingQuoteEnd = /^'(?:[，。、；：！？）」』】》〉]|[.:!?`])/;
+ /** A quote that is no apostrophe: a letter or digit is missing on one side. */
+ const noApostrophe = /(?<![\p{L}\p{N}])'|'(?![\p{L}\p{N}])/u;

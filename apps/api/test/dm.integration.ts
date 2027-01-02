@@ -267,6 +267,10 @@ void test('the second turn carries the first (「那上一題的預算呢」); �
 
   const fresh = await send('carol', agentId, '新的問題', { conversation: 'new' });
   assert.equal(fresh.message.context_start, true);
+  // Read back later, the thread still says which messages started a conversation: the page cannot tell otherwise.
+  const thread = (await call('carol', api(dmApiPaths.messages(agentId)) + '?limit=50')).json as { items: { id: string; context_start?: boolean }[] };
+  assert.deepEqual([first, second, fresh].map(({ message }) => thread.items.find((item) => item.id === message.id)?.context_start),
+    [true, undefined, true]);
   assert.equal((await claim(bridge.token, fresh.task.id)).history, undefined);
   await complete(bridge.token, fresh.task.id, '好');
   await bridge.retire();
@@ -1082,7 +1086,7 @@ void test('a core member deletes only the unsent files of a member who left or a
   // Who, when (the record time) and how many; no file name anywhere in what was audited.
   const written = JSON.stringify(audited.filter((entry) => entry.action === 'attachment.purged'));
   for (const name of ['草稿', '送出', '舊', '.txt', 'text/plain']) assert.ok(!written.includes(name), name);
-  assert.equal((await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null, 'the audit chain verifies');
+  assert.equal((await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null, 'the audit chain verifies');
 });
 
 void test('the sweep and the member purge of one workspace never touch another', async () => {

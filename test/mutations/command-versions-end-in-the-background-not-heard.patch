@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: they are kept when a command in the background ends, and not only at the end of the task
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1237,7 +1237,6 @@
+                   break;
+                 }
+               }
+-              if (message.type === 'system' && message.subtype === 'task_notification' && message.tool_use_id) void keeper?.after(message.tool_use_id);
+               failure ??= claudeFailure(message);
+               if (message.type === 'stream_event' && message.parent_tool_use_id === null && message.event.type === 'content_block_delta'
+                 && message.event.delta.type === 'text_delta') {

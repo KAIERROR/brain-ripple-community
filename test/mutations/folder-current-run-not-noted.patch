@@ -3,11 +3,11 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -349,7 +349,6 @@
-           return { status: 'failed', text: failureMessages.blocked, summary: '', error_kind: 'blocked', ...lastAttempt };
+@@ -412,7 +412,6 @@
+             blockedFolderText(problem, localSetup?.onWorkFolder !== undefined));
          }
          // Before the agent can write there. A disk that does not answer holds it for 3 seconds at most.
 -        await noteCurrentFolders(localSetup?.pairing ?? '', localSetup?.roots);
          // Where the run's commands may write: the task folder, its writable folders and the sandbox's TMPDIR.
          const writable = [paths.cwd, ...await writableFolders(folders, scope.agent), '/tmp/claude'];
-         mayWrite = writable;
+         const limits = await (localSetup?.limits ?? (() => Promise.resolve(unlimited)))(writable);

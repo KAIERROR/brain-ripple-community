@@ -19,6 +19,8 @@ import { httpChangeDraftsApi } from './change-drafts-api.ts';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
 import { BrowseChannels, ChannelPeople, inviteRoute, NewChannel, NewDm } from './chat-views.tsx';
+import { JumpMenu } from './command-menu/jump-menu.tsx';
+import type { MenuTarget } from './command-menu/menu-list.ts';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
@@ -223,7 +225,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const workspaceNames = useMemo(() => ({
     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
-  }), [user, chat.memberMap, chat.channels]);
+    company: agents.companyName,
+  }), [user, chat.memberMap, chat.channels, agents.companyName]);
   const [membersApi_] = useState(() => membersApi);
   const loadAdmin = useCallback(async () => adminOf(await membersApi_.members()), [membersApi_]);
   const { refresh: refreshAgentsNow } = agents;
@@ -236,6 +239,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const [s5aContext] = useState(() => ({ api: s5a, me: user.id }));
   const [signingOut, setSigningOut] = useState(false);
   const [shortcutsShown, setShortcutsShown] = useState(false);
+  const [jumping, setJumping] = useState(false);
   // The channel (and topic) I was last in: the default background for a 幕僚 request.
   const [context, setContext] = useState<StaffContext>({});
   const routeChannel = route.view === 'channel' ? route.id : undefined;
@@ -320,6 +324,14 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     setColumnOpen(false);
     navigate({ view });
   };
+  const jump = (to: MenuTarget) => {
+    if (to === 'shortcuts') { setShortcutsShown(true); return; }
+    if (typeof to === 'string') { openSection(to); return; }
+    setPicked(undefined);
+    setMoreOpen(false);
+    setColumnOpen(false);
+    navigate(to);
+  };
   // Counts on the rail: each thing counts in one category only (design「圖示上的數字」). Who has not pinned 工作 sees
   // the number of work items on the home page.
   const { dm, raises } = useRaises(agents, chat.subscribe);
@@ -348,6 +360,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
         <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} people={api_.channelPeople && {
+          tier: agents.tier,
           api: api_.channelPeople, channel, chat, onLeft: () => { navigate({ view: 'home' }); },
         }} />
       </>}
@@ -358,6 +371,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       tierName={tier => tierLabel(tierSettings, tier)} tier={agents.tier}
       agentOptions={agents.agents.filter(agent => agent.kind !== 'staff')}
       staffAgent={agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id)}
+      agents={agents}
       onTopic={(topic, renamed) => { navigate(topic ? { view: 'channel', id: route.id, topic } : { view: 'channel', id: route.id }, renamed); }} />;
   } else if (route.view === 'dm') {
     const dm = chat.dms.find(item => item.id === route.id);
@@ -378,7 +392,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
         alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {
-    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
+    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} inbox={inbox} raises={myRaises} schedulesApi={s5a}
+      toMemory={settingsOf === route.id}
       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
   } else if (route.view === 'agent-dm') {
     const agent = agents.agentMap.get(route.id);
@@ -480,7 +495,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {withColumn && <div className="second-column">
             {moreOpen
               ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
-                onPage={openPage} problem={pinProblem} />
+                onPage={openPage} onJump={() => { setJumping(true); }} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
                 unread={chat.unread} onNavigate={navigateFromColumn} messageSource={{ api: api_, chat }}
                 onPicked={() => { setColumnOpen(false); }} staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
@@ -502,6 +517,11 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {main}
         </div>
         <ShortcutList open={shortcutsShown} onOpen={setShortcutsShown} />
+        <JumpMenu open={jumping} onOpen={setJumping} onPick={jump} me={user.id} chat={chat} agents={agents} units={units} can={{
+          claimWork: permissions?.claim_work === true, manageMembers: canManageMembers, invite: canInvite,
+          createChannel: permissions?.create_channel ?? true, browsePublic: agents.tier !== 'guest', createTeamAgent: canCreateTeam,
+          createProject: canCreateProject, createDepartment: isCore,
+        }} />
       </div>
       </WorkspaceNamesContext>
     </S5aContext>

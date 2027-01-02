@@ -425,7 +425,8 @@ void test('12: audit records hold ids and codes only; no request or AI text in a
   const { t, marketing } = await company();
   const phone = '0912-345-678';
   const key = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
-  const body = ask + '，聯絡電話 ' + phone + '，金鑰 ' + key;
+  // The key only in what the AI writes back: a request that holds one is refused.
+  const body = ask + '，聯絡電話 ' + phone;
   const offline = await t.askStaff('ben', body);
   const bridge = await planBridge(t, 'kai');
   const bad = await planned(t, 'kai', bridge, body);

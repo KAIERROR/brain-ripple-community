@@ -15,7 +15,7 @@ import type { z } from 'zod';
 import type { BridgeDriveTools, BridgeKbTools, BridgeRepoTools, RepoListing } from '@brain-ripple/bridge-mock/src/bridge.ts';
 
 import { vcsEnv } from './engine.ts';
-import { sendAgain } from './send-again.ts';
+import { retryAfter, sendAgain } from './send-again.ts';
 
 export { kbDataBlock } from '@brain-ripple/contracts/kb';
 
@@ -34,6 +34,7 @@ export function kbCallGate(limit = kbCallLimit) {
 }
 
 const run = execPath;
+const kbBusy = '查詢現在太忙，這次沒有查到資料，這不代表查無結果。請告訴提問人一分鐘後再問。';
 
 const tokenSafe = (text: string) => cutText(text.replace(/[\]|\n\r]/g, ' ').trim(), 200);
 export const kbCite = (doc: { id: string; path: string; title: string }, anchor?: string | null) => {
@@ -51,7 +52,8 @@ async function post<T>(apiUrl: string, token: string, path: string, body: object
     method: 'POST', redirect: 'error',
     headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-  }), signal, 5);
+  }), signal, { maxRetries: 5, maxDelayMs: 5000, stopOnLongRetryAfter: true });
+  if (retryAfter(response) !== null) throw new Error(kbBusy);
   if (!response.ok) throw new Error('kb tool → HTTP ' + String(response.status));
   return schema.parse(await response.json());
 }

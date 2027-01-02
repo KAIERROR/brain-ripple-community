@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry that has to be looked at comes into the box, also while the Agent works on the same words
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..5d274d6269 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -490,6 +490,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     let back = await recalled(item, task);
+     if (!same()) return;
+     const waits = goesAfter();
++    if (direct && underWay(back)) return;
+     if (direct && back.notes.length === 0) {
+       if (waits !== undefined && back.skill) back = { ...back, skill: { ...back.skill, name: await skillName(back.skill.id) } };
+       if (!same()) return;

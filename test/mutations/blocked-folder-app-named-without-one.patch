@@ -1,0 +1,14 @@
+# test: apps/bridge/test/blocked-folder.test.ts
+# expect-red: without the desktop app the place is in the terminal only
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -216,7 +216,7 @@
+     arriving: (key, signal) => rights.arriving(key, signal),
+     limits: runLimitsReader(values['limits-file'], line => { console.warn(line); }),
+     scopedConfig: values['scoped-claude-config'],
+-    ...(desktop && { onWorkFolder: (blocked: BlockedFolder | null) => { void tellApp(blockedFolderSaid(blocked)); } }),
++    onWorkFolder: (blocked: BlockedFolder | null) => { void tellApp(blockedFolderSaid(blocked)); },
+   }, { github: trustedOnly ? untrustedGh : runGh, staffPlan: staffPlanExecution(engines, staffPlan) }),
+   kb: (taskId, signal) => kbQaTools(api.origin, token, taskId, signal),
+   drive: (taskId, signal) => driveQaTools(api.origin, token, taskId, signal),

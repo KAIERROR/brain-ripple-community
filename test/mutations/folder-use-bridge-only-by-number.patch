@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a later program with the number of the Bridge does not count as that Bridge
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..df7ce3378 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -111,7 +111,7 @@ const rowFor = ({ rows, whole }: ProcessesRead, pid: number) => {
+ function bridgeEnded({ pid, started }: Held['bridge'], read: ProcessesRead | undefined) {
+   const found = read && rowFor(read, pid);
+   if (!found) return false;
+-  return pid === process.pid || !found.row || (started !== undefined && found.row.started !== started);
++  return pid === process.pid || !found.row;
+ }
+ 
+ export interface FolderUseOptions {

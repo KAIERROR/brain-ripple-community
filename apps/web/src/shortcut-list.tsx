@@ -10,6 +10,7 @@ const windowOpen = () => document.querySelector('dialog[open], [role="dialog"], 
 
 const groups = (): { name: string; rows: { label: string; keys: string[] }[] }[] => [
   { name: '通用', rows: [
+    { label: shortcuts.menu.label, keys: [holdKey(), shortcuts.menu.key.toUpperCase()] },
     { label: shortcuts.list.label, keys: [holdKey(), shortcuts.list.key] },
     { label: '關掉視窗或選單', keys: ['Esc'] },
   ] },
@@ -51,3 +52,5 @@ export function ShortcutList({ open, onOpen }: { open: boolean; onOpen: (open: b
     </Modal>
   );
 }
+
+export { windowOpen };

@@ -20,7 +20,7 @@ async function openMock(page: Page) {
 
 /** Every line of the list, its keys after its name. */
 const lines = (hold: string) => [
-  `打開快捷鍵清單${hold}/`, '關掉視窗或選單Esc', '送出Enter', '換行ShiftEnter', '提及成員或 Agent@', '上下移動↑↓', '選取Enter',
+  `打開指令選單${hold}K`, `打開快捷鍵清單${hold}/`, '關掉視窗或選單Esc', '送出Enter', '換行ShiftEnter', '提及成員或 Agent@', '上下移動↑↓', '選取Enter',
 ];
 
 /** The whole list is on the screen, nothing in it is cut off, and its words can be read. */

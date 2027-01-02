@@ -1,0 +1,32 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a key in any field that people or Agents write is masked, and everything else stays as it is
+# expect-red: is replaced whole, the others are masked as usual, and only the field is told
+# expect-red: a text longer than one search reads is replaced whole
+# expect-red: an emoji made of several characters beside a key is not changed
+# expect-red: a key with a hidden character in it is masked from its first to its last character, and nothing else
+# expect-red: two keys side by side with a hidden character between them, and a third one that is cut, are all masked
+# expect-red: a mark with a hidden character in it is handed over as it was, never as a real mark
+# expect-red: a key that only stands on its own because of the hidden character in front of it is masked
+# expect-red: beside two private keys without an end the server's words between them stay
+# expect-red: is told as the token, also after the word Bearer
+# expect-red: after a private key without an end, and after the server's next mark, the token and a key are still masked
+# expect-red: in a prompt or its context all its lines are masked, and the server's mark and words after it stay
+# expect-red: an end that comes only after the server's words is not its end
+# expect-red: a key with its end is masked through it, and what follows on that line stays
+# expect-red: stops at each mark the server writes in that field
+# expect-red: does not stop at a mark the server does not write in that field
+# expect-red: a mark on the line where the key begins does not stop it, in front of the key or after it
+# expect-red: a key that begins on the last line is masked to the end, not from an earlier mark
+# expect-red: in a prompt the same words are masked up to the server's next mark
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -204,7 +204,7 @@
+   const failed: string[] = [];
+   const walk = (entry: unknown, path: string, taskId: string): unknown => {
+     if (typeof entry === 'string') {
+-      if (handedOverAsIs.has(path)) return entry;
++      if (handedOverAsIs.has(path) || path === 'task.prompt') return entry;
+       try {
+         const { text, counts } = maskText(entry, path, exact);
+         const total = masked.get(taskId) ?? {};

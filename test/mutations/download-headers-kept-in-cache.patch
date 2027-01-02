@@ -1,0 +1,14 @@
+# test: apps/api/test/file-downloads.integration.ts
+# expect-red: a file sent to an Agent downloads with exactly the five file headers
+# expect-red: a DM file downloads with exactly the five file headers
+# expect-red: a channel file downloads with exactly the five file headers
+diff --git a/packages/contracts/src/attachments.ts b/packages/contracts/src/attachments.ts
+--- a/packages/contracts/src/attachments.ts
++++ b/packages/contracts/src/attachments.ts
+@@ -190,6 +190,5 @@
+     'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encodeFileName(record.name)}`,
+     'X-Content-Type-Options': 'nosniff',
+     'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+-    'Cache-Control': 'private, no-store',
+   } as const;
+ }

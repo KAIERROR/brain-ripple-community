@@ -1,0 +1,18 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link to a place that is spelled /System/Volumes/Data/Users/x
+# expect-red: a link to a place that is spelled /system/volumes/data/Users/x
+# expect-red: a link to a place that is spelled /.nofollow/Users/x
+# expect-red: a link to a place that is spelled /.resolve/1/Users/x
+# expect-red: a link to a place that is spelled /.vol/1/2
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -223,7 +223,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     if (passed.some(writableOutside)) {
+       throw new NoRun(here.root === task ? texts.taskOutside(here.at) : texts.outside(here.root.folder?.name ?? '', here.at));
+     }
+-    if (passed.some(each => otherSpelling.test(each))) {
++    if (false) {
+       throw new NoRun(here.root === task ? texts.taskLink(here.at) : texts.unsure(here.root.folder?.name ?? '', here.at));
+     }
+     const ends = end === null ? [] : children.length > 0 ? children.map(child => join(end, child)) : [end];

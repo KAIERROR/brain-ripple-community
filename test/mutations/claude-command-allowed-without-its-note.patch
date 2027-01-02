@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: a command is not allowed when that fails, and the next one is once it works again
+# expect-red: a command that is not allowed says why: it could not be noted, or the task was stopped meanwhile
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -495,7 +495,6 @@
+     const stoppedMeanwhile = () => input.tools.signal.aborted;
+     const noted = await input.local.use.allowed();
+     if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
+-    if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' };
+     // Only now: while the card waited, a person may have changed the files that this command deletes.
+     if (keeper) {
+       const call = toolUseId ?? randomUUID();

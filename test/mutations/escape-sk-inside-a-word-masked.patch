@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: names and sentences with 「sk-」 inside a word or without a digit stay, also after a backslash
+# expect-red: sk- and Bearer: ordinary text is not masked; the guard still refuses the wider shape
+diff --git a/packages/audit/src/credentials.ts b/packages/audit/src/credentials.ts
+--- a/packages/audit/src/credentials.ts
++++ b/packages/audit/src/credentials.ts
+@@ -24,7 +24,7 @@
+ // (`\n`, `\t`, `\x0a`, `\u000a`) ends in a letter or a digit, and the key starts after it all the same.
+ export const credentialRules = [
+   { code: 'sk', source: String.raw`sk-[A-Za-z0-9_-]{8,}`,
+-    mask: String.raw`(?:(?<![A-Za-z0-9_-])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})))sk-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}` },
++    mask: String.raw`sk-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}` },
+   { code: 'jwt', source: String.raw`eyJ(?:(?!eyJ)[A-Za-z0-9_-])+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+` },
+   { code: 'bearer', source: String.raw`[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+[A-Za-z0-9._~+/-]+`,
+     mask: String.raw`[Bb][Ee][Aa][Rr][Ee][Rr][ \t]+(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{16,}` },

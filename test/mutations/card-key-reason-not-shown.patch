@@ -1,0 +1,15 @@
+# test: apps/web/src/dispatch-key-refused.test.tsx
+# expect-red: a card whose words are refused for a key shows the sentence of the server, and offers no second try of the same words
+diff --git a/apps/web/src/dispatch-card.tsx b/apps/web/src/dispatch-card.tsx
+index 9f0f1f9..62b42e7 100644
+--- a/apps/web/src/dispatch-card.tsx
++++ b/apps/web/src/dispatch-card.tsx
+@@ -165,7 +165,7 @@ export function DispatchCard({ card, me, api, name, onChanged, onReload, onDismi
+         await onReload();
+       } else {
+         const missing = failure instanceof ApiFailure && failure.status === 404;
+-        const keyRefused = keyRefusal(failure);
++        const keyRefused = undefined;
+         setError(keyRefused ?? (missing ? '找不到這項工作。' : '操作沒有成功。'));
+         if (!missing && keyRefused === undefined) setFailed(command);
+       }

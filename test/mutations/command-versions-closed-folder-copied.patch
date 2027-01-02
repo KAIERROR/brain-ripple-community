@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: node_modules and a folder that the command may not write to are left out, and a folder in it that it may is not
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -132,7 +132,7 @@
+       try {
+         const found = await lstat(join(real, name), { bigint: true });
+         const entry = entryOf(found);
+-        if (!entry || (entry.kind === 'folder' && (name === 'node_modules' || closed.has(join(root, own))))) {
++        if (!entry || (entry.kind === 'folder' && name === 'node_modules')) {
+           mix(path);
+           return undefined;
+         }

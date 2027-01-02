@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: a place outside every folder is not listed, there or not
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -280,7 +280,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   const gitFolders = new Set<string>();
+   /** Not listed: a place outside every folder, where nothing can write anyway. */
+   function keep(path: string) {
+-    if (roots.some(({ path: folder }) => within(folder, path) || within(path, folder))) git.add(path);
++    git.add(path);
+   }
+   /** What such a file says. One that is there and cannot be read closes its folder. */
+   async function read(file: string, from: Place) {

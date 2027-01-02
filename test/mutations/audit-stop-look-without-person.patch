@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_stop_since_asked answers the owner of the plan and refuses a call without a signed-in person
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..b010e5e47 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -229,7 +229,6 @@ CREATE FUNCTION br_audit_stop_since_asked(p_plan text) RETURNS TABLE (asked bool
+     v_before bigint := 9223372036854775807;
+   BEGIN
+     IF br_tenant() IS NULL THEN RAISE EXCEPTION 'tenant required' USING ERRCODE = '42501'; END IF;
+-    IF br_user() IS NULL THEN RAISE EXCEPTION 'signed-in person required' USING ERRCODE = '42501'; END IF;
+     IF NOT EXISTS (SELECT FROM staff_plans p
+       WHERE p.tenant_id = br_tenant() AND p.id = p_plan AND p.owner_id = br_user()) THEN RETURN; END IF;
+     LOOP

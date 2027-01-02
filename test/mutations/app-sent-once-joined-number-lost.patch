@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: queued messages that go out as one have a number of their own, and keep it when they come back
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..03f76f847a 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -402,7 +402,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       const items = readQueue(draftStore.get(queueKey));
+       if (!items.some(item => ids.has(item.id))) return;
+       if (problem instanceof ChannelGone) { setQueue(all => holdAll(withNote(all, first.id, 'channel'))); return; }
+-      const tried = [{ ...first, number }, ...group.slice(1)];
++      const tried = group;
+       const kept = attachmentLost(problem) ? tried.map(dropFiles) : tried;
+       setQueue(all => all.map(item => kept.find(entry => entry.id === item.id) ?? item));
+       const back = leave([...kept, ...items.filter(item => item.state === 'waiting')]);

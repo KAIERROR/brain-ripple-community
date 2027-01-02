@@ -1,0 +1,16 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: an approval that lapsed on its way is not_allowed; only the no of the person is rejected
+# expect-red: the card of a Computer Use step tells the two apart as well: lapsed is not_allowed, a no is rejected
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index a4be5e107..8564b25eb 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -937,7 +937,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+ 
+   /** The person said no to this very card: never the no the Bridge gives itself for a lost card, nor an approval that lapsed. */
+   const plainNo = (entry: ApprovalEntry, approvalId: string | undefined) =>
+-    entry.decision === 'reject' && entry.reason === undefined && entry.delivery_refused === undefined
++    entry.decision === 'reject' && entry.reason === undefined
+       && approvalId !== undefined && entry.approval_id === approvalId;
+ 
+   async function computerUseAnswer(taskId: string, signal: AbortSignal, result: EventsResponse['results'][number],

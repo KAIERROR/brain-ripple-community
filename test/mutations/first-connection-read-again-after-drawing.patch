@@ -1,0 +1,15 @@
+# test: apps/web/src/first-connection.test.tsx
+# expect-red: a first page that comes right after the connection was drawn is not shown, only the one read then: the list is put at its end once
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index 1f7f7ce1e0..5de55e905d 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -509,7 +509,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
+   const firstResync = useRef(resync);
+   // In the same step as the drawing, as `linesRef` is. Later, the first page could come in between: it would be shown,
+   // and then this read would take the list for an empty one and put the reader back at the end.
+-  useLayoutEffect(() => {
++  useEffect(() => {
+     if (resync === firstResync.current && reloads === 0) return;
+     reconnects.current += 1;
+     const since = reconnects.current;

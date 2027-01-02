@@ -14,8 +14,9 @@
 //   page needs the tab's address from the last read, which must not be Brain Ripple's web app or this Mac
 //   typed text naming those hosts is refused too.
 // - The rest is sent as an action_request with computer_use, so the service audits each step and either lets it
-//   through (app set to 「允許」, or a live grant) or shows a card that counts only with this Mac's desktop proof
-//   (bridge-mock desktop-proof.ts).
+//   through (app set to 「允許」, or a live grant, and a step on the contract's list, goesWithoutAsking) or shows a card
+//   that counts only with this Mac's desktop proof (bridge-mock desktop-proof.ts). For typing the Bridge says
+//   whether the whole text is plain and whether the element is a text field.
 // - One task at a time (cua-driver has one cursor). While a step runs the desktop app hears
 //   `COMPUTER_USE {"active":true,…}` and refuses approval clicks (Rust); it hears inactive when the step ends,
 //   also when it fails (PostToolUseFailure), and when the task ends.
@@ -204,6 +205,9 @@ export const agentBrowserApp: MacApp = { bundle_id: 'browser', name: '瀏覽器�
 export interface CuaState {
   /** get_window_state snapshot_id → the pid it read (element tokens are `<snapshot_id>:<row>`). */
   snapshots: Map<string, number>;
+  /** The element tokens that get_window_state listed with a text field's role. The role comes from macOS; only the
+   *  `elements` list counts, since the Markdown rendering holds the app's own words. */
+  textFields: Set<string>;
   /** get_browser_state target_id → the browser's pid. */
   targets: Map<string, number>;
   /** `<target_id> <tab_id>` → the tab's address from the last read; null after anything that may change it. */
@@ -216,7 +220,7 @@ export interface CuaState {
    *  such as a click at a point, needs its app in here. */
   reads?: Set<number>;
 }
-export const newCuaState = (round = 0): CuaState => ({ snapshots: new Map(), targets: new Map(), tabs: new Map(), windows: new Map(), round });
+export const newCuaState = (round = 0): CuaState => ({ snapshots: new Map(), textFields: new Set(), targets: new Map(), tabs: new Map(), windows: new Map(), round });
 
 /** a person used the screen since: nothing learned before counts any more. */
 export function forgetBefore(state: CuaState, round: number) {
@@ -241,6 +245,9 @@ export interface CuaContext {
   appOf?: (pid: number) => Promise<MacApp | undefined>;
   installed?: (by: 'id' | 'name', value: string) => Promise<MacApp | undefined>;
 }
+
+/** No line break and no other control character in the whole text: each could press something where it is typed. */
+export const plainText = (typed: string) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(typed);
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const refused = (reason: string): CuaStep => ({ kind: 'refused', reason });
@@ -356,6 +363,11 @@ async function appOfStep(spec: Tool, tool: string, fields: Record<string, unknow
 export const halfCharacter = /\p{Surrogate}/u;
 export const notTextReason = 'The text to type must be ordinary text, without U+0000 or half of a character.';
 
+/** Whether the step names an element known to be a text field. A point on the screen, the field that happens to have the
+ *  focus and an element of a web page say nothing about it. */
+const intoTextField = (fields: Record<string, unknown>, state: CuaState) => fields['x'] === undefined && fields['y'] === undefined
+  && typeof fields['element_token'] === 'string' && state.textFields.has(fields['element_token']);
+
 /** One tool call → refused, free, or a step for the service (with what the card shows). */
 export async function cuaStep(tool: string, input: unknown, context: CuaContext): Promise<CuaStep> {
   const spec = tools[tool];
@@ -414,6 +426,7 @@ export async function cuaStep(tool: string, input: unknown, context: CuaContext)
     // Longer text is cut here, and text_length tells the service: it makes no card of a part.
     text_preview: typed === undefined ? null : cutForSending(typed, approvalDetailMax),
     ...(typed !== undefined && { text_length: typed.length }),
+    ...(act === 'type' && { text_plain: typed !== undefined && plainText(typed), text_field: intoTextField(fields, context.state) }),
   };
   // The card's detail shows the tool and its fields, never the typed text (contract: only text_preview has it).
   const shown = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'text' && key !== 'value'));
@@ -466,6 +479,20 @@ function windowPids(value: unknown, out: [number, number][] = [], depth = 0): [n
   return out;
 }
 
+const textFieldRoles: readonly unknown[] = ['AXTextField', 'AXTextArea'];
+/** What macOS calls a password field: the subrole of an AXTextField. */
+const secretField = 'AXSecureTextField';
+
+/** The element tokens of the text fields in a get_window_state answer with tree_format 'elements' or 'both', without the
+ *  password fields: typing into one is asked for every time. */
+function textFieldTokens(answer: Record<string, unknown>, snapshot: string): string[] {
+  const elements: unknown[] = Array.isArray(answer['elements']) ? answer['elements'] : [];
+  return elements.flatMap(element => {
+    const { element_token: token, role, subrole } = (element ?? {}) as Record<string, unknown>;
+    return typeof token === 'string' && token.startsWith(snapshot + ':') && textFieldRoles.includes(role) && subrole !== secretField ? [token] : [];
+  });
+}
+
 /** After a Computer Use call succeeded (PostToolUse): remember what the next steps need to name their app. */
 export function recordCuaResult(tool: string, input: unknown, response: unknown, state: CuaState) {
   const fields = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
@@ -479,6 +506,7 @@ export function recordCuaResult(tool: string, input: unknown, response: unknown,
       const snapshot = text(answer['snapshot_id']);
       if (snapshot && /^s[0-9a-f]{8}$/.test(snapshot) && (answer['pid'] === undefined || answer['pid'] === fields['pid'])) {
         state.snapshots.set(snapshot, fields['pid']);
+        for (const token of textFieldTokens(answer, snapshot)) state.textFields.add(token);
       }
     }
   }

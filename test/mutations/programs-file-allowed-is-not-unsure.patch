@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: a folder whose task was allowed a command is still in use, and only a restart of the Mac is sure
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..17699be4e 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -121,7 +121,7 @@ export class Programs {
+   /** A command was allowed, and no read since then saw this Claude Code run: nobody knows what it left behind. */
+   get unsure() {
+     // Its Bridge ended before the last look, or before it could note which program it had started.
+-    if (this.former) return this.former.claude.unclear || this.former.kept.state === 'opening' || (this.former.kept.allowed && !this.former.kept.whole);
++    if (this.former) return this.former.claude.unclear || this.former.kept.state === 'opening';
+     return this.claude.gone() && this.allowedAt > -Infinity && this.seenAt <= this.allowedAt;
+   }
+ 

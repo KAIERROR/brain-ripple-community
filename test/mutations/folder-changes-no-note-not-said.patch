@@ -4,15 +4,14 @@
 # expect-red: tells the App in both directions when the notes cannot be saved
 # expect-red: is taken back as a whole also when it cannot be written down, and that is said
 diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
-index 515122081..0ca4fe386 100644
 --- a/apps/bridge/src/folders.ts
 +++ b/apps/bridge/src/folders.ts
-@@ -321,7 +321,7 @@ export function folderStore(options: FolderStoreOptions) {
-       let noted = !input.all || oldListNoted();
-       for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
-       save(folders.filter(folder => !gone.includes(folder)));
--      return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
-+      return { revoked: gone.length, stopped_task_ids: tasks };
-     }),
+@@ -411,7 +411,7 @@
+       }, hooks);
+       // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+       if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));
+-      return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
++      return { revoked: targets.length };
+     },
      touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {
        const folders = load();

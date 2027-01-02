@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-reply/agent-reply.test.tsx
+# expect-red: a reply with more signs of emphasis than the limit is shown as it was written
+diff --git a/apps/web/src/agent-reply/reply-marks.ts b/apps/web/src/agent-reply/reply-marks.ts
+--- a/apps/web/src/agent-reply/reply-marks.ts
++++ b/apps/web/src/agent-reply/reply-marks.ts
+@@ -38,7 +38,7 @@ const escapedBar = /^\[\[(?:kb|drive):[^|]*\\\|/;
+
+ /** How many signs of emphasis (* _ ~) a reply may have, wherever they are. */
+ export const mostSigns = 2000;
+-export const tooManySigns = (reply: string) => (reply.match(/[*_~]/g)?.length ?? 0) > mostSigns;
++export const tooManySigns = (reply: string) => (reply.match(/[*_~]/g)?.length ?? 0) >= mostSigns;
+ /** How many table cells a reply may have, counted as its lines times the most parts that | cuts one of them into. */
+ export const mostCells = 10_000;
+ export const tooManyCells = (reply: string) => {

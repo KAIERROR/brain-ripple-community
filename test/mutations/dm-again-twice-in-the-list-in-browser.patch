@@ -1,0 +1,13 @@
+# test: apps/web/e2e/agent-queued-settings.spec.ts
+# expect-red: in the browser: on a wide screen a retry pressed more than once waits in the list once and goes out once
+# expect-red: in the browser: on a phone a retry pressed more than once waits in the list once and goes out once
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..b942d782f7 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -504,5 +504,4 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       if (!same()) return;
+       // Looked at last, after everything was read: the same retry may have come into the list meanwhile.
+-      if (underWay(back)) return;
+       if (waits !== undefined) {
+         // Work that ended meanwhile still counts: the list looks at how it ended.

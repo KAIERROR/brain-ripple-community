@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: two tasks in the same folder: the one that ends first takes nothing from the other
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -129,7 +129,6 @@
+ /** What a Bridge that ended in the middle of a task left behind becomes kept versions. Never fails a task. */
+ export async function adoptLeft(bases: string, versions: string, disk = copyDisk, now = Date.now()) {
+   for (const name of await folderIn(bases, '').then(path => readdir(path)).catch(() => [])) {
+-    if (inUse.has(join(bases, name))) continue;
+     try {
+       if (await removeLink(bases, name)) continue;
+       if (name.endsWith(doneEnd)) {

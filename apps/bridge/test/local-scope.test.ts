@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { format } from 'node:util';
@@ -34,6 +34,10 @@ const tools = (): Tools => ({
 });
 
 const pairing = pairingMark('fake_pairing_token');
+/** What the person reads in the conversation when a task does not start in its working folder. */
+const blockedByGit = '跑本機工作的 Mac 上，工作資料夾或它的上層有 `.git`，所以本機工作沒有開始。先看過是不是你要的東西，再把 `.git` 移到別的地方，然後再交辦一次。位置寫在那台 Mac 跑 Bridge 的終端機裡。';
+const blockedByHead = '跑本機工作的 Mac 上，工作資料夾最外層有叫 `HEAD` 的檔案或資料夾，所以本機工作沒有開始。先看過是不是你要的東西，改名或移走，再交辦一次。位置寫在那台 Mac 跑 Bridge 的終端機裡。';
+const blockedByFolder = (name: string) => `授權資料夾「${name}」包住了 Agent 的工作資料夾，所以本機工作沒有開始。請到跑本機工作的 Mac，在桌面 App 撤銷這個授權，再交辦一次。`;
 let dir = '';
 let bin = '';
 let roots = { dataRoot: '', workRoot: '', projectsRoot: '' };
@@ -114,7 +118,7 @@ describe('local runs: resume, the user\'s limits, company runs unchanged', () =>
     expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
     expect(seen[0]?.['resume']).toBeUndefined();
     expect(seen[1]?.['resume']).toBe('ses_1');
-    expect(seen[1]).toMatchObject({ persistSession: true, cwd: scopePaths({ key: 'tnt_a:usr_1' }, roots).cwd });
+    expect(seen[1]).toMatchObject({ persistSession: true, cwd: await realpath(scopePaths({ key: 'tnt_a:usr_1' }, roots).cwd) });
     expect(seen[1]?.['maxTurns']).toBeUndefined();
     expect(seen[1]?.['maxBudgetUsd']).toBeUndefined();
     expect((seen[1]?.['env'] as Record<string, string>)['CLAUDE_CONFIG_DIR']).toBeUndefined(); // option (b)
@@ -406,13 +410,98 @@ describe('K-1: workspace B cannot reach workspace A', () => {
     const seen: Record<string, unknown>[] = [];
     const inRepo = executeWithEngines([engineWith(seen)], new Map(), {
       scopeOf: scopeFor('tnt_a:usr_git'), pairing, roots: { ...roots, workRoot: join(repo, 'conversations') } });
-    expect(await inRepo(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    // Each says its own reason, and none of them where on this Mac that is: the text goes to the service.
+    expect(await inRepo(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked', text: blockedByGit });
     const shared = join(dir, 'authorized');
     const inAuthorized = executeWithEngines([engineWith(seen)], new Map(), {
       scopeOf: scopeFor('tnt_a:usr_auth'), pairing, roots: { ...roots, workRoot: join(shared, 'conversations') },
       authorizedFolders: () => Promise.resolve([shared]) });
-    expect(await inAuthorized(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    expect(await inAuthorized(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked', text: blockedByFolder('authorized') });
     expect(seen).toHaveLength(0);
+  });
+
+  it('a working folder in an authorized folder of the list: the reason has the name in the list, on one line', async () => {
+    const shared = join(await realpath(dir), 'listed');
+    const place = { ...roots, dataRoot: join(dir, 'listed-data'), workRoot: join(shared, 'conversations') };
+    const { root } = scopePaths({ key: 'tnt_a:usr_list' }, place);
+    const list = await giveFolder(root, shared, pairing);
+    const run = () => executeWithEngines([engineWith([])], new Map(), { scopeOf: scopeFor('tnt_a:usr_list'), pairing, roots: place })(task(), tools());
+    expect(await run()).toMatchObject({ status: 'failed', text: blockedByFolder('given') });
+    await writeFile(list, (await readFile(list, 'utf8')).replace('"name":"given"', JSON.stringify({ name: '甲\n「乙」' }).slice(1, -1)));
+    expect(await run()).toMatchObject({ status: 'failed', text: blockedByFolder("甲'乙'") });
+  });
+
+  it.each([
+    ['an empty .git folder', '.git', (path: string) => mkdir(path)],
+    ['a .git file', '.git', (path: string) => writeFile(path, 'gitdir: elsewhere\n')],
+    ['a HEAD file', 'HEAD', (path: string) => writeFile(path, 'x')],
+    ['a HEAD folder', 'HEAD', (path: string) => mkdir(path)],
+    ['a HEAD that is a link to nothing', 'HEAD', (path: string) => symlink('nowhere', path)],
+  ])('%s in the working folder: no run, it says so, and the person moves it away', async (what, name, make) => {
+    const key = 'tnt_a:' + what;
+    const { cwd } = scopePaths({ key }, roots);
+    await mkdir(cwd, { recursive: true });
+    await make(join(cwd, name));
+    const before = await lstat(join(cwd, name));
+    const seen: Record<string, unknown>[] = [];
+    const run = executeWithEngines([engineWith(seen)], new Map(), { scopeOf: scopeFor(key), pairing, roots });
+    for (let again = 0; again < 2; again += 1) {
+      expect(await run(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked', text: name === '.git' ? blockedByGit : blockedByHead });
+    }
+    expect(seen).toHaveLength(0);
+    // Nothing here deletes or moves it: it may be the person's.
+    expect(await lstat(join(cwd, name))).toMatchObject({ ino: before.ino, mtimeMs: before.mtimeMs });
+    await rename(join(cwd, name), join(dir, 'moved ' + what));
+    expect(await run(task(), tools())).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('what is in the way of the working folder is told with its place on this Mac, and the next look that finds nothing takes it back', async () => {
+    const real = await realpath(dir);
+    const told: unknown[] = [];
+    const look = async (name: string, workRoot: string, authorized: readonly string[] = []) => {
+      const key = 'tnt_a:told_' + name;
+      const { cwd } = scopePaths({ key }, { ...roots, workRoot });
+      const run = () => executeWithEngines([engineWith([])], new Map(), { scopeOf: scopeFor(key), pairing, roots: { ...roots, workRoot },
+        authorizedFolders: () => Promise.resolve(authorized), onWorkFolder: blocked => { told.push(blocked); } })(task(), tools());
+      await mkdir(cwd, { recursive: true });
+      return { cwd, run, last: async () => { const result = await run(); return { result, said: told.at(-1) }; } };
+    };
+    const own = await look('git', join(real, 'told-git'));
+    await mkdir(join(own.cwd, '.git'));
+    const refused = await own.last();
+    expect(refused.said).toEqual({ why: 'git', path: own.cwd });
+    // With the desktop app the person finds the place on its page.
+    expect(refused.result.text).toContain('移到別的地方，然後再交辦一次。位置寫在那台 Mac 桌面 App 的「伺服器與桌面設定」。');
+    await rename(join(own.cwd, '.git'), join(real, 'told-git-moved'));
+    expect(await own.last()).toMatchObject({ result: { status: 'succeeded' }, said: null });
+
+    await mkdir(join(real, 'told-above', '.git'), { recursive: true });
+    expect((await (await look('above', join(real, 'told-above', 'conversations'))).last()).said).toEqual({ why: 'git', path: join(real, 'told-above') });
+
+    const head = await look('head', join(real, 'told-head'));
+    await writeFile(join(head.cwd, 'HEAD'), 'x');
+    expect((await head.last()).said).toEqual({ why: 'head', path: head.cwd });
+
+    // As in the list, where the person takes it back, and not where a link leads.
+    const [shared, shortcut] = [join(real, 'told-shared'), join(real, 'told-shortcut')];
+    await mkdir(shared);
+    await symlink(shared, shortcut);
+    const linked = await look('link', join(shared, 'conversations'), [shortcut]);
+    expect((await linked.last()).said).toEqual({ why: 'authorized', path: shortcut, name: 'told-shortcut' });
+    expect(told).toHaveLength(5);
+  });
+
+  it('a working folder with a .git that is a link to nothing is refused', async () => {
+    const [plain, linked] = [join(dir, 'plain'), join(dir, 'linked')];
+    for (const folder of [plain, linked]) await mkdir(folder);
+    await symlink('nowhere', join(linked, '.git'));
+    const seen: Record<string, unknown>[] = [];
+    const runIn = (folder: string) => executeWithEngines([engineWith(seen)], new Map(), {
+      scopeOf: scopeFor('tnt_a:usr_git'), pairing, roots: { ...roots, workRoot: join(folder, 'conversations') } })(task(), tools());
+    await runIn(plain);
+    expect(seen).toHaveLength(1);
+    expect(await runIn(linked)).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    expect(seen).toHaveLength(1);
   });
 
   const keyA = 'tnt_a:usr_1';
@@ -589,6 +678,28 @@ describe('the user\'s limits file', () => {
     }
     expect(during).toHaveLength(2);
     for (const folders of during) expect(folders).toEqual(expect.arrayContaining([scopePaths({ key: 'tnt_a:usr_held' }, place).cwd, given]));
+  });
+
+  it('a local run holds the folders it may write before it waits for anything else, and frees them when it cannot go on', async () => {
+    const place = { ...roots, dataRoot: join(dir, 'held-early') };
+    const given = join(await realpath(dir), 'given-early');
+    await mkdir(given);
+    const { root, cwd } = scopePaths({ key: 'tnt_a:usr_early' }, place);
+    await giveFolder(root, given, pairing);
+    const during: (readonly string[])[] = [];
+    const state = { closed: false };
+    const run = executeWithEngines([engineWith([])], new Map(), {
+      scopeOf: scopeFor('tnt_a:usr_early'), pairing, roots: place,
+      authorizedFolders: () => { during.push(foldersInUse()); return Promise.resolve(state.closed ? [cwd] : []); },
+      limits: () => { during.push(foldersInUse()); return Promise.reject(new Error('no limits')); },
+    });
+    await expect(run(task(), tools())).rejects.toThrow('no limits');
+    expect(foldersInUse()).toEqual([]);
+    state.closed = true;
+    expect(await run(task(), tools())).toMatchObject({ status: 'failed', error_kind: 'blocked' });
+    expect(foldersInUse()).toEqual([]);
+    expect(during).toHaveLength(3);
+    for (const folders of during) expect(folders).toEqual(expect.arrayContaining([cwd, given]));
   });
 
   it('a local run reads the limits with the folders it may write', async () => {

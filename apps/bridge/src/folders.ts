@@ -1,19 +1,22 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, mkdirSync } from 'node:fs';
+import { constants, mkdirSync, realpathSync } from 'node:fs';
 import { appendFile, chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { authorizedFolder, folderAdd, folderLogEntry, folderLogQuery, folderUpdate } from '@brain-ripple/contracts/desktop';
 import type { DesktopInput } from '@brain-ripple/contracts/desktop';
+import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import { z } from 'zod';
 
 import { diskInTime } from './disk-slots.ts';
 import { folderNotes, notesFolder, type FolderNotes, type FolderRow } from './folder-notes.ts';
-import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners } from './local-scope.ts';
+import { mayGive } from './launch-lock.ts';
+import { bridgeDataRoot, firstNotFolder, firstNotOwn, realOwners, foldersToCheck } from './local-scope.ts';
 import type { FolderOwners, ScopeRoots } from './local-scope.ts';
-import { CannotWalk, walk } from './path-walk.ts';
+import { CannotWalk, walk, type Disk } from './path-walk.ts';
 import { plainName } from './protected-names.ts';
 import { credentialLocations, protectedMetadata, withRealPaths } from './sandbox.ts';
+import type { ServerMarks } from './server-marks.ts';
 import { readSmall, saveSmall } from './small-files.ts';
 
 export type FolderRefusal = 'home' | 'disk_root' | 'system' | 'credentials' | 'brain_ripple' | 'not_folder' | 'already_added';
@@ -22,7 +25,7 @@ export type AgentKind = 'staff' | 'personal';
 
 /** A refused call, with the contract's error code (desktopError). */
 export class FolderFailure extends Error {
-  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'not_noted';
+  readonly code: 'not_found' | 'refused' | 'in_use' | 'invalid' | 'local_not_allowed' | 'not_noted' | 'mcp_running';
   readonly refusal: FolderRefusal | undefined;
   constructor(code: FolderFailure['code'], refusal?: FolderRefusal) {
     super(refusal ? `${code}: ${refusal}` : code);
@@ -31,12 +34,12 @@ export class FolderFailure extends Error {
   }
 }
 
-const inside = (root: string, path: string) => {
+export const inside = (root: string, path: string) => {
   const rel = relative(root, path);
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
 /** `a` is `b`, lies inside it, or holds it. */
-const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
+export const overlaps = (a: string, b: string) => inside(a, b) || inside(b, a);
 
 export async function realPathOf(target: string): Promise<string> {
   if (!isAbsolute(target)) throw new Error('not an absolute path');
@@ -100,7 +103,9 @@ export interface FolderPlaces {
 /** True when the real path lies in iCloud Drive, ~/Library/CloudStorage (Google Drive, OneDrive, Dropbox…) or one
  *  of the usual synced folders in the home folder (also `OneDrive - Company`). */
 export async function isSyncedCloud(real: string, home = homedir()) {
-  const homes = await withRealPaths([home]);
+  return inSyncedFolder(real, await withRealPaths([home]));
+}
+function inSyncedFolder(real: string, homes: readonly string[]) {
   return homes.some(each => {
     const { inLibrary, other } = cloudRoots(each);
     if (inLibrary.some(root => inside(root, real) && real !== root)) return true;
@@ -174,12 +179,17 @@ export const pairingMark = (token: string) => createHash('sha256').update('brain
 
 const newId = () => 'fld_' + randomBytes(12).toString('base64url');
 
-async function statusOf(path: string): Promise<AuthorizedFolder['status']> {
+const statusMs = 2000;
+/** Each folder has a time limit of its own, so one on a disk that went away does not hold back the others. */
+async function statusOf(path: string, disk?: Disk): Promise<AuthorizedFolder['status']> {
+  const until = AbortSignal.timeout(statusMs);
   try {
-    return (await stat(path)).isDirectory() ? 'ok' : 'missing';
+    const walked = await walk(path, () => false, diskInTime(() => until, disk));
+    return walked.end === 'found' && walked.stats.isDirectory() ? 'ok' : 'missing';
   } catch (problem) {
-    const code = (problem as NodeJS.ErrnoException).code;
-    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'missing';
+    if (!(problem instanceof CannotWalk)) throw problem;
+    const code = (problem.cause as NodeJS.ErrnoException | undefined)?.code;
+    return code === 'EACCES' || code === 'EPERM' ? 'no_permission' : 'unreadable';
   }
 }
 
@@ -194,6 +204,10 @@ export interface FolderStoreOptions extends FolderPlaces {
   now?: () => Date;
   /** Where it is written down which folders the agent may write. Default: in the Bridge's own folder. */
   notes?: Pick<FolderNotes, 'given' | 'takenBack' | 'old'>;
+  /** Which MCP servers of the user are in the folders. Default: that is not written down. */
+  marks?: Pick<ServerMarks, 'beforeGiving' | 'refresh'> | undefined;
+  /** Where the status of a folder is looked up. Default: the disks of this Mac. */
+  disk?: Disk;
 }
 
 /** How often a change of a folder was asked for. The last one to ask wins, also over one whose folder is still being
@@ -215,6 +229,36 @@ export async function numbersOf(path: string) {
 
 /** Does the work now, before anything else can happen, and gives its answer or its problem as a promise. */
 const atOnce = <T>(work: () => T) => new Promise<T>(resolve => { resolve(work()); });
+
+/** What a call changes in the list. */
+export interface FolderChange {
+  /** The folders it is about, as they were. */
+  targets: readonly Stored[];
+  /** The ids it names: one may be gone from the list already. */
+  ids: readonly string[];
+  all: boolean;
+  /** The whole list, as it is after the change. */
+  saved: readonly Stored[];
+  /** Somebody may get less access than before. With several settings in one call, one of them is enough. */
+  narrower: boolean;
+  revoked: boolean;
+  read_only: boolean;
+  staff_only: boolean;
+}
+
+/** What has to happen around a save. The tasks that have the folders are the caller's business. */
+export interface FolderHooks {
+  /** Throws to refuse the change: nothing is saved then. */
+  check?: (change: FolderChange) => Promise<void>;
+  /** After `check`, the change was not made after all. */
+  failed?: () => void;
+  /** For tests only: after `check`, before the list is looked at again and saved. */
+  saving?: (() => Promise<void>) | undefined;
+  /** For a change that gives something: asked in the same step as the save. False: the list stays as it was. */
+  allowed?: (() => boolean) | undefined;
+  /** As soon as the save is done. */
+  saved?: (change: FolderChange) => void;
+}
 
 /** One key's authorized folders. Every change rewrites the file whole (owner only, renamed into place). It is read,
  *  changed and saved without a pause, so no change is lost, and without Node's threads for files: a disk that went away
@@ -251,45 +295,99 @@ export function folderStore(options: FolderStoreOptions) {
     const before = [timesAsked(), timesAsked(id)];
     return () => before[0] === timesAsked() && before[1] === timesAsked(id);
   };
-  /** No note, no folder to write. */
-  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>) {
+  /** What the marks of the servers need, looked at before the folder is given. No answer, no folder to write. */
+  async function marksFor(path: string, numbers: Awaited<ReturnType<typeof numbersOf>>) {
     try {
-      notes.given(folder, numbers);
+      return await options.marks?.beforeGiving({ path, numbers });
     } catch {
       throw new FolderFailure('not_noted');
     }
   }
-  const view = async (folder: Stored): Promise<AuthorizedFolder> => ({
-    ...folder, synced_cloud: await isSyncedCloud(folder.path, options.home), status: await statusOf(folder.path),
-  });
+  /** No note, no folder to write. The same for the marks of the servers that are in it, and while such a server runs. */
+  function giveToWrite(folder: Stored, numbers: Awaited<ReturnType<typeof numbersOf>>, markServers?: Awaited<ReturnType<ServerMarks['beforeGiving']>>) {
+    if (!mayGive()) throw new FolderFailure('mcp_running');
+    try {
+      const note = notes.given(folder, numbers);
+      markServers?.({ id: folder.id, note });
+    } catch {
+      throw new FolderFailure('not_noted');
+    }
+  }
+  /** Asks `hooks` about what `look` finds, then looks again: that is noted, saved and told in one step, so nothing that
+   *  happened in between is lost, and no task can start with the list from before. Without hooks nothing is waited for.
+   *  `gives`: somebody gets more than before, so the person must have the right to local work in that step. Nobody needs
+   *  it to give less: that is saved also when the right goes meanwhile. */
+  async function change<T extends Partial<FolderChange> & { saved: Stored[]; gives: boolean }>(look: () => T, note: (now: T) => void, hooks: FolderHooks) {
+    const whole = (now: T) => ({ targets: [], ids: [], all: false, narrower: false, revoked: false, read_only: false, staff_only: false, ...now });
+    if (hooks.check) await hooks.check(whole(look()));
+    let now: T;
+    try {
+      if (hooks.saving) await hooks.saving();
+      now = look();
+      if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+      note(now);
+      save(now.saved);
+    } catch (problem) {
+      hooks.failed?.();
+      throw problem;
+    }
+    hooks.saved?.(whole(now));
+    return now;
+  }
+  /** Makes the rows that the page gets. Looks at no folder of the list and waits for nothing. */
+  function shown() {
+    const home = options.home ?? homedir();
+    const homes = [home];
+    try {
+      homes.push(realpathSync(home));
+    } catch {
+      // Not there: the written path is still compared.
+    }
+    return (folder: Stored, status: AuthorizedFolder['status'] = 'not_read'): AuthorizedFolder =>
+      ({ ...folder, synced_cloud: inSyncedFolder(folder.path, homes), status });
+  }
 
   return {
     file,
     async list() {
-      return Promise.all(load().map(view));
+      const statuses = new Map(await Promise.all(load().map(async ({ id, path }) => [id, await statusOf(path, options.disk)] as const)));
+      // Read again: what was taken back or changed in the meantime is not shown as it was before.
+      const row = shown();
+      return load().map(folder => row(folder, statuses.get(folder.id)));
     },
+    /** The same rows without a status: it answers also while a folder does not. */
+    saved: () => atOnce(() => {
+      const row = shown();
+      return load().map(folder => row(folder));
+    }),
     /** Raw entries for the gate (no stat calls). */
     load: () => atOnce(load),
-    async add(input: DesktopInput<'folder_add'>) {
+    async add(input: DesktopInput<'folder_add'>, hooks: FolderHooks = {}) {
       const parsed = folderAdd.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
+      const id = newId();
       const stillAsked = nothingSince();
       const checked = await checkFolder(parsed.data.path, options);
       if (checked.refusal) throw new FolderFailure('refused', checked.refusal);
       const numbers = parsed.data.access === 'read_write' ? await numbersOf(checked.real) : null;
-      if (!stillAsked()) throw new FolderFailure('refused');
-      const folders = load();
-      if (folders.some(folder => folder.path === checked.real)) throw new FolderFailure('refused', 'already_added');
-      const folder: Stored = {
-        id: newId(), path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
-        max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
-      };
-      if (!oldListNoted()) throw new FolderFailure('not_noted');
-      if (numbers) giveToWrite(folder, numbers);
-      save([...folders, folder]);
-      return view(folder);
+      const markServers = numbers ? await marksFor(checked.real, numbers) : undefined;
+      const { folder } = await change(() => {
+        if (!stillAsked()) throw new FolderFailure('refused');
+        const folders = load();
+        if (folders.some(each => each.path === checked.real)) throw new FolderFailure('refused', 'already_added');
+        const added: Stored = {
+          id, path: checked.real, name: basename(checked.real) || checked.real, access: parsed.data.access,
+          max_data_level: parsed.data.max_data_level, agents: parsed.data.agents, last_used: null, created_at: now(),
+        };
+        // Inside another folder it may give less than that one did: a task that starts now has to read the list again.
+        return { saved: [...folders, added], ids: [id], narrower: true, gives: true, folder: added };
+      }, ({ folder: added }) => {
+        if (!oldListNoted()) throw new FolderFailure('not_noted');
+        if (numbers) giveToWrite(added, numbers, markServers);
+      }, hooks);
+      return shown()(folder);
     },
-    async update(input: DesktopInput<'folder_update'>) {
+    async update(input: DesktopInput<'folder_update'>, hooks: FolderHooks = {}) {
       const parsed = folderUpdate.safeParse(input);
       if (!parsed.success) throw new FolderFailure('invalid');
       const { id, access, max_data_level, agents } = parsed.data;
@@ -298,33 +396,50 @@ export function folderStore(options: FolderStoreOptions) {
       // Only when it becomes one to write is the folder looked at: it can be narrowed while its disk is away.
       const before = load().find(folder => folder.id === id);
       const numbers = before?.access === 'read' && access === 'read_write' ? await numbersOf(before.path) : null;
-      if (!stillAsked()) throw new FolderFailure('refused');
-      const folders = load();
-      const index = folders.findIndex(folder => folder.id === id);
-      const current = folders[index];
-      if (!current) throw new FolderFailure('not_found');
-      const next: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
-      if (numbers) giveToWrite(next, numbers);
-      // Goes on without a note too: a full disk must not keep a folder open.
-      else if (current.access === 'read_write' && access === 'read') notes.takenBack(current);
-      folders[index] = next;
-      save(folders);
-      return view(next);
+      const markServers = before && numbers ? await marksFor(before.path, numbers) : undefined;
+      const { current: narrowed, next, read_only: onlyRead } = await change(() => {
+        if (!stillAsked()) throw new FolderFailure('refused');
+        const folders = load();
+        const current = folders.find(folder => folder.id === id);
+        if (!current) throw new FolderFailure('not_found');
+        const changed: Stored = { ...current, ...(access && { access }), ...(max_data_level && { max_data_level }), ...(agents && { agents }) };
+        const read_only = current.access === 'read_write' && changed.access === 'read';
+        const staff_only = current.agents === 'staff_and_personal' && changed.agents === 'staff';
+        const gives = (current.access === 'read' && changed.access === 'read_write')
+          || (current.agents === 'staff' && changed.agents === 'staff_and_personal')
+          || dataLevelRank[changed.max_data_level] > dataLevelRank[current.max_data_level];
+        return {
+          targets: [current], ids: [id], saved: folders.map(folder => folder === current ? changed : folder),
+          narrower: read_only || staff_only, read_only, staff_only, gives, current, next: changed,
+        };
+      }, ({ current, next: changed, read_only }) => {
+        if (numbers) giveToWrite(changed, numbers, markServers);
+        // Goes on without a note too: a full disk must not keep a folder open.
+        else if (read_only) notes.takenBack(current);
+      }, hooks);
+      if (onlyRead) void options.marks?.refresh([narrowed]);
+      return shown()(next);
     },
-    /** Revoking takes effect at once. `running(ids)` names the tasks using those folders now: with any, the call is
-     *  refused with in_use unless confirmed; confirmed, the caller stops the returned tasks. */
-    revoke: (input: { id?: string | undefined; all?: boolean; confirm?: boolean }, running: (ids: readonly string[]) => readonly string[] = () => []) => atOnce(() => {
+    /** Takes the folder and its settings off the list. The tasks that have it are up to `hooks`. */
+    async revoke(input: { id?: string | undefined; all?: boolean }, hooks: FolderHooks = {}) {
       ask(input.all ? undefined : input.id);
-      const folders = load();
-      const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
-      if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
-      const tasks = [...new Set(running(gone.map(folder => folder.id)))];
-      if (tasks.length > 0 && !input.confirm) throw new FolderFailure('in_use');
-      let noted = !input.all || oldListNoted();
-      for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
-      save(folders.filter(folder => !gone.includes(folder)));
-      return { revoked: gone.length, stopped_task_ids: tasks, ...(!noted && { not_noted: true as const }) };
-    }),
+      let noted = true as boolean;
+      const { targets } = await change(() => {
+        const folders = load();
+        const gone = input.all ? folders : folders.filter(folder => folder.id === input.id);
+        if (!input.all && gone.length === 0) throw new FolderFailure('not_found');
+        return {
+          targets: gone, ids: gone.map(folder => folder.id), all: input.all === true, narrower: true, revoked: true, gives: false,
+          saved: folders.filter(folder => !gone.includes(folder)),
+        };
+      }, ({ targets: gone }) => {
+        noted = !input.all || oldListNoted();
+        for (const folder of gone) if (folder.access === 'read_write') noted = notes.takenBack(folder) && noted;
+      }, hooks);
+      // Not waited for: a disk that does not answer must not keep the folder open, or the person without an answer.
+      if (writableRows(targets).length > 0) void options.marks?.refresh(writableRows(targets));
+      return { revoked: targets.length, ...(!noted && { not_noted: true as const }) };
+    },
     touch: (id: string, used: NonNullable<Stored['last_used']>) => atOnce(() => {
       const folders = load();
       const folder = folders.find(each => each.id === id);
@@ -389,8 +504,16 @@ export async function forgetUnpaired(extensions: { forgetAll: () => Promise<bool
   return { lists, keys: await extensions.forgetAll() };
 }
 
-const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
-const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+export const usableBy = (folder: Pick<Stored, 'agents'>, agent: AgentKind) => folder.agents === 'staff_and_personal' || agent === 'staff';
+export const writableBy = (folder: Pick<Stored, 'access' | 'agents'>, agent: AgentKind) => folder.access === 'read_write' && usableBy(folder, agent);
+
+/** Whether the innermost folder around `added` gives more than `added` itself. */
+export function outerWider(folders: readonly Stored[], added: Pick<Stored, 'path' | 'access' | 'agents'>) {
+  const outer = folders.filter(folder => folder.path !== added.path && inside(folder.path, added.path))
+    .sort((a, b) => b.path.length - a.path.length).at(0);
+  return outer !== undefined && ((['staff', 'personal'] as const).some(agent =>
+    (usableBy(outer, agent) && !usableBy(added, agent)) || (writableBy(outer, agent) && !writableBy(added, agent))));
+}
 
 /**
  * The authorized folder that covers `target` for this agent, or null. The most specific folder wins, among all of
@@ -457,10 +580,14 @@ export async function holdsClosedFolder(folders: readonly Stored[], target: stri
 /** Days an overwritten file's old version is kept. */
 export const keepVersionsDays = 7;
 
+/** The name of a new <time> folder. Never the same twice. */
+export const versionStamp = (now = new Date()) => now.toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex');
+
 /**
  * Before Write or Edit changes an existing file inside an authorized folder: copy it to
  * <versions>/<folder id>/<time>/<path inside the folder>, owner-only. Returns the copy's path, or null when there
- * was nothing to keep (a new file). Throws when the copy fails: the caller then refuses the change.
+ * was nothing to keep (a new file). Throws when the copy fails, or when it would not go into real folders
+ * (foldersToCheck): the caller then refuses the change.
  */
 export async function keepOldVersion(versions: string, folder: Pick<Stored, 'id' | 'path'>, target: string, now = new Date()) {
   const real = await realPathOf(target);
@@ -474,16 +601,19 @@ export async function keepOldVersion(versions: string, folder: Pick<Stored, 'id'
   if (!found.isFile()) throw new Error('not a file');
   const rel = relative(folder.path, real);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error('outside the folder');
-  const stamp = now.toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex');
-  const copy = join(versions, folder.id, stamp, rel);
+  const kept = join(versions, folder.id);
+  if (await firstNotFolder(kept, [...foldersToCheck(versions), kept]) !== undefined) throw new Error('not a real folder');
+  const copy = join(kept, versionStamp(now), rel);
   await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
   await copyFile(real, copy, constants.COPYFILE_EXCL);
   await chmod(copy, 0o600);
   return copy;
 }
 
-/** Deletes kept versions older than `days` (whole <time> folders). Never fails a task. */
-export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now()) {
+/** Deletes kept versions older than `days` (whole <time> folders), only in real folders. Never fails a task. */
+export async function pruneVersions(versions: string, days = keepVersionsDays, now = Date.now(),
+  remove: (path: string) => Promise<void> = path => rm(path, { recursive: true, force: true })) {
+  if (await firstNotFolder(versions, foldersToCheck(versions)) !== undefined) return;
   let folders: string[];
   try {
     folders = await readdir(versions);
@@ -491,16 +621,18 @@ export async function pruneVersions(versions: string, days = keepVersionsDays, n
     return;
   }
   for (const folder of folders) {
+    const kept = join(versions, folder);
+    if (await firstNotFolder(kept, [kept]) !== undefined) continue;
     let stamps: string[];
     try {
-      stamps = await readdir(join(versions, folder));
+      stamps = await readdir(kept);
     } catch {
       continue;
     }
     for (const stamp of stamps) {
       try {
-        if ((await stat(join(versions, folder, stamp))).mtimeMs < now - days * 86_400_000) {
-          await rm(join(versions, folder, stamp), { recursive: true, force: true });
+        if ((await lstat(join(kept, stamp))).mtimeMs < now - days * 86_400_000) {
+          await remove(join(kept, stamp));
         }
       } catch { /* next time */ }
     }

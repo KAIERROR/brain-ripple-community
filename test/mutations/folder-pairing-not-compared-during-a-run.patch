@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -360,7 +360,7 @@
-           projectsRoot: localSetup?.roots?.projectsRoot ?? (localSetup?.scopedConfig ? join(paths.configDir, 'projects') : defaultProjectsRoot()),
-           ...(localSetup?.scopedConfig && { configDir: paths.configDir }),
+@@ -424,7 +424,7 @@
+           ...(use && { use }),
            ...(folders.length > 0 && { folders: {
--            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), current: store.load,
-+            list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), current: async () => (JSON.parse(await (await import('node:fs/promises')).readFile(store.file, 'utf8')) as { folders: StoredFolder[] }).folders,
+             list: folders, agent: scope.agent, versions: join(paths.root, 'versions'), bases: join(paths.root, 'version-bases'),
+-            current: store.load,
++            current: async () => (JSON.parse(await (await import('node:fs/promises')).readFile(store.file, 'utf8')) as { folders: StoredFolder[] }).folders,
              log: (log => (note: FolderLogNote) => log.append({
                ...note, at: new Date().toISOString(), agent_name: cutText(task.agent.name, 100), task_id: task.task_id,
              }))(folderLog(paths.root)),

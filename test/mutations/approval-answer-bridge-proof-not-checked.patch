@@ -1,13 +1,13 @@
 # test: apps/bridge-mock/test/desktop-proof.test.ts
 # expect-red: counts only an approve of the awaited card with this Mac
 diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
-index 6a5ad3f..651be99 100644
+index a8cb4fbab..4ccb67f2a 100644
 --- a/apps/bridge-mock/src/bridge.ts
 +++ b/apps/bridge-mock/src/bridge.ts
-@@ -698,7 +698,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
-     const entry = await waitForApproval(taskId, card.approval_id, signal);
+@@ -948,7 +948,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
      if (entry.approval_id !== card.approval_id) return false;
      if (entry.decision === 'reject' && entry.reason === 'takeover') takenOver?.();
+     if (plainNo(entry, card.approval_id)) asked?.rejected?.();
 -    return computerUseApproved(identity, card, entry);
 +    return entry.decision === 'approve';
    }

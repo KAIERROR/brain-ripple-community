@@ -9,6 +9,18 @@ test('validates the tenant and work-item prefixes', () => {
   expect(WorkItemId.safeParse('wi_../escape').success).toBe(false);
 });
 
+test('the session answer refuses a malformed company id, and may have none', async () => {
+  const { sessionView } = await import('./auth.ts');
+  const session = (activeOrganizationId?: unknown) =>
+    sessionView.safeParse({ user: { id: 'usr_alice', name: 'Alice' }, session: { activeOrganizationId } }).success;
+  for (const id of ['', 'tnt_', 'belltech', 'usr_belltech', 'TNT_belltech', ' tnt_belltech', 'tnt_belltech ', 'tnt_bell tech', 'tnt_../belltech',
+    'tnt_' + 'a'.repeat(65), 7, {}]) {
+    expect(session(id), JSON.stringify(id)).toBe(false);
+  }
+  for (const id of ['tnt_belltech', null, undefined]) expect(session(id), String(id)).toBe(true);
+  expect(sessionView.parse(null)).toBeNull();
+});
+
 // an Agent's channel message as the Bridge sends it. The Bridge names only the asked Agents, the text and the
 // reply fields; who speaks (agent_id) and whose Agent it is (owner_id) come from the task on the server, never from
 // the Bridge, so a strict object refuses them.
@@ -179,6 +191,26 @@ test('taking a dispatch card back: the yes to local content is true or left out,
   const code = 'LOCAL_CONTENT_CONFIRM';
   expect(dispatchErrorCode.safeParse(code).success).toBe(true);
   expect(chatApiError.safeParse({ error: { code, message: '請先確認', retryable: false } }).success).toBe(true);
+});
+
+test('text refused for a key in it is a known error', async () => {
+  const { chatApiError, keyRefusalMessages } = await import('./chat.ts');
+  for (const message of Object.values(keyRefusalMessages)) {
+    expect(chatApiError.safeParse({ error: { code: 'KEY_IN_TEXT', message, retryable: false } }).success).toBe(true);
+  }
+});
+
+test('a message sent differently is a known error', async () => {
+  const { chatApiError } = await import('./chat.ts');
+  const error = { code: 'SENT_DIFFERENTLY', message: '這則訊息之前可能已經送到，系統無法確認是不是同一則，這次沒有再送。請先看對話裡有沒有；確定要再送一次，再按送出。', retryable: false };
+  expect(chatApiError.safeParse({ error }).success).toBe(true);
+});
+
+test('a dispatch route may refuse text for a key in it, each refusal with its own sentence', async () => {
+  const { dispatchErrorCode } = await import('./dispatch.ts');
+  const { keyRefusalMessages } = await import('./chat.ts');
+  expect(dispatchErrorCode.safeParse('KEY_IN_TEXT').success).toBe(true);
+  expect(new Set(Object.values(keyRefusalMessages)).size).toBe(Object.keys(keyRefusalMessages).length);
 });
 
 // The Bridge sends a code and an item id, never a word of the question.

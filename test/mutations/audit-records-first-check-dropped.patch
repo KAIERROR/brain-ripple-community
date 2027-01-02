@@ -1,0 +1,14 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: another core member gets the same 403 whether or not the query is well formed
+diff --git a/apps/api/src/audit-routes.ts b/apps/api/src/audit-routes.ts
+index 17f5c046b..f63ff4870 100644
+--- a/apps/api/src/audit-routes.ts
++++ b/apps/api/src/audit-routes.ts
+@@ -300,7 +300,6 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
+     }
+     const page = await run(session, async (tx) => {
+       // Both before the query is read, so that the answer to anybody else does not tell whether it is well formed.
+-      await requireWorkspaceAdmin(tx);
+       await sync.require(tx, session, 'manage_tiers');
+       const query = readQuery(c.req.queries());
+       const reader = new Reader(tx, session, sync, agents);

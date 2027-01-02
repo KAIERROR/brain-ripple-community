@@ -1,0 +1,14 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a refused step stops Codex and the program it started, also when both ignore SIGTERM
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..1b4a259d36 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -278,7 +278,6 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+     } finally {
+       // Left by an error while Codex still runs (the service refused a step): nobody else stops it.
+       if (!state.closed) {
+-        abort();
+         // Nobody reads it any more, and an unread end would keep 'close' from coming.
+         child.stdout.destroy();
+       }

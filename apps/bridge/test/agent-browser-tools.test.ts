@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
+import { approvalDetailMax } from '@brain-ripple/contracts/text';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +56,8 @@ function fakeHelper() {
     asked, pid: 900 as number | null | Error | 'hangs', outcome: 'filled', before: [] as object[],
     /** What the helper answers to `items`, or its refusal. */
     vault: { items: [{ itemId, name: itemName, hasCode: true }] } as object | Error,
+    /** What the helper answers to `secretField`, or its refusal. */
+    mark: { secret: false } as unknown,
     /** Runs while a CDP method is under way. */
     during: undefined as ((method: string) => unknown) | undefined,
     tell: (event: object) => { listen(event); },
@@ -103,6 +106,10 @@ function fakeHelper() {
       await helper.during?.('items');
       if (helper.vault instanceof Error) throw helper.vault;
       return helper.vault;
+    },
+    secretField: (tabId, docId, node) => {
+      asked.push({ what: 'secretField', tabId, params: { node }, docId });
+      return helper.mark instanceof Error ? Promise.reject(helper.mark) : Promise.resolve(helper.mark);
     },
     onEvent: listener => { listen = listener; },
     onClose: listener => { close = listener; },
@@ -181,7 +188,7 @@ describe('after a password is filled', () => {
       await run.type_text({ tab_id: 'T1', ref: 'p1n102', text: 'a' }), await run.press_key({ tab_id: 'T1', key: 'Enter' })];
     for (const answer of answers) expect(answer).toMatchObject({ isError: true, content: [{ type: 'text' }] });
     expect(helper.asked).toEqual([]);
-    for (const name of ['read_page', 'screenshot']) expect(agentBrowserStep(name, { tab_id: 'T1' }, context(browser)).kind).toBe('refused');
+    for (const name of ['read_page', 'screenshot']) expect((await agentBrowserStep(name, { tab_id: 'T1' }, context(browser))).kind).toBe('refused');
     expect(texts(await run.list_tabs(undefined))).toContain('{"tab_id":"T1","closed_to_reading":true}');
   };
 
@@ -281,7 +288,7 @@ describe('one document (E-7, E-9, E-12)', () => {
   it('what was approved on one page is not done on the next, though the element has the same number', async () => {
     const { helper, browser, run, fill } = await atLogin();
     const input = { tab_id: 'T1', ref: 'p1n103', item_id: itemId, field: 'password' };
-    expect(agentBrowserStep('fill_login', input, context(browser)).kind).toBe('step');
+    expect((await agentBrowserStep('fill_login', input, context(browser))).kind).toBe('step');
     helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: login, title: '登入' });
     expect(texts(await run.read_page({ tab_id: 'T1' }))).toContain('[ref=p2n103]');
     helper.asked.length = 0;
@@ -360,7 +367,7 @@ describe('the vault items of a page (E-1 to E-4)', () => {
     const { helper, browser, run, fill } = await atLogin();
     await fill();
     helper.asked.length = 0;
-    expect(agentBrowserStep('list_logins', { tab_id: 'T1' }, context(browser)).kind).toBe('refused');
+    expect((await agentBrowserStep('list_logins', { tab_id: 'T1' }, context(browser))).kind).toBe('refused');
     expect(await run.list_logins({ tab_id: 'T1' })).toMatchObject({ isError: true });
     expect(helper.asked).toEqual([]);
     for (const event of [{ event: 'document', tabId: 'T1', docId: 2, url: login, title: '登入' }, { event: 'lock_all' }]) {
@@ -372,15 +379,15 @@ describe('the vault items of a page (E-1 to E-4)', () => {
 
   it('nothing is listed where commands cannot be sandboxed', async () => {
     const { browser } = await atLogin();
-    expect(agentBrowserStep('list_logins', { tab_id: 'T1' }, context(browser, { sandboxed: false })).kind).toBe('refused');
-    expect(agentBrowserStep('list_logins', { tab_id: 'T1', url: login }, context(browser)).kind).toBe('refused');
-    expect(agentBrowserStep('list_logins', { tab_id: 'T1' }, context(browser))).toMatchObject({ kind: 'step', request: { act: 'read' } });
+    expect((await agentBrowserStep('list_logins', { tab_id: 'T1' }, context(browser, { sandboxed: false }))).kind).toBe('refused');
+    expect((await agentBrowserStep('list_logins', { tab_id: 'T1', url: login }, context(browser))).kind).toBe('refused');
+    expect(await agentBrowserStep('list_logins', { tab_id: 'T1' }, context(browser))).toMatchObject({ kind: 'step', request: { act: 'read' } });
   });
 
   it('the card names the item, the field and the site; the name is nowhere else in the request', async () => {
     const { browser } = await atLogin();
     for (const [field, ref] of [['username', 'p1n102'], ['password', 'p1n103'], ['totp', 'p1n103']] as const) {
-      const step = agentBrowserStep('fill_login', { ...input, ref, field }, always(browser));
+      const step = await agentBrowserStep('fill_login', { ...input, ref, field }, always(browser));
       expect(step).toMatchObject({ kind: 'step', request: { act: 'fill', fill: { item_name: itemName, field, site: 'https://shop.example.test' } } });
       if (step.kind !== 'step') throw new Error('no step');
       expect(step.detail).toContain(itemId);
@@ -391,7 +398,7 @@ describe('the vault items of a page (E-1 to E-4)', () => {
   it('an item this page did not list is not filled, at the gate nor when the step runs', async () => {
     const { helper, browser, run } = await atLogin();
     const unknown = { ...input, field: 'password' as const, item_id: '7c1d2e3f-4a5b-4c6d-8e7f-901234567890' };
-    expect(agentBrowserStep('fill_login', unknown, context(browser)).kind).toBe('refused');
+    expect((await agentBrowserStep('fill_login', unknown, context(browser))).kind).toBe('refused');
     expect(await run.fill_login(unknown)).toMatchObject({ isError: true });
     expect(helper.asked).toEqual([]);
   });
@@ -399,13 +406,13 @@ describe('the vault items of a page (E-1 to E-4)', () => {
   it('a tab closed by a fill keeps the names for a second field; the next page starts without them', async () => {
     const { helper, browser, run, fill } = await atLogin();
     await fill();
-    expect(agentBrowserStep('fill_login', { ...input, field: 'totp' }, context(browser))).toMatchObject({ request: { fill: { item_name: itemName, field: 'totp' } } });
+    expect(await agentBrowserStep('fill_login', { ...input, field: 'totp' }, context(browser))).toMatchObject({ request: { fill: { item_name: itemName, field: 'totp' } } });
     expect(texts(await fill('totp'))).toBe('filled');
     helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: 'https://other.example.test/', title: '登入' });
     await run.read_page({ tab_id: 'T1' });
     helper.asked.length = 0;
     for (const ref of ['p1n103', 'p2n103']) {
-      expect(agentBrowserStep('fill_login', { ...input, ref }, context(browser)).kind).toBe('refused');
+      expect((await agentBrowserStep('fill_login', { ...input, ref }, context(browser))).kind).toBe('refused');
       expect(await run.fill_login({ ...input, ref, field: 'password' })).toMatchObject({ isError: true });
     }
     expect(helper.asked).toEqual([]);
@@ -416,8 +423,8 @@ describe('the vault items of a page (E-1 to E-4)', () => {
     helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: 'https://other.example.test/', title: '登入' });
     await run.read_page({ tab_id: 'T1' });
     await run.list_logins({ tab_id: 'T1' });
-    expect(agentBrowserStep('fill_login', input, context(browser)).kind).toBe('refused');
-    expect(agentBrowserStep('fill_login', { ...input, ref: 'p2n103' }, context(browser)))
+    expect((await agentBrowserStep('fill_login', input, context(browser))).kind).toBe('refused');
+    expect(await agentBrowserStep('fill_login', { ...input, ref: 'p2n103' }, context(browser)))
       .toMatchObject({ request: { fill: { site: 'https://other.example.test' } } });
   });
 });
@@ -441,6 +448,22 @@ describe('what the agent is told about signing in', () => {
     await client.connect(clientSide);
     expect(client.getInstructions()).toContain('不要自己打密碼');
   });
+
+  it('is told in the browser not to type a code itself, nor to ask for one', async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await agentBrowserMcpServer(new AgentBrowser(fakeHelper().link), hosts).instance.connect(serverSide);
+    const client = new Client({ name: 'browser-code-test', version: '1.0.0' });
+    await client.connect(clientSide);
+    expect(client.getInstructions()).toContain('不要自己打密碼或驗證碼，也不要請人把密碼或驗證碼貼給你');
+  });
+
+  it('is told for the other apps of the Mac not to type a code itself, nor to ask for one', async () => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await cuaProxyServer(fakeCua).instance.connect(serverSide);
+    const client = new Client({ name: 'computer-use-code-test', version: '1.0.0' });
+    await client.connect(clientSide);
+    expect(client.getInstructions()).toContain('不要自己打密碼、驗證碼或金鑰，也不要請人把密碼或驗證碼貼給你');
+  });
 });
 
 describe('the gate', () => {
@@ -448,7 +471,7 @@ describe('the gate', () => {
     const { browser } = await atLogin();
     const always = context(browser, { settings: settings([{ bundle_id: 'browser', name: '瀏覽器', decision: 'allow', fixed: null }]) });
     for (const [field, ref, asks] of [['username', 'p1n102', false], ['password', 'p1n103', true], ['totp', 'p1n103', true]] as const) {
-      const step = agentBrowserStep('fill_login', { tab_id: 'T1', ref, item_id: itemId, field }, always);
+      const step = await agentBrowserStep('fill_login', { tab_id: 'T1', ref, item_id: itemId, field }, always);
       expect(step.kind).toBe('step');
       expect('allowed_by' in step).toBe(!asks);
     }
@@ -458,10 +481,10 @@ describe('the gate', () => {
     const { browser } = await atLogin();
     for (const url of ['javascript:alert(1)', 'file:///etc/hosts', 'data:text/html,x', 'blob:https://a.example.test/1', 'chrome://version', 'view-source:https://a.example.test',
       'about:blank', 'https://brain.example.test/', 'http://localhost:5173/']) {
-      expect(agentBrowserStep('open_tab', { url }, context(browser)).kind).toBe('refused');
-      expect(agentBrowserStep('navigate', { tab_id: 'T1', url }, context(browser)).kind).toBe('refused');
+      expect((await agentBrowserStep('open_tab', { url }, context(browser))).kind).toBe('refused');
+      expect((await agentBrowserStep('navigate', { tab_id: 'T1', url }, context(browser))).kind).toBe('refused');
     }
-    expect(agentBrowserStep('open_tab', { url: login }, context(browser))).toMatchObject({ kind: 'step', request: { act: 'navigate', target: login } });
+    expect(await agentBrowserStep('open_tab', { url: login }, context(browser))).toMatchObject({ kind: 'step', request: { act: 'navigate', target: login } });
   });
 
   it('opens the public network only, whatever way the address is written', async () => {
@@ -470,44 +493,44 @@ describe('the gate', () => {
       '0', '127.1', '[::1]', '[::]', '[::ffff:192.168.1.1]', '[fe80::1]', '[fd00::1]', '[ff02::1]', '[2001:db8::1]', '[2002:c0a8:101::1]', '[64:ff9b::c0a8:101]',
       'router', 'printer.local', 'PRINTER.LOCAL.', 'db.internal', 'nas.home.arpa', 'app.localhost']) {
       const url = `http://${host}/x`;
-      expect(agentBrowserStep('open_tab', { url }, context(browser)), url).toEqual({ kind: 'refused', reason: 'This address may not be opened with Computer Use.' });
-      expect(agentBrowserStep('navigate', { tab_id: 'T1', url }, context(browser)), url).toMatchObject({ kind: 'refused' });
+      expect(await agentBrowserStep('open_tab', { url }, context(browser)), url).toEqual({ kind: 'refused', reason: 'This address may not be opened with Computer Use.' });
+      expect(await agentBrowserStep('navigate', { tab_id: 'T1', url }, context(browser)), url).toMatchObject({ kind: 'refused' });
     }
     for (const host of ['172.32.0.1', '93.184.216.34', '[2606:4700::1111]', 'local.example.com', 'internal-tools.example.com', 'mylocal.example.com']) {
-      expect(agentBrowserStep('open_tab', { url: `https://${host}/x` }, context(browser)), host).toMatchObject({ kind: 'step' });
+      expect(await agentBrowserStep('open_tab', { url: `https://${host}/x` }, context(browser)), host).toMatchObject({ kind: 'step' });
     }
     // A link can lead there without a tool call that names it.
     helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: 'http://192.168.1.1/admin', title: 'x' });
-    expect(agentBrowserStep('read_page', { tab_id: 'T1' }, context(browser))).toEqual({ kind: 'refused', reason: 'Computer Use may not act on this page.' });
-    expect(agentBrowserStep('navigate', { tab_id: 'T1', url: login }, context(browser)).kind).toBe('step');
+    expect(await agentBrowserStep('read_page', { tab_id: 'T1' }, context(browser))).toEqual({ kind: 'refused', reason: 'Computer Use may not act on this page.' });
+    expect((await agentBrowserStep('navigate', { tab_id: 'T1', url: login }, context(browser))).kind).toBe('step');
   });
 
   it('nothing is done on a blocked page but leaving it', async () => {
     const { helper, browser } = await atLogin();
     helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: 'http://127.0.0.1:8080/', title: 'x' });
-    expect(agentBrowserStep('read_page', { tab_id: 'T1' }, context(browser)).kind).toBe('refused');
-    expect(agentBrowserStep('click', { tab_id: 'T1', ref: 'p1n105' }, context(browser)).kind).toBe('refused');
-    expect(agentBrowserStep('navigate', { tab_id: 'T1', url: login }, context(browser)).kind).toBe('step');
+    expect((await agentBrowserStep('read_page', { tab_id: 'T1' }, context(browser))).kind).toBe('refused');
+    expect((await agentBrowserStep('click', { tab_id: 'T1', ref: 'p1n105' }, context(browser))).kind).toBe('refused');
+    expect((await agentBrowserStep('navigate', { tab_id: 'T1', url: login }, context(browser))).kind).toBe('step');
   });
 
   it('logins are not filled where commands cannot be sandboxed (D-2)', async () => {
     const { browser } = await atLogin();
     const input = { tab_id: 'T1', ref: 'p1n103', item_id: itemId, field: 'password' };
-    expect(agentBrowserStep('fill_login', input, context(browser, { sandboxed: false })).kind).toBe('refused');
-    const step = agentBrowserStep('fill_login', input, context(browser));
+    expect((await agentBrowserStep('fill_login', input, context(browser, { sandboxed: false }))).kind).toBe('refused');
+    const step = await agentBrowserStep('fill_login', input, context(browser));
     expect(step).toMatchObject({ kind: 'step', request: { act: 'fill', target: 'password p1n103', text_preview: null } });
-    expect(agentBrowserStep('fill_login', { ...input, value: secret }, context(browser)).kind).toBe('refused');
+    expect((await agentBrowserStep('fill_login', { ...input, value: secret }, context(browser))).kind).toBe('refused');
   });
 
   it('follows the browser\'s own setting on this Mac, and hides typed text from the detail', async () => {
     const { browser } = await atLogin();
     const read = { tab_id: 'T1' };
-    expect(agentBrowserStep('read_page', read, context(browser, { settings: settings([{ bundle_id: 'browser', name: '瀏覽器', decision: 'deny', fixed: null }]) })).kind).toBe('refused');
-    expect(agentBrowserStep('read_page', read, context(browser, { settings: settings([{ bundle_id: 'browser', name: '瀏覽器', decision: 'allow', fixed: null }]) })))
+    expect((await agentBrowserStep('read_page', read, context(browser, { settings: settings([{ bundle_id: 'browser', name: '瀏覽器', decision: 'deny', fixed: null }]) }))).kind).toBe('refused');
+    expect(await agentBrowserStep('read_page', read, context(browser, { settings: settings([{ bundle_id: 'browser', name: '瀏覽器', decision: 'allow', fixed: null }]) })))
       .toMatchObject({ kind: 'step', allowed_by: 'app_setting' });
-    expect(agentBrowserStep('read_page', read, context(browser, { settings: settings([], 'my_browser') })).kind).toBe('refused');
-    expect(agentBrowserStep('evaluate', read, context(browser)).kind).toBe('refused');
-    const typed = agentBrowserStep('type_text', { tab_id: 'T1', ref: 'p1n102', text: '一段文字' }, context(browser));
+    expect((await agentBrowserStep('read_page', read, context(browser, { settings: settings([], 'my_browser') }))).kind).toBe('refused');
+    expect((await agentBrowserStep('evaluate', read, context(browser))).kind).toBe('refused');
+    const typed = await agentBrowserStep('type_text', { tab_id: 'T1', ref: 'p1n102', text: '一段文字' }, context(browser));
     expect(typed).toMatchObject({ kind: 'step', request: { act: 'type', text_preview: '一段文字', text_length: 4 } });
     expect(typed.kind === 'step' && typed.detail.includes('一段文字')).toBe(false);
   });
@@ -535,6 +558,63 @@ describe('the gate', () => {
     expect(await typing('好😀')).toMatchObject({ kind: 'step', request: { text_preview: '好😀', text_length: 3 } });
     // The 4,000th unit is the first half of the emoji.
     expect(await typing('季'.repeat(3_999) + '😀尾')).toMatchObject({ kind: 'step', request: { text_preview: '季'.repeat(3_999) + '…', text_length: 4_002 } });
+  });
+});
+
+describe('what the Bridge says about text typed into the Agent browser', () => {
+  const editable = (value: string) => ({ properties: [{ name: 'focusable', value: { value: true } }, { name: 'editable', value: { value } }] });
+  /** Nodes 102 a text field, 103 a rich one, 104 a closed list, 105 a button, 106 a field that says nothing about it. */
+  const form = [
+    ax('1', 'RootWebArea', '表單', { childIds: ['2', '3', '4', '5', '6'] }),
+    ax('2', 'textbox', '標題', { parentId: '1', ...editable('plaintext') }), ax('3', 'textbox', '內文', { parentId: '1', ...editable('richtext') }),
+    ax('4', 'combobox', '城市', { parentId: '1' }), ax('5', 'button', '送出', { parentId: '1', ...editable('plaintext') }),
+    ax('6', 'textbox', '唯讀', { parentId: '1' }),
+  ];
+  const atForm = () => atLogin(Object.assign(fakeHelper(), { frames: [], holds: { F1: form } }));
+  const said = async (browser: AgentBrowser, ref: string, typed = '一段文字') => {
+    const step = await agentBrowserStep('type_text', { tab_id: 'T1', ref, text: typed }, context(browser));
+    if (step.kind !== 'step') throw new Error('refused: ' + JSON.stringify(step));
+    return [step.request.text_plain, step.request.text_field];
+  };
+
+  it.each([['a text field', 'p1n102'], ['a rich text field', 'p1n103']])('plain text into %s that the page lets one edit', async (_name, ref) => {
+    const { browser } = await atForm();
+    expect(await said(browser, ref)).toEqual([true, true]);
+  });
+
+  it.each([['a closed list', 'p1n104'], ['a button', 'p1n105'], ['a field not said to be editable', 'p1n106'], ['an element that was not shown', 'p1n999']])(
+    '%s is not a text field', async (_name, ref) => {
+      const { browser } = await atForm();
+      expect(await said(browser, ref)).toEqual([true, false]);
+    });
+
+  it('a line break after the part that the card shows is found', async () => {
+    const { browser } = await atForm();
+    expect(await said(browser, 'p1n102', '字'.repeat(approvalDetailMax) + '\n字')).toEqual([false, true]);
+    expect(await said(browser, 'p1n102', '字'.repeat(approvalDetailMax + 2))).toEqual([true, true]);
+  });
+
+  it('a field that the page marks as one for a password or a code is not said to be a text field', async () => {
+    const { browser, helper } = await atForm();
+    expect(await said(browser, 'p1n102')).toEqual([true, true]);
+    // The page changed the field after it was read.
+    helper.mark = { secret: true };
+    expect(await said(browser, 'p1n102')).toEqual([true, false]);
+    expect(helper.asked).toEqual([1, 2].map(() => ({ what: 'secretField', tabId: 'T1', params: { node: 102 }, docId: 1 })));
+  });
+
+  it.each([['a refusal', new Error('refused')], ['an empty answer', {}], ['another kind of answer', { secret: 'no' }], ['no answer at all', null]])(
+    'without a clear word about the field it is not said to be a text field: %s', async (_name, mark) => {
+      const { browser, helper } = await atForm();
+      helper.mark = mark;
+      expect(await said(browser, 'p1n102')).toEqual([true, false]);
+    });
+
+  it('a field of the document before is not a text field of this one', async () => {
+    const { browser, helper } = await atForm();
+    helper.tell({ event: 'document', tabId: 'T1', docId: 2, url: login, title: '下一頁' });
+    expect(await said(browser, 'p1n102')).toEqual([true, false]);
+    expect(await said(browser, 'p2n102')).toEqual([true, false]);
   });
 });
 

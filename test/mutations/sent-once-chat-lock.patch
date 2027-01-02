@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: two sends at the same time leave one channel message
+# expect-red: two sends at the same time leave one direct message
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..af3134f12e 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -1328,7 +1328,6 @@ export async function lockChannels(tx: DbTransaction, session: DbSession, ids: r
+  */
+ async function sentBefore(tx: DbTransaction, session: DbSession, scope: RefScope, place: string, key: string,
+   input: { topic?: string; body: string; file_ids: readonly string[]; refs: readonly { type: string; id: string }[] }) {
+-  await lockSent(tx, session, place, key);
+   const [from, files] = scope === 'channel'
+     ? [sql`select id, topic, body, edited_at, deleted_at from messages where channel_id = ${place}`, sql`channel_files`]
+     : [sql`select id, null as topic, body, edited_at, deleted_at from dm_messages where dm_id = ${place}`, sql`dm_files`];

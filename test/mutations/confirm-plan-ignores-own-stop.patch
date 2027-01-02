@@ -1,15 +1,24 @@
 # test: apps/api/test/stop-cancels-plans.integration.ts
 # expect-red: my own stop refuses my confirmation even when it could not cancel my plan
-diff --git a/apps/api/src/stop-record.ts b/apps/api/src/stop-record.ts
-index 95aa654..cc49157 100644
---- a/apps/api/src/stop-record.ts
-+++ b/apps/api/src/stop-record.ts
-@@ -6,7 +6,7 @@ const auditPage = 500;
- 
- /** The emergency stops that end this person's work: one for the whole workspace, or one they pressed for their own. */
- const endsMine = (session: DbSession) => sql`action = 'agent.emergency_stop'
--  and (metadata ->> 'scope' = 'tenant' or actor_id = ${session.userId})`;
-+  and metadata ->> 'scope' = 'tenant' and ${session.userId}::text is not null`;
- 
- interface AuditPage { newest: string | null; oldest: string | null; asked: boolean; stopped: boolean; too_old: boolean | null }
- 
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..7f96dd965 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -239,7 +239,7 @@ CREATE FUNCTION br_audit_stop_since_asked(p_plan text) RETURNS TABLE (asked bool
+         places AS (SELECT max(seq) AS newest, min(seq) AS oldest, min(recorded_at) AS back_to,
+           max(seq) FILTER (WHERE action = 'staff_plan.created' AND object_id = p_plan AND actor_id = br_user()) AS asked,
+           max(seq) FILTER (WHERE action = 'agent.emergency_stop'
+-            AND (metadata->>'scope' = 'tenant' OR actor_id = br_user())) AS stopped FROM page)
++            AND metadata->>'scope' = 'tenant') AS stopped FROM page)
+         SELECT newest, oldest, asked IS NOT NULL AS asked,
+           stopped IS NOT NULL AND (asked IS NULL OR stopped > asked) AS stopped,
+           back_to < now() - make_interval(hours => 25) AS too_old INTO v_page FROM places;
+@@ -268,7 +268,7 @@ CREATE FUNCTION br_audit_stopped_after(p_plan text, p_newest bigint) RETURNS TAB
+       WHERE p.tenant_id = br_tenant() AND p.id = p_plan AND p.owner_id = br_user()) THEN RETURN; END IF;
+     RETURN QUERY SELECT EXISTS (SELECT FROM audit_records a
+       WHERE a.tenant_id = br_tenant() AND a.seq > p_newest AND a.action = 'agent.emergency_stop'
+-        AND (a.metadata->>'scope' = 'tenant' OR a.actor_id = br_user()));
++        AND a.metadata->>'scope' = 'tenant');
+   END $$;
+ REVOKE ALL ON FUNCTION br_audit_stopped_after(text, bigint) FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_audit_stopped_after(text, bigint) TO brain_ripple_app;

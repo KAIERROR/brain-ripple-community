@@ -1,0 +1,21 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a look between the question and the yes comes too early: the command starts after the yes
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -485,6 +485,7 @@
+   if (detail.length > approvalDetailMax) {
+     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
+   }
++  const noted = toolName === 'Bash' && await input.local?.use?.allowed();
+   const answer = { tooLong: false, rejected: false };
+   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+     undefined, () => { answer.tooLong = true; }, { rejected: () => { answer.rejected = true; } });
+@@ -493,7 +494,6 @@
+   // The time of the yes: a card may wait for hours.
+   if (ok && toolName === 'Bash' && input.local?.use) {
+     const stoppedMeanwhile = () => input.tools.signal.aborted;
+-    const noted = await input.local.use.allowed();
+     if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
+     if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' };
+     // Only now: while the card waited, a person may have changed the files that this command deletes.

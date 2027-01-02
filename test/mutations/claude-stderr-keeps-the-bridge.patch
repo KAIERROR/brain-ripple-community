@@ -1,0 +1,13 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: a child of Claude Code that still holds its stderr does not keep the Bridge running
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -78,7 +78,6 @@
+       clearTimeout(timer);
+       Object.assign(ended, { code, signal: by });
+       // A child that Claude Code left behind must not keep the Bridge running through this pipe.
+-      (child.stderr as unknown as Socket).unref();
+       events.emit('exit', code, by);
+     };
+     const timer = setTimeout(tell, stderrWaitMs);

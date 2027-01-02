@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry that did not go out can be pressed again
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..1d5fdb1188 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -478,7 +478,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     try {
+       await bringBack(item, task, true);
+     } finally {
+-      retrying.current = false;
+       setSending(false);
+     }
+   }

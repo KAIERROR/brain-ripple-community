@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a retry of a task of someone else is answered like one that does not exist
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..09151253bf 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -246,7 +246,7 @@ export class AgentDm {
+     }
+     if (!input.retry_of) return {};
+     const named = await one(asked(input.retry_of));
+-    if (!named) throw new ApiError('NOT_FOUND');
++    if (!named) return {};
+     const first = retryKey.exec(named.client_key ?? '')?.[1] ?? input.retry_of;
+     const attempts = 'retry:' + first + ':';
+     await lockSent(tx, session, agentId, attempts);

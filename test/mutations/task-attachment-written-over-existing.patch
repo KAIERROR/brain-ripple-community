@@ -1,0 +1,15 @@
+# test: apps/bridge/test/task-attachments.test.ts
+# expect-red: the task fails when a link takes the name before the attachment is written, and the file it points to stays as it was
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 1c8b7cb..59ab021 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -371,7 +371,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+           const path = join(cwd, file.name);
+           // Deletes a link itself, not what it points to; 'wx' then fails if anything has the name again.
+           await rm(path, { force: true });
+-          await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
++          await writeFile(path, file.bytes, { mode: 0o600 });
+         }
+         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
+           ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });

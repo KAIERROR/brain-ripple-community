@@ -1,0 +1,14 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a direct message is the one already received when its author cannot read the reference any more
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 811156882a..94eeaa1cf2 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -999,6 +999,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+     const id = 'dmm_' + randomUUID();
+     const message = await run(session, async (tx) => {
+       await dmWritable(tx, session, dmId);
++      await checkRefs(tx, session, refs);
+       const sentId = clientKey ? await sentBefore(tx, session, 'dm', dmId, clientKey, input) : undefined;
+       if (sentId) {
+         const sent = await readDmMessage(tx, session, sentId, agents);

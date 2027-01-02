@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: does not start for a link in its task folder, and the person reads which one
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1171,7 +1171,6 @@
+       // Before the conversation's record is touched: a run that does not start changes nothing.
+       const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+       signal.throwIfAborted();
+-      if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
+       for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
+       for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
+       const keeper = local?.folders && local.use && keeperFor(input.task.task_id, local.folders, links, signal, options.copies ?? copyDisk);

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: does not begin with the key that is only there to take folders away, and makes no folder
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..d8db0b399 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -40,7 +40,7 @@ export class LocalRights {
+   heard(answer: Answer) {
+     if (this.left) return;
+     const before = this.now;
+-    const key = answer.local_key ?? null;
++    const key = answer.local_key ?? answer.local_key_off ?? null;
+     this.now = key;
+     this.off = answer.local_key_off;
+     for (const each of [answer.local_key, answer.local_key_off]) if (each) this.heardKeys.add(each);

@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { DesktopFailure } from './desktop-api.ts';
 import { ExtensionLists, extensionProblem } from './extensions.tsx';
 import type { McpActions } from './extensions.tsx';
+import { changedText } from './folder-words.ts';
 import { AddFolder, FolderLog, revokedText } from './folders.tsx';
 import { createMockGrants } from './grants-api.ts';
 import { mockMe } from './mcp-switch.ts';
@@ -29,11 +30,17 @@ test('a folder the Mac could not write down: nothing is changed when giving it, 
   expect(new DesktopFailure('not_noted').message)
     .toBe('沒有更改：這台 Mac 沒辦法留下紀錄。請確認磁碟還有空間再試；還是不行，請找公司的技術人員。');
   const later = '但這台 Mac 沒辦法留下紀錄，之後用到剛撤銷的資料夾的 MCP，可能不先問你就啟動。';
-  expect(revokedText({ revoked: 1, stopped_task_ids: [], not_noted: true })).toBe('已撤銷。' + later);
-  expect(revokedText({ revoked: 1, stopped_task_ids: ['tsk_a', 'tsk_b'], not_noted: true }))
-    .toBe('已撤銷，並停止了 2 件正在使用的工作。已寫出的檔案不會收回。' + later);
-  expect(revokedText({ revoked: 1, stopped_task_ids: [] })).toBe('已撤銷，立即生效。');
-  expect(revokedText({ revoked: 1, stopped_task_ids: ['tsk_a'] })).toBe('已撤銷，並停止了 1 件正在使用的工作。已寫出的檔案不會收回。');
+  const alone = { inner: false };
+  const inside = { outer: '工作', inner: true };
+  for (const [tasks, near] of [[[], alone], [['tsk_a', 'tsk_b'], alone], [['tsk_a'], inside]] as const) {
+    const done = changedText('revoked', tasks.length, near);
+    expect(revokedText({ revoked: 1, stopped_task_ids: [...tasks], not_noted: true }, near)).toBe(done + later);
+    expect(revokedText({ revoked: 1, stopped_task_ids: [...tasks] }, near)).toBe(done);
+  }
+});
+
+test('a folder that cannot be given while an MCP server runs: the person is told what to wait for', () => {
+  expect(new DesktopFailure('mcp_running').message).toBe('沒有更改：這台 Mac 上有 MCP 正在執行，現在不能讓 Agent 改資料夾。請等用到它的工作結束再試。');
 });
 
 describe('FAKE desktop (mock-desktop.ts)', () => {
@@ -237,19 +244,39 @@ describe('screens', () => {
     const folder = '/Users/me/work';
     const where = (part: 'program' | 'interpreter' | 'argument' | 'variable' | 'working_folder' | 'package_cache' | 'package_settings', name = '', earlier = false) =>
       lines({ reason: 'agent_can_change', part, name, folder, earlier });
-    const general = '如果是別人做的程式，請照它官方網站的說明，重新安裝到 Agent 改不到的位置，再把這台 MCP 的設定改指過去。不要把這份搬過去。如果是你自己寫的，請先確認內容沒有被改過，再放到 Agent 改不到的位置。如果只是資料，這個版本還不能用。';
+    const newName = '然後在你的 Claude 設定指到新位置、換新名稱、刪掉舊的那筆，再回這一頁打開。只換位置、不換新名稱，還是會被擋。';
+    const general = '撤銷授權不會解開。如果是別人做的程式，請照它官方網站的說明，重新安裝到從沒給過 Agent 的資料夾，不要把這份搬過去。如果是你自己寫的，請先確認內容沒有被改過，再放到從沒給過 Agent 的資料夾。'
+      + newName + '如果只是資料，改指到從沒給過 Agent 的資料夾，一樣要換新名稱。';
+    const remove = '清單上如果還有包住它的資料夾，請先撤銷。等正在跑的工作都結束，再把它整個刪掉，不要改名或搬走。刪掉後馬上重新打開這一頁，這台 Mac 看到它不在了才算數。';
+    const removeCache = remove + '之後它會自己重新下載。';
+    const removeTools = remove + '用 uv 裝過的工具也會一起移除，要用的請重新安裝。';
+    const removeSettings = remove + '裡面如果有登入金鑰，也會一起刪掉，之後要重新登入。要重新建一個的話，只寫你自己認得的網址。';
     const inFolder = '在 Agent 可以改的資料夾：/Users/me/work';
     expect(where('program')).toEqual(['沒有啟動', '它的程式' + inFolder, general]);
     expect(where('interpreter')).toEqual(['沒有啟動', '執行它的程式' + inFolder, general]);
     expect(where('argument', '2')).toEqual(['沒有啟動', '設定裡第 2 個參數指到的位置' + inFolder, general]);
     expect(where('variable', 'NOTES_DIR')).toEqual(['沒有啟動', '環境變數 NOTES_DIR 指到的位置' + inFolder, general]);
     expect(where('working_folder')).toEqual(['沒有啟動', '啟動時的工作資料夾' + inFolder, general]);
-    expect(where('package_cache', '~/.npm')).toEqual(['沒有啟動', '下載程式的暫存（~/.npm）' + inFolder, general]);
+    expect(where('package_cache', '~/.npm')).toEqual(['沒有啟動', '下載程式的暫存（~/.npm）' + inFolder, removeCache]);
+    expect(where('package_cache', '~/.local/share/uv/tools').at(-1)).toBe(removeTools);
     expect(where('package_settings', '~/.npmrc')).toEqual(['沒有啟動', 'Agent 可以改的資料夾：/Users/me/work',
-      '這台 Mac 的下載設定（~/.npmrc）放在 Agent 改得到的資料夾，可能已經被改成從別的地方下載程式。請先把它移到 Agent 改不到的位置，打開來刪掉你不認得的網址，再重新安裝。']);
-    // No list has this folder, so moving the program is not the first thing to try.
-    for (const part of ['program', 'package_settings'] as const) {
-      expect(where(part, '', true).at(-1)).toBe('這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。請先重開 App 再試。還是被擋，就按「中斷配對」再重新配對。這樣 MCP、CLAUDE.md 和 Skills 都會關掉，要自己再打開（MCP 金鑰會從原本的設定再讀一次），資料夾也要重新選。重新配對後還是被擋，請找公司的技術人員。');
+      '這台 Mac 的下載設定（~/.npmrc）放在 Agent 改得到的資料夾，可能已經被改成從別的地方下載程式。' + removeSettings]);
+    // No list has this folder, and pairing again does not help.
+    const newPlace = '請從原來的來源重新安裝（自己寫的，拿一份確認沒被改過的），放到從沒給過 Agent 的資料夾，不要把舊的那份搬過去。'
+      + newName + '如果指到的只是資料，改指到從沒給過 Agent 的資料夾，一樣要換新名稱。';
+    const paired = '這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。重新配對解不開，請照下面做。';
+    expect(where('program', '', true).at(-1)).toBe(paired + newPlace);
+    expect(where('package_cache', '~/.npm', true).at(-1)).toBe(paired + removeCache);
+    expect(where('package_settings', '~/.npmrc', true).at(-1)).toBe(paired + removeSettings);
+    // The folder was taken back, so there is nothing to take back any more: only a new copy helps.
+    const taken = '撤銷授權不會解開。' + newPlace;
+    expect(lines({ reason: 'agent_could_change', part: 'argument', name: '2', folder })).toEqual(['沒有啟動', '設定裡第 2 個參數指到的位置在 Agent 以前可以改的資料夾：/Users/me/work', taken]);
+    expect(lines({ reason: 'agent_could_change', part: 'package_settings', name: '~/.npmrc', folder })[1]).toBe('下載設定（~/.npmrc）在 Agent 以前可以改的資料夾：/Users/me/work');
+    expect(lines({ reason: 'used_before' })).toEqual(['沒有啟動', '這個名稱的 MCP 用過 Agent 以前可以改的東西，內容可能已經被改過。', taken]);
+    expect(lines({ reason: 'downloads_could_change', name: '~/.npm' })).toEqual(['沒有啟動', 'Agent 以前可以改這台 Mac 下載程式的地方：~/.npm', removeCache]);
+    expect(lines({ reason: 'downloads_could_change', name: '~/.local/share/uv/tools' }).at(-1)).toBe(removeTools);
+    for (const name of ['~/.npmrc', '~/.config/uv/uv.toml']) {
+      expect(lines({ reason: 'downloads_could_change', name }).at(-1), name).toBe(removeSettings);
     }
     expect(lines({ reason: 'lists_unreadable' })).toEqual(['沒有啟動',
       '這台 Mac 的授權資料夾清單讀不到，所以在這台 Mac 上跑的 MCP 先不啟動。請重開 App；還是不行，請找公司的技術人員。']);
@@ -386,9 +413,9 @@ describe('screens', () => {
     expect(html).toContain('登入資料的位置，一律不能讀寫');
   });
 
-  test('ruling: only file tools keep old versions; 「已移到垃圾桶」 only for a file that really went there', () => {
+  test('ruling: file tools keep old versions, and the card of a command says whether it does; 「已移到垃圾桶」 only for a file that really went there', () => {
     const form = renderToStaticMarkup(<AddFolder picked={{ path: '/Users/me/專案', synced_cloud: false, refusal: null }} onAdd={() => Promise.resolve()} onCancel={() => undefined} />);
-    expect(form).toContain('檔案工具覆寫會留舊版 7 天；用指令改或刪的檔案不會留，執行前會先問你');
+    expect(form).toContain('檔案工具覆寫會留舊版 7 天；用指令改或刪檔案，執行前會先問你，卡片上會寫會不會先留一份舊的');
     expect(form).not.toContain('刪除會移到垃圾桶');
     const entry = { at: '2026-12-05T01:00:00.000Z', folder_id: 'fld_x', agent_name: '我的幕僚', task_id: 'tsk_x', action: 'delete' as const, warning: null };
     const trashed = renderToStaticMarkup(<FolderLog folder={undefined} onClose={() => undefined} items={[

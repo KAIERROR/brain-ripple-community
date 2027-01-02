@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: are marked too when the folder itself was moved to be on the way there
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -113,7 +113,7 @@
+       const walked = await walk(user.dir + '/' + place, at => {
+         for (const { id, folder } of folders) {
+           // One that was moved to be on the way is found by its numbers.
+-          if (onTheWay(at.path) ? !onTheWay(folder.path) && inAny([folder])(at) : inAny([folder])(at) || covers(folder.path, at.path)) ids.add(id);
++          if (onTheWay(at.path) ? false : inAny([folder])(at) || covers(folder.path, at.path)) ids.add(id);
+         }
+         return false;
+       }, own);

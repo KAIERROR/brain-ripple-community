@@ -1,0 +1,14 @@
+# test: apps/bridge/test/engines.test.ts
+# expect-red: a refused step gives up on a Codex whose end is never told, and says so once
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 1b628f71c2..1ff3be1694 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -291,6 +291,7 @@ export function codexEngine(bin = 'codex', options: CodexEngineOptions = {}): Lo
+         if (!state.closed) {
+           child.stderr.destroy();
+           console.warn('[bridge] Codex did not end in time; the run no longer waits for it');
++          throw new EngineFailure('other', 'Codex did not end in time.');
+         }
+       }
+       signal.removeEventListener('abort', abort);

@@ -3,7 +3,9 @@
 // What nobody may miss (a failure, a wait, an approval to give) goes beside the row, never inside it.
 import type { ReactNode } from 'react';
 
-export function WorkRow({ icon, title, meta, note, children }: { icon?: ReactNode; title: ReactNode; meta: ReactNode; note?: ReactNode; children: ReactNode }) {
+export function WorkRow({ icon, title, meta, time, note, children }: {
+  icon?: ReactNode; title: ReactNode; meta: ReactNode; time?: ReactNode; note?: ReactNode; children: ReactNode;
+}) {
   return (
     <details className="work-row">
       <summary>
@@ -11,6 +13,7 @@ export function WorkRow({ icon, title, meta, note, children }: { icon?: ReactNod
         <span className="work-row-text">
           <span className="work-row-title">{title}</span>
           <span className="work-row-meta">{meta}</span>
+          {time}
           {note && <span className="work-row-note">{note}</span>}
         </span>
       </summary>

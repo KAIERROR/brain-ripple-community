@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { kbImportPreview } from '@brain-ripple/contracts/kb';
-import type { KbImportItem } from '@brain-ripple/contracts/kb';
+import type { KbImportFolder, KbImportItem } from '@brain-ripple/contracts/kb';
 import { defaultTierLabels } from '@brain-ripple/contracts/members';
 
-import { confirmedOf, ImportPreviewCard, itemsOf, mayApply, reasonTexts } from './kb-import-card.tsx';
+import { confirmedOf, ImportPreviewCard, itemsOf, mayApply, reasonTexts, refreshedConfirmations } from './kb-import-card.tsx';
 
 const space = 'ksp_' + 'b'.repeat(24);
 const ming = { user_id: 'usr_ming', name: '小明', tier: 'inner', doc_count: 2, highest_level: 'confidential', is_you: false } as const;
@@ -88,4 +88,82 @@ test('a refused preview says why and cannot be applied; a new one is offered onl
   const ticked = card([newReaders], { closed: true });
   expect(ticked).toMatch(/<fieldset disabled="">/);
   expect(ticked).not.toMatch(/<button[^>]*>重新預覽<\/button>/);
+});
+
+const outcome = '設好後全公司的人就讀得到。';
+const visibleReaders = { ...newReaders, hidden_new_readers: 0 };
+const visiblePreview = previewOf([visibleReaders, below]);
+const [previewFolder] = visiblePreview.folders;
+if (previewFolder === undefined) throw new Error('Expected a folder in the preview fixture');
+const visibleFolder = { ...previewFolder, hidden_readers: 0, hidden_new_readers: 0 };
+const original = { ...visiblePreview, folders: [visibleFolder] };
+const renewed = { ...original, preview_id: 'kip_' + '2'.repeat(32), preview_version: 'b'.repeat(64),
+  expires_at: '2026-12-22T00:00:00Z' };
+const ticks = [visibleReaders.item_id, below.item_id];
+const refreshFolder = (folder: KbImportFolder) => refreshedConfirmations(original,
+  { ...renewed, folders: [folder] }, outcome, outcome, ticks);
+
+test('keeps checked items when only the preview metadata changes', () => {
+  expect(refreshedConfirmations(original, renewed, outcome, outcome, ticks)).toEqual({
+    confirmed: ticks, message: '重新算過了，結果和剛才一樣。',
+  });
+});
+
+test('a newly listed reader clears confirmations and is named in the notice', () => {
+  const refreshed = refreshFolder({ ...visibleFolder, readers_after: [...visibleFolder.readers_after,
+    { ...ming, name: '小玲', user_id: 'usr_ling', seen_in_source: true }] });
+  expect(refreshed.confirmed).toEqual([]);
+  expect(refreshed.message).toContain('多了 小玲');
+});
+
+test('changes to folder facts require fresh confirmations', () => {
+  const [firstReader, ...remainingReaders] = visibleFolder.readers_after;
+  if (firstReader === undefined) throw new Error('Expected a reader in the preview fixture');
+  for (const folder of [
+    { ...visibleFolder, source: { ...visibleFolder.source, groups: visibleFolder.source.groups + 1 } },
+    { ...visibleFolder, levels_after: { ...visibleFolder.levels_after, confidential: 1 } },
+    { ...visibleFolder, suggestion_reasons: [] },
+    { ...visibleFolder, readers_after: [{ ...firstReader, seen_in_source: null }, ...remainingReaders] },
+    { ...visibleFolder, readers_after: visibleFolder.readers_after.toReversed() },
+  ]) expect(refreshFolder(folder).confirmed).toEqual([]);
+});
+
+test('a changed item requires a fresh confirmation even with the same item id', () => {
+  expect(refreshFolder({ ...visibleFolder, items: [visibleReaders, { ...below, doc_count: 2 }] }).confirmed).toEqual([]);
+});
+
+test('unlisted readers in either the folder or an item require fresh confirmations', () => {
+  for (const folder of [
+    { ...visibleFolder, hidden_readers: 1 },
+    { ...visibleFolder, hidden_new_readers: 2 },
+    { ...visibleFolder, items: [newReaders, below] },
+    { ...visibleFolder, items: [visibleReaders, unreadable] },
+  ]) {
+    const starting = { ...original, folders: [folder] };
+    const refreshed = refreshedConfirmations(starting, { ...renewed, folders: [folder] }, outcome, outcome, ticks);
+    expect(refreshed.confirmed).toEqual([]);
+    expect(refreshed.message).toMatch(/不列名的人數也沒變（[12] 位）/);
+    expect(refreshed.message).not.toContain('結果和剛才一樣');
+  }
+});
+
+test('a changed outcome sentence requires fresh confirmations', () => {
+  const refreshed = refreshedConfirmations(original, renewed, outcome, '頻道成員就讀得到。', ticks);
+  expect(refreshed.confirmed).toEqual([]);
+  expect(refreshed.message).toContain('設定後的讀取對象說明已變更');
+});
+
+test('keeps only the items the admin checked', () => {
+  expect(refreshedConfirmations(original, renewed, outcome, outcome, ticks.slice(0, 1)).confirmed).toEqual(ticks.slice(0, 1));
+});
+
+test('the card starts with only its supplied confirmations and announces the refresh', () => {
+  const html = renderToStaticMarkup(
+    <ImportPreviewCard preview={renewed} outcome={outcome} error="" closed={false} again={false}
+      onApply={nothing} onAgain={nothing} onBack={nothing} initialConfirmed={ticks.slice(0, 1)}
+      refreshMessage="重新算過了，結果和剛才一樣。" />,
+  );
+  expect(html.match(/checked=""/g)).toHaveLength(1);
+  expect(applyButton(html)).toContain('disabled=""');
+  expect(html).toContain('role="status">重新算過了，結果和剛才一樣。');
 });

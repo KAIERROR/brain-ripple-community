@@ -1,0 +1,16 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a task of the key before that has a folder inside the revoked one ends
+# expect-red: a task of the key before that has a folder around the revoked one ends
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..37277c66f 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -390,7 +390,7 @@ export class FolderUse {
+   }
+ 
+   private meets(held: Held, scope: string, target: StoredFolder, change: FolderChange) {
+-    return held.folders.some(folder => (folder.id === target.id || (change.narrower && overlaps(folder.path, target.path)))
++    return held.folders.some(folder => (folder.id === target.id || (change.narrower && folder.path === target.path))
+       && this.gives(folder, held, scope, change.saved).less);
+   }
+ 

@@ -1,0 +1,30 @@
+# test: apps/api/test/handover-mask.integration.ts
+# expect-red: work that comes long after the claim began is recorded as well
+diff --git a/apps/api/src/handover.ts b/apps/api/src/handover.ts
+--- a/apps/api/src/handover.ts
++++ b/apps/api/src/handover.ts
+@@ -11,10 +11,10 @@
+  * Masks what a Bridge is handed and records that it was, one record for each task. The answer's own transaction is over and
+  * marked the work as handed over, so nothing here may fail or hold it: a record not written in time is only logged.
+  */
+-export async function handOver<T>(o: Orchestrator, session: DbSession, answer: T, bridgeToken?: string): Promise<T> {
++export async function handOver<T>(o: Orchestrator, session: DbSession, answer: T, bridgeToken?: string, since = Date.now()): Promise<T> {
+   const { value, masked, failed } = o.maskHandedOver(answer, bridgeToken);
+   if (failed.length > 0) o.log('[handover] replaced whole, masking failed: ' + [...new Set(failed)].join(', '));
+-  const until = Date.now() + handoverRecordMs;
++  const until = since + handoverRecordMs;
+   for (const [taskId, counts] of masked) {
+     const written = await recordInTime(until, (left) => o.run(session, async (tx) => {
+       const ms = left();
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1065,7 +1065,7 @@
+       });
+       if (task === 'retry') continue;
+       if (task || Date.now() >= deadline) {
+-        return c.json(await handOver(o, session, claimResponse.parse({ task }), requestToken(c)));
++        return c.json(await handOver(o, session, claimResponse.parse({ task }), requestToken(c), deadline - claimWaitMs));
+       }
+       await new Promise((resolve) => setTimeout(resolve, Math.min(500, Math.max(0, deadline - Date.now()))));
+     }

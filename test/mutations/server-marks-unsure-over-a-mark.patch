@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: stays marked when something was found before that
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -192,7 +192,7 @@
+   /** Not all of the server could be looked at, so the mark says that, unless there is one already. */
+   function markUnsure(name: ServerName) {
+     const file = serverMark(dir, name);
+-    if (!hasServerMark(dir, name)) {
++    if (!unsure.has(file)) {
+       save(name, { places: [], unsure: true });
+       unsure.set(file, { name, noRun: [] });
+     }

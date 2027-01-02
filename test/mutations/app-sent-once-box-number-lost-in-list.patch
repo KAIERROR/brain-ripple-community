@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a message without an answer that then has to wait in the list goes out with the number it had
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..a9dd72dcdc 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -622,7 +622,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       if (lostAction || lostData) return;
+       if (lostChannel) { setError(queueWords.noChannel); return; }
+       if (screen === 'A4' && isApprovalWord(body)) setHint('打字回覆不算核准，請用核准卡上的按鈕。');
+-      setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null, number: numberNow() }]);
++      setQueue(items => [...items, { ...outgoing, waits: (busy ? current?.id : ahead?.waits) ?? null }]);
+       clearBox();
+       return;
+     }

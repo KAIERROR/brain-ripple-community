@@ -1,0 +1,18 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: an emoji made of several characters beside a key is not changed
+# expect-red: a key with a hidden character in it is masked from its first to its last character, and nothing else
+# expect-red: a mark with a hidden character in it is handed over as it was, never as a real mark
+# expect-red: a key that only stands on its own because of the hidden character in front of it is masked
+# expect-red: beside two private keys without an end the server's words between them stay
+# expect-red: ordinary words, addresses and code are not changed
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -175,6 +175,7 @@
+ /** Masks one text. `path`: the field it stands in. The keys are cut to their length before what overlaps is joined. */
+ const maskHandedOverText: HandoverMask = (text, path, exact) => {
+   if (text.length > maxScanChars) return { text: replacedWhole(path), counts: { too_long: 1 } };
++  text = findSecrets(text).visible.text;
+   const { ranges, visible } = findSecrets(text, exact);
+   if (ranges.length === 0) return { text, counts: {} };
+   const reach = keyReach(text, visible, path);

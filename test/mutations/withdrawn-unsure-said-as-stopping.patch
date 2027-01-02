@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: that only a restart of the Mac is sure, also in a later Bridge, and not after the restart
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..1d6cb82fb 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -413,7 +413,7 @@ export class FolderUse {
+     const off = this.key === null;
+     const all = [...this.list].filter(held => off || held.withdrawn);
+     const unknown = off && (this.unreadable || this.left || [...this.records].some(record => record.missing.length > 0));
+-    const withdrawn = !all.every(unsure) ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
++    const withdrawn = all.length > 0 ? 'stopping' : all.length > 0 || unknown ? 'restart_needed' : 'stopped';
+     if (off) return { withdrawn };
+     return withdrawn === 'stopped' ? {} : { withdrawn, given_back: true };
+   }

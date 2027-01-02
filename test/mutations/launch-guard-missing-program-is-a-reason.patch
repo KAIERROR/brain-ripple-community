@@ -1,15 +1,14 @@
 # test: apps/bridge/test/launch-guard.test.ts
 # expect-red: the reason says only what is known, and none for a program that is not there
 diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
-index 5b05fb08a..ce378ad29 100644
 --- a/apps/bridge/src/launch-guard.ts
 +++ b/apps/bridge/src/launch-guard.ts
-@@ -21,7 +21,7 @@ export type LaunchGuard = (launch: GuardedLaunch) => Promise<Checked>;
+@@ -24,7 +24,7 @@ export type LaunchGuard = (launch: GuardedLaunch) => Promise<Checked>;
  
  /** Null: it may start, or its program is not there, which the start itself says. */
  export function whyNotStarted(checked: Checked): NotStarted | null {
 -  if (checked.ok || checked.reason === 'not_found') return null;
 +  if (checked.ok || checked.reason === 'lists_unreadable') return null;
-   return checked.reason === 'writable' ? 'agent_can_change' : 'cannot_check';
+   if (checked.reason === 'writable') return 'agent_can_change';
+   return checked.reason === 'lists_unreadable' || checked.reason === 'unreadable' ? 'cannot_check' : 'agent_could_change';
  }
- 

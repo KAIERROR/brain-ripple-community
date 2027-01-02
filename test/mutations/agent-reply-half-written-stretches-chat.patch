@@ -1,0 +1,14 @@
+# test: apps/web/e2e/agent-thread.spec.ts
+# expect-red: a reply that is still being written keeps wide code and tables in their own box, also after a stop
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -671,7 +671,7 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
+ .dm-empty { display: grid; gap: 10px; padding: 18px 4px; }
+ .dm-empty .examples { display: flex; flex-wrap: wrap; gap: 8px; }
+ .dm-empty .examples button { font-size: .85rem; }
+-.agent-thread .turn { list-style: none; margin: 2px 0 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-width: 680px; }
++.agent-thread .turn { list-style: none; margin: 2px 0 10px; display: grid; gap: 6px; max-width: 680px; }
+ .agent-thread .steps { border-left: 3px solid var(--c-line-strong); padding-left: 10px; font-size: .85rem; color: var(--c-text-2); }
+ .agent-thread .steps ol { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+ .agent-thread .step-mark { display: inline-block; width: 1.2em; }

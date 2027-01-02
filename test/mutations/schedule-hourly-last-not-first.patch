@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: an hourly firing goes to the run of its own minute first, then to the last run, then to an older one that waits for the Bridge
+diff --git a/apps/api/src/schedules.ts b/apps/api/src/schedules.ts
+--- a/apps/api/src/schedules.ts
++++ b/apps/api/src/schedules.ts
+@@ -501,7 +501,7 @@
+       where r.tenant_id = ${tenantId} and r.schedule_id = ${row.id} and not r.test
+         and (exists (select from agent_tasks t where t.tenant_id = r.tenant_id and t.id = r.task_id and ${open})
+           ${slot ? sql`or r.slot = ${slot}` : sql``})
+-      order by ${sameSlotFirst} ${lastFirst} r.started_at, r.id limit 1`.execute(tx)).rows.at(0);
++      order by ${sameSlotFirst} r.started_at, r.id limit 1`.execute(tx)).rows.at(0);
+   }
+ 
+   /** A firing merged into an earlier run: count it on the run and in the audit (trigger kind only, never content).

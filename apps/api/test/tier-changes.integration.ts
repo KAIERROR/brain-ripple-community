@@ -83,7 +83,7 @@ async function fixture(tiers: Record<string, Tier>, young: string[] = [], change
       and id = ${id}`.execute(admin)).rows.at(0)?.status;
   }
   async function auditActions() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string }>`select action from audit_records where tenant_id = ${tenantId}`.execute(admin))
       .rows.map((row) => row.action);

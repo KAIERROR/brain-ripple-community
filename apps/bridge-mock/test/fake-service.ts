@@ -43,13 +43,17 @@ export interface FakeService {
   noCard: { tooLong: boolean };
   /** Holds the reply to an action request, so a heartbeat can answer its card first. A status replaces the reply (lost). */
   beforeActionReply?: () => Promise<number | undefined>;
-  registered: { desktopKey: string | null | undefined };
+  /** localKey: the key of the person's own folders on this computer. When set, every heartbeat names it. localKeyOff: the
+   *  same key for a person who may not use local work now. */
+  registered: { desktopKey: string | null | undefined; localKey?: string; localKeyOff?: string };
   takeover: { waiting: boolean };
   /** what a takeover_request gets: a card in this state, no card for a reason, or a plain status code. */
   takeoverCard: { denied?: 'unattended' | 'takeover_waiting'; state: 'waiting' | 'done' | 'cancelled' | 'expired' | number };
   deviceReports: { service: 'asks' | 'silent' | 'rejects' };
   /** Whether the service has the change drafts: it says so, says nothing, or is too old to know their feature name. */
   changeDrafts: { service: 'on' | 'off' | 'rejects' };
+  /** Whether the service takes step_id and step_state. Off: it says nothing, as one from before them. */
+  stepStates: { service: 'on' | 'off' };
   answerDecision(taskId: string, answer: { option_id: string | null; note?: string; outcome?: 'answered' | 'timeout_recommended' | 'timeout_cancel' }): void;
   decideRaise(taskId: string, decision: 'approve' | 'reject', ceiling: 'A0' | 'A1' | 'A2'): void;
   instruct(taskId: string, body: string): void;
@@ -62,6 +66,7 @@ export interface FakeService {
   cancelDeliveredAt: Map<string, number>;
   /** Fault injection: return a status code to answer with, or 'drop' to reset the connection. */
   fault: ((path: string) => number | 'drop' | 'silent' | undefined) | null;
+  /** What an injected status answers with: a text as it is, anything else as JSON. */
   faultBody: unknown;
   faultHeaders: Record<string, string>;
   /** Holds the rest of a claim's answer with work or a fault, once it has begun, until `rest` ends. */
@@ -146,6 +151,7 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
     takeoverCard: { state: 'waiting' },
     deviceReports: { service: 'silent' },
     changeDrafts: { service: 'off' },
+    stepStates: { service: 'off' },
     answerDecision(taskId, answer) {
       decisions.set(taskId, { option_id: answer.option_id, note: answer.note ?? '', outcome: answer.outcome ?? 'answered' });
     },
@@ -162,7 +168,8 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
   const pathOf = new WeakMap<ServerResponse, string>();
   function send(response: ServerResponse, status: number, value?: unknown, headers: Record<string, string> = {}) {
     service.answers.push({ path: pathOf.get(response) ?? '', status });
-    response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(value === undefined ? '' : JSON.stringify(value));
+    const text = value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value);
+    response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(text);
   }
   async function heldAnswer(response: ServerResponse, status: number, value: unknown, rest: Promise<void>) {
     response.writeHead(status, { 'content-type': 'application/json' }).write(' ');
@@ -239,8 +246,11 @@ export async function startFakeService(token = 'x'.repeat(40)): Promise<FakeServ
           cancel_task_ids: cancel, approvals: decided,
           ...(service.deviceReports.service === 'asks' && { device_capability_protocol: 1 as const }),
           ...(service.changeDrafts.service === 'on' && { change_draft_protocol: 1 as const }),
+          ...(service.stepStates.service === 'on' && { step_state_protocol: 1 as const }),
           ...(service.takeover.waiting && { takeover_waiting: true }),
           ...(service.registered.desktopKey !== undefined && { desktop_public_key: service.registered.desktopKey }),
+          ...(service.registered.localKey !== undefined && { local_key: service.registered.localKey }),
+          ...(service.registered.localKeyOff !== undefined && { local_key_off: service.registered.localKeyOff }),
           ...(raised.length > 0 && { level_raises: raised }), ...(told.length > 0 && { instructions: told }),
           ...(answered.length > 0 && { decisions: answered }),
         })); return; }

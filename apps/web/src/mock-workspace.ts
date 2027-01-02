@@ -39,6 +39,10 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
       const [mine] = await Promise.all([agentsMock.recentTasks?.() ?? agentsMock.tasks(), ready]);
       return [...[...s5aTasks.values()].reverse(), ...mine];
     },
+    async agentTasks(agentId, state) {
+      const [mine] = await Promise.all([agentsMock.agentTasks(agentId, state), ready]);
+      return [...[...s5aTasks.values()].filter(task => task.agent_id === agentId && open(task) === (state === 'open')).reverse(), ...mine];
+    },
     async requestTasks(requestId) {
       await ready;
       const fromDm = [...s5aTasks.values()].filter(task => task.request_id === requestId);
@@ -119,6 +123,6 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
     listen: listener => dm.listen(listener),
   };
 
-  return { agents, s5a, dm };
+  return { agents, s5a, dm, called: agentsMock.called };
 }
 export type MockWorkspace = ReturnType<typeof createMockWorkspace>;

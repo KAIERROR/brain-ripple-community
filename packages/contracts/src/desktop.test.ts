@@ -5,7 +5,7 @@ import { bridgeEvent, bridgePair, eventsResponse, heartbeatRequest, heartbeatRes
 import { tierChangeConfirm } from './members.ts';
 import {
   appExtensionToggle, appMcpCommands, maxMcpTools, mcpPrepared,
-  asksEachTime, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
+  asksEachTime, goesWithoutAsking, authorizedFolder, bridgeStdinCua, bridgeStdinIdentity, computerUseActive, computerUseSettingsFile, computerUseSettingsFileMessage,
   computerUseSettingsPayload, desktopKeyMismatchLine, desktopKeyRepair, desktopKeyRepairEvent, computerUseRequest, computerUseSet, computerUseUpdate, desktopConfirm, desktopKey, desktopProofFields,
   desktopProofMessage, humanClickRefusal, touchIdConfirm, desktopCommands, desktopError, extensionToggle, folderAdd, folderAddInput, folderLogEntry, folderPickInput, folderRevoke,
   localExtensions, localMcpServer, vaultItemName, workLimits,
@@ -30,12 +30,26 @@ describe('desktop settings contract', () => {
     expect(folderRevoke.safeParse({ id: 'fld_abcd', all: true }).success).toBe(false);
     const revoked = { revoked: 1, stopped_task_ids: [] };
     for (const answer of [revoked, { ...revoked, not_noted: true }]) expect(desktopCommands.folder_revoke.output.parse(answer)).toEqual(answer);
-    expect(desktopError.parse('not_noted')).toBe('not_noted');
+    for (const code of ['not_noted', 'mcp_running']) expect(desktopError.parse(code)).toBe(code);
     expect(folderLogEntry.parse({
       at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: 'tsk_1', action: 'overwrite', file: '週報.md', warning: 'level_above_folder', reason: null,
     }).action).toBe('overwrite');
     expect(folderLogEntry.safeParse({ at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: null, action: 'read', file: 'a', warning: null, reason: null, text: '內容' }).success).toBe(true);
     expect(Object.keys(folderLogEntry.parse({ at, folder_id: 'fld_abcd', agent_name: '幕僚', task_id: null, action: 'read', file: 'a', warning: null, reason: null, text: '內容' }))).not.toContain('text');
+  });
+
+  test('a folder that a task may still use says what was taken away; an answer without it stays valid', () => {
+    const list = desktopCommands.folders_list.output;
+    expect(list.parse({ items: [] })).toEqual({ items: [] });
+    const one = { id: 'fld_abcd', name: '報告', change: 'revoked' };
+    const all = { ...one, outer_name: '專案', inner_granted: true, since: at, restart_needed: true, not_ended_cleanly: true, authorized_again: true };
+    expect(list.parse({ items: [], stopping: [one, all] }).stopping).toEqual([one, all]);
+    expect(list.safeParse({ items: [], stopping: [{ id: 'fld_abcd', name: '報告' }] }).success).toBe(false);
+    // Where the folder is stays out of it.
+    expect(list.parse({ items: [], stopping: [{ ...one, path: '/Users/me/報告' }] }).stopping).toEqual([one]);
+    expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read' })).toEqual({ id: 'fld_abcd', access: 'read' });
+    expect(desktopCommands.folder_update.input.parse({ id: 'fld_abcd', access: 'read', confirm: true }).confirm).toBe(true);
+    for (const code of ['still_stopping', 'still_stopping_not_noted']) expect(desktopError.parse(code)).toBe(code);
   });
 
   test('MCP servers show the target and whether headers exist, never header values; CLAUDE.md has no id', () => {
@@ -47,7 +61,9 @@ describe('desktop settings contract', () => {
     const list = { claude_md: { found: false, path: '', chars: 0, enabled: false }, skills: [], mcp_servers: [{ ...server, changed: true }] };
     expect(localExtensions.parse(list)).toEqual(list);
     const why = { reason: 'agent_can_change', part: 'variable', name: 'NOTES_DIR', folder: '/Users/me/work', earlier: false };
-    for (const not_started of [why, { reason: 'lists_unreadable' }, { reason: 'cannot_check' }]) {
+    const before = { reason: 'agent_could_change', part: 'program', name: '', folder: '/Users/me/work' };
+    for (const not_started of [why, before, { reason: 'used_before' }, { reason: 'downloads_could_change', name: '~/.npm' },
+      { reason: 'lists_unreadable' }, { reason: 'cannot_check' }]) {
       expect(localMcpServer.parse({ ...server, status: 'error', not_started })).toMatchObject({ not_started });
     }
     expect(localMcpServer.parse({ ...server, not_started: { ...why, value: 'Bearer x' } }).not_started).toEqual(why);
@@ -125,6 +141,18 @@ describe('desktop settings contract', () => {
     // The app takes the click off before it asks the Bridge, which refuses one.
     expect(folderAdd.safeParse({ ...add, click }).success).toBe(false);
     expect(desktopCommands.folder_add.input).toBe(folderAddInput);
+  });
+
+  test('a folder can come without a status: nobody looked yet, or it could not be read', () => {
+    const folder = { id: 'fld_abcd', name: 'notes', path: '/Volumes/work/notes', access: 'read', max_data_level: 'public', agents: 'staff',
+      synced_cloud: false, last_used: null, created_at: '2026-01-02T03:04:05.000Z' };
+    for (const status of ['ok', 'missing', 'no_permission', 'not_read', 'unreadable']) {
+      for (const command of ['folders_saved', 'folders_list'] as const) {
+        expect(desktopCommands[command].output.parse({ items: [{ ...folder, status }] }).items).toEqual([{ ...folder, status }]);
+      }
+    }
+    expect(desktopCommands.folders_saved.output.safeParse({ items: [folder] }).success).toBe(false);
+    expect(desktopCommands.folders_saved.input.safeParse({ path: '/Volumes/work' }).success).toBe(false);
   });
 
   test('the Bridge\'s settings copy: signed text, its own prefix, this Bridge only', () => {
@@ -247,6 +275,31 @@ describe('desktop settings contract', () => {
     expect(computerUseRequest.safeParse({ ...step, fill: { ...fill, value: 'x' } }).success).toBe(false);
     expect((['username', 'password', 'totp'] as const).map(field => asksEachTime({ fill: { ...fill, field } }))).toEqual([false, true, true]);
     expect(asksEachTime({})).toBe(false);
+  });
+
+  const typing = { act: 'type', text_plain: true, text_field: true } as const;
+  test.each([
+    ['looking at the screen', { act: 'read' }], ['scrolling', { act: 'scroll' }], ['plain text typed into a text field', typing],
+    ['filling a user name', { act: 'fill', fill: { item_name: '帳號', field: 'username', site: 'https://shop.example.test' } }],
+  ] as const)('an App that was allowed is not asked about for %s', (_what, step) => {
+    expect(goesWithoutAsking(step)).toBe(true);
+  });
+
+  test.each([
+    ['a click', { act: 'click' }], ['a key', { act: 'key' }], ['opening an address', { act: 'navigate' }], ['opening an App', { act: 'launch' }],
+    ['typing with a line break or a control character', { ...typing, text_plain: false }], ['typing somewhere that is not a text field', { ...typing, text_field: false }],
+    ['typing whose text nothing was said about', { act: 'type', text_field: true }], ['typing whose target nothing was said about', { act: 'type', text_plain: true }],
+    ['filling a password', { act: 'fill', fill: { item_name: '帳號', field: 'password', site: 'https://shop.example.test' } }],
+    ['filling a code', { act: 'fill', fill: { item_name: '帳號', field: 'totp', site: 'https://shop.example.test' } }],
+    ['a step this list does not know', { act: 'drag' as string as 'click', text_plain: true, text_field: true }],
+  ] as const)('an App that was allowed still asks for %s', (_what, step) => {
+    expect(goesWithoutAsking(step)).toBe(false);
+  });
+
+  test('a step from a Bridge that says nothing about the typed text parses, and keeps what a Bridge does say', () => {
+    const step = { app: { bundle_id: 'com.apple.Safari', name: 'Safari' }, act: 'type', target: 's1:4', text_preview: '季報' } as const;
+    expect(computerUseRequest.parse(step)).toEqual(step);
+    expect(computerUseRequest.parse({ ...step, text_plain: true, text_field: false })).toEqual({ ...step, text_plain: true, text_field: false });
   });
 
   const names = ['公司採購帳號（假資料）', 'Shop login 2', 'Café・仕事 #1'];

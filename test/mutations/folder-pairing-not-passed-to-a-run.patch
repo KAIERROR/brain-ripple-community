@@ -1,15 +1,14 @@
 # test: apps/bridge/test/folder-pairing.test.ts
 # expect-red: a folder allowed in the App can be used by a run
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
-index a6994a4e1..9da3df571 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -334,7 +334,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
-       let mayWrite: readonly string[] = [];
-       if (scope && paths) {
-         await mkdir(paths.cwd, { recursive: true, mode: 0o700 });
+@@ -379,7 +379,7 @@
+         tools.signal.throwIfAborted();
+         mkdirSync(paths.cwd, { recursive: true, mode: 0o700 });
+         mkdirSync(paths.root, { recursive: true, mode: 0o700 });
 -        const store = folderStore({ root: paths.root, pairing: localSetup?.pairing ?? '' });
 +        const store = folderStore({ root: paths.root, pairing: '0'.repeat(64) });
-         let folders: StoredFolder[] = [];
-         try {
-           folders = await store.load();
+         const load = () => store.load().catch((): StoredFolder[] => {
+           console.warn('[bridge] ' + task.task_id + ': the authorized folder list cannot be read; running without folders');
+           return [];

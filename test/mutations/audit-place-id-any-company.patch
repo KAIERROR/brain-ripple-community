@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_place finds no record of another company by its id
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..407337d79 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -131,7 +131,7 @@ CREATE FUNCTION br_audit_place(p_id text, p_seq bigint) RETURNS TABLE (seq bigin
+     END IF;
+     IF p_id IS NOT NULL THEN
+       RETURN QUERY SELECT a.seq, NULL::timestamptz FROM audit_records a
+-        WHERE a.tenant_id = br_tenant() AND a.id = p_id;
++        WHERE a.id = p_id;
+     ELSE
+       RETURN QUERY SELECT NULL::bigint, a.recorded_at FROM audit_records a
+         WHERE a.tenant_id = br_tenant() AND a.seq <= p_seq ORDER BY a.seq DESC LIMIT 1;

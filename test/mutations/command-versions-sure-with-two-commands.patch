@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: two that end at the same moment leave whole files, and both are named
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -309,7 +309,7 @@
+     const { disk } = this.options;
+     if (!disk) return false;
+     const commands = [...this.unseen, ...this.alive];
+-    const by = { commands, sure: ended && commands.length === 1 };
++    const by = { commands, sure: ended };
+     // A file that changes while it is copied is not a copy of what was listed. It is new for the next round.
+     for (let round = 0; round < 3; round += 1) {
+       let whole = true;

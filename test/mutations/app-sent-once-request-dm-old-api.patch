@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: the request of a direct message, of an API without files, has its number
+diff --git a/apps/web/src/chat-api.ts b/apps/web/src/chat-api.ts
+index 19304db4b0..ffda297d87 100644
+--- a/apps/web/src/chat-api.ts
++++ b/apps/web/src/chat-api.ts
+@@ -135,7 +135,7 @@ export const httpChatApi: ChatApi = {
+     return dmMessagePage.parse(await send(`/api/dms/${id(dmId)}/messages${query({ before, after })}`));
+   },
+   async sendDm(dmId, body, key) {
+-    return dmMessageRecord.parse(await send(`/api/dms/${id(dmId)}/messages`, dmMessageCreate.parse({ body, client_key: key })));
++    return dmMessageRecord.parse(await send(`/api/dms/${id(dmId)}/messages`, dmMessageCreate.parse({ body })));
+   },
+   async markDmRead(dmId, messageId) {
+     return unreadEntry.parse(await send(`/api/dms/${id(dmId)}/read`, markRead.parse({ last_read_message_id: messageId })));

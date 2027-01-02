@@ -31,6 +31,48 @@ const readerName = (reader: Reader) => reader.is_you ? '你' : reader.name;
 const readerLine = (reader: Reader) =>
   `${readerName(reader)}（${tierName(reader.tier)}）：${String(reader.doc_count)} 份，最高「${levelNames[reader.highest_level]}」`;
 
+function hiddenReaderCount(folder: KbImportFolder) {
+  // Items can count the same readers as the folder and each other.
+  return Math.max(folder.hidden_readers, folder.hidden_new_readers, ...folder.items.map(item => {
+    if (item.kind === 'new_readers') return item.hidden_new_readers;
+    return item.kind === 'source_unreadable' ? item.hidden_readers : 0;
+  }));
+}
+
+function folderChanges(previous: KbImportFolder, next: KbImportFolder) {
+  const previousIds = new Set(previous.readers_after.map(reader => reader.user_id));
+  const nextIds = new Set(next.readers_after.map(reader => reader.user_id));
+  const added = next.readers_after.filter(reader => !previousIds.has(reader.user_id));
+  const removed = previous.readers_after.filter(reader => !nextIds.has(reader.user_id));
+  const changes = levelOrder.filter(level => previous.levels_after[level] !== next.levels_after[level])
+    .map(level => `${levelNames[level]}從 ${String(previous.levels_after[level])} 份變 ${String(next.levels_after[level])} 份`);
+  if (added.length) changes.push('多了 ' + added.map(readerName).join('、'));
+  if (removed.length) changes.push('少了 ' + removed.map(readerName).join('、'));
+  return changes;
+}
+
+export function refreshedConfirmations(previous: KbImportPreview, next: KbImportPreview,
+  previousOutcome: string, nextOutcome: string, confirmed: readonly string[]) {
+  // The API parses both responses with the same schema. Keep array order and compare every folder field.
+  const sameFolders = JSON.stringify(previous.folders) === JSON.stringify(next.folders);
+  if (!sameFolders || previousOutcome !== nextOutcome) {
+    const changes = next.folders.flatMap(folder => {
+      const before = previous.folders.find(candidate => candidate.space_id === folder.space_id);
+      return before ? folderChanges(before, folder) : [];
+    });
+    if (previousOutcome !== nextOutcome) changes.unshift('設定後的讀取對象說明已變更');
+    return { confirmed: [], message: changes.length
+      ? `有變動，請重新確認：${changes.join('；')}。請重看整份預覽。`
+      : '內容有變動，請重看一次。' };
+  }
+  const hidden = next.folders.map(hiddenReaderCount).filter(count => count > 0);
+  if (hidden.length) {
+    const counts = hidden.map(count => `${String(count)} 位`).join('、');
+    return { confirmed: [], message: `看得到的都和剛才一樣，不列名的人數也沒變（${counts}），但看不到是不是同一批人，請重新確認。` };
+  }
+  return { confirmed, message: '重新算過了，結果和剛才一樣。' };
+}
+
 export const itemTitle = (item: KbImportItem) => item.kind === 'new_readers' ? '會有人新讀到'
   : item.kind === 'below_suggestion' ? '等級比建議的低' : '來源看不出原本誰能讀';
 
@@ -83,8 +125,9 @@ function FolderFacts({ folder }: { folder: KbImportFolder }) {
 
 /** The preview of one waiting folder, and the admin's confirmation of each item the server listed. Nothing is ticked for
  *  them. Rendered with key={preview.preview_id}: the items of a new preview of the same folder have the same ids, and what
- *  was ticked for the old one must not carry over. */
-export function ImportPreviewCard({ preview, outcome, working, error, closed, again, onApply, onAgain, onBack }: {
+ *  was ticked for the old one only carries over when the full preview is unchanged. */
+export function ImportPreviewCard({ preview, outcome, working, error, closed, again, onApply, onAgain, onBack,
+  initialConfirmed, refreshMessage }: {
   preview: KbImportPreview;
   /** Who the setting gives the folder to, in one sentence. */
   outcome: string;
@@ -95,10 +138,12 @@ export function ImportPreviewCard({ preview, outcome, working, error, closed, ag
   /** A new preview may help. */
   again: boolean;
   onApply: (confirmed: string[]) => void;
-  onAgain: () => void;
+  onAgain: (confirmed: string[]) => void;
   onBack: () => void;
+  initialConfirmed?: readonly string[] | undefined;
+  refreshMessage?: string | undefined;
 }) {
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(initialConfirmed));
   const items = itemsOf(preview);
   const name = spaceName(preview.folders[0]?.folder ?? '');
   const busy = working !== undefined;
@@ -113,6 +158,7 @@ export function ImportPreviewCard({ preview, outcome, working, error, closed, ag
     <div className="kb-setup-form kb-import-card" role="group" aria-label={'看過再套用：' + name}>
       <p><strong>「{name}」設好後誰讀得到</strong></p>
       <p>{outcome}</p>
+      {refreshMessage && <p role="status">{refreshMessage}</p>}
       {preview.folders.map(folder => <FolderFacts key={folder.space_id} folder={folder} />)}
       {items.length > 0 ? (
         <fieldset disabled={busy || closed}>
@@ -136,7 +182,8 @@ export function ImportPreviewCard({ preview, outcome, working, error, closed, ag
       <div className="form-actions">
         <button type="button" className="primary" disabled={busy || closed || !mayApply(items, ticked)}
           onClick={() => { onApply(confirmedOf(items, ticked)); }}>{working === 'apply' ? '套用中…' : '套用設定'}</button>
-        {again && <button type="button" className="outline" disabled={busy} onClick={onAgain}>{working === 'again' ? '預覽中…' : '重新預覽'}</button>}
+        {again && <button type="button" className="outline" disabled={busy}
+          onClick={() => { onAgain(confirmedOf(items, ticked)); }}>{working === 'again' ? '預覽中…' : '重新預覽'}</button>}
         <button type="button" className="outline" disabled={busy} onClick={onBack}>回去改</button>
       </div>
     </div>

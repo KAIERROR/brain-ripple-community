@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a retry of a task that has not ended is that task
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..f57576400b 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -255,7 +255,7 @@ export class AgentDm {
+     if (!latest) throw new ApiError('NOT_FOUND');
+     const before = Number(retryKey.exec(latest.client_key ?? '')?.[2] ?? 0);
+     const task = latest.task_id ? await readTaskRow(tx, session, latest.task_id) : undefined;
+-    return task && !isFinal(task.status) ? { sent: await this.sameMessage(tx, session, agentId, input, latest) }
++    return task && !isFinal(task.status) && !input.retry_of ? { sent: await this.sameMessage(tx, session, agentId, input, latest) }
+       : { key: attempts + String(before + 1) };
+   }
+ 

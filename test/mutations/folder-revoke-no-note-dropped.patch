@@ -1,14 +1,13 @@
 # test: packages/contracts/src/desktop.test.ts
 # expect-red: revoke takes one folder or all of them; the log keeps names only and says what happened
 diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
-index f176fccfb..f8170f67d 100644
 --- a/packages/contracts/src/desktop.ts
 +++ b/packages/contracts/src/desktop.ts
-@@ -77,7 +77,6 @@ export const folderRevokeResult = z.object({
+@@ -91,7 +91,6 @@
    revoked: z.number().int().nonnegative(),
    stopped_task_ids: z.string().max(80).array(),
    /** Revoked, but it could not be written down which folders the agent could write. */
 -  not_noted: z.literal(true).optional(),
  });
- /** One line of the read/write log (design 1-4, 1-5). File names only, relative to the folder; never contents. */
- export const folderLogEntry = z.object({
+ /** A folder that was revoked or narrowed, and that a task may still be using. One for each path on the disk. */
+ export const folderStillStopping = z.object({

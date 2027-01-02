@@ -1,0 +1,15 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a message that gave an Agent a task takes no key in an edit, also when the edit no longer names the Agent
+diff --git a/apps/api/src/chat.ts b/apps/api/src/chat.ts
+index 254bcff..c88098d 100644
+--- a/apps/api/src/chat.ts
++++ b/apps/api/src/chat.ts
+@@ -858,7 +858,7 @@ export function chatRoutes(db: Db, audit: Audit, {
+       // edits hold no key, and the handoffs have no index for this.
+       if (orchestrator?.holdsSecret(body) && (body.search(agentMentionPattern) >= 0 || (await sql`select 1 from handoffs
+         where tenant_id = ${session.tenantId} and origin_user_id = ${session.userId} and body->'entry'->>'kind' = 'channel'
+-          and body->'entry'->>'message_id' = ${messageId} limit 1`.execute(tx)).rows.length > 0)) {
++          and body->'entry'->>'message_id' = ${messageId} limit 1`.execute(tx)).rows.length < 0)) {
+         throw new ApiError('KEY_IN_TEXT', keyRefusalMessages.edited);
+       }
+       await sql`insert into message_edits (tenant_id, message_id, channel_id, previous_body, editor_id)

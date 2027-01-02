@@ -7,7 +7,7 @@ index 27f6775e7b..3cfd7a8a37 100644
 @@ -815,7 +815,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
      persistSession: Boolean(local),
      ...(local?.resume && { resume: local.resume }),
-     systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(local)),
+     systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
 -      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
 +      input.userTexts].filter(Boolean).join('\n\n'),
    };

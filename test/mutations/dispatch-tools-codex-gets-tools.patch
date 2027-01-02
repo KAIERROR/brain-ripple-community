@@ -1,11 +1,12 @@
 # test: apps/bridge/test/dispatch-tools.test.ts
 # expect-red: still runs on Codex, without the tools
 diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 1c8b7cb..d3a786e 100644
 --- a/apps/bridge/src/engine.ts
 +++ b/apps/bridge/src/engine.ts
-@@ -333,7 +333,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
-       try {
-         for (const file of files.values()) await writeFile(join(cwd, file.name), file.bytes, { mode: 0o600 });
+@@ -374,7 +374,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+           await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+         }
          const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
 -          ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
 +          ...(dispatch && { dispatch }), ...(asks && engine.takesAsks && { asks }) });

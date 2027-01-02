@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: a command that is not run because they could not be kept does not end the task
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -576,7 +576,7 @@
+     return { behavior: 'deny', message: decision.reason,
+       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+         // Nor to one no card could show.
+-        && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
++        && decision.reason !== stepNotShownText
+         && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
+   };
+ }

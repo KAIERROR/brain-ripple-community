@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: says nothing when it was deleted between the list and the look into it
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..20ab1680e 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -176,7 +176,7 @@ function* everything(root: string, boot: string | undefined): Generator<Ask, Eve
+         if (half !== undefined) continue;
+         const text = yield { read: join(folder, name) };
+         if (!('found' in text)) {
+-          if (!text.missing) all.unreadable = true;
++          all.unreadable = true;
+           continue;
+         }
+         try {

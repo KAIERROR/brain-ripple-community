@@ -7,7 +7,9 @@ import { auditRecordApiPaths, auditRecordPage, auditRecordQuery } from '@brain-r
 import type { AuditRecordQuery, AuditRecordView } from '@brain-ripple/contracts/audit-records';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
 import type { AgentAccess } from './agents.ts';
+import { auditRefusal } from './audit-refusal.ts';
 import type { AuthzSync } from './authz-sync.ts';
+import { AuthzUnavailable } from './authz.ts';
 import type { DbSession, DbTransaction, openDb } from './db.ts';
 import { openableCardIds } from './dispatch-routes.ts';
 import { ApiError } from './http.ts';
@@ -20,7 +22,7 @@ import { readableLevels } from './work-claims.ts';
 type Db = ReturnType<typeof openDb>;
 
 export interface AuditScan {
-  /** Records read at a time, and how many times at most in one request. */
+  /** Records read at a time (br_audit_records_page gives 500 at most), and how many times at most in one request. */
   rows: number;
   batches: number;
   /** For the whole scan. At its start, and before each read of records and each kind checked, a statement may take what is left of it, or leastMs if that is more. */
@@ -170,22 +172,13 @@ class Reader {
   }
 }
 
-async function batchOf(tx: DbTransaction, tenantId: string, query: AuditRecordQuery, before: string | null, rows: number) {
+async function batchOf(tx: DbTransaction, query: AuditRecordQuery, before: string | null, rows: number) {
   const actions = (query.action ?? shownAuditActions).filter((action) => !query.exclude_action?.includes(action));
   const floor = query.from ? new Date(Date.parse(query.from) - clockSlackMs) : null;
-  return (await sql<ScannedRow>`with batch as materialized (
-      select id, seq, recorded_at, action, actor_id, object_id, metadata, (action = any(${actions}::text[])
-        and (${query.actor_id ?? null}::text is null or actor_id = ${query.actor_id ?? null})
-        and (${query.object_id ?? null}::text is null or object_id = ${query.object_id ?? null})
-        and (${query.from ?? null}::timestamptz is null or recorded_at >= ${query.from ?? null}::timestamptz)
-        and (${query.to ?? null}::timestamptz is null or recorded_at < ${query.to ?? null}::timestamptz)) is true as matches
-      from audit_records where tenant_id = ${tenantId} ${before === null ? sql`` : sql`and seq < ${before}::bigint`}
-      order by seq desc limit ${rows})
-    select id, seq, matches, (${floor}::timestamptz is not null and recorded_at < ${floor}::timestamptz) as past,
-      case when matches then recorded_at end as recorded_at, case when matches then action end as action,
-      case when matches then actor_id end as actor_id, case when matches then object_id end as object_id,
-      case when matches then metadata end as metadata
-    from batch order by seq desc`.execute(tx)).rows;
+  return (await sql<ScannedRow>`select id, seq, matches, past, recorded_at, action, actor_id, object_id, metadata
+    from br_audit_records_page(${actions}::text[], ${query.actor_id ?? null}, ${query.object_id ?? null},
+      ${query.from ?? null}::timestamptz, ${query.to ?? null}::timestamptz, ${floor}::timestamptz, ${before}::bigint, ${rows}::int)
+    order by seq desc`.execute(tx)).rows;
 }
 
 /**
@@ -204,16 +197,15 @@ async function startBefore(tx: DbTransaction, tenantId: string, to: string, time
   while (low < high && timeLeft() > 0) {
     const middle = (low + high + 1n) / 2n;
     await ready();
-    const row = (await sql<{ recorded_at: Date }>`select recorded_at from audit_records
-      where tenant_id = ${tenantId} and seq <= ${middle.toString()}::bigint order by seq desc limit 1`.execute(tx)).rows.at(0);
+    const row = (await sql<{ recorded_at: Date }>`select recorded_at
+      from br_audit_place(null, ${middle.toString()}::bigint)`.execute(tx)).rows.at(0);
     if (!row || row.recorded_at.getTime() < limit) low = middle; else high = middle - 1n;
   }
   return (high + 1n).toString();
 }
 
-async function placeOf(tx: DbTransaction, tenantId: string, cursor: string) {
-  const row = (await sql<{ seq: string }>`select seq from audit_records
-    where tenant_id = ${tenantId} and id = ${cursor}`.execute(tx)).rows.at(0);
+async function placeOf(tx: DbTransaction, cursor: string) {
+  const row = (await sql<{ seq: string }>`select seq from br_audit_place(${cursor}, null)`.execute(tx)).rows.at(0);
   if (!row) throw new ApiError('BAD_REQUEST');
   return row.seq;
 }
@@ -227,7 +219,7 @@ async function scanRecords(
   const timeLeft = () => until - scan.now();
   const ready = async () => { await limitStatements(tx, Math.max(timeLeft(), leastMs)); };
   await ready();
-  let before = query.cursor ? await placeOf(tx, tenantId, query.cursor) : null;
+  let before = query.cursor ? await placeOf(tx, query.cursor) : null;
   const none: Scanned = { found: [], cursor: null, stopped: false };
   // As for an id that does not exist, though some records of such an Agent are shown under another id.
   if (query.object_id?.startsWith('agt_') && (await reader.seesAgents([query.object_id])).size === 0) return none;
@@ -236,7 +228,7 @@ async function scanRecords(
   let last: string | null = null;
   for (let batch = 0; batch < scan.batches && (batch === 0 || timeLeft() > 0); batch++) {
     await ready();
-    const rows = await batchOf(tx, tenantId, query, before, scan.rows);
+    const rows = await batchOf(tx, query, before, scan.rows);
     const shown = await reader.shown(rows.filter((row) => row.matches), ready);
     found.push(...(query.result === undefined ? shown : shown.filter((record) => record.blocked)));
     if (found.length > query.limit) {
@@ -327,10 +319,11 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
         agents: [...seen].map((id) => ({ id, name: reader.agentNames.get(id) })), next_cursor: cursor, scan_stopped: stopped,
       });
     }).catch((error: unknown) => {
+      if (error instanceof AuthzUnavailable) throw error;
       if (error instanceof Error && 'code' in error && error.code === '57014') {
         throw new ApiError('UNAVAILABLE', '查詢花太久，請縮小時間範圍再試。');
       }
-      throw error;
+      return auditRefusal(error);
     });
     return c.json(page);
   });

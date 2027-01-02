@@ -28,6 +28,11 @@ export const decisionTimeoutWords: Record<DecisionCard['on_timeout'], string> = 
   cancel: '時間到了還沒選：取消這項工作。',
 };
 
+/** What a screen reader calls the card: its question, in the words the card itself shows. */
+export function decisionCardName(card: Pick<DecisionCard, 'question'>) {
+  return '決定卡：' + card.question;
+}
+
 /** The send button is named for the option it sends; nothing picked → nothing to send. */
 export function decisionSendLabel(card: Pick<DecisionCard, 'options'>, picked: string | undefined) {
   const option = card.options.find(item => item.id === picked);
@@ -259,7 +264,7 @@ const masked = '[已遮蔽]';
  * or masked, so the same length means that all of them are here. When some are not, the label says so: how many places
  * do not show, and whether the end may be missing. Cut text ends in 「…」, unless what was masked ran to the end.
  */
-export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
+function countedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
   const step = approval.computer_use;
   const text = step?.text_preview ?? null;
   if (!step || text === null) return null;
@@ -277,9 +282,47 @@ export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText |
   return called([total, ...gaps, ...(mayBeCut ? ['可能只看得到開頭'] : [])]);
 }
 
+/** The most characters an older card holds. Its text was cut to this twice: by the Bridge before it was masked, with a
+ *  「…」, and by the service after, with none, which can leave one character less. A newer card has all of the text. */
+const olderCardMax = 80;
+
+/** Whether all of the text is surely on the card, but for what is masked: longer than an older card can be, or too
+ *  short for either cut. A longer text whose card is short looks the same cut or not, so it is not sure. */
+const surelyWhole = (text: string, length: number) =>
+  text.length > olderCardMax || (length <= olderCardMax && text.length < olderCardMax - 1);
+
+/** A line break at the end does not show, nor does one with only spaces after it. Any other blank has its code there. */
+const breakAtEnd = /[\r\n][ \t\u3000]*$/;
+
+/**
+ * What the card calls the words a step types (countedText), without a doubt about the end when all of them are surely
+ * here, and with a warning when they end with a line break: it runs a command in a terminal and sends in a chat app.
+ */
+export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
+  const typed = countedText(approval);
+  if (!typed) return null;
+  const { text } = typed;
+  const length = approval.computer_use?.text_length;
+  const whole = length !== undefined && surelyWhole(text, length);
+  const label = whole ? typed.label.replace('，可能只看得到開頭', '') : typed.label;
+  return { label: breakAtEnd.test(text) ? label.replace(/）$/, '，結尾有換行，可能會直接送出或執行）') : label, text };
+}
+
 // ---- allowing an App for the whole conversation -----------------------------------------------------------------
 
-/** The Mac that may offer 「這次對話、這個 App 都允許」 on this card, or null where the card never offers it:
+/** The ids of the person's messages that are surely in the DM's current conversation (inCurrentConversation). `shown` is
+ *  every message of the DM, oldest first, the Agent's own too; `extras` has the messages that the DM's history or a send
+ *  from here told about, with their 「新對話」 marks. One that is not in it, such as a message from another device, may
+ *  have started a new conversation: until the history is read again, neither it nor any message before it counts. */
+export function currentMessages(
+  shown: readonly { id: string; role: string }[], extras: ReadonlyMap<string, { context_start?: boolean | undefined }>,
+): ReadonlySet<string> {
+  const asked = shown.filter(item => item.role === 'user').map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
+  return new Set(asked.filter((item, at) => asked.slice(at).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
+    .map(item => item.id));
+}
+
+/** The Mac that may offer the allow-this-App button on this card, or null where the card never offers it:
  *  - a Computer Use step that is still waiting (an ordinary approval card or an MCP card has no App);
  *  - not one that fills a password or a code: those are asked every time (asksEachTime);
  *  - the asker's own card, not one for an Agent hidden from them (canDecideApproval);

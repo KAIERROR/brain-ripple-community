@@ -1,0 +1,15 @@
+# test: packages/contracts/src/step-states.test.ts
+# expect-red: a step is never shown as done unless its Bridge said so
+diff --git a/packages/contracts/src/dm.ts b/packages/contracts/src/dm.ts
+index c49f55229..a8d0b53ee 100644
+--- a/packages/contracts/src/dm.ts
++++ b/packages/contracts/src/dm.ts
+@@ -230,7 +230,7 @@ export const taskStreamQuery = z.strictObject({
+ export const taskStreamPage = z.object({ items: taskStreamEvent.array(), has_more: z.boolean() });
+ /** What to draw. No state (older Bridge, or its last report never came): null, drawn as 「·」, never as done. */
+ export function shownStepState(state: StepState | undefined, task: TaskStatus): StepState | null {
+-  if (state === undefined) return null;
++  if (state === undefined) return task === 'succeeded' ? 'done' : null;
+   if (state !== 'running' && state !== 'waiting') return state;
+   if (task === 'succeeded') return null;
+   return finalTaskStatuses.includes(task) ? 'interrupted' : state;

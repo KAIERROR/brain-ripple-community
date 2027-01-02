@@ -1,0 +1,11 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: one that a command without a sandbox made in the copy itself: nothing where it leads is moved, replaced or deleted
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -328,4 +328,4 @@
+ }
+ 
+ /** The same for `path` in the folder `top`. */
+-export async function removeIn(top: string, path: string, disk = copyDisk) { await removeAll(await placeIn(top, path), disk); }
++export async function removeIn(top: string, path: string, disk = copyDisk) { await removeAll(join(top, path), disk); }

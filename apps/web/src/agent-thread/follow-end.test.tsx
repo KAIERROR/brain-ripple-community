@@ -151,9 +151,28 @@ async function openWithServer(status: AgentTask['status']) {
   };
 }
 
+const drawStaff = (state: AgentsState) => <StaffChat agents={state} channels={[]} context={{}} subscribe={() => () => undefined} />;
+
+/** A conversation with two questions, of which the first one's work is read later: `earlier` brings it. */
+async function openBeforeWork(draw: typeof drawAgent) {
+  const work = (at: number): AgentTask => ({
+    ...running, id: 'tsk_' + String(at), request_id: 'req_' + String(at), status: 'waiting_bridge',
+    created_at: `2026-12-24T01:00:0${String(at)}.000Z`, updated_at: `2026-12-24T01:00:0${String(at)}.000Z`,
+    handoff: { ...running.handoff, hop: 1, parent_task_id: null, chain: [{ kind: 'user', id: 'usr_me' }] },
+  });
+  const tasks = new Map([['tsk_2', work(2)]]);
+  const opened = await open(draw, undefined, () => ({ tasks: new Map(tasks) }));
+  const agentId = draw === drawAgent ? opened.agent.id : null;
+  const said = [1, 2].map(at => message(at, { role: 'user', agent_id: agentId, task_id: 'tsk_' + String(at), request_id: 'req_' + String(at) }));
+  await opened.show(said);
+  /** How many pieces of work the conversation shows. */
+  const works = () => opened.list().all(node => node.attributes.has('data-task')).length;
+  return { ...opened, ...layOut(opened.list()), works, earlier: () => { tasks.set('tsk_1', work(1)); return opened.show(said); } };
+}
+
 /** The 幕僚 conversation with one message. */
 async function openStaff() {
-  const opened = await open(state => <StaffChat agents={state} channels={[]} context={{}} subscribe={() => () => undefined} />);
+  const opened = await open(drawStaff);
   await opened.show([message(1, {})]);
   return { ...opened, ...layOut(opened.list()) };
 }
@@ -252,6 +271,26 @@ test("scrolled up in an Agent's conversation, a message that waited does not mov
   expect(list().scrollTop).toBe(250);
 });
 
+test("at the end of an Agent's conversation, the last words stay in view when earlier work is read late", async () => {
+  const { list, size, read, end, works, earlier } = await openBeforeWork(drawAgent);
+  expect(works()).toBe(1);
+  read(end());
+  size.content = 1300;
+  await earlier();
+  expect(works()).toBe(2);
+  expect(list().scrollTop).toBe(900);
+});
+
+test("scrolled up in an Agent's conversation, earlier work that is read late does not move the list", async () => {
+  const { list, size, read, end, works, earlier } = await openBeforeWork(drawAgent);
+  read(end());
+  read(250);
+  size.content = 1300;
+  await earlier();
+  expect(works()).toBe(2);
+  expect(list().scrollTop).toBe(250);
+});
+
 test('at the end of the 幕僚 conversation, the list goes to a new message', async () => {
   const { list, size, read, end, show } = await openStaff();
   read(end());
@@ -267,6 +306,26 @@ test('scrolled up in the 幕僚 conversation, a new message does not move the li
   size.content = 1300;
   await show([message(1, {}), message(2, {})]);
   expect(list().textContent).toContain('第 2 則');
+  expect(list().scrollTop).toBe(250);
+});
+
+test('at the end of the 幕僚 conversation, the last words stay in view when the card of earlier work is read late', async () => {
+  const { list, size, read, end, works, earlier } = await openBeforeWork(drawStaff);
+  expect(works()).toBe(1);
+  read(end());
+  size.content = 1300;
+  await earlier();
+  expect(works()).toBe(2);
+  expect(list().scrollTop).toBe(900);
+});
+
+test('scrolled up in the 幕僚 conversation, the card of earlier work that is read late does not move the list', async () => {
+  const { list, size, read, end, works, earlier } = await openBeforeWork(drawStaff);
+  read(end());
+  read(250);
+  size.content = 1300;
+  await earlier();
+  expect(works()).toBe(2);
   expect(list().scrollTop).toBe(250);
 });
 

@@ -389,6 +389,12 @@ fn bridge_kept(desktop: State<'_, Desktop>) -> Vec<String> {
     desktop.bridge.kept()
 }
 
+/// Where a local task did not start. For the app's own page only: it has a path on this Mac.
+#[tauri::command]
+fn bridge_blocked(desktop: State<'_, Desktop>) -> Option<bridge::BlockedFolder> {
+    desktop.bridge.blocked()
+}
+
 #[tauri::command(rename_all = "snake_case")]
 async fn bridge_connect(
     app: AppHandle,
@@ -1395,9 +1401,11 @@ pub fn run() {
             quit_request,
             bridge_status,
             bridge_kept,
+            bridge_blocked,
             bridge_connect,
             bridge_disconnect,
             folders::folders_list,
+            folders::folders_saved,
             folders::folder_pick,
             folders::folder_add,
             folders::folder_update,
@@ -1740,6 +1748,7 @@ mod tests {
         for kept_out in [
             "allow-desktop-confirm",
             "allow-desktop-key-new",
+            "allow-bridge-blocked",
             "allow-bridge-connect",
             "allow-bridge-disconnect",
             "allow-computer-use-set",

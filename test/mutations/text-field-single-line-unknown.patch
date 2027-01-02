@@ -1,0 +1,14 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: plain text into an element that macOS calls AXTextField
+diff --git a/apps/bridge/src/computer-use.ts b/apps/bridge/src/computer-use.ts
+--- a/apps/bridge/src/computer-use.ts
++++ b/apps/bridge/src/computer-use.ts
+@@ -479,7 +479,7 @@
+   return out;
+ }
+ 
+-const textFieldRoles: readonly unknown[] = ['AXTextField', 'AXTextArea'];
++const textFieldRoles: readonly unknown[] = ['AXTextArea'];
+ /** What macOS calls a password field: the subrole of an AXTextField. */
+ const secretField = 'AXSecureTextField';
+ 

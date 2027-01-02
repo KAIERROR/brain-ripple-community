@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: before the next Bridge asks the service anything, and a restart of the Mac makes it false
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..3eca7470a 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -183,7 +183,6 @@ export class FolderUse {
+     await this.look([...this.list].filter(held => !held.mine));
+     this.isReady = true;
+     this.tell();
+-    await this.telling;
+   }
+ 
+   /** Whether the App has to warn when this Bridge ends: a local task may still run. */

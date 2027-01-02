@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry whose skill is still read when the conversation is opened again comes into the list once
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index 4c93e9d7f7..e323f2d6e9 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -501,8 +501,8 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const waits = goesAfter();
+     if (direct && back.notes.length === 0) {
++      if (underWay(back)) return;
+       if (waits !== undefined && back.skill) back = { ...back, skill: { ...back.skill, name: await skillName(back.skill.id) } };
+       if (!same()) return;
+       // Looked at last, after everything was read: the same retry may have come into the list meanwhile.
+-      if (underWay(back)) return;
+       if (waits !== undefined) {
+         // Work that ended meanwhile still counts: the list looks at how it ended.

@@ -130,12 +130,14 @@ export function maskTask(task: AgentTask, visible: ReadonlySet<string>, hiddenNa
 /**
  * When the Agent of each task last reported a step, in one read. A Bridge's step has its bridge_id and a cloud run's has no
  * seq; the step the server adds itself (Orchestrator.channelArchivedNote) has a seq and no bridge_id, and does not count.
+ * How a step goes on is stored as a row of type step too (payload.type step_state), and does not count either.
  */
 async function lastSteps(tx: DbTransaction, session: DbSession, ids: readonly string[]) {
   if (ids.length === 0) return new Map<string, string | null>();
   const rows = (await sql<{ id: string; at: Date | null }>`select k.id, (select e.created_at from task_events e
       where e.tenant_id = ${session.tenantId} and e.task_id = k.id and e.type = 'step'
         and (e.payload ? 'bridge_id' or e.seq is null)
+        and e.payload->>'type' is distinct from 'step_state'
       order by e.id desc limit 1) as at from unnest(${ids}::text[]) k(id)`.execute(tx)).rows;
   return new Map(rows.map((row) => [row.id, row.at ? row.at.toISOString() : null]));
 }
@@ -155,6 +157,11 @@ export async function maskTasks(tx: DbTransaction, session: DbSession, access: A
   const steps = await lastSteps(tx, session, tasks.filter((task) => task.started_at && visible.has(task.agent_id)).map((task) => task.id));
   return tasks.map((task) => maskTask(task.started_at === undefined ? task : { ...task, last_step_at: steps.get(task.id) ?? null },
     visible, hiddenNames, session.userId));
+}
+
+/** Whether the caller may use the Agent of this task, asked about this one; the steps of the task are read only then. */
+export async function showsTaskAgent(tx: DbTransaction, session: DbSession, access: AgentAccess, task: Pick<AgentTask, 'agent_id'>) {
+  return await access.levelOf(tx, session, task.agent_id) !== null;
 }
 
 const only = (hidden: ReadonlyMap<string, string>, ids: ReadonlySet<string>) => new Map([...hidden].filter(([id]) => ids.has(id)));
@@ -188,6 +195,39 @@ export async function maskApprovals(tx: DbTransaction, session: DbSession, acces
     : { ...approval, hidden: true, agent_id: hiddenAgentId, action: hiddenTaskTitle, detail: hiddenTaskInstructions,
       ...(approval.kind && { computer_use: null, bridge_id: null }),
       decided_by: approval.decided_by === null || approval.decided_by === session.userId ? approval.decided_by : hiddenUserId });
+}
+
+type HideWords = (text: string, max?: number) => string;
+
+/**
+ * Decision and takeover cards for their reader. `change` names once the fields an Agent wrote for the card, each with the
+ * contract's limit where it has one; every other field stays as it is. Each card is read by itself, as an approval card is,
+ * and one that @Agent makes too long says ◇ instead in all its fields.
+ */
+export async function maskAgentCards<T extends { agent_id: string }>(tx: DbTransaction, session: DbSession, access: AgentAccess,
+  cards: T[], change: (card: T, hide: HideWords) => T) {
+  const read = cards.map((card) => {
+    const texts: string[] = [];
+    change(card, (text) => { texts.push(text); return text; });
+    return { card, ids: agentIdsIn(texts).add(card.agent_id) };
+  });
+  const all = [...new Set(read.flatMap(({ ids }) => [...ids]))];
+  const visible = await access.visibleIds(tx, session, all);
+  const hidden = await access.hiddenAgents(tx, all, visible);
+  return read.map(({ card, ids }) => {
+    const own = only(hidden, ids);
+    const words = (mark?: string) => {
+      const long: string[] = [];
+      const shown = change(card, (text, max = Infinity) => {
+        const next = hideAgentsOnly(text, visible, own, mark);
+        if (next.length > max) long.push(next);
+        return next;
+      });
+      return { shown, fits: long.length === 0 };
+    };
+    const { shown, fits } = words();
+    return fits ? shown : words('◇').shown;
+  });
 }
 
 /** A message about a card (`approval_id`: the one that asks, and later ones) is read as the card is; any other as before. */

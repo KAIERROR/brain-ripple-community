@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import { RippleMark } from '../brand/brain-ripple-logo.tsx';
+import { CompanyName } from '../company-name.tsx';
 import type { Route } from '../route.ts';
 import type { KnownCount } from '../stop-work.tsx';
 import type { Category, Section } from './nav-model.ts';
@@ -189,12 +190,14 @@ function MoreRow({ name, label, note, count = 0, current, onClick }: {
 
 /** 「更多」: what is not fixed on the rail, the pinned ones first (a phone has no other place for them). The pin button
  *  says whether a row is pinned. Pins can be moved up and down (keyboard too). */
-export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, problem }: {
+export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, onJump, problem }: {
   pins: readonly Category[]; section: Section;
   /** The page on screen. */
   view: Route['view'];
   counts: Partial<Record<Category, number>>;
   onOpen: (key: Category) => void; onPage: (view: 'skills' | 'decisions') => void; onPins: (next: Category[]) => void;
+  /** Opens the jump menu: a phone has no key for it. */
+  onJump: () => void;
   problem?: string | undefined;
 }) {
   const pinned = pins.filter(canPin);
@@ -205,8 +208,9 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
   const page = morePages.find(item => item.views.some(each => each === view));
   return (
     <div className="sidebar-nav more-list">
-      <div className="org">Bell Tech</div>
+      <CompanyName />
       <h2 className="section-title">更多</h2>
+      <button type="button" className="nav-item jump-entry" onClick={onJump}>跳到頁面或對話</button>
       <ul aria-label="更多項目">
         {rows.map((key) => {
           const label = categoryLabel(key);

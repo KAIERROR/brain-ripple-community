@@ -39,6 +39,19 @@ pub fn parse_status_line(line: &str) -> Option<usize> {
         .and_then(|running| usize::try_from(running).ok())
 }
 
+/// What a status line says of local work that is not known to have ended (`unfinished`) and of this Mac's pairing
+/// (`pairing_rejected`). None: the line does not say, which is not a "no".
+fn local_work_line(line: &str) -> (Option<bool>, Option<bool>) {
+    let value = line
+        .strip_prefix("BRIDGE_STATUS ")
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .unwrap_or_default();
+    (
+        value["unfinished"].as_bool(),
+        value["pairing_rejected"].as_bool(),
+    )
+}
+
 pub fn member_left_line(line: &str) -> Option<Vec<String>> {
     let value = line
         .strip_prefix("BRIDGE_STATUS ")
@@ -63,6 +76,34 @@ pub fn member_left_line(line: &str) -> Option<Vec<String>> {
     } else {
         kept
     })
+}
+
+/// Why the last local task did not start in its working folder, and which folder that is about. Only for the app's own
+/// page (`bridge_blocked`): `BridgeStatus` and events also reach the page of the server.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct BlockedFolder {
+    pub why: String,
+    pub path: String,
+}
+
+/// The reasons that the page has a sentence of its own for. With any other one it shows the path and a general sentence.
+const BLOCKED_WHY: [&str; 3] = ["git", "head", "authorized"];
+
+/// What a status line says of the working folder. None: the line does not say. Some(None): nothing is in the way.
+fn blocked_folder_line(line: &str) -> Option<Option<BlockedFolder>> {
+    let value = line
+        .strip_prefix("BRIDGE_STATUS ")
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())?;
+    let blocked = value.get("blocked_folder")?;
+    let path = blocked["path"].as_str().filter(|path| !path.is_empty());
+    let why = blocked["why"]
+        .as_str()
+        .filter(|why| BLOCKED_WHY.contains(why))
+        .unwrap_or("other");
+    Some(path.map(|path| BlockedFolder {
+        why: why.to_owned(),
+        path: path.chars().take(KEPT_PATH_CHARS).collect(),
+    }))
 }
 
 const KEPT_SHOWN: usize = 20;
@@ -345,6 +386,8 @@ pub struct BridgeStatus {
     pub phase: Phase,
     pub running: usize,
     pub keys_left: bool,
+    /// The server refuses this Mac's pairing, and local work from before may still be running: a restart of the Mac ends it.
+    pub work_may_run: bool,
 }
 
 /// Where the Bridge program is: the bundled `bridge/bridge.mjs`, or in a dev build the repo's TypeScript; and the Node
@@ -509,6 +552,8 @@ pub struct ComputerUseLaunch {
 struct Inner {
     status: BridgeStatus,
     kept: Vec<String>,
+    /// Only in memory, and only while the Bridge that said it runs.
+    blocked: Option<BlockedFolder>,
     child: Option<spawn::Process>,
     /// The loop has the Bridge's process and it is not in `child`: it is being started, or it has ended and what it
     /// started is ending. `shutdown` waits for that.
@@ -517,6 +562,10 @@ struct Inner {
     wake: bool,
     /// Unpaired or moved to another server: the keys of the person's MCP servers go before anything else runs.
     forget: bool,
+    /// The last thing a Bridge said of local work. The next Bridge does not change it before it has said something itself.
+    unfinished: bool,
+    /// The pairing that the server refuses, until it accepts one again or this Mac is paired anew.
+    rejected: Option<u64>,
 }
 
 pub struct Supervisor {
@@ -542,13 +591,17 @@ impl Supervisor {
                     phase: Phase::Starting,
                     running: 0,
                     keys_left: false,
+                    work_may_run: false,
                 },
                 kept: Vec::new(),
+                blocked: None,
                 child: None,
                 held: false,
                 stopping: false,
                 wake: false,
                 forget: false,
+                unfinished: false,
+                rejected: None,
             }),
             signal: Condvar::new(),
             listener,
@@ -596,6 +649,15 @@ impl Supervisor {
         }
     }
 
+    pub fn blocked(&self) -> Option<BlockedFolder> {
+        let inner = self.lock();
+        if inner.status.phase == Phase::Running {
+            inner.blocked.clone()
+        } else {
+            None
+        }
+    }
+
     fn set(&self, phase: Phase, running: Option<usize>) {
         let status = {
             let mut inner = self.lock();
@@ -603,9 +665,31 @@ impl Supervisor {
             if let Some(running) = running {
                 inner.status.running = running;
             }
+            inner.status.work_may_run = inner.unfinished && inner.rejected.is_some();
             inner.status
         };
         (self.listener)(status);
+    }
+
+    /// Keeps what the Bridge of the pairing `handed` says of local work and of that pairing. The next `set` shows it.
+    fn hear_local_work(&self, line: &str, handed: u64) {
+        let (unfinished, rejected) = local_work_line(line);
+        // The last words of a Bridge whose pairing was replaced are not about the new one. With no pairing, or one that
+        // cannot be read, they count: unpairing deletes the token before that Bridge has ended.
+        let replaced =
+            || matches!(read_token(self.store()), Ok(Some(now)) if fingerprint(&now) != handed);
+        let refused = rejected == Some(true) && !replaced();
+        let mut inner = self.lock();
+        if let Some(unfinished) = unfinished {
+            inner.unfinished = unfinished;
+        } else if refused {
+            inner.unfinished = true;
+        }
+        if refused {
+            inner.rejected = Some(handed);
+        } else if rejected == Some(false) {
+            inner.rejected = None;
+        }
     }
 
     /// Which server the next start connects to (API and web origins).
@@ -776,6 +860,11 @@ impl Supervisor {
                     continue;
                 }
             };
+            let handed = fingerprint(&token);
+            {
+                let mut inner = self.lock();
+                inner.rejected = inner.rejected.filter(|rejected| *rejected == handed);
+            }
             // A release build prepares Node only after verifying the bundled Bridge entry.
             let sha = |path: &Path| crate::runtime::sha256_file(path).ok();
             if !debug && !script_is_pinned(&entry.script, script_pin, &sha) {
@@ -871,7 +960,6 @@ impl Supervisor {
                 // Kept open: the folder commands follow on the same pipe.
                 self.channel.attach(Box::new(stdin));
             }
-            let handed = fingerprint(&token);
             drop(token);
             let stdout = child.stdout.take();
             // This Bridge tries the keys again, and names the ones that stay under Skills 與 MCP.
@@ -891,6 +979,10 @@ impl Supervisor {
                     if let Some(kept) = member_left_line(&line) {
                         left = Some(kept);
                     }
+                    if let Some(blocked) = blocked_folder_line(&line) {
+                        self.lock().blocked = blocked;
+                    }
+                    self.hear_local_work(&line, handed);
                     if let Some(running) = parse_status_line(&line) {
                         self.set(Phase::Running, Some(running));
                     } else if let Some(line) = computer_use::parse_bridge_line(&line) {
@@ -899,6 +991,8 @@ impl Supervisor {
                 }
             }
             self.channel.detach();
+            // The next Bridge may have another pairing, and another person.
+            self.lock().blocked = None;
             (self.computer_use)(None);
             let child = {
                 let mut inner = self.lock();
@@ -1086,9 +1180,9 @@ mod tests {
         admit, bridge_args, codex_run, delete_token, engine_env_vars, forget_user_mcp,
         hand_over_token, keychain_read, may_pair, member_left_line, node_flags, node_major,
         node_run, parse_status_line, plain_path, read_token, save_token, script_is_pinned,
-        start_bridge, valid_token, BridgeStatus, ComputerUseLaunch, Entry, Keychain, NodeBinary,
-        NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV, KEPT_SHOWN,
-        KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
+        start_bridge, valid_token, BlockedFolder, BridgeStatus, ComputerUseLaunch, Entry, Keychain,
+        NodeBinary, NodeRun, Phase, Supervisor, TokenProblem, TokenStore, Unreadable, ENGINE_ENV,
+        KEPT_SHOWN, KEPT_UNKNOWN, MEMBER_LEFT_KEPT_PAIR, NOT_FOUND, TOKEN_DAMAGED_PAIR,
     };
     use crate::restart::backoff;
     use std::{
@@ -1644,6 +1738,78 @@ esac
             None
         );
         assert_eq!(member_left_line("[bridge] member_left true"), None);
+    }
+
+    #[test]
+    fn reads_which_folder_is_in_the_way_and_shows_its_path_also_for_a_reason_it_does_not_know() {
+        use super::{blocked_folder_line, BLOCKED_WHY, KEPT_PATH_CHARS};
+
+        let line = |blocked: serde_json::Value| {
+            format!(
+                "BRIDGE_STATUS {}",
+                serde_json::json!({ "blocked_folder": blocked })
+            )
+        };
+        let read = |blocked| blocked_folder_line(&line(blocked));
+        for why in BLOCKED_WHY {
+            assert_eq!(
+                read(serde_json::json!({ "why": why, "path": "/Users/fake/a\nb" })),
+                Some(Some(BlockedFolder {
+                    why: why.to_owned(),
+                    path: "/Users/fake/a\nb".to_owned()
+                }))
+            );
+        }
+        for why in [serde_json::json!("new one"), serde_json::json!(7)] {
+            assert_eq!(
+                read(serde_json::json!({ "why": why, "path": "/Users/fake/a" })),
+                Some(Some(BlockedFolder {
+                    why: "other".to_owned(),
+                    path: "/Users/fake/a".to_owned()
+                }))
+            );
+        }
+        for nothing in [
+            serde_json::Value::Null,
+            serde_json::json!({ "why": "git", "path": 7 }),
+            serde_json::json!({ "why": "git", "path": "" }),
+            serde_json::json!({ "why": "git" }),
+        ] {
+            assert_eq!(read(nothing), Some(None));
+        }
+        let long = "資".repeat(KEPT_PATH_CHARS + 1);
+        assert_eq!(
+            read(serde_json::json!({ "why": "git", "path": long }))
+                .flatten()
+                .map(|blocked| blocked.path.chars().count()),
+            Some(KEPT_PATH_CHARS)
+        );
+        // The other lines do not say, which is not "nothing is in the way".
+        assert_eq!(blocked_folder_line("BRIDGE_STATUS {\"running\":2}"), None);
+        assert_eq!(
+            blocked_folder_line("[bridge] {\"blocked_folder\":null}"),
+            None
+        );
+        // And this line says nothing of the number of tasks.
+        assert_eq!(parse_status_line(&line(serde_json::Value::Null)), None);
+    }
+
+    #[test]
+    fn reads_what_a_status_line_says_of_local_work_and_takes_silence_for_silence() {
+        use super::local_work_line;
+
+        let both = r#"BRIDGE_STATUS {"running":0,"unfinished":true,"pairing_rejected":true}"#;
+        assert_eq!(local_work_line(both), (Some(true), Some(true)));
+        let accepted = r#"BRIDGE_STATUS {"running":1,"unfinished":false,"pairing_rejected":false}"#;
+        assert_eq!(local_work_line(accepted), (Some(false), Some(false)));
+        for silent in [
+            r#"BRIDGE_STATUS {"running":0}"#,
+            r#"BRIDGE_STATUS {"running":0,"unfinished":"true","pairing_rejected":1}"#,
+            "BRIDGE_STATUS nope",
+            "[bridge] {\"unfinished\":true,\"pairing_rejected\":true}",
+        ] {
+            assert_eq!(local_work_line(silent), (None, None), "{silent}");
+        }
     }
 
     #[test]
@@ -2349,7 +2515,213 @@ esac
             phase,
             running: 0,
             keys_left,
+            work_may_run: false,
         }
+    }
+
+    /// A Supervisor whose Bridges say what the test gives them to say. Bridge number n runs until the test ends it, or
+    /// until it is asked to stop: then it first says its last words.
+    struct Telling {
+        dir: PathBuf,
+        store: Arc<MemoryStore>,
+        supervisor: Arc<Supervisor>,
+        runner: std::thread::JoinHandle<()>,
+        shown: Arc<Mutex<Vec<BridgeStatus>>>,
+    }
+
+    impl Telling {
+        fn start(name: &str) -> Self {
+            let dir = scratch(name);
+            let node = dir.join("node");
+            crate::tests::write_script(
+                &node,
+                &format!(
+                    "#!/bin/sh\ncase \"$*\" in *' user-mcp forget') exit 0;; esac\ncd '{}' || exit 9\nread token\n\
+                     echo start >> launches\nn=$(($(wc -l < launches)))\n\
+                     trap 'if [ -f \"last-$n\" ]; then cat \"last-$n\"; fi; exit 0' TERM\n\
+                     while [ ! -f \"end-$n\" ]; do\n\
+                     if [ -f \"say-$n\" ]; then mv \"say-$n\" said; cat said; fi\nsleep 0.05\ndone\nexit 1\n",
+                    dir.display()
+                ),
+            );
+            let store = Arc::new(MemoryStore::new(Some(&"t".repeat(43)), true));
+            let shown = Arc::new(Mutex::new(Vec::<BridgeStatus>::new()));
+            let seen = shown.clone();
+            let supervisor = Supervisor::new(
+                Arc::new(move |status: BridgeStatus| seen.lock().unwrap().push(status)),
+                store.clone(),
+                Arc::new(|_| {}),
+            );
+            let entry = Entry {
+                script: "/app/bridge/bridge.mjs".into(),
+                strip_types: false,
+                node: NodeBinary::Bundled(node),
+                codex: None,
+                runtime: Some(dir.join("runtime")),
+            };
+            let runner = {
+                let supervisor = supervisor.clone();
+                std::thread::spawn(move || supervisor.run(entry, launch()))
+            };
+            Self {
+                dir,
+                store,
+                supervisor,
+                runner,
+                shown,
+            }
+        }
+
+        /// Whole at once: the script never sees half a line.
+        fn put(&self, name: &str, json: &str) {
+            let draft = self.dir.join("draft");
+            std::fs::write(&draft, format!("BRIDGE_STATUS {json}\n")).unwrap();
+            std::fs::rename(&draft, self.dir.join(name)).unwrap();
+        }
+
+        /// Waits until the app shows this phase and number of tasks, and says whether it then tells of work that may
+        /// still be running. Each line of a test has its own number, so the answer is the one to that line.
+        fn told(&self, phase: Phase, running: usize) -> bool {
+            let began = Instant::now();
+            loop {
+                let now = self.supervisor.status();
+                if (now.phase, now.running) == (phase, running) {
+                    return now.work_may_run;
+                }
+                assert!(
+                    began.elapsed() < Duration::from_secs(30),
+                    "expected {phase:?} with {running}, got {now:?}"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        /// Bridge number `bridge` says this line, which has `running` tasks.
+        fn say(&self, bridge: usize, running: usize, json: &str) -> bool {
+            self.put(&format!("say-{bridge}"), json);
+            self.told(Phase::Running, running)
+        }
+
+        fn end(self) {
+            self.supervisor.shutdown();
+            self.runner.join().unwrap();
+            std::fs::remove_dir_all(&self.dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn work_that_may_still_run_is_told_until_the_server_accepts_the_pairing_again() {
+        let mac = Telling::start("work-told");
+        // The Bridge has lost the server, no more: nothing is told.
+        assert!(!mac.say(1, 1, r#"{"running":1,"unfinished":true}"#));
+        assert!(mac.say(
+            1,
+            2,
+            r#"{"running":2,"unfinished":true,"pairing_rejected":true}"#
+        ));
+        // A line that has only the number of tasks takes nothing back.
+        assert!(mac.say(1, 3, r#"{"running":3}"#));
+        mac.shown.lock().unwrap().clear();
+        std::fs::write(mac.dir.join("end-1"), "").unwrap();
+        // The next Bridge runs and has not asked the server yet.
+        assert!(mac.say(2, 4, r#"{"running":4}"#));
+        let shown = mac.shown.lock().unwrap().clone();
+        for phase in [Phase::Restarting, Phase::Starting, Phase::Running] {
+            assert!(shown.iter().any(|now| now.phase == phase), "{shown:?}");
+        }
+        assert!(shown.iter().all(|now| now.work_may_run), "{shown:?}");
+        assert!(!mac.say(2, 5, r#"{"running":5,"pairing_rejected":false}"#));
+        mac.end();
+    }
+
+    #[test]
+    fn the_folder_in_the_way_is_told_only_when_asked_for_and_only_while_that_bridge_runs() {
+        const BLOCKED: &str = r#"{"blocked_folder":{"why":"git","path":"/Users/fake/in-the-way"}}"#;
+        // The number of tasks on the line after it says when the app has read both.
+        let then =
+            |line: &str, running: usize| format!("{line}\nBRIDGE_STATUS {{\"running\":{running}}}");
+        let mac = Telling::start("folder-in-the-way");
+        mac.say(1, 1, &then(BLOCKED, 1));
+        let blocked = Some(BlockedFolder {
+            why: "git".to_owned(),
+            path: "/Users/fake/in-the-way".to_owned(),
+        });
+        assert_eq!(mac.supervisor.blocked(), blocked);
+        // Every page of the app may read the status, the page of the server too.
+        let status = serde_json::to_string(&mac.supervisor.status()).unwrap();
+        assert!(!status.contains("in-the-way"), "{status}");
+        let shown = serde_json::to_string(&*mac.shown.lock().unwrap()).unwrap();
+        assert!(!shown.contains("in-the-way"), "{shown}");
+        mac.say(1, 2, r#"{"running":2}"#);
+        assert_eq!(mac.supervisor.blocked(), blocked);
+        mac.say(1, 3, &then(r#"{"blocked_folder":null}"#, 3));
+        assert_eq!(mac.supervisor.blocked(), None);
+
+        mac.say(1, 4, &then(BLOCKED, 4));
+        assert_eq!(mac.supervisor.blocked(), blocked);
+        std::fs::write(mac.dir.join("end-1"), "").unwrap();
+        // The next Bridge has said nothing of a folder.
+        mac.say(2, 5, r#"{"running":5}"#);
+        assert_eq!(mac.supervisor.blocked(), None);
+        mac.end();
+    }
+
+    #[test]
+    fn a_refused_pairing_with_no_word_of_local_work_counts_as_work_that_may_still_run() {
+        let mac = Telling::start("work-no-word");
+        assert!(mac.say(1, 1, r#"{"running":1,"pairing_rejected":true}"#));
+        assert!(!mac.say(
+            1,
+            2,
+            r#"{"running":2,"unfinished":false,"pairing_rejected":true}"#
+        ));
+        mac.end();
+    }
+
+    #[test]
+    fn a_bridge_that_ends_without_a_refusal_tells_of_no_work() {
+        let mac = Telling::start("work-crashed");
+        assert!(!mac.say(1, 1, r#"{"running":1,"unfinished":true}"#));
+        std::fs::write(mac.dir.join("end-1"), "").unwrap();
+        assert!(!mac.say(2, 2, r#"{"running":2,"unfinished":true}"#));
+        mac.end();
+    }
+
+    #[test]
+    fn unpairing_does_not_hide_the_work_that_may_still_run_and_a_new_pairing_does() {
+        let refused = |running: usize| {
+            format!(r#"{{"running":{running},"unfinished":true,"pairing_rejected":true}}"#)
+        };
+        // Told before the person unpairs, or only by the last words of the Bridge that unpairing stops.
+        for (name, before) in [("work-unpaired", true), ("work-last-words", false)] {
+            let mac = Telling::start(name);
+            if before {
+                assert!(mac.say(1, 1, &refused(1)));
+            } else {
+                assert!(!mac.say(1, 1, r#"{"running":1}"#));
+                mac.put("last-1", &refused(0));
+            }
+            assert!(delete_token(mac.store.as_ref()));
+            mac.supervisor.restart_without_keys();
+            assert!(mac.told(Phase::NotPaired, 0), "{name}");
+            assert!(save_token(mac.store.as_ref(), &"n".repeat(43)).is_ok());
+            mac.supervisor.restart();
+            assert!(!mac.say(2, 2, r#"{"running":2}"#), "{name}");
+            mac.end();
+        }
+    }
+
+    #[test]
+    fn a_bridge_whose_pairing_was_replaced_says_nothing_of_the_new_one() {
+        let mac = Telling::start("work-replaced");
+        assert!(!mac.say(1, 1, r#"{"running":1}"#));
+        assert!(save_token(mac.store.as_ref(), &"n".repeat(43)).is_ok());
+        assert!(!mac.say(
+            1,
+            2,
+            r#"{"running":2,"unfinished":true,"pairing_rejected":true}"#
+        ));
+        mac.end();
     }
 
     #[test]

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a folder inside it has its own settings: it says so for every change, and only then
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..8431f7f88 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -531,7 +531,7 @@ export class FolderUse {
+       return {
+         id: newest?.id ?? '', name: newest?.name ?? '', change,
+         ...(change === 'revoked' && outer && { outer_name: outer.name }),
+-        ...(saved.some(folder => folder.path !== path && inside(path, folder.path)) && { inner_granted: true }),
++        ...(change === 'revoked' && saved.some(folder => folder.path !== path && inside(path, folder.path)) && { inner_granted: true }),
+         ...(since !== undefined && { since }),
+         ...((missing || unknown.length > 0) && { restart_needed: true }),
+         // Nothing here can be stopped any more, so the App must not say that it will be.

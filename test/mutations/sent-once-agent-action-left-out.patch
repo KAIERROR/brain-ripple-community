@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: to an Agent: the same key without the action level that was chosen is refused
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..2fe8f2fc52 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -278,7 +278,7 @@ export class AgentDm {
+     };
+     const same = row.body === cutText(await this.o.redactAgentMentions(tx, session, cutText(input.body, 8000)), 8000)
+       && sameSet(files.map((file) => file.id), input.attachment_ids)
+-      && (action ? task.handoff.action_level === action : !task.action_level_chosen)
++      && (action ? task.handoff.action_level === action : true)
+       && task.handoff.data_level === (data ?? await automatic())
+       && (task.skill_id ?? null) === (input.skill_id ?? null)
+       && sameContext(task.handoff.context, background.context)

@@ -1,13 +1,12 @@
 # test: apps/bridge/test/launch-check.test.ts
 # expect-red: by a folder that every command of the agent can write
 diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
-index cacd1ba2a..0b75d0266 100644
 --- a/apps/bridge/src/launch-check.ts
 +++ b/apps/bridge/src/launch-check.ts
-@@ -49,7 +49,7 @@ const packageCaches = ['.npm', '.cache/uv', '.local/share/uv/tools', 'Library/pn
- const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
- 
- async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk): Promise<Checked> {
+@@ -60,7 +60,7 @@ export const packageSettings = ['.npmrc', '.config/uv/uv.toml'];
+  *  own home folder. */
+ async function check(launch: Launch, given: readonly Located[], always: readonly Located[], user: User, disk: Disk,
+   others: readonly Located[] = [], ownPackages = true): Promise<Checked> {
 -  const located = [...given, ...always];
 +  const located = [...given];
    const folders = located.map(({ folder }) => folder);

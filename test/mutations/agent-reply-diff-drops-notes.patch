@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-reply/unified-diff.test.ts
+# expect-red: what is not code stays as a note and does not count as a change
+diff --git a/apps/web/src/agent-reply/unified-diff.ts b/apps/web/src/agent-reply/unified-diff.ts
+--- a/apps/web/src/agent-reply/unified-diff.ts
++++ b/apps/web/src/agent-reply/unified-diff.ts
+@@ -135,7 +135,6 @@ export function readDiff(text: string): Diff | undefined {
+     const marked = /^(?:[-+ ]|$)/.test(line);
+     // "\ No newline at end of file", a file that is not text, and what follows the last line of a hunk.
+     if (line.startsWith('\\ ') || (header && !marked) || (here.oldLine !== undefined && !counted && (!marked || /^-- ?$/.test(line)))) {
+-      target.rows.push({ kind: 'note', text: line });
+       continue;
+     }
+     here.inHeader = false;

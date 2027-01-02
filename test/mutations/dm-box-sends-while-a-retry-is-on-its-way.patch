@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: while a retry is on its way the box keeps its text, and it can be sent after that
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..6e248cec5b 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -474,7 +474,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     if (!direct) { await bringBack(item, task, false); return; }
+     if (retrying.current || sending || reading) return;
+     retrying.current = true;
+-    setSending(true);
+     try {
+       await bringBack(item, task, true);
+     } finally {

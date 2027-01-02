@@ -22,8 +22,8 @@ import { acceptMcpTool } from './mcp-accepted-world.ts';
 
 type Event<T extends BridgeEvent['type']> = Extract<BridgeEvent, { type: T }>;
 const step = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
-  type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_click target=好',
-  computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'click', target: '好', text_preview: null }, ...extra,
+  type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_scroll target=好',
+  computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'scroll', target: '好', text_preview: null }, ...extra,
 });
 const notes = '7988408d7450371ae6708d6412e74bfd';
 const mcpCall = (extra: Partial<Event<'action_request'>> = {}): Event<'action_request'> => ({
