@@ -103,7 +103,14 @@ export function createMockWorkspace(me: { id: string; name: string }, options: {
     async taskSteps(taskId, read) {
       const { dm } = await ready;
       if (!s5aTasks.has(taskId)) return;
-      read.steps = (await dm.events(taskId)).items.filter(item => item.type === 'step');
+      const found: typeof read.steps = [];
+      for (let after = 0, more = true; more;) {
+        const page = await dm.events(taskId, after);
+        found.push(...page.items.filter(item => item.type === 'step'));
+        after = page.items.at(-1)?.seq ?? after;
+        more = page.has_more && page.items.length > 0;
+      }
+      read.steps = found;
     },
     async decisions(view) { return (await (await ready).lists.decisions(view)).items; },
     async decision(id) { return (await ready).lists.decisionDetail(id); },

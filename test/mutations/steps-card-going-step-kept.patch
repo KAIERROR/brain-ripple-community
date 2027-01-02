@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-steps.test.tsx
+# expect-red: a step that was going on is read again when the task moves on, and is shown as it ended
+diff --git a/apps/web/src/cards/task-progress.tsx b/apps/web/src/cards/task-progress.tsx
+--- a/apps/web/src/cards/task-progress.tsx
++++ b/apps/web/src/cards/task-progress.tsx
+@@ -21,7 +21,7 @@
+ 
+ /** What was read, as far as it cannot change any more: a step that was going on or waiting is read again, for how it went on. */
+ function settled({ after, steps }: TaskStepsRead): TaskStepsRead {
+-  const open = steps.findIndex(step => step.state === 'running' || step.state === 'waiting');
++  const open = steps.findIndex(step => step.state === 'waiting');
+   const first = steps[open];
+   return first ? { after: first.seq - 1, steps: steps.slice(0, open) } : { after, steps: [...steps] };
+ }

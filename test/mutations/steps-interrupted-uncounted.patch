@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: a step that was interrupted keeps the steps open and is counted, although the work itself ended well
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -11,7 +11,7 @@
+ const words: Record<Exclude<StepState, 'done' | 'waiting'>, string> = { running: '進行中', denied: '被拒絕', failed: '失敗', interrupted: '被中斷' };
+ const waitingWords: Record<StepWaitingFor, string> = { approval: '等你核准', decision: '等你決定', takeover: '等人接手瀏覽器' };
+ /** What is counted next to the number of steps, and keeps the list open. */
+-const special = { failed: '失敗', denied: '被拒絕', interrupted: '被中斷', waiting: '等待中' } as const;
++const special = { failed: '失敗', denied: '被拒絕', waiting: '等待中' } as const;
+ type Special = keyof typeof special;
+ 
+ /** How many of the steps failed, were refused, were interrupted or wait, in words; empty when none. */

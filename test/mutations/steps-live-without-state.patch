@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: a step that arrives live is going on when it has an id, and has no state without one
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -159,7 +159,7 @@
+     return withStepState(current, step_id, { state, reason, waiting_for, approval_id, state_at: at, state_seq: seq });
+   }
+   // A step with an id has begun and its next state follows; one without comes from a Bridge that reports no states.
+-  const begun = event.step_id === undefined ? {} : { step_id: event.step_id, state: 'running' as const, state_seq: event.seq };
++  const begun = event.step_id === undefined ? {} : { step_id: event.step_id, state_seq: event.seq };
+   return withStep(current, { seq: event.seq, label: event.label, at: now, ...begun }, false);
+ }
+ 

@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: a reading older than what came live does not turn the state of a step back
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -133,7 +133,7 @@
+     return { ...current, steps: [...current.steps, joined].sort(bySeq) };
+   }
+   if (!read) return current;
+-  const next = { ...step, ...(isNewer(held, step) ? newsOf(held) : {}) };
++  const next = { ...step };
+   return { ...current, steps: current.steps.map(item => item === held ? next : item) };
+ }
+ 

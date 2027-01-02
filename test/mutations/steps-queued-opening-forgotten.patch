@@ -1,0 +1,16 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: an older turn that was opened while it waited to be read says so too when it has no step
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -101,9 +101,8 @@
+   /** The person opened the steps of a turn, or asked to read them again: it is the next one. */
+   const read = useCallback((id: string) => {
+     const task = now.current.tasks.get(id);
+-    if (!task) return;
++    if (!task || queue.current.includes(id)) return;
+     note(id, 'reading', true);
+-    if (queue.current.includes(id)) return; // it is read soon anyway
+     asked.current.set(id, { status: task.status, resync });
+     queue.current.unshift(id);
+     void work();

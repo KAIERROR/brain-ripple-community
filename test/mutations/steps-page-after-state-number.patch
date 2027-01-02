@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: the next page starts after the number of the last event, not after that of a later state
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -56,7 +56,7 @@
+         const page = await dm.events(id, after);
+         if (!goesOn()) return;
+         setLive(state => applyCatchUp(state, id, page.items, stepsOnly));
+-        const last = page.items.at(-1)?.seq ?? after;
++        const last = Math.max(after, ...page.items.map(item => item.type === 'step' ? item.state_seq ?? item.seq : item.seq));
+         if (!page.has_more || last <= after || now.current.tasks.get(id)?.output_removed) return;
+         after = last;
+       }

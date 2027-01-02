@@ -20,6 +20,7 @@ import {
   typedText,
 } from '../cards/card-rules.ts';
 import { CardMessage } from '../cards/plain-detail.tsx';
+import { specialSteps, StepRows, StepsNotRead, stepsSummary } from '../cards/step-row.tsx';
 import { pressedByHuman } from '../human-press.ts';
 import { keyNotSentText, looksLikeKey } from '../composer/key-shapes.ts';
 import { BackToText, pastedFiles, PastedNote, useKeptPastes } from '../composer/pasted-text.tsx';
@@ -41,18 +42,20 @@ import {
   settingsLine, startedSince, takeOut, withNote, writeBox, writeQueue,
 } from './dm-queue.ts';
 import type { Note, Outgoing, QueueItem, QueueStep, Recalled, Settings, Skill, ThreadRead } from './dm-queue.ts';
-import { InlineDecision } from './inline-decision.tsx';
+import { InlineDecision, noteWentToCard } from './inline-decision.tsx';
 import { LiveReply } from './live-reply.tsx';
 import { httpMemoryApi } from './memory-api.ts';
 import type { MemoryApi } from './memory-api.ts';
 import { RaiseCard } from './raise-card.tsx';
 import { pickSkill, slashOutcome } from './slash.ts';
 import type { InstalledSkill } from './slash.ts';
+import { useTurnReads } from './step-reads.ts';
+import type { TurnRead } from './step-reads.ts';
 import {
-  actionPromise, answeredIn, applyCatchUp, applyEvent, attachmentProblem, busyScreens, emptyLive, isApprovalWord, offeredActionLevels,
+  actionPromise, answeredIn, applyEvent, attachmentProblem, busyScreens, emptyLive, isApprovalWord, offeredActionLevels,
   historyLevels, offeredDataLevels, screenFor, stoppedLine,
 } from './thread-model.ts';
-import type { Live } from './thread-model.ts';
+import type { Live, LiveStep } from './thread-model.ts';
 
 const timeFormat = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -255,13 +258,15 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
     return () => { active = false; };
   }, [agent.id, currentId, currentStatus, dm, resync]);
 
-  // Realtime is best effort: after loading or reconnecting, fetch what the open task streamed meanwhile.
-  useEffect(() => {
-    if (!currentId || !busy) return;
-    let active = true;
-    dm.events(currentId, 0).then(page => { if (active) setLive(state => applyCatchUp(state, currentId, page.items)); }, () => { /* not the asker or gone */ });
-    return () => { active = false; };
-  }, [busy, currentId, dm, resync]);
+  // Realtime is best effort: the steps are also read from the server.
+  const turns = useMemo(() => [...new Set(shown.flatMap(item => item.role === 'user' && item.task_id ? [item.task_id] : []))].reverse(), [shown]);
+  const { reads, read: readTurn } = useTurnReads({ dm, turns, current: currentId, tasks, live, setLive, resync });
+  // The steps of earlier work that still goes on are read above the last words: those stay in view.
+  const stepsAbove = turns.reduce((count, id) => {
+    const task = tasks.get(id);
+    return task && id !== currentId && busyScreens.has(screenFor(task.status, true)) ? count + (live.get(id)?.steps.length ?? 0) : count;
+  }, 0);
+  useEffect(() => { follow(); }, [follow, stepsAbove]);
 
   // The queue looks at the tasks its items wait for; it sends only while nothing else of this conversation runs.
   const newest = asked[asked.length - 1]?.task_id;
@@ -759,6 +764,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
         {!historyError && shown.map(item => (
           <Turn key={item.id} item={item} agent={agent} agents={agents} me={me} dm={dm} live={live} shown={shown}
             canStop={busy && item.task_id === currentId}
+            reads={{ of: reads.get(item.task_id ?? ''), isLatest: item.task_id === currentId, read: readTurn }}
             extra={{ ...read.seen.get(item.id), current: currentIds.has(item.id) }} decided={decided} stoppedHere={stoppedHere.has(item.task_id ?? '')}
             onDecided={approval => { setDecided(found => new Map(found).set(approval.id, approval)); }}
             onRetry={(said, task) => { void again(said, task, true); }}
@@ -885,9 +891,11 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
   );
 }
 
-export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
+export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false, reads, extra, decided, stoppedHere, onDecided, onRetry, onCopy, onGrow }: {
   /** The composer's 「停止」 is there and stops this turn. */
   canStop?: boolean;
+  /** How the steps of this turn were read. `read`: reads them, now. */
+  reads?: { of: TurnRead | undefined; isLatest: boolean; read: (taskId: string) => void };
   item: StaffMessage; agent: Agent; agents: AgentsState; me: string; dm: DmApi; live: ReadonlyMap<string, Live>;
   shown: readonly StaffMessage[];
   /** `current`: the message is in the DM's current conversation (card-rules currentMessages). */
@@ -896,6 +904,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
   onRetry: (item: StaffMessage, task: AgentTask) => void; onCopy: (item: StaffMessage, task: AgentTask) => void;
   onGrow: () => void;
 }) {
+  const place = useRef<HTMLLIElement>(null);
   const task: AgentTask | undefined = item.task_id ? agents.tasks.get(item.task_id) : undefined;
   if (item.role !== 'user') {
     const cut = task && item.body.endsWith(dmCutNotice) && hasFullResult(task, null) ? task : undefined;
@@ -917,8 +926,13 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
     ...agents.approvals.filter(approval => approval.task_id === task.id && !decided.has(approval.id)),
     ...[...decided.values()].filter(approval => approval.task_id === task.id),
   ] : [];
-  // Failed work keeps its steps open so the person sees where it stopped.
-  const stepsOpen = busy || screen === 'A5-failed';
+  // Only for a card that still waits in this turn: it goes there, and never answers the card.
+  const seeCard = (approvalId: string) => approvals.some(approval => approval.id === approvalId && approval.status === 'pending') ? () => {
+    const card = place.current?.querySelector<HTMLElement>(`[data-card="${approvalId}"]`);
+    card?.scrollIntoView({ block: 'nearest' });
+    card?.focus({ preventScroll: true });
+    noteWentToCard();
+  } : undefined;
   return (
     <>
       {extra?.context_start && <li className="fresh-divider" role="separator">新對話：不帶前面的內容</li>}
@@ -937,24 +951,8 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
         )}
       </li>
       {task && (
-        <li className="turn" data-task={task.id} data-status={task.status}>
-          {state.steps.length > 0 && (
-            <details className="steps" open={stepsOpen}>
-              <summary>{busy ? '進行中的步驟' : `${String(state.steps.length)} 個步驟`}</summary>
-              <ol aria-label="步驟">
-                {state.steps.map((step, index) => {
-                  const last = index === state.steps.length - 1;
-                  const mark = last && busy ? 'running' : last && screen === 'A5-failed' ? 'failed' : 'done';
-                  return (
-                    <li key={step.seq} className={'step ' + mark}>
-                      <span className="step-mark" aria-hidden="true">{{ running: '…', done: '✓', failed: '✕' }[mark]}</span>
-                      {step.label}
-                    </li>
-                  );
-                })}
-              </ol>
-            </details>
-          )}
+        <li className="turn" data-task={task.id} data-status={task.status} ref={place}>
+          {!removed && <TurnSteps task={task} steps={state.steps} busy={busy} reads={reads} seeCard={seeCard} />}
           {screen === 'A2' && state.steps.length === 0 && !state.text && (
             <p className="muted" role="status">{task.status === 'queued' ? '排隊中…' : '處理中…'}</p>
           )}
@@ -978,7 +976,7 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
           )}
           {screen === 'A5-failed' && (
             <div className="turn-end failed" role="alert">
-              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}上面已完成的步驟保留。</>}</p>
+              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}{state.steps.length > 0 && '上面的步驟紀錄還在。'}</>}</p>
               <button type="button" onClick={() => { onRetry(item, task); }}>重試</button>
               <button type="button" onClick={() => { onCopy(item, task); }}>複製原指示</button>
             </div>
@@ -996,6 +994,30 @@ export function Turn({ item, agent, agents, me, dm, live, shown, canStop = false
         </li>
       )}
     </>
+  );
+}
+
+/** The steps of a turn. Of an older turn that was not read yet only 「步驟」 is there, and opening it reads them. */
+function TurnSteps({ task, steps, busy, reads, seeCard }: {
+  task: AgentTask; steps: readonly LiveStep[]; busy: boolean;
+  reads: { of: TurnRead | undefined; isLatest: boolean; read: (taskId: string) => void } | undefined;
+  seeCard: (approvalId: string) => (() => void) | undefined;
+}) {
+  const found = reads?.of;
+  const unread = reads !== undefined && !found && !busy && !reads.isLatest;
+  const problem = found?.state === 'failed' || found?.again === true;
+  if (steps.length === 0 && !unread && !problem && !found?.opened) return null;
+  const counted = specialSteps(steps, task.status);
+  // Failed work keeps its steps open so the person sees where it stopped; so do steps that did not end well, or still wait.
+  const open = problem || found?.opened === true || (steps.length > 0 && (busy || task.status === 'failed' || counted !== ''));
+  const going = busy && (counted === '' || task.status === 'running');
+  return (
+    <details className="steps" open={open} onToggle={event => { if (event.currentTarget.open && unread) reads.read(task.id); }}>
+      <summary>{steps.length === 0 ? '步驟' : going ? '進行中的步驟' : stepsSummary(steps, task.status)}</summary>
+      {steps.length > 0 && <StepRows steps={steps} task={task.status} seeCard={seeCard} />}
+      {problem ? <StepsNotRead reading={found.state === 'reading'} onRetry={() => { reads?.read(task.id); }} />
+        : steps.length === 0 && <p className="muted" role="status">{found?.state === 'ready' ? '這次沒有步驟紀錄。' : '正在讀取步驟…'}</p>}
+    </details>
   );
 }
 
