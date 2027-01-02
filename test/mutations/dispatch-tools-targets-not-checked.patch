@@ -3,11 +3,11 @@
 diff --git a/apps/api/src/dispatch-bridge.ts b/apps/api/src/dispatch-bridge.ts
 --- a/apps/api/src/dispatch-bridge.ts
 +++ b/apps/api/src/dispatch-bridge.ts
-@@ -130,7 +130,6 @@ export class DispatchBridge {
+@@ -130,7 +130,6 @@
        const asked = usable.slice(0, 2 * dispatchTargetsMax);
        let more = asked.length < usable.length;
        for (const agent of asked) {
 -        if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
          if (items.length === dispatchTargetsMax) { more = true; break; }
-         items.push({ id: agent.id, kind: agent.kind, name: agent.name, summary: cutText(agent.capability.summary, dispatchTargetSummaryMax) });
-       }
+         items.push({ id: agent.id, kind: agent.kind, name: agent.name,
+           summary: orchestrator.cutOutsideKeys(agent.capability.summary, dispatchTargetSummaryMax) });

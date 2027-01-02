@@ -3,7 +3,7 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1598,7 +1598,7 @@
+@@ -2227,7 +2227,7 @@
      } catch (error) {
        if (!(error instanceof AuthzUnavailable)) throw error;
        waiting = true;
@@ -11,4 +11,4 @@ diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 +      audience = null;
      }
      const found = question && this.knowledge
-       ? (await this.knowledge.retrieve(tx, session, question, audience)).slice(0, room) : [];
+       ? (await this.knowledge.retrieve(tx, session, question, audience, this.serverSecrets)).slice(0, room) : [];

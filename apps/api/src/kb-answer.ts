@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 
+import { cutOutsideKeys, partOutsideKeys } from '@brain-ripple/audit';
 import { kbAnswerStyles } from '@brain-ripple/contracts/kb';
 import { dataLevelRank } from '@brain-ripple/contracts/policy';
 import type { DataLevel } from '@brain-ripple/contracts/policy';
@@ -71,7 +72,8 @@ const hits = (text: string, grams: string[]) => {
   return grams.filter((gram) => lowered.includes(gram)).length;
 };
 
-function excerptOf(text: string, grams: string[], max: number) {
+// An excerpt, a title or a section is cut outside the keys in it, so that a key is masked whole or left out.
+function excerptOf(text: string, grams: string[], max: number, serverSecrets: readonly string[]) {
   const trimmed = text.trim();
   if (trimmed.length <= max) return trimmed;
   const lowered = trimmed.toLowerCase();
@@ -80,10 +82,12 @@ function excerptOf(text: string, grams: string[], max: number) {
     return at < 0 ? Number.MAX_SAFE_INTEGER : at;
   }));
   const start = first === Number.MAX_SAFE_INTEGER ? 0 : Math.max(0, first - Math.floor(max / 4));
-  return (start > 0 ? '…' : '') + trimmed.slice(start, start + max) + (start + max < trimmed.length ? '…' : '');
+  const { from, to } = partOutsideKeys(trimmed, start, max, { serverSecrets });
+  return (from > 0 ? '…' : '') + trimmed.slice(from, to) + (to < trimmed.length ? '…' : '');
 }
 
-const clip = (text: string, max: number) => (text.length > max ? cutText(text, max - 1) + '…' : text);
+const clip = (text: string, max: number, serverSecrets: readonly string[]) =>
+  (text.length > max ? cutOutsideKeys(text, max - 1, { serverSecrets }) + '…' : text);
 
 export interface KbAnswerOptions { maxDocs?: number; excerptChars?: number; candidates?: number }
 
@@ -101,7 +105,8 @@ export class KbAnswer {
   }
 
   /** Best-matching readable sections for the question, or [] (also when the permission service is down). */
-  async retrieve(tx: DbTransaction, session: DbSession, question: string, audience?: KbAudience | null): Promise<KbHit[]> {
+  async retrieve(tx: DbTransaction, session: DbSession, question: string, audience?: KbAudience | null,
+    serverSecrets: readonly string[] = []): Promise<KbHit[]> {
     const grams = questionGrams(question);
     if (grams.length < 2) return [];
     let readable: string[];
@@ -138,11 +143,11 @@ export class KbAnswer {
         }
       }
       const ref: KbRef = {
-        n: index + 1, doc_id: row.id, anchor: chosen.heading?.anchor ?? null, title: clip(row.title, 80),
-        section: chosen.heading && chosen.heading.text !== row.title ? clip(chosen.heading.text, 60) : null,
+        n: index + 1, doc_id: row.id, anchor: chosen.heading?.anchor ?? null, title: clip(row.title, 80, serverSecrets),
+        section: chosen.heading && chosen.heading.text !== row.title ? clip(chosen.heading.text, 60, serverSecrets) : null,
         level: row.data_level,
       };
-      return { ref, excerpt: excerptOf(chosen.text, grams, this.excerptChars) };
+      return { ref, excerpt: excerptOf(chosen.text, grams, this.excerptChars, serverSecrets) };
     });
   }
 

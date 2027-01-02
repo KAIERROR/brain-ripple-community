@@ -1,0 +1,16 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: a part behind a very long key ends in front of the next key
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -47,10 +47,6 @@
+   let seen = read(start + length);
+   let { ranges } = findSecrets(seen, exact);
+   const from = startOutside(seen, start, ranges);
+-  if (from > start) {
+-    seen = read(from + length);
+-    ({ ranges } = findSecrets(seen, exact));
+-  }
+   return { from, to: Math.max(from, endOutside(Math.min(text.length, from + length), ranges)) };
+ }
+ 

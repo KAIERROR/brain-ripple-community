@@ -8,7 +8,6 @@ import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import {
   defaultDataLevel, maxActionForUse, staffPlanCandidatesMax, staffPlanCardMax, staffPlanCardsMax, useAllows,
 } from '@brain-ripple/contracts/policy';
-import { cutText } from '@brain-ripple/contracts/text';
 import { sql } from 'kysely';
 import type { RawBuilder } from 'kysely';
 import type { z } from 'zod';
@@ -84,7 +83,8 @@ export function staffPlanCandidates(body: string, agents: readonly Agent[], acti
     .map((entry) => entry.agent);
 }
 
-export function staffPlanCards(agents: readonly Pick<Agent, 'id' | 'capability' | 'my_use'>[]) {
+/** `cut` shortens a card's text to a length (Orchestrator.cutOutsideKeys). */
+export function staffPlanCards(agents: readonly Pick<Agent, 'id' | 'capability' | 'my_use'>[], cut: (text: string, max: number) => string) {
   const cards: string[] = [];
   let total = 0;
   for (const agent of agents) {
@@ -95,7 +95,7 @@ export function staffPlanCards(agents: readonly Pick<Agent, 'id' | 'capability' 
       '最高等級：' + maxActionForUse[agent.my_use]].join('\n');
     const room = staffPlanCardMax - kbDataBlock('agent_card', agent.id, '').length;
     // kbDataBlock's escape keeps the length (＜ for <), so the cut above holds for the block.
-    const card = kbDataBlock('agent_card', agent.id, cutText(inner, room));
+    const card = kbDataBlock('agent_card', agent.id, cut(inner, room));
     const added = card.length + (cards.length > 0 ? 2 : 0);
     if (total + added > staffPlanCardsMax) break;
     cards.push(card);
@@ -125,7 +125,7 @@ export async function staffPlanJob(o: Orchestrator, tx: DbTransaction, session: 
   const cards = staffPlanCards(plan.candidate_ids.flatMap((id) => {
     const agent = byId.get(id);
     return agent ? [agent] : [];
-  }));
+  }), (text, max) => o.cutOutsideKeys(text, max));
   return {
     task_id: row.id,
     agent: { id: row.agent_id, name: '幕僚', system_prompt: staffPlanSystemPrompt, model: { engine: 'claude', model: '' } },

@@ -132,7 +132,8 @@ export class DispatchBridge {
       for (const agent of asked) {
         if (await agentTakeRefusal(access, orchestrator, tx, session, agent.id, level) !== null) continue;
         if (items.length === dispatchTargetsMax) { more = true; break; }
-        items.push({ id: agent.id, kind: agent.kind, name: agent.name, summary: cutText(agent.capability.summary, dispatchTargetSummaryMax) });
+        items.push({ id: agent.id, kind: agent.kind, name: agent.name,
+          summary: orchestrator.cutOutsideKeys(agent.capability.summary, dispatchTargetSummaryMax) });
       }
       return items.length > 0 ? { items, more } : undefined;
     } catch (error) {

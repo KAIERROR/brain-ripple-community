@@ -1987,6 +1987,30 @@ void test('the database releases a held answer only while its task waits on the 
   assert.equal((await statusOf(task))?.status, 'awaiting_decision');
 });
 
+void test('a question and a reply handed to an Agent end in front of a key that crosses their 4000 characters', async () => {
+  await freshCounts();
+  const room = await channel(['carol', 'alice'], { visibility: 'public' });
+  const { asker, question } = await asked(room, [fixtures.alicesOwn.id]);
+  // Longer than an Agent may post: only the cut is tested here.
+  const lead = (word: string) => word.repeat(3990);
+  const lengthen = (id: string, word: string) => sql`update messages set body = ${lead(word) + 'AKIA' + 'ABCDEFGHIJ012345' + word.repeat(50)}
+    where id = ${id}`.execute(admin);
+  const words = (text: string | undefined) => text?.split('\n\n').at(-1);
+  await lengthen(question, '問');
+  const alice = await bridgeOf('alice');
+  const alicesTask = await replyTask(question, fixtures.alicesOwn.id);
+  const handed = await claim(alice.token, alicesTask);
+  assert.equal(words(handed.context.at(0)?.text), lead('問') + '\n</data>', 'the question, for the Agent that answers');
+  const [posted] = await answer(alice.token, alicesTask, '我知道');
+  assert.ok(posted.message_id, JSON.stringify(posted));
+  await lengthen(posted.message_id, '答');
+  const [run] = await mergedRuns(question);
+  const merged = await claim(asker.token, run.id);
+  assert.equal(words(merged.context.at(0)?.text), lead('問') + '\n</data>', 'the question, for the Agent that asked');
+  assert.equal(words(merged.context.at(1)?.text), lead('答') + '\n</data>', 'the reply');
+  await complete(asker.token, run.id, '看完了');
+});
+
 // ---- The database's functions, called with another person's task -----------------------------------------------------------
 
 const direct = (who: Who, query: RawBuilder<{ r: unknown }>) => withSession(db, { tenantId, userId: people[who].id },
