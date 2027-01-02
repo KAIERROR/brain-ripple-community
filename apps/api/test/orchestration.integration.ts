@@ -9,7 +9,7 @@ import { after, before, mock, test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { sql } from 'kysely';
 import { WebSocket } from 'ws';
-import { audit } from '@brain-ripple/audit';
+import { audit, maxScanChars } from '@brain-ripple/audit';
 import { startBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import type { RunningBridge } from '@brain-ripple/bridge-mock/src/bridge.ts';
 import {
@@ -20,7 +20,7 @@ import type { TaskStatus } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { tierChangeList } from '@brain-ripple/contracts/members';
 import type { AccountSummary } from '@brain-ripple/bridge-mock/src/scenario.ts';
-import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
+import { bridgeList, bridgePairResult, bridgePaths, claimResponse, eventsRequest, eventsResponse, heartbeatResponse } from '@brain-ripple/contracts/bridge';
 import { channelRecord, chatApiError, dmMessagePage, dmRecord, messagePage, messageRecord } from '@brain-ripple/contracts/chat';
 import { emergencyStopDeadlineMs, maxFanOut, maxTasksPerRequest } from '@brain-ripple/contracts/policy';
 import { realtimePath, serverEvent } from '@brain-ripple/contracts/realtime';
@@ -1567,6 +1567,108 @@ void test('each web search step is audited with the task, service and engine, ne
   assert.equal((await bridgeCall(mine.token, '/tasks/' + claimed.task_id + '/events', {
     events: [{ type: 'step', label: '搜尋網頁（境外）', external_service: 'web_fetch' }] })).status, 400);
   assert.equal((await bridgeCall(mine.token, '/tasks/' + claimed.task_id + '/complete', { ...completeOk, text: '好', summary: '好' })).status, 204);
+});
+
+void test('a search the Bridge refused is audited with a reason code only, never the query', async () => {
+  const mine = await pair('alice');
+  await bridgeCall(mine.token, '/heartbeat', { accounts: company, running_task_ids: [] });
+  const query = 'QUERY-' + run + '-陳大文 0912-345-678';
+  const refusedOnce = async (refused: string) => {
+    const result = await ask('alice', mention(fixtures.alicePersonal) + ' 查一下最新消息', { action_level: 'A1' });
+    assert.ok(result.task);
+    const claimed = await claimTask(mine.token, result.task.id);
+    const send = (events: unknown[]) => bridgeCall(mine.token, '/tasks/' + claimed.task_id + '/events', { events });
+    assert.equal((await send([{ type: 'engine_changed', engine: 'claude', account: 'company', model: 'opus' }])).status, 200);
+    // The Claude gate refused it: one step with the fixed label and the reason code. Nothing left the country.
+    const stepId = 'stp_0000000000000001';
+    assert.equal((await send([
+      { type: 'step', step_id: stepId, label: '網頁搜尋沒有送出（搜尋字不是公開關鍵字）', external_service: 'web_search', refused },
+      { type: 'step_state', step_id: stepId, state: 'denied' },
+    ])).status, 200);
+    assert.equal((await bridgeCall(mine.token, '/tasks/' + claimed.task_id + '/complete', { ...completeOk, text: '好', summary: '好' })).status, 204);
+    return claimed.task_id;
+  };
+  const records = async (taskId: string) => (await sql<{ action: string; object_id: string; actor_id: string | null; metadata: unknown }>`
+    select action, object_id, actor_id, metadata from audit_records where tenant_id = ${tenantId} and object_id = ${taskId}
+      and action like 'task.external_service_%' order by seq`.execute(admin)).rows;
+  // Switch off too: a refused search was never sent, so it is a refusal, not a 'switch_off' anomaly or a use.
+  for (const refused of ['email', 'phone', 'national_id', 'secret', 'memory', 'invalid'] as const) {
+    const taskId = await refusedOnce(refused);
+    assert.deepEqual(await records(taskId), [{ action: 'task.external_service_refused', object_id: taskId, actor_id: people.alice.id,
+      metadata: { service: 'web_search', engine: 'claude', refused } }], refused);
+  }
+  try {
+    await setExternalService(admin, audit, tenantId, 'web_search', true);
+    const taskId = await refusedOnce('memory');
+    assert.deepEqual(await records(taskId), [{ action: 'task.external_service_refused', object_id: taskId, actor_id: people.alice.id,
+      metadata: { service: 'web_search', engine: 'claude', refused: 'memory' } }]);
+  } finally {
+    await setExternalService(admin, audit, tenantId, 'web_search', false);
+  }
+  // A reason the contract does not know is refused, not audited; a refusal without the service is no audit either.
+  const result = await ask('alice', mention(fixtures.alicePersonal) + ' 再查一次', { action_level: 'A1' });
+  assert.ok(result.task);
+  const claimed = await claimTask(mine.token, result.task.id);
+  const send = (events: unknown[]) => bridgeCall(mine.token, '/tasks/' + claimed.task_id + '/events', { events });
+  assert.equal((await send([{ type: 'step', label: '網頁搜尋沒有送出', external_service: 'web_search', refused: query }])).status, 400);
+  assert.equal((await send([{ type: 'step', label: '網頁搜尋沒有送出', refused: 'email' }])).status, 200);
+  assert.equal((await bridgeCall(mine.token, '/tasks/' + claimed.task_id + '/complete', { ...completeOk, text: '好', summary: '好' })).status, 204);
+  assert.deepEqual(await records(claimed.task_id), []);
+  // No audit record anywhere holds the query.
+  const withQuery = await sql<{ n: number }>`select count(*)::int as n from audit_records where tenant_id = ${tenantId}
+    and metadata::text like ${'%QUERY-' + run + '%'}`.execute(admin);
+  assert.equal(withQuery.rows[0].n, 0);
+});
+
+void test('search refusal audit keeps only structured fields when a Bridge batch exceeds the scan budget', async () => {
+  const text = { type: 'text', text: 'note '.repeat(4_000) } as const;
+  // These requests add text to the scan. The dispatch schema rejects the fixture party before preparing a card.
+  const dispatch = {
+    type: 'dispatch_request', to: { kind: 'fixture', id: 'no-target' },
+    title: text.text, reason: text.text, expected_output: text.text,
+  } as const;
+  const refusal = {
+    type: 'step', label: 'Synthetic words for a refused search', external_service: 'web_search', refused: 'memory',
+  } as const;
+  const dispatches = [dispatch, dispatch];
+  const textCount = 46;
+  const dispatchChars = dispatch.type.length + dispatch.to.kind.length + dispatch.to.id.length + 3 * text.text.length;
+  const prefixChars = dispatches.length * dispatchChars + textCount * (text.type.length + text.text.length);
+  // Leave room for the step type. Its label and the following fields exceed the remaining scan budget.
+  const tailChars = maxScanChars - prefixChars - text.type.length - refusal.type.length;
+  assert.ok(tailChars > 0 && tailChars <= text.text.length);
+  const body = eventsRequest.parse({ events: [
+    ...dispatches, ...Array.from({ length: textCount }, () => text), { ...text, text: text.text.slice(0, tailChars) }, refusal,
+  ] });
+  assert.ok(Buffer.byteLength(JSON.stringify(body)) < 4 * 1024 * 1024);
+
+  const mine = await rawBridge('alice', company);
+  const result = await ask('alice', mention(fixtures.alicePersonal) + ' 查測試用公開資料', { action_level: 'A1' });
+  assert.ok(result.task);
+  const { task_id: taskId } = await claimTask(mine.token, result.task.id);
+  const path = '/tasks/' + taskId;
+  assert.equal((await bridgeCall(mine.token, path + '/events', {
+    events: [{ type: 'engine_changed', engine: 'claude', account: 'company', model: 'opus' }],
+  })).status, 200);
+  const answer = await bridgeCall(mine.token, path + '/events', body);
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  assert.deepEqual(eventsResponse.parse(answer.json).results, [
+    { index: 0, outcome: 'denied', reason: 'invalid' },
+    { index: 1, outcome: 'denied', reason: 'invalid' },
+  ]);
+  assert.equal((await bridgeCall(mine.token, path + '/complete', { ...completeOk, text: '好', summary: '好' })).status, 204);
+
+  const records = await sql<{ action: string; object_id: string; actor_id: string | null; metadata: unknown }>`
+    select action, object_id, actor_id, metadata from audit_records where tenant_id = ${tenantId} and object_id = ${taskId}
+      and action like 'task.external_service_%' order by seq`.execute(admin);
+  assert.deepEqual(records.rows, [{ action: 'task.external_service_refused', object_id: taskId, actor_id: people.alice.id,
+    metadata: { service: 'web_search', engine: 'claude', refused: 'memory' } }]);
+
+  const masking = await sql<{ metadata: { source: string; masked: { rule: string; count: number }[] } }>`
+    select metadata from audit_records where tenant_id = ${tenantId} and object_id = ${taskId} and action = 'task.secret_masked'
+  `.execute(admin);
+  assert.ok(masking.rows.some(({ metadata }) => metadata.source === 'bridge_events'
+    && metadata.masked.some(({ rule, count }) => rule === 'too_long' && count > 0)), 'the Bridge batch exceeded the scan budget');
 });
 
 void test('an agent owner cannot read or receive another asker\'s task, yet can still stop it', async () => {

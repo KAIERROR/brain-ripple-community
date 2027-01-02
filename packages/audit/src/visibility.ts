@@ -227,6 +227,7 @@ export const auditVisibility = {
   'tenant.external_service_changed': always('tenant', 'service', 'enabled'),
   'task.external_service_used': always('task', 'service'),
   'task.external_service_unexpected': always('task', 'service', 'reason'),
+  'task.external_service_refused': always('task', 'service', 'refused'),
   'promotion.requested': readable('promotion', 'target_kind', 'message_count'),
   'promotion.accepted': readable('promotion', 'target_kind', 'message_count'),
   'promotion.declined': readable('promotion', 'target_kind', 'message_count'),
@@ -309,7 +310,7 @@ export const shownAuditActions = (Object.keys(auditVisibility) as AuditAction[])
 const blockedActions: readonly string[] = [
   'auth.login_failed', 'access.denied', 'approval.reaction_refused', 'approval.delivery_refused', 'task.local_refused',
   'computer_use.step_voided', 'mcp.call_voided', 'authz.agent_refused', 'dispatch.cap_blocked', 'dispatch.task_refused',
-  'payment.voided', 'change_draft.refused',
+  'payment.voided', 'change_draft.refused', 'task.external_service_refused',
 ] satisfies AuditAction[];
 
 /** blocked: a refusal or voiding listed here. other: every other record, even a decline or a return. It does not mean success. */

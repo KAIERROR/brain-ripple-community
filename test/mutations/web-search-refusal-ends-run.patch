@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a refused search does not end the run; a tool the task may not use still does
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -632,8 +632,7 @@
+       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+         // Nor to one no card could show.
+         && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
+-        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText
+-        && !searchRefusals.has(decision.reason) };
++        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
+   };
+ }
+ 

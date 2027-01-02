@@ -1,0 +1,16 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: the search rule says not to put memory content in a query
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 138f5663..82f9e1ec 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -145,8 +145,7 @@ export function agentInstructionsOf(task: Task, search = webSearchOn(task)): str
+ }
+ 
+ export const webSearchRule = '網頁搜尋會把搜尋字送到台灣以外的搜尋服務。搜尋字只寫公開的關鍵字：'
+-  + '不要放檔案內容、檔名、人名、客戶名、電話、地址、身分證字號或任何從資料讀到的文字，'
+-  + '也不要放你的記憶內容（上面的必帶記憶和 memory_search 找到的記憶）。';
++  + '不要放檔案內容、檔名、人名、客戶名、電話、地址、身分證字號或任何從資料讀到的文字。';
+ 
+ export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local'>) =>
+   task.external_services?.web_search === true && task.action_level !== 'A0'

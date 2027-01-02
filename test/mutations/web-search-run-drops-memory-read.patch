@@ -1,0 +1,22 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude run: a query copying a note memory_search answered earlier in the same run is refused
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1228,7 +1228,6 @@
+       const first = [compileTask(input.task, input.saved), ...(asks ? [askablePrompt(input.task)] : [])].join('\n\n');
+       const sandbox = await (options.sandbox ?? probeSandbox)();
+       const instructions: string[] = [];
+-      const memoryRead: string[] = [];
+       let queue: PromptQueue | undefined;
+       // Before the conversation's record is touched: a run that does not start changes nothing.
+       const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+@@ -1269,7 +1268,7 @@
+         for (;;) {
+           const sdkOptions = await claudeOptions({
+             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
+-            toolsUsed, steps, links, keeper, memoryRead, computerUse, userMcps, userTexts: userTexts?.text,
++            toolsUsed, steps, links, keeper, computerUse, userMcps, userTexts: userTexts?.text,
+             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
+             ...(local && { local: { ...local, resume } }),
+           }, abortController, () => { approval.rejected = true; });

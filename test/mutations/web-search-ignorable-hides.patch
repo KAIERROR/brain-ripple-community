@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query hiding a phone number in a form the check knows, an email, an ID number or a memory note with zero-width characters is refused
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index dd1470cf..897c3d87 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -19,7 +19,7 @@ const nationalId = /(?<![A-Za-z0-9])[A-Za-z][12ABCDabcd89]\d{8}(?!\d)/u;
+ /** Unseen characters: format characters (zero-width space, ZWJ, soft hyphen, BOM, direction marks) and the other
+  *  default ignorable ones (combining grapheme joiner, variation selectors, Hangul fillers). A reader sees one phone
+  *  number while a rule would see two pieces. */
+-const unseenChars = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
++const unseenChars = /\p{Cf}/gu;
+ /**
+  * Before any rule: unseen characters go, and full-width digits, letters and the full-width at sign become their plain
+  * forms (NFKC), so neither can hide a shape. Removed before NFKC, so NFKC also composes what one kept apart; U+3164

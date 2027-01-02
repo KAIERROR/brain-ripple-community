@@ -1,0 +1,12 @@
+# test: apps/web/src/audit/audit-words.test.ts
+# expect-red: a code or an event named like a part of every object gets general words
+diff --git a/apps/web/src/audit/audit-words.ts b/apps/web/src/audit/audit-words.ts
+index d65eb5932..7c21f420f 100644
+--- a/apps/web/src/audit/audit-words.ts
++++ b/apps/web/src/audit/audit-words.ts
+@@ -337,4 +337,4 @@ const eventReasons = new Map([
+     invalid: '搜尋字是空的、太長，或不是文字',
+   }))],
+ ]);
+-export const reasonWord = (code: string, action: string): string => eventReasons.get(action)?.get(code) ?? reasons.get(code) ?? '其他原因';
++export const reasonWord = (code: string, action: string): string => (Object.fromEntries(eventReasons.get(action) ?? []) as Record<string, string>)[code] ?? reasons.get(code) ?? '其他原因';

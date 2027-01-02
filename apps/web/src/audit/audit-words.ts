@@ -55,6 +55,7 @@ export const auditEventGroups: readonly AuditEventGroup[] = [
     'task.secret_masked': '遮住了像密碼的內容',
     'task.external_service_used': '用了外部服務',
     'task.external_service_unexpected': '工作用了沒預期的外部服務',
+    'task.external_service_refused': 'Agent 的網頁搜尋被擋下',
   } },
   { id: 'agents', label: 'Agent 與排程', words: {
     'agent.created': '新增 Agent',
@@ -327,4 +328,15 @@ const reasons = new Map(Object.entries({
   captcha: '需要通過真人驗證', card_security_code: '需要卡片安全碼', origin_mismatch: '網站不符', total_mismatch: '金額不符', personal_id: '含有身分證件資料',
   payment_card: '含有卡片資料', body_too_long: '內容太長', agent_full: '這個 Agent 的記憶滿了', task_limit: '這份工作的記憶到上限', pinned_full: '釘選的記憶滿了',
 }));
-export const reasonWord = (code: string): string => reasons.get(code) ?? '其他原因';
+/** Words for the reasons of one event only. They come before the shared words above. */
+const eventReasons = new Map([
+  ['task.external_service_refused', new Map(Object.entries({
+    email: '搜尋字含有像 email 地址的內容',
+    phone: '搜尋字含有像電話號碼的內容',
+    national_id: '搜尋字含有像身分證或居留證號碼的內容',
+    secret: '搜尋字含有像密碼或金鑰的內容',
+    memory: '搜尋字有一段和記憶內容相同',
+    invalid: '搜尋字是空的、太長，或不是文字',
+  }))],
+]);
+export const reasonWord = (code: string, action: string): string => eventReasons.get(action)?.get(code) ?? reasons.get(code) ?? '其他原因';

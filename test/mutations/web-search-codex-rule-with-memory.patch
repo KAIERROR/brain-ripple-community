@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Codex: a task with pinned memory gets no web search and no search rule
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 914d3491..65183006 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -72,7 +72,7 @@ export function codexPrompt(input: Pick<Run, 'task' | 'saved'>, instructions: re
+     ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
+   const cannotAsk = askableAgents(input.task) ? '\n\n' + cannotAskPrompt : '';
+   const body = escapeInstructionsTag(compileTask(input.task, input.saved) + cannotAsk + added);
+-  const agent = agentInstructionsOf(input.task, codexWebSearchOn(input.task));
++  const agent = agentInstructionsOf(input.task);
+   if (agent === '') return body;
+   return codexInstructionsLead + '\n<agent_instructions>\n' + escapeInstructionsTag(agent) + '\n</agent_instructions>\n\n' + body;
+ }

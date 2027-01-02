@@ -3,8 +3,8 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -727,7 +727,7 @@
-       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+@@ -816,7 +816,7 @@
+       && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed, input.memoryRead) }),
      // The workspace's shared tables, as the task's asker.
      ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
 -      raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),

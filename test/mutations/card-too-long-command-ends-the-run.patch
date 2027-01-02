@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -577,7 +577,7 @@
+@@ -632,7 +632,7 @@
        interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
          // Nor to one no card could show.
          && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
--        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
-+        && decision.reason !== userMcpNotShownText };
+-        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText
++        && decision.reason !== userMcpNotShownText
+         && !searchRefusals.has(decision.reason) };
    };
  }
- 

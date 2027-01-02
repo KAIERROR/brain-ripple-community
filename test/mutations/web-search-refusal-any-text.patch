@@ -1,0 +1,15 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: a search the Bridge refused is audited with a reason code only, never the query
+diff --git a/packages/contracts/src/bridge.ts b/packages/contracts/src/bridge.ts
+index 6204d11f..19269766 100644
+--- a/packages/contracts/src/bridge.ts
++++ b/packages/contracts/src/bridge.ts
+@@ -241,7 +241,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
+   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
+   z.object({
+     type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional(),
+-    refused: webSearchRefusal.optional(), step_id: StepId.optional(),
++    refused: z.string().max(200).optional(), step_id: StepId.optional(),
+   }),
+   // How the step with this id goes on. Strict: a label or any other text refuses the request.
+   z.strictObject({

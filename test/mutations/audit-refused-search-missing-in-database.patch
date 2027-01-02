@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the actions whose content the database gives are the shown actions of the program, no more and no fewer
+diff --git a/apps/api/migrations/242-audit-refused-search-shown.sql b/apps/api/migrations/242-audit-refused-search-shown.sql
+index 505cbb7a1..55ffd740f 100644
+--- a/apps/api/migrations/242-audit-refused-search-shown.sql
++++ b/apps/api/migrations/242-audit-refused-search-shown.sql
+@@ -39,7 +39,7 @@ CREATE OR REPLACE FUNCTION br_audit_shown_actions() RETURNS text[]
+     'a2a.replied', 'a2a.merged', 'a2a.held', 'a2a.released', 'a2a.asked', 'a2a.ask_released', 'agent.paused',
+     'agent.unpaused', 'takeover.requested', 'takeover.decided', 'takeover.reopened', 'payment.requested',
+     'payment.card_fill_allowed', 'payment.submitted', 'payment.voided', 'tenant.external_service_changed',
+-    'task.external_service_used', 'task.external_service_unexpected', 'task.external_service_refused',
++    'task.external_service_used', 'task.external_service_unexpected',
+     'promotion.requested', 'promotion.accepted',
+     'promotion.declined', 'promotion.withdrawn', 'promotion.expired', 'org_unit.created', 'org_unit.renamed',
+     'org_unit.archived', 'org_unit.unarchived', 'org_unit.member_added', 'org_unit.member_removed',

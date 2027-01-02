@@ -1,0 +1,53 @@
+-- 224's br_audit_shown_actions, with one action more: task.external_service_refused, a web search that was refused before it
+-- was sent. The rule of that action (packages/audit/src/visibility.ts) gives the task, the service and the reason code, never
+-- the query. The list is still the same as shownAuditActions there; a new shown action goes into both.
+-- CREATE OR REPLACE keeps the function's owner and who may run it. LANGUAGE, IMMUTABLE and search_path are not kept by it,
+-- so they are given again, the same as in 224.
+CREATE OR REPLACE FUNCTION br_audit_shown_actions() RETURNS text[]
+  LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp
+  AS $$ SELECT ARRAY[
+    'auth.login', 'auth.logout', 'auth.login_failed', 'goal.created', 'goal.status_changed', 'space.created',
+    'space.status_changed', 'work_item.created', 'work_item.status_changed', 'work_item.claimed',
+    'work_item.released', 'wait.created', 'wait.status_changed', 'decision.created', 'decision.status_changed',
+    'source.created', 'run_record.created', 'run_record.status_changed', 'channel.created', 'channel.member_added',
+    'channel.agent_auto_speak_changed', 'channel.member_removed', 'message.created', 'message.edited',
+    'channel_file.uploaded', 'channel_file.downloaded', 'agent.created', 'agent.updated', 'agent.grants_changed',
+    'group.created', 'group.member_added', 'group.member_removed', 'approval.requested', 'approval.decided',
+    'agent.emergency_stop', 'approval.reaction_refused', 'approval.delivery_refused', 'bridge.paired',
+    'bridge.revoked', 'bridge.desktop_key_mismatch', 'computer_use.step_allowed', 'computer_use.grant_made',
+    'computer_use.grant_ended', 'computer_use.step_voided', 'mcp.call_voided', 'mcp.call_allowed', 'mcp.grant_made',
+    'mcp.call_allowed_by_mark', 'mcp.server_accepted', 'mcp.server_off', 'mcp.tool_marked', 'mcp.mark_revoked',
+    'member.tier_changed', 'member.revoked', 'tenant.tiers_display_changed', 'member.tier_change_requested',
+    'member.tier_change_cooling', 'member.tier_change_confirmed', 'member.tier_change_rejected',
+    'member.tier_change_withdrawn', 'member.tier_change_expired', 'member.tier_change_void', 'member_request.created',
+    'member_request.applied', 'member_request.declined', 'member_request.withdrawn', 'member_request.expired',
+    'member_request.void', 'member_request.comment_removed', 'change_draft.created', 'change_draft.refused',
+    'change_draft.applied', 'change_draft.cancelled', 'change_draft.expired', 'change_draft.void',
+    'access_request.created', 'access_request.granted', 'access_request.declined', 'access_request.withdrawn',
+    'access_request.expired', 'access_request.void', 'invitation.created', 'invitation.canceled',
+    'invitation.accepted', 'invitation.first_core_created', 'workspace.admin_transferred', 'member.left',
+    'kb.source_created', 'kb.source_updated', 'kb.sync_triggered', 'kb.import_requested', 'kb.space_updated',
+    'kb.import_preview_created', 'kb.import_preview_applied', 'kb.import_preview_void', 'drive.linked',
+    'drive.unlinked', 'drive.revoke_failed', 'agent.position_changed', 'agent.position_change_requested',
+    'agent.position_change_confirmed', 'agent.position_change_rejected', 'agent.position_change_withdrawn',
+    'agent.position_change_expired', 'agent.position_change_void', 'authz.d1_migrated', 'authz.d1_review_confirmed',
+    'authz.d1_review_dropped', 'authz.agent_refused', 'level_raise.requested', 'level_raise.decided', 'access.denied',
+    'task.level_raised', 'schedule.created', 'schedule.updated', 'schedule.fired', 'schedule.completed',
+    'schedule.webhook_token_rotated', 'schedule.folded', 'approval.resubmitted', 'kb.exclude_changed',
+    'task.local_refused', 'message.removal_requested', 'message.removal_rejected', 'message.removal_withdrawn',
+    'message.removal_expired', 'message.removed', 'task.secret_masked', 'a2a.dispatched', 'a2a.claim_checked',
+    'a2a.replied', 'a2a.merged', 'a2a.held', 'a2a.released', 'a2a.asked', 'a2a.ask_released', 'agent.paused',
+    'agent.unpaused', 'takeover.requested', 'takeover.decided', 'takeover.reopened', 'payment.requested',
+    'payment.card_fill_allowed', 'payment.submitted', 'payment.voided', 'tenant.external_service_changed',
+    'task.external_service_used', 'task.external_service_unexpected', 'task.external_service_refused',
+    'promotion.requested', 'promotion.accepted',
+    'promotion.declined', 'promotion.withdrawn', 'promotion.expired', 'org_unit.created', 'org_unit.renamed',
+    'org_unit.archived', 'org_unit.unarchived', 'org_unit.member_added', 'org_unit.member_removed',
+    'org_unit.lead_vacated', 'dispatch.created', 'dispatch.accepted', 'dispatch.returned', 'dispatch.redispatched',
+    'dispatch.transfer_requested', 'dispatch.transfer_decided', 'dispatch.transfer_withdrawn', 'dispatch.submitted',
+    'dispatch.stopped', 'dispatch.cap_blocked', 'dispatch.confirmed', 'dispatch.reviewed',
+    'dispatch.review_asked_origin', 'dispatch.auto_accepted', 'dispatch.self_completed', 'dispatch.archived',
+    'dispatch.task_refused', 'table.created', 'table.renamed', 'table.level_changed', 'table.column_added',
+    'table.column_updated', 'table.column_removed', 'table.rows_added', 'table.row_updated',
+    'dispatch.overdue_notified'
+  ]::text[] $$;
