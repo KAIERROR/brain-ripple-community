@@ -330,3 +330,4 @@ export function auditRecordRoutes(db: Db, options: AuditRecordOptions) {
 
   return routes;
 }
+
