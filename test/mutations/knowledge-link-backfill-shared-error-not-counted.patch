@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: an error that takes the whole batch along is counted for each document
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..10e9bb62 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -141,7 +141,7 @@
+       return await inTurn((tx) => this.write(tx, place, tried));
+     } catch (error) {
+       if (inTheWay(error)) return 0;
+-      return await this.allFailed(own, tenant, [...tried], error);
++      return 0;
+     } finally {
+       await withKbSync(own, tenant, (tx) => sql`select br_kb_link_end(${source}, 'link')`.execute(tx));
+     }

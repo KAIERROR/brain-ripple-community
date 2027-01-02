@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a source that somebody has for long is left for later, and another one gets its links
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..486aa114 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -125,7 +125,7 @@
+     const { tenant, source } = place;
+     // A lock that somebody has for long, as the end of a sync does, leaves the source for a later round.
+     const inTurn = <T>(operation: (tx: DbTransaction) => Promise<T>) => withKbSync(own, tenant, async (tx) => {
+-      await sql`select set_config('lock_timeout', '2s', true), set_config('statement_timeout', '30s', true)`.execute(tx);
++      await sql`select set_config('lock_timeout', '0', true), set_config('statement_timeout', '30s', true)`.execute(tx);
+       return operation(tx);
+     });
+     const begun = await inTurn(async (tx) => {

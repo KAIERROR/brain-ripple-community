@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: the old name becomes the new one in one more version, and the document goes off the list
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index 82c30a1b..4c10e3a4 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -133,7 +133,6 @@
+   try {
+     await withKbSync(kb.db, tenantId, async (tx) => {
+       await sql`set local lock_timeout = '2s'`.execute(tx);
+-      await rebuildLinks(tx, tenantId, docId);
+     });
+   } catch {
+     kb.log('[kb] rebuilding the links after trying again failed; the next read of this document rebuilds them');

@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-links-behind.integration.ts
+# expect-red: a document that is behind is not said to link anywhere
+diff --git a/apps/api/src/kb.ts b/apps/api/src/kb.ts
+index ee2d4da8..16a61d29 100644
+--- a/apps/api/src/kb.ts
++++ b/apps/api/src/kb.ts
+@@ -649,7 +649,7 @@
+         sp.awaiting_setup
+       from kb_links l join kb_docs d on d.tenant_id = l.tenant_id and d.id = l.from_doc_id
+       join kb_spaces sp on sp.tenant_id = d.tenant_id and sp.id = d.space_id
+-      where l.tenant_id = ${session.tenantId} and l.to_doc_id = ${docId} and not d.archived and d.links_rev >= d.rev`
++      where l.tenant_id = ${session.tenantId} and l.to_doc_id = ${docId} and not d.archived`
+         .execute(tx)).rows;
+       const copyRows = (await sql<{ id: string; space_id: string; space_folder: string;
+         origin_revision_id: number | null; rev: number; archived: boolean }>`

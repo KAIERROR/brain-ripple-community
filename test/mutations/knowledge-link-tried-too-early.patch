@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-attempts.integration.ts
+# expect-red: a document is not tried before its time after a failure
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..52935a32 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -231,7 +231,7 @@ CREATE FUNCTION br_kb_link_begin(p_source text, p_kind text, p_docs text[]) RETU
+           AND (p_kind <> 'link' OR d.links_rev < d.rev)
+           AND (v_alone IS NOT NULL OR NOT EXISTS (SELECT FROM kb_link_attempts t WHERE t.tenant_id = d.tenant_id
+             AND t.doc_id = d.id AND t.kind = p_kind
+-            AND (t.mark = 'alone' OR (t.rev = d.rev AND (t.failures = 3 OR t.next_try_at > now())))))
++            AND (t.mark = 'alone' OR (t.rev = d.rev AND t.failures = 3))))
+         ORDER BY d.id
+       ON CONFLICT (tenant_id, doc_id, kind) DO UPDATE SET mark = EXCLUDED.mark, rev = EXCLUDED.rev, updated_at = now(),
+         failures = CASE WHEN a.rev = EXCLUDED.rev THEN a.failures ELSE 0 END,

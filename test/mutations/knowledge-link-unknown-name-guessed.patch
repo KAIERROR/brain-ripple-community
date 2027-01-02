@@ -1,0 +1,16 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: without the version that had the old name nothing is guessed
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..7f950c87 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -345,8 +345,7 @@ CREATE FUNCTION br_kb_link_passed_over(p_target text) RETURNS void
+     IF v_old = v_new THEN
+       RETURN;
+     END IF;
+-    v_status := CASE WHEN v_old IS NULL THEN 'unconfirmed'
+-      WHEN br_kb_link_key_taken(br_tenant(), v_source, v_old, p_target) THEN 'name_reused' ELSE 'retryable' END;
++    v_status := CASE WHEN br_kb_link_key_taken(br_tenant(), v_source, v_old, p_target) THEN 'name_reused' ELSE 'retryable' END;
+     -- The time is taken here, with the lock on the source, and not when the transaction began: a rename that had to wait
+     -- must not look older than what a person saw meanwhile. Should the clock go back, the rows still go after those of the
+     -- document that are there.

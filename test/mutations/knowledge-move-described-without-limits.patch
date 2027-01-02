@@ -1,10 +1,10 @@
 # test: apps/api/test/document-limits.integration.ts
 # expect-red: the API description gives a move the refusals of the limits, and the documents that follow a new name
 diff --git a/apps/api/src/openapi.ts b/apps/api/src/openapi.ts
-index ae9f2fb11..bf054a170 100644
+index 6e0c3fd..5cd7dd8 100644
 --- a/apps/api/src/openapi.ts
 +++ b/apps/api/src/openapi.ts
-@@ -645,7 +645,7 @@ function knowledgePaths() {
+@@ -664,7 +664,7 @@ function knowledgePaths() {
      '/api/kb/docs/{id}/untrash': { post: { summary: 'Take out of the trash (manage right)',
        parameters: [pathId], requestBody: body(kbDocTrash), responses: { 200: ok(kbDocSaved), ...errors, ...documentLimited } } },
      '/api/kb/docs/{id}/move': { post: { summary: 'Move to another space of the same source (edit right here, add right there); under a new file name, links follow as in a rename',

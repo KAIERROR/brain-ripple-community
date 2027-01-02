@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-retry.integration.ts
+# expect-red: a longer name that has the old one in it is another name
+diff --git a/apps/api/src/kb-link-repairs.ts b/apps/api/src/kb-link-repairs.ts
+index d2e5d1a6..17039b4f 100644
+--- a/apps/api/src/kb-link-repairs.ts
++++ b/apps/api/src/kb-link-repairs.ts
+@@ -85,7 +85,7 @@
+   });
+   return (one: Rename) => {
+     const path = before.find((row) => row.target === one.target && row.rev === one.rev)?.path;
+-    return path !== undefined && others.some((other) => other.target === one.target && fileKey(other.path) === fileKey(path)) ? undefined : path;
++    return path !== undefined && others.some((other) => other.target === one.target) ? undefined : path;
+   };
+ }
+ 

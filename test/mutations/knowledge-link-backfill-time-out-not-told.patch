@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-backfill.integration.ts
+# expect-red: a statement that takes too long is told apart, and a lock of somebody else is no failure
+diff --git a/apps/api/src/kb-link-backfill.ts b/apps/api/src/kb-link-backfill.ts
+index 84edc3cc..954045cd 100644
+--- a/apps/api/src/kb-link-backfill.ts
++++ b/apps/api/src/kb-link-backfill.ts
+@@ -19,7 +19,7 @@
+ 
+ /** Somebody else had a lock: nothing is wrong with a document. */
+ const inTheWay = (error: unknown) => ['55P03', '40P01'].includes(errorCode(error));
+-const failureOf = (error: unknown, step: Failure): Failure => errorCode(error) === '57014' ? 'timeout' : step;
++const failureOf = (error: unknown, step: Failure): Failure => step;
+ 
+ /** Documents whose links are not those of their text and that may be tried now. */
+ const due = (tenant: string) => sql`d.tenant_id = ${tenant} and d.links_rev < d.rev and d.trashed_at is null

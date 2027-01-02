@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-attempts.integration.ts
+# expect-red: a document that was tried alone and only stopped waits alone again
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..a9e5c57a 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -250,7 +250,7 @@ CREATE FUNCTION br_kb_link_end(p_source text, p_kind text) RETURNS void
+     DELETE FROM kb_link_attempts a USING kb_docs d WHERE d.tenant_id = a.tenant_id AND d.id = a.doc_id
+       AND a.tenant_id = br_tenant() AND d.source_id = p_source AND a.kind = p_kind
+       AND a.mark = 'batch' AND a.failures = 0;
+-    UPDATE kb_link_attempts a SET mark = CASE WHEN a.mark = 'single' THEN 'alone' END, updated_at = now()
++    UPDATE kb_link_attempts a SET mark = NULL, updated_at = now()
+       FROM kb_docs d WHERE d.tenant_id = a.tenant_id AND d.id = a.doc_id AND a.tenant_id = br_tenant()
+         AND d.source_id = p_source AND a.kind = p_kind AND a.mark IN ('batch', 'single');
+   END $$;

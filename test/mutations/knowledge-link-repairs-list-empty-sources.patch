@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-routes.integration.ts
+# expect-red: a source with nothing to tell is not in the list
+diff --git a/apps/api/src/kb-link-repairs-view.ts b/apps/api/src/kb-link-repairs-view.ts
+index 38427ee5..95ffdf4a 100644
+--- a/apps/api/src/kb-link-repairs-view.ts
++++ b/apps/api/src/kb-link-repairs-view.ts
+@@ -62,7 +62,7 @@ export async function linkRepairsFor(kb: KbService, session: DbSession): Promise
+       ...(counted && { counts: { ...(link && { link }), ...(index && { index }) } }),
+       docs: docsOf(details.filter((row) => row.source_id === source), names),
+     };
+-  }).filter((source) => source.outdated || source.counts !== undefined || source.docs.length > 0);
++  });
+ }
+ 
+ /** One entry for each document, by path. The rows that say the same are one, and those without a target come last: neither

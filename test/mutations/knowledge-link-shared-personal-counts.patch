@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs-access.integration.ts
+# expect-red: a personal document shared with the core shows its text there and not its repairs
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index 2518c1f4..be7a83b3 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -72,7 +72,7 @@ GRANT SELECT (tenant_id, source_id, doc_id, status, created_at, updated_at) ON k
+   TO brain_ripple_app, brain_ripple_knowledge;
+ -- The policies of kb_docs show a manager what is in the trash, so each of these leaves it out itself.
+ CREATE POLICY kb_read_app ON kb_link_attempts FOR SELECT TO brain_ripple_app
+-  USING (tenant_id = br_tenant() AND br_kb_can_manage(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)
++  USING (tenant_id = br_tenant() AND br_kb_can_read(tenant_id, doc_id) AND br_kb_link_place(tenant_id, doc_id)
+     AND EXISTS (SELECT FROM kb_docs d WHERE d.tenant_id = kb_link_attempts.tenant_id AND d.id = kb_link_attempts.doc_id
+       AND d.trashed_at IS NULL));
+ CREATE POLICY kb_read_app ON kb_link_repairs FOR SELECT TO brain_ripple_app

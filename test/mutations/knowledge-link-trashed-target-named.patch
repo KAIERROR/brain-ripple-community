@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-link-repairs.integration.ts
+# expect-red: a target in the trash is left for a person, and is as before once it is back
+diff --git a/apps/api/migrations/193-kb-link-repairs.sql b/apps/api/migrations/193-kb-link-repairs.sql
+index d7332568..556225a8 100644
+--- a/apps/api/migrations/193-kb-link-repairs.sql
++++ b/apps/api/migrations/193-kb-link-repairs.sql
+@@ -484,7 +484,7 @@ CREATE FUNCTION br_kb_link_details(p_source text)
+           JOIN kb_docs f ON f.tenant_id = a.tenant_id AND f.id = a.doc_id
+           WHERE a.tenant_id = br_tenant() AND f.source_id = p_source AND a.failures = 3 AND a.rev = f.rev) w
+       JOIN kb_docs d ON d.tenant_id = br_tenant() AND d.id = w.doc_id
+-      LEFT JOIN kb_docs t ON t.tenant_id = d.tenant_id AND t.id = w.target_id AND t.trashed_at IS NULL
++      LEFT JOIN kb_docs t ON t.tenant_id = d.tenant_id AND t.id = w.target_id
+         AND br_kb_can_read(t.tenant_id, t.id)
+         AND CASE WHEN w.status = 'name_reused' THEN br_kb_link_key_taken_openly(t.tenant_id, p_source,
+           br_kb_link_key_at(t.tenant_id, t.id, w.target_rev_before), t.id) ELSE true END
