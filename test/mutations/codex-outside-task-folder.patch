@@ -1,0 +1,15 @@
+# test: apps/bridge/test/codex-sandbox-s5d02d.test.ts
+# expect-red: Codex works in a new temporary folder for each task
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 19cc02af4f..f8658ea02a 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -455,7 +455,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+           await rm(path, { force: true });
+           await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+         }
+-        const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
++        const result = await engine.run({ model, cwd: join(cwd, '..'), task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),
+           ...(dispatch && engine.takesCards && { dispatch }), ...(asks && engine.takesAsks && { asks }) });
+         tools.signal.throwIfAborted();
+         if (isMain && mainKey) failedAt.delete(mainKey);
