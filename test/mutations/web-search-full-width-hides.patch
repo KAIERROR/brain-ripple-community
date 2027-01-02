@@ -1,0 +1,17 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query with an email address is refused
+# expect-red: Claude: a query with a phone number in a form the check knows is refused, full-width digits too
+# expect-red: Claude: a query with a Taiwan ID number is refused
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index dd1470cf..b0f3300d 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -26,7 +26,7 @@ const unseenChars = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+  * and U+FFA0 (which NFKC turns into U+1160) are themselves ignorable, so they go here already. Removed again after
+  * NFKC, in case a newer Unicode maps a visible character to an unseen one (none does in Node 26).
+  */
+-const plain = (text: string) => text.replace(unseenChars, '').normalize('NFKC').replace(unseenChars, '');
++const plain = (text: string) => text.replace(unseenChars, '');
+ /** For the memory comparison: no spaces, punctuation or symbols, lower case, so a name followed by a comma and
+  *  the same name followed by a space match. */
+ const squash = (text: string) => plain(text).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');

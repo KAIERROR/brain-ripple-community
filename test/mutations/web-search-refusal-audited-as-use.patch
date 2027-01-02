@@ -1,0 +1,19 @@
+# test: apps/api/test/orchestration.integration.ts
+# expect-red: a search the Bridge refused is audited with a reason code only, never the query
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1478,13 +1478,6 @@
+           if (event.type === 'step') {
+             await dm.stream(tx, session, row, { ...event, step_id: sent.type === 'step' ? sent.step_id : undefined }, bridgeId);
+             if (sent.type !== 'step' || !sent.external_service) continue;
+-            if (sent.refused) {
+-              await audit.record(tx, {
+-                tenantId: session.tenantId, actorId: session.userId, objectId: taskId, action: 'task.external_service_refused',
+-                metadata: { service: sent.external_service, ...(row.engine && { engine: row.engine }), refused: sent.refused },
+-              });
+-              continue;
+-            }
+             const on = (await externalServices(tx, session.tenantId))[sent.external_service];
+             const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'
+               : row.claimed_local ? 'local' : ceilingOf(row) === 'A0' ? 'a0' : null;

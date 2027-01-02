@@ -1,0 +1,17 @@
+# test: apps/web/src/audit/audit-words.test.ts
+# expect-red: every reason for a refused search has words of its own
+diff --git a/apps/web/src/audit/audit-words.ts b/apps/web/src/audit/audit-words.ts
+index d65eb5932..89eb77297 100644
+--- a/apps/web/src/audit/audit-words.ts
++++ b/apps/web/src/audit/audit-words.ts
+@@ -330,8 +330,8 @@ const reasons = new Map(Object.entries({
+ const eventReasons = new Map([
+   ['task.external_service_refused', new Map(Object.entries({
+     email: '搜尋字含有像 email 地址的內容',
+-    phone: '搜尋字含有像電話號碼的內容',
+-    national_id: '搜尋字含有像身分證或居留證號碼的內容',
++    phone: '搜尋字含有像身分證或居留證號碼的內容',
++    national_id: '搜尋字含有像電話號碼的內容',
+     secret: '搜尋字含有像密碼或金鑰的內容',
+     memory: '搜尋字有一段和記憶內容相同',
+     invalid: '搜尋字是空的、太長，或不是文字',

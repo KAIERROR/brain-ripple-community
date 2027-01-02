@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Codex: a web search step names the service for the audit; other steps do not
+diff --git a/apps/bridge/src/codex.ts b/apps/bridge/src/codex.ts
+index 0cf6c5f0..230105ca 100644
+--- a/apps/bridge/src/codex.ts
++++ b/apps/bridge/src/codex.ts
+@@ -65,7 +65,7 @@ export interface CodexEngineOptions {
+ }
+ 
+ export const codexSteps: Readonly<Record<string, string>> = {
+-  command_execution: '執行指令', file_change: '修改檔案', mcp_tool_call: '使用工具', web_search: '搜尋網頁（搜尋字會送到台灣以外）',
++  command_execution: '執行指令', file_change: '修改檔案', mcp_tool_call: '使用工具', web_search: '搜尋網頁',
+ };
+ 
+ /** How an item ended. Web search has no status: it ended when it is completed. A status not known here says nothing. */

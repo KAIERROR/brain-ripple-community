@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query with a phone number in a form the check knows is refused, full-width digits too
+# expect-red: Claude: a refused search does not end the run; a tool the task may not use still does
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index dd1470cf..446bf196 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -56,7 +56,6 @@ export function webSearchRefusalOf(toolInput: unknown, memory: readonly string[]
+   if (masked(maskSecrets(text).counts)) return 'secret';
+   if (email.test(text)) return 'email';
+   if (nationalId.test(text)) return 'national_id';
+-  if (phone.test(text)) return 'phone';
+   if (copiesMemory(query, memory)) return 'memory';
+   return null;
+ }

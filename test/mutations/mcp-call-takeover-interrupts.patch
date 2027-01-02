@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -574,7 +574,7 @@
+@@ -629,7 +629,7 @@
      if (decision.allow) return { behavior: 'allow', updatedInput: toolInput };
      // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
      return { behavior: 'deny', message: decision.reason,
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 +      interrupt: decision.reason !== takenOverText && decision.reason !== notBackText
          // Nor to one no card could show.
          && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
-         && decision.reason !== notShownText && decision.reason !== userMcpNotShownText };
+         && decision.reason !== notShownText && decision.reason !== userMcpNotShownText
