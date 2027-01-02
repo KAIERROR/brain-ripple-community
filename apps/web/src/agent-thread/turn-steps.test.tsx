@@ -436,7 +436,7 @@ test('a press on 「這次對話、這個工具都允許」 right after 「看�
     const pressAt = async (timeStamp: number) => {
       const allow = button(dm.turn('tsk_1'), '這次對話、這個工具都允許');
       Object.assign(allow, { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) });
-      act(() => { allow.send('click', { timeStamp, detail: 1, clientX: 5, clientY: 5 }); });
+      act(() => { allow.send('click', { timeStamp, detail: 1, clientX: 5, clientY: 5 } as never); });
       await dm.answered();
     };
     const before = performance.now();
