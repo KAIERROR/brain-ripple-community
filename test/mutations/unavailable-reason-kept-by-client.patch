@@ -1,0 +1,13 @@
+# test: apps/api/test/authz-unavailable-reason.integration.ts
+# expect-red: the client of the permission service hands on why a call has no answer
+diff --git a/apps/api/src/authz-openfga.ts b/apps/api/src/authz-openfga.ts
+--- a/apps/api/src/authz-openfga.ts
++++ b/apps/api/src/authz-openfga.ts
+@@ -34,7 +34,6 @@ export function openFgaAuthz(options: AuthzOptions): Authz {
+       const call = failures.getStore();
+       if (call) call.failed = true;
+       const why = reasons.getStore();
+-      if (why) why.reason ??= unavailableReason(error);
+       options.onError?.(operation, error);
+     },
+   });

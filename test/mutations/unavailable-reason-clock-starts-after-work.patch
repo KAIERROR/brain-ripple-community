@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-unavailable-reason.integration.ts
+# expect-red: the client of the permission service hands on why a call has no answer
+diff --git a/packages/authz/src/index.ts b/packages/authz/src/index.ts
+--- a/packages/authz/src/index.ts
++++ b/packages/authz/src/index.ts
+@@ -403,7 +403,7 @@ export function createAuthz(options: AuthzOptions): Authz {
+ 
+   function call<T>(operation: string, run: () => Promise<T>, ms = timeoutMs): Promise<T> {
+     // The clock starts before the work: a request with a clock of its own does not end first.
+-    return withDeadline(Promise.resolve().then(run), ms, operation).catch((error: unknown) => {
++    return withDeadline(run(), ms, operation).catch((error: unknown) => {
+       throw error instanceof AuthzError ? error : new AuthzError(`${operation} failed`, { cause: error });
+     });
+   }

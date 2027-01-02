@@ -1,0 +1,14 @@
+# test: apps/api/test/agents.integration.ts
+# expect-red: the answer to a team Agent request stays the same, and the server log names the reason
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -482,7 +482,7 @@ export function agentRoutes(db: Db, audit: Audit, { access, limiter, changes }:
+       await sync.pushInTransaction(tx, tenantId, object);
+     } catch (error) {
+       if (error instanceof AuthzUnavailable && !(error instanceof AgentMarkCleared)) {
+-        throw Object.assign(new ApiError('UNAVAILABLE'), { cause: error });
++        throw new ApiError('UNAVAILABLE');
+       }
+       throw error;
+     }
