@@ -63,6 +63,56 @@ test('stream events build the live state once each, in seq order, and the catch-
   expect(emptyLive.steps).toEqual([]);
 });
 
+const stepAt = '2026-12-05T00:00:00Z';
+const live = (seq: number, label = '搜尋網路') => ({ type: 'task.step' as const, task_id: 'tsk_1', seq, label, step_id: 'stp_0000000000000001' });
+const turned = (seq: number, state: 'done' | 'failed') => ({
+  type: 'task.step_state' as const, task_id: 'tsk_1', seq, step_id: 'stp_0000000000000001', state, at: stepAt,
+});
+const listed = (state: 'running' | 'done' | 'failed', state_seq: number) => ({
+  type: 'step' as const, seq: 1, label: '搜尋網路', at: stepAt, step_id: 'stp_0000000000000001', state, state_at: stepAt, state_seq,
+});
+const states = (state: ReturnType<typeof applyEvent>) => state.get('tsk_1')?.steps.map(step => step.state);
+
+test('a step that arrives live is going on when it has an id, and has no state without one', () => {
+  const state = applyEvent(new Map(), live(1));
+  expect(states(state)).toEqual(['running']);
+  expect(states(applyEvent(state, { type: 'task.step', task_id: 'tsk_1', seq: 2, label: '整理回答' }))).toEqual(['running', undefined]);
+});
+
+test('a live step has the time it arrived, until the server says when it began', () => {
+  const state = applyEvent(new Map(), live(1), '2026-12-05T00:00:09Z');
+  expect(state.get('tsk_1')?.steps[0]?.at).toBe('2026-12-05T00:00:09Z');
+  expect(applyCatchUp(state, 'tsk_1', [listed('running', 1)]).get('tsk_1')?.steps[0]?.at).toBe(stepAt);
+});
+
+test('an older state of a step that comes late does not replace the newer one', () => {
+  const state = applyEvent(applyEvent(new Map(), live(1)), turned(3, 'failed'));
+  expect(states(state)).toEqual(['failed']);
+  expect(states(applyEvent(state, turned(2, 'done')))).toEqual(['failed']);
+});
+
+test('a state that comes before its step is there once the step comes', () => {
+  const state = applyEvent(new Map(), turned(2, 'failed'));
+  expect(states(state)).toEqual([]);
+  expect(states(applyEvent(state, live(1)))).toEqual(['failed']);
+});
+
+test('pieces of the reply are joined in the order of their numbers, not of their arrival', () => {
+  const piece = (seq: number, text: string) => ({ type: 'task.text_delta' as const, task_id: 'tsk_1', seq, text });
+  const state = [piece(1, '一'), piece(3, '三'), piece(2, '二')].reduce<ReturnType<typeof applyEvent>>((found, event) => applyEvent(found, event), new Map());
+  expect(state.get('tsk_1')?.text).toBe('一二三');
+});
+
+test('reading a step that is already there brings its newer state', () => {
+  const state = applyEvent(new Map(), live(1));
+  expect(states(applyCatchUp(state, 'tsk_1', [listed('failed', 2)]))).toEqual(['failed']);
+});
+
+test('a reading older than what came live does not turn the state of a step back', () => {
+  const state = applyEvent(applyEvent(new Map(), live(1)), turned(2, 'failed'));
+  expect(states(applyCatchUp(state, 'tsk_1', [listed('running', 1)]))).toEqual(['failed']);
+});
+
 test('level raise cards: updated in place, only the asker decides, never above A2', () => {
   const raise: LevelRaise = {
     id: 'lvr_1', task_id: 'tsk_1', agent_id: 'agt_1', origin_user_id: 'usr_me', from_level: 'A1', to_level: 'A2',

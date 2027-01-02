@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: failed work without steps promises no record
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -963,7 +963,7 @@
+           )}
+           {screen === 'A5-failed' && (
+             <div className="turn-end failed" role="alert">
+-              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}{state.steps.length > 0 && '上面的步驟紀錄還在。'}</>}</p>
++              <p>{removed ? '沒有完成。' : <>沒有完成：{task.error_message ?? '執行失敗。'}上面的步驟紀錄還在。</>}</p>
+               <button type="button" onClick={() => { onRetry(item, task); }}>重試</button>
+               <button type="button" onClick={() => { onCopy(item, task); }}>複製原指示</button>
+             </div>

@@ -83,7 +83,7 @@ test('an attachment is uploaded as multipart with its level; stream events read 
   const form = calls[0]?.init.body;
   expect(form instanceof FormData && [form.get('data_level'), (form.get('file') as File).name]).toEqual(['internal', 'a.txt']);
   await dm.events('tsk_1', 7);
-  expect(calls[1]?.path).toBe(dmApiPaths.events('tsk_1') + '?after=7&limit=200');
+  expect(calls[1]?.path).toBe(dmApiPaths.events('tsk_1') + '?after=7&limit=500');
 });
 
 test('my level raise cards are read from the server, ended ones too', async () => {

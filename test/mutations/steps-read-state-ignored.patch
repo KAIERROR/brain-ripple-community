@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: reading a step that is already there brings its newer state
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -132,7 +132,7 @@
+     const joined = early && isNewer(early, step) ? { ...step, ...early } : step;
+     return { ...current, steps: [...current.steps, joined].sort(bySeq) };
+   }
+-  if (!read) return current;
++  if (!read || held.seq === step.seq) return current;
+   const next = { ...step, ...(isNewer(held, step) ? newsOf(held) : {}) };
+   return { ...current, steps: current.steps.map(item => item === held ? next : item) };
+ }

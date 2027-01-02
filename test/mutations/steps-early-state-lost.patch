@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: a state that comes before its step is there once the step comes
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -140,7 +140,7 @@
+ function withStepState(current: Live, stepId: string, news: StepNews): Live {
+   const held = current.steps.find(item => item.step_id === stepId);
+   if (!isNewer(news, held ?? current.early.get(stepId))) return current;
+-  if (!held) return { ...current, early: new Map(current.early).set(stepId, news) };
++  if (!held) return { ...current };
+   return { ...current, steps: current.steps.map(item => item === held ? { ...held, ...news } : item) };
+ }
+ 

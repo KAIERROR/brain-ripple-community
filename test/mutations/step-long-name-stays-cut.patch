@@ -1,0 +1,14 @@
+# test: apps/web/e2e/agent-thread.spec.ts
+# expect-red: 步驟的說明很長：收著先截短，打開那一步看得到整段，寬和窄螢幕都是
+diff --git a/apps/web/src/style.css b/apps/web/src/style.css
+index 1064e3d..72133ac 100644
+--- a/apps/web/src/style.css
++++ b/apps/web/src/style.css
+@@ -706,7 +706,6 @@ button.link { border: 0; background: none; padding: 0 2px; color: var(--c-link);
+ .tool-step-mark { flex: none; width: 1.2em; text-align: center; }
+ .tool-step-label { min-width: 0; max-width: calc(100% - 1.2em - 32px); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+ /* A long name is cut after two lines; the opened step shows all of it. */
+-.tool-step details[open] > summary .tool-step-label { display: block; -webkit-line-clamp: none; overflow: visible; }
+ .tool-step-word { font-weight: 650; }
+ .tool-step p { margin: 0 0 4px; padding-left: calc(1.2em + 8px); }
+ /* Room for the focus ring of the row above. */

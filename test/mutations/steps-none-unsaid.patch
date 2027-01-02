@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: an older turn without any step says so once it was opened
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -993,7 +993,7 @@
+   const found = reads?.of;
+   const unread = reads !== undefined && !found && !busy && !reads.isLatest;
+   const problem = found?.state === 'failed' || found?.again === true;
+-  if (steps.length === 0 && !unread && !problem && !found?.opened) return null;
++  if (steps.length === 0 && !unread && !problem) return null;
+   const counted = specialSteps(steps, task.status);
+   // Failed work keeps its steps open so the person sees where it stopped; so do steps that did not end well, or still wait.
+   const open = problem || found?.opened === true || (steps.length > 0 && (busy || task.status === 'failed' || counted !== ''));

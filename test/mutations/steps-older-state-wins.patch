@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/thread-model.test.tsx
+# expect-red: an older state of a step that comes late does not replace the newer one
+diff --git a/apps/web/src/agent-thread/thread-model.ts b/apps/web/src/agent-thread/thread-model.ts
+--- a/apps/web/src/agent-thread/thread-model.ts
++++ b/apps/web/src/agent-thread/thread-model.ts
+@@ -139,7 +139,7 @@
+ 
+ function withStepState(current: Live, stepId: string, news: StepNews): Live {
+   const held = current.steps.find(item => item.step_id === stepId);
+-  if (!isNewer(news, held ?? current.early.get(stepId))) return current;
++  if (!held && !isNewer(news, current.early.get(stepId))) return current;
+   if (!held) return { ...current, early: new Map(current.early).set(stepId, news) };
+   return { ...current, steps: current.steps.map(item => item === held ? { ...held, ...news } : item) };
+ }

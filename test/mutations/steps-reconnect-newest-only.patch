@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: reconnecting reads an older turn again, and finds the step that failed after its last one
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -86,7 +86,7 @@
+       const task = tasks.get(id);
+       if (!task || task.output_removed) return false;
+       const before = asked.current.get(id);
+-      if (before) return before.status !== task.status || before.resync !== resync;
++      if (before) return before.status !== task.status || (id === current && before.resync !== resync);
+       return id === current || !hasEnded(task) || (resync !== firstSync.current && holds(now.current.live.get(id)));
+     });
+     for (const id of due) {

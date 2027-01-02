@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/step-row.test.tsx
+# expect-red: the steps are counted, and each way of not ending well for itself
+diff --git a/apps/web/src/cards/step-row.tsx b/apps/web/src/cards/step-row.tsx
+--- a/apps/web/src/cards/step-row.tsx
++++ b/apps/web/src/cards/step-row.tsx
+@@ -18,7 +18,7 @@
+ export function specialSteps(steps: readonly LiveStep[], task: TaskStatus): string {
+   const states = steps.map(step => shownStepState(step.state, task));
+   return (Object.keys(special) as Special[]).flatMap(state => {
+-    const count = states.filter(item => item === state).length;
++    const count = states.filter(item => item === state || (state === 'failed' && item === 'denied')).length;
+     return count > 0 ? [`${String(count)} 個${special[state]}`] : [];
+   }).join('、');
+ }

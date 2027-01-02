@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: a conversation that was left reads no further
+diff --git a/apps/web/src/agent-thread/step-reads.ts b/apps/web/src/agent-thread/step-reads.ts
+--- a/apps/web/src/agent-thread/step-reads.ts
++++ b/apps/web/src/agent-thread/step-reads.ts
+@@ -78,7 +78,7 @@
+   // Leaving the conversation stops the reading.
+   useEffect(() => {
+     const marks = asked.current;
+-    return () => { working.current = undefined; queue.current = []; marks.clear(); };
++    return () => { marks.clear(); };
+   }, [dm]);
+ 
+   useEffect(() => {

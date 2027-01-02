@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: a step that never said how it ended is no longer going on once the work is over
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -1001,7 +1001,7 @@
+   return (
+     <details className="steps" open={open} onToggle={event => { if (event.currentTarget.open && unread) reads.read(task.id); }}>
+       <summary>{steps.length === 0 ? '步驟' : going ? '進行中的步驟' : stepsSummary(steps, task.status)}</summary>
+-      {steps.length > 0 && <StepRows steps={steps} task={task.status} seeCard={seeCard} />}
++      {steps.length > 0 && <StepRows steps={steps} task="running" seeCard={seeCard} />}
+       {problem ? <StepsNotRead reading={found.state === 'reading'} onRetry={() => { reads?.read(task.id); }} />
+         : steps.length === 0 && <p className="muted" role="status">{found?.state === 'ready' ? '這次沒有步驟紀錄。' : '正在讀取步驟…'}</p>}
+     </details>

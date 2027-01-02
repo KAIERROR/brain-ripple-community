@@ -61,7 +61,7 @@ test('A2→A3 直接打字按 Enter：步驟即時列出、回覆串流，完成
   await expect(turn.locator('.stream')).toContainText('研究助理', slow);
   await expect(thread(page).locator('.staff-staff').last()).toContainText('的回答（假資料）', slow);
   await expect(turn.locator('details.steps')).not.toHaveAttribute('open');
-  await expect(turn.locator('details.steps summary')).toHaveText('2 個步驟');
+  await expect(turn.locator('details.steps > summary')).toHaveText('2 個步驟');
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible();
 });
 
@@ -372,13 +372,15 @@ test('放寬卡：只放寬這件工作，同意後繼續完成', async ({ page 
   await expect(thread(page).locator('.staff-staff').last()).toContainText('已發到頻道', slow);
 });
 
-test('A5 失敗保留已完成的步驟，可以重試或複製原指示；等待中不算失敗；政策擋下不給重試', async ({ page }) => {
+test('A5 失敗保留步驟紀錄，沒做完的那步寫被中斷，可以重試或複製原指示；等待中不算失敗；政策擋下不給重試', async ({ page }) => {
   const input = await openDm(page, '研究助理');
   await input.fill('[失敗] 查季報');
   await input.press('Enter');
   const failed = thread(page).locator('.turn').last();
   await expect(failed.getByRole('alert')).toContainText('假引擎失敗', slow);
-  await expect(failed.getByRole('list', { name: '步驟' })).toContainText('讀取你的問題');
+  await expect(failed.getByRole('alert')).toContainText('上面的步驟紀錄還在。');
+  // Nobody said how this step ended, so it is not called failed.
+  await expect(failed.getByRole('list', { name: '步驟' }).locator('summary')).toHaveText('■讀取你的問題被中斷');
   await failed.getByRole('button', { name: '複製原指示' }).click();
   await expect(input).toHaveText('[失敗] 查季報');
 
@@ -394,6 +396,82 @@ test('A5 失敗保留已完成的步驟，可以重試或複製原指示；等�
   const blocked = thread(page).locator('.turn').last();
   await expect(blocked.getByRole('alert')).toContainText('政策不允許', slow);
   await expect(blocked.getByRole('button', { name: '重試' })).toHaveCount(0);
+});
+
+test('中間一步失敗、後面繼續：步驟留著打開，寫出幾個失敗和原因，寬和窄螢幕都看得完整', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[中間失敗] 整理訪談');
+  await input.press('Enter');
+  await expect(thread(page).locator('.staff-staff').last()).toContainText('摘要整理好了', slow);
+  const group = thread(page).locator('.turn').last().locator('details.steps');
+  await expect(group).toHaveAttribute('open');
+  await expect(group.locator('> summary')).toHaveText('4 個步驟，1 個失敗');
+  const rows = group.getByRole('list', { name: '步驟' }).getByRole('listitem');
+  await expect(rows.locator('summary')).toHaveText(['✓讀取你的問題結束', '✓讀取檔案結束', '✕搜尋網路失敗', '✓整理摘要結束']);
+  // Opened with the keyboard, the step that failed says why.
+  await rows.nth(2).locator('summary').focus();
+  await page.keyboard.press('Enter');
+  const reason = rows.nth(2).getByText('原因：工具執行失敗，詳細訊息只留在執行工作的那台電腦。');
+  await expect(reason).toBeVisible();
+  for (const [size, width] of replyWidths) {
+    await page.setViewportSize({ width, height: 900 });
+    await group.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    for (const row of await rows.locator('summary').all()) {
+      expect(await row.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    }
+    expect(await group.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    // The focus ring of the row does not cover the reason under it.
+    expect(await rows.nth(2).locator('summary').evaluate(row => {
+      const ring = getComputedStyle(row);
+      const below = (row.nextElementSibling?.getBoundingClientRect().top ?? 0) - row.getBoundingClientRect().bottom;
+      return below - parseFloat(ring.outlineWidth) - parseFloat(ring.outlineOffset);
+    })).toBeGreaterThanOrEqual(0);
+    await picture(page, `step-failed-in-the-middle-${size}`, [group.locator('> summary'), rows.nth(2).locator('summary'), reason, rows.nth(3)]);
+  }
+});
+
+test('步驟的說明很長：收著先截短，打開那一步看得到整段，寬和窄螢幕都是', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[長說明] 整理資料夾');
+  await input.press('Enter');
+  await expect(thread(page).locator('.staff-staff').last()).toContainText('資料夾看完了', slow);
+  const group = thread(page).locator('.turn').last().locator('details.steps');
+  await group.locator('> summary').click();
+  const row = group.getByRole('list', { name: '步驟' }).getByRole('listitem').filter({ hasText: '資料夾「示範專案」' });
+  const name = row.locator('.tool-step-label');
+  await expect(name).toHaveText(/請找管理員協助。$/);
+  /** How much of the name, in pixels, is not shown. */
+  const cutOff = () => name.evaluate(element => element.scrollHeight - element.clientHeight);
+  for (const [size, width] of replyWidths) {
+    await page.setViewportSize({ width, height: 900 });
+    await group.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    expect(await cutOff()).toBeGreaterThan(0);
+    await row.locator('summary').click();
+    await expect(row.getByText('時間：')).toBeVisible();
+    expect(await cutOff()).toBeLessThanOrEqual(0);
+    expect(await group.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await picture(page, `step-with-a-long-name-open-${size}`, [name, row.getByText('時間：')]);
+    await row.locator('summary').click();
+    await expect(row.getByText('時間：')).toBeHidden();
+  }
+});
+
+test('等核准的那一步寫「等你核准」，用鍵盤按「看核准卡」只移到那張卡，不會核准', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[A3] 寄驗收摘要給客戶');
+  await input.press('Enter');
+  const card = page.getByRole('region', { name: '核准卡：對外寄出郵件（假資料）' });
+  await expect(card).toBeVisible(slow);
+  const step = thread(page).locator('.turn').last().getByRole('list', { name: '步驟' }).getByRole('listitem').filter({ hasText: '寄出郵件' });
+  await expect(step).toContainText('等你核准');
+  await step.getByRole('button', { name: '看核准卡' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button', { name: '核准這一次' })).toBeEnabled();
+  await page.waitForTimeout(700); // a press on the card counts half a second after going there
+  await card.getByRole('button', { name: '拒絕', exact: true }).click({ timeout: 15_000 });
+  await expect(step).toContainText('被拒絕', slow);
+  await expect(step.getByRole('button')).toHaveCount(0);
 });
 
 test('A6 停止：用鍵盤停止，排入的指示放回輸入框不自動送出；別人停止時不寫「你停止」', async ({ page }) => {

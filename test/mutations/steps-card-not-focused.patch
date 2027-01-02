@@ -1,0 +1,13 @@
+# test: apps/web/src/agent-thread/turn-steps.test.tsx
+# expect-red: 「看核准卡」 puts the focus on the card and decides nothing; the steps have no other button
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -918,7 +918,6 @@
+   const seeCard = (approvalId: string) => approvals.some(approval => approval.id === approvalId && approval.status === 'pending') ? () => {
+     const card = place.current?.querySelector<HTMLElement>(`[data-card="${approvalId}"]`);
+     card?.scrollIntoView({ block: 'nearest' });
+-    card?.focus({ preventScroll: true });
+     noteWentToCard();
+   } : undefined;
+   return (
