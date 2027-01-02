@@ -210,6 +210,13 @@ export function createMockS5a(me: { id: string; name: string }, options: MockS5a
       if (isOpen(taskId)) finish(agent.id, taskId, '摘要整理好了；網路上的資料這次沒有查到（假資料）。');
       return;
     }
+    if (body.includes('[長說明]')) {
+      // A step whose name is longer than two lines (假資料); what to do about it comes last.
+      stream(taskId, { type: 'step', label: '資料夾「示範專案」這次只能看，不能改（假資料）：裡面有一個項目還沒有設定完成，所以先保留原來的內容，其他資料夾照常使用，已經整理好的檔案也都還在。要讓 Agent 改這個資料夾，請先完成那個項目的設定，再重新送出這項工作；不確定怎麼設定，請找管理員協助。' });
+      await sleep();
+      if (isOpen(taskId)) finish(agent.id, taskId, '資料夾看完了，沒有改動（假資料）。');
+      return;
+    }
     if (body.includes('[A3看不到]')) {
       const approval: Approval = {
         id: next('apr'), tenant_id: tenant, task_id: taskId, agent_id: hiddenAgentId, origin_user_id: me.id,

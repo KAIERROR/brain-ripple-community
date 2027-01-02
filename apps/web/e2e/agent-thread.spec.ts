@@ -430,6 +430,32 @@ test('中間一步失敗、後面繼續：步驟留著打開，寫出幾個失�
   }
 });
 
+test('步驟的說明很長：收著先截短，打開那一步看得到整段，寬和窄螢幕都是', async ({ page }) => {
+  const input = await openDm(page, '研究助理');
+  await input.fill('[長說明] 整理資料夾');
+  await input.press('Enter');
+  await expect(thread(page).locator('.staff-staff').last()).toContainText('資料夾看完了', slow);
+  const group = thread(page).locator('.turn').last().locator('details.steps');
+  await group.locator('> summary').click();
+  const row = group.getByRole('list', { name: '步驟' }).getByRole('listitem').filter({ hasText: '資料夾「示範專案」' });
+  const name = row.locator('.tool-step-label');
+  await expect(name).toHaveText(/請找管理員協助。$/);
+  /** How much of the name, in pixels, is not shown. */
+  const cutOff = () => name.evaluate(element => element.scrollHeight - element.clientHeight);
+  for (const [size, width] of replyWidths) {
+    await page.setViewportSize({ width, height: 900 });
+    await group.evaluate(element => { element.scrollIntoView({ block: 'center' }); });
+    expect(await cutOff()).toBeGreaterThan(0);
+    await row.locator('summary').click();
+    await expect(row.getByText('時間：')).toBeVisible();
+    expect(await cutOff()).toBeLessThanOrEqual(0);
+    expect(await group.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await picture(page, `step-with-a-long-name-open-${size}`, [name, row.getByText('時間：')]);
+    await row.locator('summary').click();
+    await expect(row.getByText('時間：')).toBeHidden();
+  }
+});
+
 test('等核准的那一步寫「等你核准」，用鍵盤按「看核准卡」只移到那張卡，不會核准', async ({ page }) => {
   const input = await openDm(page, '研究助理');
   await input.fill('[A3] 寄驗收摘要給客戶');
