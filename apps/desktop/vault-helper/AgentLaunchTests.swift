@@ -37,7 +37,7 @@ private struct AgentLaunchTests {
               "the browser listens on no port")
         check(arguments.contains("--user-data-dir=/x y") && !arguments.contains { $0.contains("site-isolation") || $0.contains("no-sandbox") || $0.contains("web-security") },
               "the browser's own protections stay on")
-        for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--use-mock-keychain"] {
+        for flag in ["--disable-sync", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--disable-back-forward-cache", "--disable-gpu-shader-disk-cache", "--use-mock-keychain"] {
             check(arguments.contains(flag), "starts with \(flag)")
         }
         for flag in ["--proxy-server=http://127.0.0.1:4711", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] {

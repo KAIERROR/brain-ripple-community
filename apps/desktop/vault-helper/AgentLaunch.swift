@@ -46,9 +46,10 @@ struct AgentLaunch {
 
     /// A private pipe and no TCP port. `--use-mock-keychain`: no Keychain window; the folder is the protection.
     /// Everything through the proxy, also what Chrome would open by itself: this Mac (`<-loopback>`), QUIC, and what a call between browsers uses (see `settings`).
+    /// `--disable-gpu-shader-disk-cache`: what Chrome prepares for drawing stays in memory; it is made anew at each start.
     static func arguments(folder: String, proxy: UInt16) -> [String] {
         ["--remote-debugging-pipe", "--user-data-dir=" + folder, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check",
-         "--no-startup-window", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
+         "--no-startup-window", "--disable-gpu-shader-disk-cache", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
          "--disable-breakpad", "--disable-crash-reporter", "--disable-background-networking", "--disable-component-update",
          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",

@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: starts with --disable-gpu-shader-disk-cache
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+index ed65f37855..6d5d574e0d 100644
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -49,7 +49,7 @@ struct AgentLaunch {
+     /// `--disable-gpu-shader-disk-cache`: what Chrome prepares for drawing stays in memory; it is made anew at each start.
+     static func arguments(folder: String, proxy: UInt16) -> [String] {
+         ["--remote-debugging-pipe", "--user-data-dir=" + folder, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check",
+-         "--no-startup-window", "--disable-gpu-shader-disk-cache", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
++         "--no-startup-window", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
+          "--disable-breakpad", "--disable-crash-reporter", "--disable-background-networking", "--disable-component-update",
+          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
+          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
