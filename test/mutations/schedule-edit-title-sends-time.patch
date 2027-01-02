@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: changing only the title or the text does not send the time
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -71,7 +71,7 @@ export function schedulePatch(schedule: Pick<Schedule, 'title' | 'instructions'
+   const title = draft.title.trim();
+   const instructions = draft.instructions.trim();
+   const { trigger } = schedule;
+-  const moved = trigger.kind === 'cron' && draft.pick.repeat !== 'custom' && cronOf(draft.pick) !== cronOf(pickOf(trigger.cron))
++  const moved = trigger.kind === 'cron' && draft.pick.repeat !== 'custom'
+     ? { ...trigger, cron: cronOf(draft.pick) } : undefined;
+   return {
+     ...title !== schedule.title && { title }, ...instructions !== schedule.instructions && { instructions },

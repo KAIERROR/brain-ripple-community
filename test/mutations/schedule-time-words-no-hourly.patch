@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: the list says each common time in words
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -17,7 +17,7 @@ export function cronWords(cron: string, timezone = homeZone): string {
+   const zone = timezone === homeZone ? '' : `（${timezone} 時間）`;
+   const shape = cronShape(cron);
+   if (!shape) return `自訂時間（${cron}）` + zone;
+-  if (shape.kind === 'hourly') return `每小時的第 ${String(shape.minute)} 分` + zone;
++  if (shape.kind === 'hourly') return `每天 00:${pad(shape.minute)}` + zone;
+   const time = `${pad(shape.hour)}:${pad(shape.minute)}` + zone;
+   switch (shape.kind) {
+     case 'daily': return `每天 ${time}`;

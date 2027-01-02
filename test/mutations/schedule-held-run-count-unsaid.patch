@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-held-run.test.tsx
+# expect-red: the note says how many firings were counted, and opens the work
+diff --git a/apps/web/src/schedule-held-run.tsx b/apps/web/src/schedule-held-run.tsx
+--- a/apps/web/src/schedule-held-run.tsx
++++ b/apps/web/src/schedule-held-run.tsx
+@@ -46,7 +46,7 @@ export function HeldRunNote({ run, task, onOpen }: {
+   return (
+     <div className="notice" role="group" aria-label="還沒結束的那一次">
+       <p><strong>卡在 {when(run.started_at)} 開始的那一次：{heldRunWords(run, task)}。</strong></p>
+-      <p>之後又觸發 {run.folded} 次，都併進那一次，沒有另外開新的。</p>
++      <p>之後又觸發的，都併進那一次，沒有另外開新的。</p>
+       {taskId !== null && <button type="button" className="link" onClick={() => { onOpen(taskId); }}>打開這件工作</button>}
+     </div>
+   );

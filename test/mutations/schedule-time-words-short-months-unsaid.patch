@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: a monthly day after the 28th says that some months have no run
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -23,7 +23,7 @@ export function cronWords(cron: string, timezone = homeZone): string {
+     case 'daily': return `每天 ${time}`;
+     case 'weekdays': return `平日（週一到週五） ${time}`;
+     case 'weekly': return `每週${weekdays[shape.weekday] ?? ''} ${time}`;
+-    case 'monthly': return `每月 ${String(shape.day)} 日 ${time}` + (shape.day > 28 ? '，沒有這天的月份不會跑' : '');
++    case 'monthly': return `每月 ${String(shape.day)} 日 ${time}` + (shape.day > 31 ? '，沒有這天的月份不會跑' : '');
+   }
+ }
+ 
