@@ -141,6 +141,27 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       expect(await refused(page)).toEqual([]);
     });
 
+    test(`the primary admin reads why a web search was stopped (${size})`, async ({ page }) => {
+      await page.goto('/?as=alice');
+      await signInHere(page);
+      await page.route(url => url.pathname === auditRecordApiPaths.list, route => route.fulfill({ json: {
+        items: [{
+          id: 'aud_fake_search', recorded_at: '2026-12-24T00:07:31.000Z', action: 'task.external_service_refused',
+          actor_id: null, object: { kind: 'task', id: 'tsk_fake_search' }, agent_id: null, conversation_id: null,
+          result: 'blocked', reason: 'secret', details: { service: 'web_search' },
+        }],
+        people: [], agents: [], next_cursor: null, scan_stopped: false,
+      } }));
+      await page.goto('/#/audit');
+      const search = record(page, 1);
+      await expect(search.getByText('Agent 的網頁搜尋被擋下', { exact: true })).toBeVisible();
+      await expect(search.getByText('原因：搜尋字含有像密碼或金鑰的內容', { exact: true }).filter({ visible: true })).toHaveCount(1);
+      await expect(search.getByText('secret', { exact: true })).toHaveCount(0);
+      await search.scrollIntoViewIfNeeded();
+      expect(await fits(page)).toBe(true);
+      await picture(page, `web-search-refusal-${size}`, [search]);
+    });
+
     test(`the page says that it is reading, and then that the records cannot be read (${size})`, async ({ page }) => {
       await page.goto('/?as=alice');
       await signInHere(page);

@@ -3,7 +3,7 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -923,7 +923,7 @@
+@@ -1062,7 +1062,7 @@
        if (!executable) throw new EngineFailure(install?.status === 'outdated' ? 'unsupported' : 'missing', 'Claude Code not usable');
        if (!(await trusted(executable))) throw new EngineFailure('missing', 'Claude Code is not signed by Anthropic');
        const asks = input.asks && { ...input.asks, ask: waiting(input.asks.ask) };
@@ -11,4 +11,4 @@ diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 +      const first = [compileTask(input.task, input.saved), ].join('\n\n');
        const sandbox = await (options.sandbox ?? probeSandbox)();
        const instructions: string[] = [];
-       let queue: PromptQueue | undefined;
+       const memoryRead: string[] = [];

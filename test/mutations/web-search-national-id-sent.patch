@@ -1,0 +1,14 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query with a Taiwan ID number is refused
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index dd1470cf..8d39e12d 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -55,7 +55,6 @@ export function webSearchRefusalOf(toolInput: unknown, memory: readonly string[]
+   if (text.trim() === '') return 'invalid';
+   if (masked(maskSecrets(text).counts)) return 'secret';
+   if (email.test(text)) return 'email';
+-  if (nationalId.test(text)) return 'national_id';
+   if (phone.test(text)) return 'phone';
+   if (copiesMemory(query, memory)) return 'memory';
+   return null;

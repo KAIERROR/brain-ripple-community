@@ -1,0 +1,17 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Codex: a task with pinned memory gets no web search and no search rule
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 9f9e765d78..423ac3a620 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -181,8 +181,8 @@ export const webSearchRule = '網頁搜尋會把搜尋字送到台灣以外的
+ export const looksUpPeople = (task: Pick<Task, 'change_drafts' | 'people_looked_up'>) =>
+   task.change_drafts === true || task.people_looked_up === true;
+ 
+-export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local' | 'change_drafts' | 'people_looked_up'>) =>
+-  task.external_services?.web_search === true && task.action_level !== 'A0'
++export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local' | 'change_drafts' | 'people_looked_up' | 'memory'>) =>
++  task.external_services?.web_search === true && task.action_level !== 'A0' && !task.memory?.pinned.length
+   && task.data_level !== 'secret' && task.local !== true && !looksUpPeople(task);
+ 
+ export function compileTask(task: Task, saved: ReadonlySet<string> = new Set()): string {

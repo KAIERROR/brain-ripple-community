@@ -25,7 +25,7 @@ function Outcome({ record }: { record: AuditRecord }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <Badge variant={blocked ? 'destructive' : 'muted'}>{blocked ? '擋下' : '其他'}</Badge>
-      {record.reason !== null && <span className="text-muted-foreground text-xs">原因：{reasonWord(record.reason)}</span>}
+      {record.reason !== null && <span className="text-muted-foreground text-xs">原因：{reasonWord(record.reason, record.action)}</span>}
     </div>
   );
 }

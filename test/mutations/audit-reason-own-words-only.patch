@@ -1,0 +1,12 @@
+# test: apps/web/src/audit/audit-words.test.ts
+# expect-red: an event with words of its own still has the shared ones
+diff --git a/apps/web/src/audit/audit-words.ts b/apps/web/src/audit/audit-words.ts
+index d65eb5932..d1e3cdd0b 100644
+--- a/apps/web/src/audit/audit-words.ts
++++ b/apps/web/src/audit/audit-words.ts
+@@ -337,4 +337,4 @@ const eventReasons = new Map([
+     invalid: '搜尋字是空的、太長，或不是文字',
+   }))],
+ ]);
+-export const reasonWord = (code: string, action: string): string => eventReasons.get(action)?.get(code) ?? reasons.get(code) ?? '其他原因';
++export const reasonWord = (code: string, action: string): string => (eventReasons.get(action) ?? reasons).get(code) ?? '其他原因';

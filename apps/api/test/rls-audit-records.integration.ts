@@ -186,6 +186,32 @@ void test('audit records: only those of the own company; a cursor of another com
   assert.equal((await read('?cursor=not-a-cursor')).status, 400);
 });
 
+void test('audit records: a workspace admin sees the structured search refusal for their workspace', async () => {
+  const ours = await company();
+  const theirs = await company();
+  const action = 'task.external_service_refused';
+  const taskId = 'tsk_fake_search';
+  const recordedAt = new Date().toISOString();
+  const [id = ''] = await put(ours.tenantId, [{
+    action, actor: ours.ids.ana, object: taskId, at: recordedAt,
+    metadata: { service: 'web_search', refused: 'memory', engine: 'claude', query: 'FAKE search words' },
+  }]);
+  const filter = '?action=' + action + '&object_id=' + taskId;
+  const answer = await routeFor(ours.sessionOf('ana'))(filter);
+  assert.equal(answer.status, 200, answer.text);
+  const { items } = JSON.parse(answer.text) as AuditRecordPage;
+  assert.deepEqual(items, [{
+    id, recorded_at: recordedAt, action, actor_id: ours.ids.ana, object: { kind: 'task', id: taskId },
+    agent_id: null, conversation_id: null, result: 'blocked', reason: 'memory', details: { service: 'web_search' },
+  }]);
+  assert.ok(!answer.text.includes('FAKE search words'));
+
+  const denied = await routeFor(ours.sessionOf('ben'))(filter);
+  assert.equal(denied.status, 403, denied.text);
+  assert.ok(!denied.text.includes(id));
+  assert.deepEqual((await pageOf(routeFor(theirs.sessionOf('ana')), filter)).items, []);
+});
+
 void test('audit records: no record of a direct message itself or its file, and a filter for one answers as for an unknown name', async () => {
   const f = await company();
   const hidden = await put(f.tenantId, [

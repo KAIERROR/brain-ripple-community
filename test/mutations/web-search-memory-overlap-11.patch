@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: a query copying 10 characters of a pinned memory note is refused; 9 are allowed
+diff --git a/apps/bridge/src/search-query.ts b/apps/bridge/src/search-query.ts
+index 04120591..95ded5a9 100644
+--- a/apps/bridge/src/search-query.ts
++++ b/apps/bridge/src/search-query.ts
+@@ -1,7 +1,7 @@
+ import { masked, maskSecrets } from '@brain-ripple/audit/secret-mask';
+ import type { WebSearchRefusal } from '@brain-ripple/contracts/bridge';
+ 
+-export const memoryOverlapMin = 10;
++export const memoryOverlapMin = 11;
+ /**
+  * The longest query the rules look at, in UTF-16 units of the query as the model wrote it. A longer one is refused
+  * before any rule runs, so the query's share of the time the rules take stays bounded (the memory is not limited here).

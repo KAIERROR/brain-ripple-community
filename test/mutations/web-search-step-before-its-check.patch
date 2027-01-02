@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude run: a refused search leaves one refusal and no use; an allowed one leaves one use
+# expect-red: Claude run: the only step of a search is the one its check sends, and a refused one ends as denied
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -400,7 +400,7 @@
+   const { steps } = input;
+   if (!steps || !toolUseId) return await decided(input, toolName, toolInput, onReject, toolUseId);
+   // Only the query check opens a web search step.
+-  if (toolName !== 'WebSearch') steps.open(toolUseId, claudeStep(toolName)).catch(() => undefined);
++  steps.open(toolUseId, toolName === 'WebSearch' ? { label: webSearchStepLabel, external_service: 'web_search' } : claudeStep(toolName)).catch(() => undefined);
+   const { requestAction } = input.tools;
+   const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, tooLong, card) => requestAction(event, takenOver, tooLong, {
+     ...card, waiting: approvalId => {

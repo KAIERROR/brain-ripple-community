@@ -1,0 +1,15 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude run: a query copying a note memory_search answered earlier in the same run is refused
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 38826d56..558e5b92 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -813,7 +813,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     ...((raise ?? decide ?? input.asks) && { task: taskMcpServer(raise, decide, input.asks) }),
+     ...(input.dispatch && { [dispatchServerName]: dispatchMcpServer(input.dispatch) }),
+     ...(input.tools.memory && input.task.memory?.tools === true
+-      && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed, input.memoryRead) }),
++      && { memory: memoryMcpServer(input.tools.memory, input.toolsUsed) }),
+     // The workspace's shared tables, as the task's asker.
+     ...(input.tools.tables && { tables: tableMcpServer(input.tools.tables, input.task.data_level,
+       raise !== undefined || actionLevelRank[input.task.action_level] >= actionLevelRank.A2) }),

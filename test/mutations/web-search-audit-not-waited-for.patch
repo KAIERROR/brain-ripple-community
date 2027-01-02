@@ -1,0 +1,16 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude, steps of the run: a search goes only after its record was sent
+# expect-red: Claude, steps of the run: a record that could not be sent blocks the search, and the next question sends it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 20681463..fca63a9c 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -411,7 +411,7 @@ async function auditSearchOnce(input: Run, toolUseId: string | undefined, step:
+   const sending = send();
+   sent.set(toolUseId, sending);
+   try {
+-    await sending;
++    sending.catch(() => undefined);
+   } catch (error) {
+     if (sent.get(toolUseId) === sending) sent.delete(toolUseId);
+     throw error;

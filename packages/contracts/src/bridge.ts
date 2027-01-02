@@ -201,6 +201,9 @@ export const bridgeTask = z.object({
   people_looked_up: z.literal(true).optional(),
 });
 export const claimResponse = z.object({ task: bridgeTask.nullable() });
+// Why the Bridge refused a web search query before it left: a code, never the query.
+export const webSearchRefusal = z.enum(['email', 'phone', 'national_id', 'secret', 'memory', 'invalid']);
+export type WebSearchRefusal = z.infer<typeof webSearchRefusal>;
 
 export const fallbackReason = z.enum(['quota', 'rate_limit', 'overloaded', 'server_error']);
 export type FallbackReason = z.infer<typeof fallbackReason>;
@@ -244,7 +247,7 @@ export const bridgeEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().max(20000) }),
   z.object({
     type: z.literal('step'), label: z.string().max(200), external_service: z.enum(['web_search']).optional(),
-    step_id: StepId.optional(),
+    refused: webSearchRefusal.optional(), step_id: StepId.optional(),
   }),
   // How the step with this id goes on. Strict: a label or any other text refuses the request.
   z.strictObject({

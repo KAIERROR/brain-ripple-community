@@ -1,0 +1,14 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude: ordinary public keywords are allowed, each audited as used and never as refused
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -128,7 +128,7 @@
+   [askToolId]: '詢問別的 Agent',
+ };
+ /** The step of a web search the gate let go (toolDecision); the run loop sends none for WebSearch. */
+-export const webSearchStepLabel = '搜尋網頁（搜尋字會送到台灣以外）';
++export const webSearchStepLabel = '搜尋網頁';
+ 
+ /** What the asker reads of a tool call: a fixed name, never the tool's own words. */
+ const claudeStep = (toolName: string) => ({

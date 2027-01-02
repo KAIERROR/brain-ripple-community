@@ -165,13 +165,14 @@ export function pinnedMemoryText(memory: Task['memory']) {
   return blocks.length ? [memoryPinnedNotice, ...blocks].join('\n\n') : '';
 }
 
-export function agentInstructionsOf(task: Task): string {
-  return [task.agent.system_prompt, pinnedMemoryText(task.memory), webSearchOn(task) ? webSearchRule : '']
+export function agentInstructionsOf(task: Task, search = webSearchOn(task)): string {
+  return [task.agent.system_prompt, pinnedMemoryText(task.memory), search ? webSearchRule : '']
     .filter(Boolean).join('\n\n');
 }
 
 export const webSearchRule = '網頁搜尋會把搜尋字送到台灣以外的搜尋服務。搜尋字只寫公開的關鍵字：'
-  + '不要放檔案內容、檔名、人名、客戶名、電話、地址、身分證字號或任何從資料讀到的文字。';
+  + '不要放檔案內容、檔名、人名、客戶名、電話、地址、身分證字號或任何從資料讀到的文字，'
+  + '也不要放你的記憶內容（上面的必帶記憶和 memory_search 找到的記憶）。';
 
 /** A run that can look people up and prepare a change for them (the claim's change_drafts), or a run of a task that
  *  already did (people_looked_up: the asker may since have lost the tools, the names are still there), sends nothing out on its

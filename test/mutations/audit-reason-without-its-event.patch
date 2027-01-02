@@ -1,0 +1,15 @@
+# test: apps/web/src/audit/audit-table.test.tsx
+# expect-red: a row gives its reason in the words for its own event
+diff --git a/apps/web/src/audit/audit-table.tsx b/apps/web/src/audit/audit-table.tsx
+index c969e5039..01e304498 100644
+--- a/apps/web/src/audit/audit-table.tsx
++++ b/apps/web/src/audit/audit-table.tsx
+@@ -25,7 +25,7 @@ function Outcome({ record }: { record: AuditRecord }) {
+   return (
+     <div className="flex flex-col items-start gap-1">
+       <Badge variant={blocked ? 'destructive' : 'muted'}>{blocked ? '擋下' : '其他'}</Badge>
+-      {record.reason !== null && <span className="text-muted-foreground text-xs">原因：{reasonWord(record.reason, record.action)}</span>}
++      {record.reason !== null && <span className="text-muted-foreground text-xs">原因：{reasonWord(record.reason, '')}</span>}
+     </div>
+   );
+ }

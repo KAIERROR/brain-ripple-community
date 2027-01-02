@@ -93,4 +93,11 @@ describe('what the workspace admin gets of an audit record', () => {
     ];
     for (const [action, metadata, outcome] of cases) expect(auditOutcome(action, metadata), action).toBe(outcome);
   });
+
+  it('counts a refused web search as blocked, and gives only its service and a reason code', () => {
+    const metadata = { service: 'web_search', engine: 'claude', refused: 'email', query: 'fake search words' };
+    expect(auditOutcome('task.external_service_refused', metadata)).toBe('blocked');
+    expect(auditParts('task.external_service_refused', metadata))
+      .toEqual({ agentId: null, conversationId: null, reason: 'email', details: [['service', 'web_search']] });
+  });
 });

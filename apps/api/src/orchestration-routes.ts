@@ -1489,16 +1489,22 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           }
           if (event.type === 'step') {
             await dm.stream(tx, session, row, { ...event, step_id: sent.type === 'step' ? sent.step_id : undefined }, bridgeId);
-            if (event.external_service) {
-              const on = (await externalServices(tx, session.tenantId))[event.external_service];
-              const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'
-                : row.claimed_local ? 'local' : ceilingOf(row) === 'A0' ? 'a0' : null;
+            if (sent.type !== 'step' || !sent.external_service) continue;
+            if (sent.refused) {
               await audit.record(tx, {
-                tenantId: session.tenantId, actorId: session.userId, objectId: taskId,
-                action: reason ? 'task.external_service_unexpected' : 'task.external_service_used',
-                metadata: { service: event.external_service, ...(row.engine && { engine: row.engine }), ...(reason && { reason }) },
+                tenantId: session.tenantId, actorId: session.userId, objectId: taskId, action: 'task.external_service_refused',
+                metadata: { service: sent.external_service, ...(row.engine && { engine: row.engine }), refused: sent.refused },
               });
+              continue;
             }
+            const on = (await externalServices(tx, session.tenantId))[sent.external_service];
+            const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'
+              : row.claimed_local ? 'local' : ceilingOf(row) === 'A0' ? 'a0' : null;
+            await audit.record(tx, {
+              tenantId: session.tenantId, actorId: session.userId, objectId: taskId,
+              action: reason ? 'task.external_service_unexpected' : 'task.external_service_used',
+              metadata: { service: sent.external_service, ...(row.engine && { engine: row.engine }), ...(reason && { reason }) },
+            });
             continue;
           }
           const onFallback = event.type === 'engine_changed' && !event.fallback && (await sql<{ fallback: boolean }>`

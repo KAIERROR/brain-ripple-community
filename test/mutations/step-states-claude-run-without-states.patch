@@ -3,12 +3,12 @@
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -1207,7 +1207,7 @@
+@@ -1269,7 +1269,7 @@
          for (;;) {
            const sdkOptions = await claudeOptions({
              ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
--            toolsUsed, steps, links, keeper, computerUse, userMcps, userTexts: userTexts?.text,
-+            toolsUsed, links, keeper, computerUse, userMcps, userTexts: userTexts?.text,
+-            toolsUsed, steps, links, keeper, memoryRead, computerUse, userMcps, userTexts: userTexts?.text,
++            toolsUsed, links, keeper, memoryRead, computerUse, userMcps, userTexts: userTexts?.text,
              ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
              ...(local && { local: { ...local, resume } }),
            }, abortController, () => { approval.rejected = true; });
