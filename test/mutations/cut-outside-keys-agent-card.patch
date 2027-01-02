@@ -1,0 +1,14 @@
+# test: apps/api/test/staff-ai.integration.ts
+# expect-red: a card ends in front of a key that crosses its 1000 characters
+diff --git a/apps/api/src/staff-plan.ts b/apps/api/src/staff-plan.ts
+--- a/apps/api/src/staff-plan.ts
++++ b/apps/api/src/staff-plan.ts
+@@ -125,7 +125,7 @@
+   const cards = staffPlanCards(plan.candidate_ids.flatMap((id) => {
+     const agent = byId.get(id);
+     return agent ? [agent] : [];
+-  }), (text, max) => o.cutOutsideKeys(text, max));
++  }), (text, max) => text.slice(0, max));
+   return {
+     task_id: row.id,
+     agent: { id: row.agent_id, name: '幕僚', system_prompt: staffPlanSystemPrompt, model: { engine: 'claude', model: '' } },

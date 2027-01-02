@@ -3,13 +3,13 @@
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -1629,8 +1629,7 @@
-       (asked ? await head(asked) : '') + '\n\n' + cutText(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
+@@ -1938,8 +1938,7 @@
+       (asked ? await head(asked) : '') + '\n\n' + this.cutOutsideKeys(asked?.body ?? '（原訊息已無法讀取）', 4000)) }];
      for (const answer of answers) {
        context.push({ ref: 'agent_reply:' + answer.id, text: asData('agent_reply', answer.id,
--        await head(answer) + '\n\n' + (answer.agent_lock === null ? cutText(answer.body, 4000)
+-        await head(answer) + '\n\n' + (answer.agent_lock === null ? this.cutOutsideKeys(answer.body, 4000)
 -          : '待負責人確認（類別：' + agentLockLabels[answer.agent_lock] + '）')) });
-+        await head(answer) + '\n\n' + cutText(answer.body, 4000)) });
++        await head(answer) + '\n\n' + this.cutOutsideKeys(answer.body, 4000)) });
      }
      return {
        prompt: a2aMergePrompt + '\n' + `${String(group.expected)} 個裡 ${String(group.replied)} 個回覆`

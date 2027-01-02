@@ -1,0 +1,14 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: wherever a part of a text starts, a key of one word in it is masked whole or left out
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -23,7 +23,7 @@
+       else noKeyAfter = range.key.markerEnd;
+     }
+   }
+-  return from;
++  return start;
+ }
+ 
+ /** Where a part that would end at `end` ends instead: in front of the key that is there. */

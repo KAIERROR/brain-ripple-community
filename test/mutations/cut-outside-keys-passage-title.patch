@@ -1,0 +1,14 @@
+# test: apps/api/test/kb.integration.ts
+# expect-red: a passage handed to an Agent neither starts nor ends in a key, nor does its title or its section
+diff --git a/apps/api/src/kb-answer.ts b/apps/api/src/kb-answer.ts
+--- a/apps/api/src/kb-answer.ts
++++ b/apps/api/src/kb-answer.ts
+@@ -87,7 +87,7 @@
+ }
+ 
+ const clip = (text: string, max: number, serverSecrets: readonly string[]) =>
+-  (text.length > max ? cutOutsideKeys(text, max - 1, { serverSecrets }) + '…' : text);
++  (text.length > max ? cutText(text, max - 1) + '…' : text);
+ 
+ export interface KbAnswerOptions { maxDocs?: number; excerptChars?: number; candidates?: number }
+ 

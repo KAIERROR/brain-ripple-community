@@ -802,6 +802,36 @@ void test('a claim whose attachment text cannot be recorded hands out no work, a
   await bridge.retire();
 });
 
+void test('a claim ends a long text attachment in front of a key that crosses its 200 000 characters, and masks one that just fits', async () => {
+  const agentId = fixtures.carolsOwn.id;
+  const bridge = await rawBridge('carol');
+  const key = 'AKIA' + 'ABCDEFGHIJ012345';
+  const limit = 200_000;
+  const files = [
+    { name: '金鑰.txt', secret: key, from: limit - 10, masked: '' },
+    { name: '電腦.txt', secret: bridge.token, from: limit - 10, masked: '' },
+    { name: '伺服器.txt', secret: serverSecret, from: limit - 10, masked: '' },
+    { name: '剛好.txt', secret: key, from: limit - key.length, masked: '[已遮蔽]' },
+  ];
+  const ids: string[] = [];
+  for (const { name, secret, from } of files) {
+    const text = '字'.repeat(from) + secret + '字'.repeat(50);
+    ids.push(attachmentRecord.parse((await upload('carol', agentId, name, 'text/plain', new TextEncoder().encode(text))).json).id);
+  }
+  const sent = await send('carol', agentId, '看一下附檔', { attachment_ids: ids });
+  const before = auditFor(sent.task.id).length;
+  const claimed = await claim(bridge.token, sent.task.id);
+  // The lengths first: a text that is not as expected would otherwise be printed whole.
+  const given = files.map(({ name }) => claimed.attachments?.find((file) => file.name === name)?.text ?? '');
+  assert.deepEqual(given.map((text) => text.length), files.map(({ from, masked }) => from + masked.length));
+  for (const [index, { name, from, masked }] of files.entries()) assert.ok(given[index] === '字'.repeat(from) + masked, name);
+  // Only the key that was there whole was masked; the others were never handed out.
+  assert.deepEqual(auditFor(sent.task.id).slice(before).filter((entry) => entry.action === 'task.secret_masked')
+    .map((entry) => entry.metadata), [{ source: 'bridge_handover', masked: [{ rule: 'akia', count: 1 }] }]);
+  await complete(bridge.token, sent.task.id, '看完了');
+  await bridge.retire();
+});
+
 void test('someone else\'s attachment and a missing one answer alike; downloads share the read limit', async () => {
   const pdf = attachmentRecord.parse((await upload('carol', fixtures.carolsOwn.id, '別人的.pdf', 'application/pdf',
     new TextEncoder().encode('%PDF-1.4\n%測試\n'))).json);

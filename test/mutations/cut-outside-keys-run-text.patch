@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: the text of a run ends in front of a key that crosses its 8000 characters
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1391,7 +1391,7 @@
+     const resolved = await this.resolveContext(tx, session, thread.context ?? input.context);
+     const { other, thread: threadLevel } = this.contextLevels(input.dataLevel ?? defaultDataLevel(found.row.position_tier),
+       resolved, Boolean(thread.context));
+-    const body = await this.redactAgentMentions(tx, session, this.cutOutsideKeys(input.body, 8000));
++    const body = await this.redactAgentMentions(tx, session, cutText(input.body, 8000));
+     const result = await this.createHandoff(tx, session, {
+       chain: [{ kind: 'user', id: session.userId }, { kind: 'agent', id: input.agentId }],
+       hop: 1, toAgentId: input.agentId, actionLevel: input.actionLevel,

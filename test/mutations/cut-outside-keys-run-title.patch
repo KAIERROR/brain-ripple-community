@@ -1,0 +1,14 @@
+# test: apps/api/test/schedules.integration.ts
+# expect-red: the title of a run ends in front of a key that crosses its 200 characters; the text keeps the key whole
+diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
+--- a/apps/api/src/orchestration.ts
++++ b/apps/api/src/orchestration.ts
+@@ -1396,7 +1396,7 @@
+       chain: [{ kind: 'user', id: session.userId }, { kind: 'agent', id: input.agentId }],
+       hop: 1, toAgentId: input.agentId, actionLevel: input.actionLevel,
+       ...this.levelsOf(other, threadLevel, thread.note),
+-      task: { title: this.cutOutsideKeys(body.replace(agentMentionPattern, (_token, name: string) => name).trim(), 200),
++      task: { title: cutText(body.replace(agentMentionPattern, (_token, name: string) => name).trim(), 200),
+         instructions: body, expected_output: '' },
+       context: resolved.context, parentTaskId: null, runtime: found.row.runtime, requestId: input.requestId, entry: input.entry,
+       origin: input.origin, workOrigin: input.workOrigin,

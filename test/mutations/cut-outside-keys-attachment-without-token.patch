@@ -1,0 +1,14 @@
+# test: apps/api/test/dm.integration.ts
+# expect-red: a claim ends a long text attachment in front of a key that crosses its 200 000 characters, and masks one that just fits
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1010,7 +1010,7 @@
+           return 'retry';
+         }
+         await a2aChecked(null);
+-        const { instructions, handedOver, ...extras } = await dm.claimExtras(tx, session, row, level, requestToken(c));
++        const { instructions, handedOver, ...extras } = await dm.claimExtras(tx, session, row, level);
+         let added = instructions.length > 0
+           ? '\n\n提問人在工作開始後的補充指示（依序）：\n' + instructions.map((body, index) => String(index + 1) + '. ' + body).join('\n') : '';
+         const answered = await cards.claimNotes(tx, session, row.id);

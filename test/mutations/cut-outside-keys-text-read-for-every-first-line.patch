@@ -1,0 +1,14 @@
+# test: packages/audit/src/cut-outside-keys.test.ts
+# expect-red: a part behind a document full of first lines is found in less than a second of CPU time
+diff --git a/packages/audit/src/cut-outside-keys.ts b/packages/audit/src/cut-outside-keys.ts
+--- a/packages/audit/src/cut-outside-keys.ts
++++ b/packages/audit/src/cut-outside-keys.ts
+@@ -18,7 +18,7 @@
+     if (range.key?.closed !== false) from = range.to;
+     // A private key without its end goes on to the end of the text: with its first line in the part, the rest is masked.
+     // A first line that no key follows is only mentioned. The key may be far behind it, so all that follows counts.
+-    else if (range.key.markerEnd < noKeyAfter) {
++    else {
+       if (privateKeyRest(text.slice(range.key.markerEnd))) from = range.matchFrom;
+       else noKeyAfter = range.key.markerEnd;
+     }
