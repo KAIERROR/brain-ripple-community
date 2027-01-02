@@ -1,0 +1,11 @@
+# test: apps/api/test/kb-search-columns.integration.ts
+# expect-red: documents from before keep their columns, and the migrations after it have no limit of it
+diff --git a/apps/api/migrations/219-kb-search-columns.sql b/apps/api/migrations/219-kb-search-columns.sql
+index 9ff280b793..07a2bdcdb4 100644
+--- a/apps/api/migrations/219-kb-search-columns.sql
++++ b/apps/api/migrations/219-kb-search-columns.sql
+@@ -33,4 +33,3 @@ CREATE TRIGGER kb_docs_search_update BEFORE UPDATE OF title, body, search_text,
+ DROP INDEX kb_docs_grams;
+ 
+ -- The migrations after this one are in the same transaction and have no limit of this one.
+-SET LOCAL lock_timeout TO DEFAULT;

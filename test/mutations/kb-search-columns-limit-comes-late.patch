@@ -1,0 +1,22 @@
+# test: apps/api/test/kb-search-columns.integration.ts
+# expect-red: a migration that does not get the documents gives up and leaves the database as it was
+diff --git a/apps/api/migrations/219-kb-search-columns.sql b/apps/api/migrations/219-kb-search-columns.sql
+index 9ff280b793..67f23c6bba 100644
+--- a/apps/api/migrations/219-kb-search-columns.sql
++++ b/apps/api/migrations/219-kb-search-columns.sql
+@@ -4,7 +4,6 @@
+ --
+ -- The first change takes the whole table until this is committed, so the limit on the wait for it comes before
+ -- everything else: when somebody has the table for longer, nothing of this is done.
+-SET LOCAL lock_timeout = '5s';
+ 
+ ALTER TABLE kb_docs ALTER COLUMN search_text DROP EXPRESSION, ALTER COLUMN grams DROP EXPRESSION;
+ 
+@@ -30,6 +29,7 @@ CREATE TRIGGER kb_docs_search_update BEFORE UPDATE OF title, body, search_text,
+   FOR EACH ROW EXECUTE FUNCTION br_kb_docs_search_columns();
+ 
+ -- No search uses it.
++SET LOCAL lock_timeout = '5s';
+ DROP INDEX kb_docs_grams;
+ 
+ -- The migrations after this one are in the same transaction and have no limit of this one.

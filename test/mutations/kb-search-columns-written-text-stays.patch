@@ -1,0 +1,14 @@
+# test: apps/api/test/kb-search-columns.integration.ts
+# expect-red: what a statement writes into the columns itself does not stay
+diff --git a/apps/api/migrations/219-kb-search-columns.sql b/apps/api/migrations/219-kb-search-columns.sql
+index 9ff280b793..fc057fbd8e 100644
+--- a/apps/api/migrations/219-kb-search-columns.sql
++++ b/apps/api/migrations/219-kb-search-columns.sql
+@@ -18,7 +18,6 @@ CREATE FUNCTION br_kb_docs_search_columns() RETURNS trigger
+       NEW.search_text := lower(NEW.title || E'\n' || NEW.body);
+       NEW.grams := br_kb_bigrams(NEW.title || E'\n' || NEW.body);
+     ELSE
+-      NEW.search_text := OLD.search_text;
+       NEW.grams := OLD.grams;
+     END IF;
+     RETURN NEW;

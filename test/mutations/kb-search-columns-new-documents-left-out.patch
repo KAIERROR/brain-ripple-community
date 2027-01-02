@@ -1,0 +1,18 @@
+# test: apps/api/test/kb-search-columns.integration.ts
+# expect-red: a document is found by its text after an edit, a restore, a new name and a move
+# expect-red: a copy for the company is found by the text it was shared with last
+# expect-red: files of a sync and of an import are found by the text that came last
+# expect-red: no trigger before a document is written changes its title or its text
+diff --git a/apps/api/migrations/219-kb-search-columns.sql b/apps/api/migrations/219-kb-search-columns.sql
+index 9ff280b793..ab1ea3d3f3 100644
+--- a/apps/api/migrations/219-kb-search-columns.sql
++++ b/apps/api/migrations/219-kb-search-columns.sql
+@@ -24,8 +24,6 @@ CREATE FUNCTION br_kb_docs_search_columns() RETURNS trigger
+     RETURN NEW;
+   END $$;
+ REVOKE ALL ON FUNCTION br_kb_docs_search_columns() FROM PUBLIC;
+-CREATE TRIGGER kb_docs_search_insert BEFORE INSERT ON kb_docs
+-  FOR EACH ROW EXECUTE FUNCTION br_kb_docs_search_columns();
+ CREATE TRIGGER kb_docs_search_update BEFORE UPDATE OF title, body, search_text, grams ON kb_docs
+   FOR EACH ROW EXECUTE FUNCTION br_kb_docs_search_columns();
+ 
