@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: a changed time keeps the time zone of the schedule
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -72,7 +72,7 @@ export function schedulePatch(schedule: Pick<Schedule, 'title' | 'instructions'
+   const instructions = draft.instructions.trim();
+   const { trigger } = schedule;
+   const moved = trigger.kind === 'cron' && draft.pick.repeat !== 'custom' && cronOf(draft.pick) !== cronOf(pickOf(trigger.cron))
+-    ? { ...trigger, cron: cronOf(draft.pick) } : undefined;
++    ? { ...trigger, cron: cronOf(draft.pick), timezone: homeZone } : undefined;
+   return {
+     ...title !== schedule.title && { title }, ...instructions !== schedule.instructions && { instructions },
+     ...moved && { trigger: moved },

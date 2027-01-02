@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: an event, condition or webhook trigger is never sent by an edit
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -75,7 +75,7 @@ export function schedulePatch(schedule: Pick<Schedule, 'title' | 'instructions'
+     ? { ...trigger, cron: cronOf(draft.pick) } : undefined;
+   return {
+     ...title !== schedule.title && { title }, ...instructions !== schedule.instructions && { instructions },
+-    ...moved && { trigger: moved },
++    ...(moved ?? trigger.kind !== 'cron') && { trigger: moved ?? trigger },
+   };
+ }
+ 

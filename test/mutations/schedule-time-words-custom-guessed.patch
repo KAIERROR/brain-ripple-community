@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-time.test.tsx
+# expect-red: a time that is not a common one is shown as a custom time
+diff --git a/apps/web/src/schedule-time.tsx b/apps/web/src/schedule-time.tsx
+--- a/apps/web/src/schedule-time.tsx
++++ b/apps/web/src/schedule-time.tsx
+@@ -16,7 +16,7 @@ const upTo = (first: number, last: number) => Array.from({ length: last - first
+ export function cronWords(cron: string, timezone = homeZone): string {
+   const zone = timezone === homeZone ? '' : `（${timezone} 時間）`;
+   const shape = cronShape(cron);
+-  if (!shape) return `自訂時間（${cron}）` + zone;
++  if (!shape) return '每天 09:00' + zone;
+   if (shape.kind === 'hourly') return `每小時的第 ${String(shape.minute)} 分` + zone;
+   const time = `${pad(shape.hour)}:${pad(shape.minute)}` + zone;
+   switch (shape.kind) {

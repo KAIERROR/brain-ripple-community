@@ -1,0 +1,14 @@
+# test: apps/web/src/schedule-of-others.test.tsx
+# expect-red: an hourly schedule of mine that is off has no note on the run it waits for
+diff --git a/apps/web/src/schedules-views.tsx b/apps/web/src/schedules-views.tsx
+--- a/apps/web/src/schedules-views.tsx
++++ b/apps/web/src/schedules-views.tsx
+@@ -169,7 +169,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, tasks, onChanged
+       </dl>
+       {mine && pausedByStop(schedule) && <p className="muted">{resumeWords(schedule.trigger)}</p>}
+       {/* Only the owner can see the work of a run, so no one else gets this note. */}
+-      {mine && schedule.enabled && isHourly(schedule.trigger) && <HeldRun schedule={schedule} api={api} tasks={tasks} onNavigate={onNavigate} />}
++      {mine && isHourly(schedule.trigger) && <HeldRun schedule={schedule} api={api} tasks={tasks} onNavigate={onNavigate} />}
+       {mine && (
+         <div className="form-actions">
+           <button type="button" disabled={busy} onClick={() => {

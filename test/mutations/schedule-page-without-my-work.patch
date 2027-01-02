@@ -1,0 +1,14 @@
+# test: apps/web/e2e/workspace-schedule-times.spec.ts
+# expect-red: an hourly schedule names the run it waits for and opens its work, and other times are said in words
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -435,7 +435,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+   } else if (route.view === 'skills') {
+     main = <SkillsPage api={s5a} agents={agents.agents} me={user.id} />;
+   } else if (route.view === 'schedules') {
+-    main = <SchedulesPage api={s5a} agents={agents.agents} tasks={agents.tasks} me={user.id} tier={agents.tier} onNavigate={navigate} />;
++    main = <SchedulesPage api={s5a} agents={agents.agents} tasks={new Map()} me={user.id} tier={agents.tier} onNavigate={navigate} />;
+   } else if (deciding) {
+     main = <section className="content"><p>載入中…</p></section>;
+   } else {

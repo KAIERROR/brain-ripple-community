@@ -150,7 +150,7 @@ jobs:
         run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --part "$PART" --group "$GROUP"
 
   # The groups of the tests that only build on macOS: the vault helper's Swift tests and the desktop app's tests with real
-  # windows. They need no packages, database or browser.
+  # windows. They need no packages or database.
   macos:
     needs: plan
     if: needs.plan.outputs.macos != '[]'
@@ -183,6 +183,8 @@ jobs:
         env:
           BASE: ${{ needs.plan.outputs.base }}
           GROUP: ${{ matrix.group }}
+          # The same as in macos.yml: AgentLiveTests is skipped without a browser.
+          AGENT_TEST_BROWSER: /Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing
         run: node scripts/mutation-check.mjs run --base "$BASE" --from "$FROM" --part "$PART" --group "$GROUP"
 
   # The one check to look at: red unless every patch of the plan ran and turned its test red, and every listed test file passed.
