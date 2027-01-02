@@ -620,3 +620,4 @@ CREATE POLICY decision_card_held_reply ON decision_cards AS RESTRICTIVE FOR INSE
   WITH CHECK (decision_cards.tenant_id = br_tenant() AND (held_message_id IS NULL OR EXISTS (SELECT FROM messages m
     WHERE m.tenant_id = decision_cards.tenant_id AND m.id = decision_cards.held_message_id
       AND m.task_id = decision_cards.task_id AND m.agent_lock IS NOT NULL AND m.agent_released_at IS NULL)));
+
