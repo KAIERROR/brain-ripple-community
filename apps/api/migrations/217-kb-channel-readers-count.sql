@@ -4,6 +4,7 @@
 -- (kb_docs), its space (kb_spaces) and a person's tier (member_tiers) are each one row by primary key, and channels,
 -- projects, groups and shares are only asked about with EXISTS. A change of that function that joins one of those instead
 -- would give a pair twice, and a document that one member reads could then count as read by two.
+
 CREATE OR REPLACE FUNCTION br_kb_channel_readable(p_channel text, p_docs text[]) RETURNS SETOF text
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
   AS $$
