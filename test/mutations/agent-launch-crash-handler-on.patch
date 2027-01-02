@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: starts with --disable-breakpad
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -60,7 +60,7 @@ struct AgentLaunch {
+     static func arguments(folder: String, proxy: UInt16) -> [String] {
+         ["--remote-debugging-pipe", "--user-data-dir=" + folder, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check",
+          "--no-startup-window", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
+-         "--disable-breakpad", "--disable-crash-reporter", "--disable-background-networking", "--disable-component-update",
++         "--disable-background-networking", "--disable-component-update",
+          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
+          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+          "--proxy-server=http://127.0.0.1:\(proxy)", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",

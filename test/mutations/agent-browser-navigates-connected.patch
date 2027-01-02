@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentBrowserTests.swift
+# expect-red: no new address once the browser is connected to anything else
+diff --git a/apps/desktop/vault-helper/AgentBrowser.swift b/apps/desktop/vault-helper/AgentBrowser.swift
+--- a/apps/desktop/vault-helper/AgentBrowser.swift
++++ b/apps/desktop/vault-helper/AgentBrowser.swift
+@@ -269,7 +269,6 @@ final class AgentBrowser {
+         case .frameTree, .screenshot, .accessibilityTree: use = .read
+         }
+         guard let (grant, browser) = granted(use, tab, doc) else { return nil }
+-        if case .navigate = command, !browser.process.wall.isClean() { return nil }
+         let message = command.message
+         guard let result = browser.pipe.call(message.method, message.params, session: grant.session, seconds: use == .read ? 20 : 45) else { return nil }
+         if case .frameTree = command { askTitle(grant.target, browser) } // The Bridge starts every read with this one.

@@ -155,6 +155,7 @@ private struct AgentProxyTests {
         lines(net, pass, ask)
         checks(net)
         ends(net)
+        watches(net)
         proxy.close()
         proxy.close()
         other.close()
@@ -342,5 +343,36 @@ private struct AgentProxyTests {
         caller.close()
         check(soon { !isTaken(broken.port) }, "until the browser is gone")
         check(AgentProxy.dial(own, broken.port) == nil, "nothing answers there: no connection")
+    }
+
+    /// What the browser's processes are connected to: looked at at once and every 0.2 seconds, and when asked.
+    static func watches(_ net: Net) {
+        guard let unwatched = AgentProxy(network: net.network()) else { return check(false, "a proxy starts") }
+        check(!unwatched.isClean(), "nothing watched: not clean")
+        unwatched.close()
+
+        guard let proxy = AgentProxy(network: net.network()) else { return check(false, "a proxy starts") }
+        let guardian = NSLock()
+        var sockets: [AgentConnections.Socket] = [.init(kind: .tcp, address: [127, 0, 0, 1], port: proxy.port)], looked = 0, told = 0
+        var connections = AgentConnections(browser: 10, app: "/Apps/Chrome.app", port: proxy.port)
+        connections.source = .init(children: { _ in [] }, group: { _, _ in [10] },
+                                   sockets: { _ in guardian.withLock { looked += 1; return sockets } }, isGone: { _ in false })
+        proxy.whenBroken { guardian.withLock { told += 1 } }
+        proxy.watch(connections)
+        check(soon { guardian.withLock { looked >= 1 } } && proxy.isClean(), "connected only to the way out: clean")
+        let before = guardian.withLock { looked }
+        check(soon { guardian.withLock { looked >= before + 2 } }, "and looked at again without being asked")
+        guardian.withLock { sockets.append(.init(kind: .tcp, address: [93, 184, 216, 34], port: 443)) }
+        check(soon { guardian.withLock { told == 1 } }, "connected to anything else: that is told without being asked")
+        check(!proxy.isClean() && guardian.withLock { told == 1 }, "and it stays not clean, told once")
+        proxy.close()
+
+        guard let asked = AgentProxy(network: net.network()) else { return check(false, "a proxy starts") }
+        var later = connections
+        later.source.sockets = { _ in [.init(kind: .other)] }
+        asked.watch(later)
+        check(!asked.isClean(), "asked: not clean as soon as it is not")
+        asked.close()
+        check(!asked.isClean(), "closed: not clean")
     }
 }

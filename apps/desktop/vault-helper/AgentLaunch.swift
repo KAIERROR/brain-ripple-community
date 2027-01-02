@@ -24,18 +24,29 @@ struct AgentLaunch {
         }
     }
 
-    static func run(_ program: String, folder: URL, signer: String) -> Result<AgentProcess, AgentRefusal> {
+    static func run(_ program: String, folder: URL, signer: String,
+                    allowed: () -> Bool = { AgentChromePolicy.allows() }) -> Result<AgentProcess, AgentRefusal> {
         guard own(folder.deletingLastPathComponent()), hasEnded(folder), prepare(folder) else { return .failure(.folderUnusable) }
+        // What this Mac's organization set for every Chrome comes before any argument.
+        guard allowed() else { return .failure(.chromeUnusable) }
         // The way out first: without it there is no browser.
         guard let proxy = AgentProxy() else { return .failure(.chromeUnusable) }
-        guard let child = AgentChild(program: program, arguments: arguments(folder: folder.path, proxy: proxy.port), folder: folder, wall: proxy) else {
+        guard let child = spawn(program, arguments: arguments(folder: folder.path, proxy: proxy.port), folder: folder, proxy: proxy) else {
             proxy.close()
             return .failure(.chromeUnusable)
         }
-        proxy.whenBroken { [weak child] in child?.close() }
         // Again, for what really runs: the file may have been changed since.
         guard isSigned(running: child.pid, by: signer) else { child.read({ _ in false }, ended: {}); child.close(); return .failure(.chromeUnusable) }
         return .success(child)
+    }
+
+    /// The browser behind its way out: it ends at once when the way out breaks, or when one of its processes is
+    /// found connected to anything else.
+    static func spawn(_ program: String, arguments: [String], folder: URL, proxy: AgentProxy) -> AgentChild? {
+        guard let child = AgentChild(program: program, arguments: arguments, folder: folder, wall: proxy) else { return nil }
+        proxy.whenBroken { [weak child] in child?.endNow() }
+        proxy.watch(AgentConnections(browser: child.pid, app: AgentConnections.app(of: program), port: proxy.port))
+        return child
     }
 
     static func choose(_ apps: [String], signer: String) -> Result<String, AgentRefusal> {
@@ -46,6 +57,7 @@ struct AgentLaunch {
 
     /// A private pipe and no TCP port. `--use-mock-keychain`: no Keychain window; the folder is the protection.
     /// Everything through the proxy, also what Chrome would open by itself: this Mac (`<-loopback>`), QUIC, and what a call between browsers uses (see `settings`).
+    /// Chrome is told to look up no name itself, so what a setting sends around the proxy should find no address, and not to look for devices nearby.
     static func arguments(folder: String, proxy: UInt16) -> [String] {
         ["--remote-debugging-pipe", "--user-data-dir=" + folder, "--use-mock-keychain", "--no-first-run", "--no-default-browser-check",
          "--no-startup-window", "--disable-sync", "--disable-extensions", "--disable-component-extensions-with-background-pages",
@@ -53,6 +65,7 @@ struct AgentLaunch {
          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
          "--proxy-server=http://127.0.0.1:\(proxy)", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-device-discovery-notifications",
          "--disable-features=MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,Prerender2,OptimizationHints,Translate"]
     }
 
@@ -251,5 +264,11 @@ final class AgentChild: AgentProcess {
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [self] in
             lock.withLock { if !gone { kill(-pid, SIGKILL) } }
         }
+    }
+
+    /// Does not wait for Chrome: the whole family is ended here, also when `close` already waits for it.
+    func endNow() {
+        lock.withLock { if !gone { kill(-pid, SIGKILL) } }
+        close()
     }
 }

@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: the other end of a connection is read
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -179,7 +179,7 @@
+                 var six = end.insi_faddr.ina_6
+                 address = withUnsafeBytes(of: &six) { Array($0) }
+             }
+-            return .init(kind: .tcp, listens: tcp.tcpsi_state == TSI_S_LISTEN, address: address, port: UInt16(bigEndian: UInt16(truncatingIfNeeded: end.insi_fport)))
++            return .init(kind: .tcp, listens: tcp.tcpsi_state == TSI_S_LISTEN, address: address, port: UInt16(bigEndian: UInt16(truncatingIfNeeded: end.insi_lport)))
+         default: return .init(kind: .other)
+         }
+     }

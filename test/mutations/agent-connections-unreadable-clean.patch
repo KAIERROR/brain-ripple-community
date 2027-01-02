@@ -1,0 +1,15 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: sockets that cannot be read are not clean
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -58,8 +58,7 @@ struct AgentConnections {
+             var clean = true
+             for pid in found {
+                 guard let sockets = source.sockets(pid) else {
+-                    if source.isGone(pid) { continue }
+-                    return false
++                    continue
+                 }
+                 if !sockets.allSatisfy(isAllowed) { clean = false; break }
+             }

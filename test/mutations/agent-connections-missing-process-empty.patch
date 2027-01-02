@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: the sockets of a process that is not there cannot be read
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -147,7 +147,7 @@
+         while true {
+             var list = [proc_fdinfo](repeating: proc_fdinfo(), count: room)
+             let bytes = Int(proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &list, Int32(room * each)))
+-            guard bytes > 0 else { return nil }
++            guard bytes > 0 else { return [] }
+             if bytes / each < room { files = Array(list[0..<(bytes / each)]); break }
+             guard room < 1 << 16 else { return nil }
+             room *= 4

@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: a process of the browser's group outside its tree is not clean
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -78,7 +78,7 @@ struct AgentConnections {
+         }
+         guard let group = source.group(browser, app) else { return nil }
+         let living = tree.filter { !source.isGone($0) }
+-        guard !living.isEmpty, living == Set(group.filter { !source.isGone($0) }) else { return nil }
++        guard !living.isEmpty else { return nil }
+         return living.sorted()
+     }
+ 

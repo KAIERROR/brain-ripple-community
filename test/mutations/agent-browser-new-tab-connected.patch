@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentBrowserTests.swift
+# expect-red: no new tab once the browser is connected to anything else
+diff --git a/apps/desktop/vault-helper/AgentBrowser.swift b/apps/desktop/vault-helper/AgentBrowser.swift
+--- a/apps/desktop/vault-helper/AgentBrowser.swift
++++ b/apps/desktop/vault-helper/AgentBrowser.swift
+@@ -239,7 +239,7 @@ final class AgentBrowser {
+ 
+     private func newTab(_ url: String) -> [String: Any]? {
+         // Before anything changes: a browser that is connected to anything else ends here.
+-        guard lock.withLock({ running })?.process.wall.isClean() == true,
++        guard lock.withLock({ running }) != nil,
+               let browser = lock.withLock({ () -> Running? in
+             guard let running, !tabs.stopped, !tabs.personUses else { return nil }
+             running.arriving = []

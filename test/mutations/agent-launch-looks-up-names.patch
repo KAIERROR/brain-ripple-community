@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: and nothing that opens another
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -64,7 +64,7 @@ struct AgentLaunch {
+          "--disable-back-forward-cache", "--disable-session-crashed-bubble", "--hide-crash-restore-bubble",
+          "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+          "--proxy-server=http://127.0.0.1:\(proxy)", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+-         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-device-discovery-notifications",
++         "--disable-device-discovery-notifications",
+          "--disable-features=MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,Prerender2,OptimizationHints,Translate"]
+     }
+ 

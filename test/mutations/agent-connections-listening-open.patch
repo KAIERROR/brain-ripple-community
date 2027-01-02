@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: a port it listens on is not clean
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -87,7 +87,6 @@ struct AgentConnections {
+         case .local: return true
+         case .other: return false
+         case .tcp:
+-            guard !socket.listens else { return false }
+             if socket.port == 0, socket.address.allSatisfy({ $0 == 0 }) { return true } // Not connected yet.
+             return socket.address == [127, 0, 0, 1] && socket.port == port
+         }

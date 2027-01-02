@@ -1,0 +1,13 @@
+# test: apps/desktop/vault-helper/AgentLaunchTests.swift
+# expect-red: started by the app: not clean ends it without being asked
+diff --git a/apps/desktop/vault-helper/AgentLaunch.swift b/apps/desktop/vault-helper/AgentLaunch.swift
+--- a/apps/desktop/vault-helper/AgentLaunch.swift
++++ b/apps/desktop/vault-helper/AgentLaunch.swift
+@@ -44,7 +44,6 @@ struct AgentLaunch {
+     static func spawn(_ program: String, arguments: [String], folder: URL, proxy: AgentProxy) -> AgentChild? {
+         guard let child = AgentChild(program: program, arguments: arguments, folder: folder, wall: proxy) else { return nil }
+         proxy.whenBroken { [weak child] in child?.endNow() }
+-        proxy.watch(AgentConnections(browser: child.pid, app: AgentConnections.app(of: program), port: proxy.port))
+         return child
+     }
+ 

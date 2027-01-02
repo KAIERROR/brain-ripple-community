@@ -1,0 +1,14 @@
+# test: apps/desktop/vault-helper/AgentConnectionsTests.swift
+# expect-red: another port of this Mac is not clean
+diff --git a/apps/desktop/vault-helper/AgentConnections.swift b/apps/desktop/vault-helper/AgentConnections.swift
+--- a/apps/desktop/vault-helper/AgentConnections.swift
++++ b/apps/desktop/vault-helper/AgentConnections.swift
+@@ -89,7 +89,7 @@ struct AgentConnections {
+         case .tcp:
+             guard !socket.listens else { return false }
+             if socket.port == 0, socket.address.allSatisfy({ $0 == 0 }) { return true } // Not connected yet.
+-            return socket.address == [127, 0, 0, 1] && socket.port == port
++            return socket.address == [127, 0, 0, 1]
+         }
+     }
+ }

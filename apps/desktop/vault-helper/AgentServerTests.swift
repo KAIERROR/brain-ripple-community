@@ -15,6 +15,7 @@ private struct NoItems: VaultItemSource { func load(_ id: UUID) -> Data? { nil }
 private final class Wall: AgentWall {
     func holds(_ pipe: AgentPipe) -> Bool { true }
     func answer(_ params: [String: Any]) -> [String: String] { [:] }
+    func isClean() -> Bool { true }
     func close() {}
 }
 /// Never answers; only says when it was closed.
