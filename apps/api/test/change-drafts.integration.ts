@@ -88,6 +88,19 @@ void test('with the switch off, or for an outer member, a run is not offered the
   assert.equal(await f.offered('oscar', await f.task('oscar')), false);
 });
 
+void test('a run of a task that already looked people up is told so, even when it is not offered the tools', async () => {
+  const f = await company({ alice: 'core', oscar: 'outer' });
+  const lookedUp = async (who: string) => {
+    const id = await f.task(who);
+    await sql`update agent_tasks set people_touched = true where tenant_id = ${f.tenantId} and id = ${id}`.execute(admin);
+    return id;
+  };
+  const told = async (who: string, id: string, on = true) => (await f.handed(who, id, on)).people_looked_up === true;
+  assert.equal(await told('alice', await lookedUp('alice'), false), true, 'the switch is off now');
+  assert.equal(await told('oscar', await lookedUp('oscar')), true, 'the asker may not prepare one now');
+  assert.equal(await told('alice', await f.task('alice')), false, 'a task that looked nobody up is not told');
+});
+
 void test('the server asks a Bridge whether it has the tools only with the switch on, and keeps what it says', async () => {
   const f = await company({ alice: 'core' });
   const beat = { accounts: [], running_task_ids: [] };

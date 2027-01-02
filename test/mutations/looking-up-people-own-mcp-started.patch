@@ -1,0 +1,15 @@
+# test: apps/bridge/test/user-mcp-gate.test.ts
+# expect-red: a local run that can look people up starts none of them
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index d8358750..2afaa487 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1043,7 +1043,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
+           for (const label of userTexts.notices) await input.tools.emit([{ type: 'step', label: cutText(label, 200) }]);
+         }
+         // A run that looks people up opens none of the person's MCP servers (looksUpPeople).
+-        if (input.task.local === true && local && options.userMcp && !looksUpPeople(input.task)) {
++        if (input.task.local === true && local && options.userMcp) {
+           // Also when this run has no Computer Use: the person has the whole Mac.
+           const state = options.computerUse?.agentBrowser?.takeover;
+           userMcps = await openRunMcps(options.userMcp(local.key), signal, state && { state, over: waiting(() => state.over(signal)) });

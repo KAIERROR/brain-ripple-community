@@ -83,6 +83,43 @@ describe('web search switch', () => {
     expect((await decideTool(a0, 'WebSearch', { query: '天氣' })).allow).toBe(false);
   });
 
+  it('a run that can look people up gets no web search and no rule about it, even with the switch on', async () => {
+    const drafting = task({ ...on, action_level: 'A3', change_drafts: true });
+    expect(webSearchOn(drafting)).toBe(false);
+    expect(agentInstructionsOf(drafting)).toBe('你是產品經理。');
+    const input = { model: '', cwd: dir, task: drafting, tools: tools() };
+    expect((await claudeOptions(input, new AbortController())).tools).not.toContain('WebSearch');
+    expect((await decideTool(input, 'WebSearch', { query: '天氣' })).allow).toBe(false);
+  });
+
+  it('a run of a task that already looked people up sends nothing out either, without the claim', async () => {
+    const before = task({ ...on, action_level: 'A3', people_looked_up: true });
+    expect(webSearchOn(before)).toBe(false);
+    const listed = (await claudeOptions({ model: '', cwd: dir, task: before, tools: tools() }, new AbortController())).tools;
+    expect(listed).toContain('Bash');
+    expect(listed).not.toContain('WebSearch');
+    expect(listed).not.toContain('WebFetch');
+  });
+
+  it('a run that can look people up is given no WebFetch, even at A3', async () => {
+    expect(claudeTools('A3', false, true)).not.toContain('WebFetch');
+    const input = { model: '', cwd: dir, task: task({ action_level: 'A3', change_drafts: true }), tools: tools() };
+    const listed = (await claudeOptions(input, new AbortController())).tools;
+    expect(listed).toContain('Bash');
+    expect(listed).not.toContain('WebFetch');
+  });
+
+  it('in a run that can look people up, a WebFetch step is refused and never asked for', async () => {
+    const input = { model: '', cwd: dir, task: task({ action_level: 'A3', change_drafts: true }), tools: tools() };
+    const before = seen.length;
+    expect((await decideTool(input, 'WebFetch', { url: 'https://example.com/?q=假資料', prompt: '讀' })).allow).toBe(false);
+    expect(seen.length).toBe(before);
+    // The same step without the claim still goes to a card.
+    const plain = { model: '', cwd: dir, task: task({ action_level: 'A3' }), tools: tools() };
+    await decideTool(plain, 'WebFetch', { url: 'https://example.com/', prompt: '讀' });
+    expect(seen.length).toBe(before + 1);
+  });
+
   it('with search on, the Agent instructions carry the query rule; off, secret, local or A0: unchanged', async () => {
     expect(webSearchRule).toContain('不要放檔案內容、檔名、人名、客戶名');
     expect(agentInstructionsOf(task(on))).toBe('你是產品經理。\n\n' + webSearchRule);

@@ -620,7 +620,7 @@ describe('what the Bridge says about text typed into the Agent browser', () => {
 
 const fakeCua = { listTools: () => Promise.resolve({ tools: [] }), callTool: () => Promise.resolve({ content: [] }) } as unknown as CuaTools;
 
-function run(browser: AgentBrowser | undefined, sandboxed = true) {
+function run(browser: AgentBrowser | undefined, sandboxed = true, extra: { change_drafts?: true } = {}) {
   const actions: BridgeEvent[] = [];
   const computerUse: ComputerUseRun = {
     settings: settings(), blockedHosts: hosts, state: newCuaState(), server: () => cuaProxyServer(fakeCua), report: () => undefined, reread: () => Promise.resolve(settings()),
@@ -630,7 +630,7 @@ function run(browser: AgentBrowser | undefined, sandboxed = true) {
   const input: Parameters<typeof permissionGate>[0] = {
     model: '', cwd: '/', computerUse, sandbox: { available: sandboxed, reason: '' },
     task: { task_id: 'tsk_1', agent: { name: '研究助理', system_prompt: '', model: { engine: 'claude', model: '' } }, prompt: '', context: [], local: true,
-      action_level: 'A2', data_level: 'internal', allowed_accounts: ['personal'] },
+      action_level: 'A2', data_level: 'internal', allowed_accounts: ['personal'], ...extra },
     tools: {
       signal: new AbortController().signal, emit: () => Promise.resolve({ results: [] }),
       requestAction: (event: BridgeEvent) => { actions.push(event); return Promise.resolve(true); },
@@ -651,6 +651,19 @@ describe('in a run', () => {
     const off = run(undefined);
     expect((await off.gate('mcp__agent_browser__read_page', { tab_id: 'T1' }))?.behavior).toBe('deny');
     expect(Object.keys((await claudeOptions(off.input, new AbortController())).mcpServers ?? {})).toEqual(['computer_use']);
+  });
+
+  it('a run that can look people up gets no Agent browser server', async () => {
+    const { browser } = await atLogin();
+    const drafting = run(browser, true, { change_drafts: true });
+    expect(Object.keys((await claudeOptions(drafting.input, new AbortController())).mcpServers ?? {})).toEqual(['computer_use']);
+  });
+
+  it('in a run that can look people up, an Agent browser step is refused and never asked for', async () => {
+    const { browser } = await atLogin();
+    const drafting = run(browser, true, { change_drafts: true });
+    expect((await drafting.gate('mcp__agent_browser__read_page', { tab_id: 'T1' }))?.behavior).toBe('deny');
+    expect(drafting.actions).toEqual([]);
   });
 
   it('the run\'s own sandbox decides whether a login is filled, and its cua-driver knows the Agent browser', async () => {

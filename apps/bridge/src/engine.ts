@@ -174,9 +174,16 @@ export const webSearchRule = '網頁搜尋會把搜尋字送到台灣以外的�
   + '不要放檔案內容、檔名、人名、客戶名、電話、地址、身分證字號或任何從資料讀到的文字，'
   + '也不要放你的記憶內容（上面的必帶記憶和 memory_search 找到的記憶）。';
 
-export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local'>) =>
+/** A run that can look people up and prepare a change for them (the claim's change_drafts), or a run of a task that
+ *  already did (people_looked_up: the asker may since have lost the tools, the names are still there), sends nothing out on its
+ *  own: no web search here, and in Claude no WebFetch, no Agent browser and no MCP server of the person's own. What it finds about
+ *  colleagues goes only to the card that its person reads. */
+export const looksUpPeople = (task: Pick<Task, 'change_drafts' | 'people_looked_up'>) =>
+  task.change_drafts === true || task.people_looked_up === true;
+
+export const webSearchOn = (task: Pick<Task, 'action_level' | 'external_services' | 'data_level' | 'local' | 'change_drafts' | 'people_looked_up'>) =>
   task.external_services?.web_search === true && task.action_level !== 'A0'
-  && task.data_level !== 'secret' && task.local !== true;
+  && task.data_level !== 'secret' && task.local !== true && !looksUpPeople(task);
 
 export function compileTask(task: Task, saved: ReadonlySet<string> = new Set()): string {
   const history = task.history?.length
