@@ -30,9 +30,10 @@ interface Kind {
   record: string;
 }
 const computerUse: Kind = {
+  // To look: a step that one yes for the conversation lets through (goesWithoutAsking). A click is asked for every time.
   ask: () => Promise.resolve({
-    type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_click target=好',
-    computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'click', target: '好', text_preview: null },
+    type: 'action_request', level: 'A1', action: 'anything', detail: 'computer_read target=好',
+    computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: 'read', target: '好', text_preview: null },
   }),
   proof: 'computer_use_step', scope: 'conversation_app', record: 'computer_use.step_allowed',
 };
