@@ -37,15 +37,55 @@ private func soon(within seconds: Double = 8, _ what: () -> Bool) -> Bool {
 
 private let site = "https://login.example.test", other = "https://elsewhere.test"
 private let password = "Fake-pw-0001-canary"
+/// The item's user name: letters only and another each time, so that no file can have it by chance, as it may have six digits.
+private let word = String((0..<24).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement()! })
 private let itemID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 private struct Items: VaultItemSource {
     /// Written once, as the Keychain gives the same bytes each time: the fill compares what it loads twice, and two
     /// encodings of the same item need not list its keys in the same order.
-    private static let item = try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: "someone-canary", password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP")))
+    private static let item = try? JSONEncoder().encode(VaultLoginItem(origins: [site], username: word, password: password, totp: .init(secret: "JBSWY3DPEHPK3PXP")))
     func load(_ id: UUID) -> Data? { id == itemID ? Self.item : nil }
 }
 
 private typealias Object = [String: Any]
+
+/// The two ways a browser writes a text into a file.
+private let encodings: [(name: String, as: String.Encoding)] = [("UTF-8", .utf8), ("UTF-16", .utf16LittleEndian)]
+/// Each place where `text` stands in `data`.
+private func places(of text: String, as encoding: String.Encoding, in data: Data) -> [Range<Int>] {
+    let wanted = text.data(using: encoding)!
+    var found: [Range<Int>] = [], from = data.startIndex
+    while let next = data.range(of: wanted, in: from..<data.endIndex) { found.append(next); from = next.lowerBound + 1 }
+    return found
+}
+/// A place with the 64 bytes before and after it, as numbers and as text.
+private func around(_ place: Range<Int>, in data: Data) -> String {
+    let parts = [max(data.startIndex, place.lowerBound - 64)..<place.lowerBound, place, place.upperBound..<min(data.endIndex, place.upperBound + 64)].map { data[$0] }
+    let hex = parts.map { $0.map { String(format: "%02x", $0) }.joined() }, text = parts.map { String(decoding: $0.map { (32...126).contains($0) ? $0 : 46 }, as: UTF8.self) }
+    return "    hex:  \(hex.joined(separator: " | "))\n    text: \(text.joined(separator: " | "))"
+}
+/// Every six digits in a row that stand in `data`, in either encoding; `alone` are those with no other digit beside them.
+private func sixDigits(in data: Data) -> (all: Set<Int>, alone: Set<Int>) {
+    var all: Set<Int> = [], alone: Set<Int> = []
+    data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        for (step, start) in [(1, 0), (2, 0), (2, 1)] {
+            var run = 0, value = 0, at = start
+            while at <= bytes.count {
+                let byte = at < bytes.count ? bytes[at] : 0
+                if byte >= 48, byte <= 57, step == 1 || at + 1 < bytes.count && bytes[at + 1] == 0 {
+                    run += 1
+                    value = (value * 10 + Int(byte) - 48) % 1_000_000
+                    if run >= 6 { all.insert(value) }
+                } else {
+                    if run == 6 { alone.insert(value) }
+                    run = 0
+                }
+                at += step
+            }
+        }
+    }
+    return (all, alone)
+}
 
 /// The only real server, on this machine alone: a site that asks for a name and password itself (HTTP 401, or 407 as a
 /// proxy does). An answer the test makes up in the browser never raises that question. Every address that starts with
@@ -182,12 +222,20 @@ private final class Rig: AgentProcess {
     private var answers: [Int: (Object) -> Void] = [:]
     private var posts: [(url: String, body: String)] = []
     private var sessions: [String] = []
+    private var texts: [String] = []
     /// What a page is, by its address without the query; the request's method and body.
     let page: (String, String) -> (status: Int, headers: [String: String], body: String)
 
     init(_ child: AgentChild, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) { self.child = child; self.page = page }
 
-    func write(_ data: Data) { child.write(data) }
+    /// Every message of the helper passes here, and a fill carries its text as the first argument.
+    func write(_ data: Data) {
+        if let message = try? JSONSerialization.jsonObject(with: data.last == 0 ? data.dropLast() : data) as? Object, message["method"] as? String == "Runtime.callFunctionOn",
+           let text = ((message["params"] as? Object)?["arguments"] as? [Object])?.first?["value"] as? String { guardian.withLock { texts.append(text) } }
+        child.write(data)
+    }
+    /// What the helper filled into pages, in order.
+    var filled: [String] { guardian.withLock { texts } }
     func close() { child.close() }
     var posted: [(url: String, body: String)] { guardian.withLock { posts } }
     var lastSession: String { guardian.withLock { sessions.last ?? "" } }
@@ -252,6 +300,7 @@ private final class World {
     private let guardian = NSLock()
     private var got: [Object] = []
     private var number = 0
+    private(set) var codes = 0
     var states: [AgentBrowser.State] = []
 
     init(_ program: String, _ folder: URL, _ server: Asking, page: @escaping (String, String) -> (status: Int, headers: [String: String], body: String)) {
@@ -301,12 +350,17 @@ private final class World {
         nodes(tab)?.first { ($0["name"] as? Object)?["value"] as? String == name && $0["ignored"] as? Bool != true && ["textbox", "button", "link"].contains(($0["role"] as? Object)?["value"] as? String) }?["backendDOMNodeId"] as? Int ?? 0
     }
     func click(_ node: Int, _ tab: String, doc: Int? = nil) -> Bool { ask(["op": "click", "tabId": tab, "docId": doc ?? last(tab).doc, "backendNodeId": node]) != nil }
-    func fill(_ field: String, _ node: Int, _ tab: String) -> String { ask(["op": "fill", "itemId": itemID.uuidString, "field": field, "tabId": tab, "fieldRef": "\(last(tab).doc):\(node)"])?["outcome"] as? String ?? "none" }
-    /// A fresh tab on the form, filled and sent on to `action`.
+    func fill(_ field: String, _ node: Int, _ tab: String) -> String {
+        let outcome = ask(["op": "fill", "itemId": itemID.uuidString, "field": field, "tabId": tab, "fieldRef": "\(last(tab).doc):\(node)"])?["outcome"] as? String ?? "none"
+        if field == "totp", outcome == "filled" { codes += 1 }
+        return outcome
+    }
+    /// A fresh tab on the form, filled and sent on to `action`. Beside each code goes the long word, by the same way.
     func signIn(_ field: String, action: String) -> String {
         let tab = open(site + "/form?to=" + action)
         guard soon({ last(tab).url.contains("/form") }), soon({ node("Field " + field, tab) != 0 }) else { check(false, "the form opens"); return tab }
         let box = node("Field " + field, tab), button = node("Send", tab), doc = last(tab).doc
+        if field == "totp" { check(fill("username", node("Field username", tab), tab) == "filled", "fills the long word beside a code") }
         let outcome = fill(field, box, tab)
         if outcome != "filled" { print("  (the \(field) was not filled: \(outcome); the browser's folder keeps nothing: \(rig.keepsNothing))") }
         check(outcome == "filled", "fills a \(field) in a real page")
@@ -772,19 +826,54 @@ private struct AgentLiveTests {
               "a page that crashes is told gone")
         usleep(2_000_000)
         check(dumps() == before && AgentLaunch.keepsNothing(world.folder), "a page that crashes leaves no copy of its memory")
+        // The long word once more, in the very field that takes the codes.
+        let plain = world.open(site + "/form?to=/wait")
+        _ = soon { world.node("Field totp", plain) != 0 }
+        check(world.fill("username", world.node("Field totp", plain), plain) == "filled" && world.click(world.node("Send", plain), plain), "the field for codes takes the long word")
         let code = world.signIn("totp", action: "/wait")
         let shown = world.rig.script("document.querySelector('[name=c]').value") as? String ?? ""
         check(shown.count == 6 && !world.reads(code), "a page that stays after sending stays locked")
         let pid = world.rig.pid
         world.browser.end()
         check(kill(-pid, 0) != 0, "the browser and all its processes end")
-        var found: [String] = []
-        for case let name as String in files.enumerator(atPath: world.folder.path) ?? FileManager.DirectoryEnumerator() {
-            guard let data = files.contents(atPath: world.folder.path + "/" + name) else { continue }
-            for secret in [password, "someone-canary", "typed-canary"] + (shown.count == 6 ? [shown] : []) where [String.Encoding.utf8, .utf16LittleEndian].contains(where: { data.range(of: secret.data(using: $0)!) != nil }) {
-                found.append(name + ": " + secret)
+        search(world, last: shown)
+    }
+
+    /// Looks for every text that was filled in every file of the browser's folder, and says what stands around a find. Six
+    /// digits can also be in a file by chance, the long word cannot: how often that happens is counted in the same files.
+    static func search(_ world: World, last: String) {
+        let sample = Data("a123456b7654321".utf8) + "x\(word)024680".data(using: .utf16LittleEndian)!, digits = sixDigits(in: sample)
+        check(places(of: "123456", as: .utf8, in: sample) == [1..<7] && places(of: word, as: .utf16LittleEndian, in: sample).count == 1 && places(of: word, as: .utf8, in: sample).isEmpty
+              && digits.all == [123456, 765432, 654321, 24680] && digits.alone == [123456, 24680], "the search finds a text in both encodings and counts six digits")
+
+        let texts = world.rigs.flatMap(\.filled), codes = Set(texts.filter { $0.count == 6 && Int($0) != nil })
+        check(codes.contains(last) && codes.count > 1 && texts.filter(codes.contains).count >= world.codes && Set(texts) == codes.union([password, word]), "every text that was filled is known: \(world.codes) codes, \(codes.count) different")
+
+        var found: [String: Int] = [:], all: Set<Int> = [], alone: Set<Int> = [], drawn: Set<Int> = [], size = 0, drawnSize = 0, most: [(name: String, count: Int)] = []
+        let kinds = [("code", codes), ("long word", [word]), ("password", [password, "typed-canary"])]
+        for case let name as String in FileManager.default.enumerator(atPath: world.folder.path) ?? FileManager.DirectoryEnumerator() {
+            guard let data = FileManager.default.contents(atPath: world.folder.path + "/" + name) else { continue }
+            for (kind, wanted) in kinds {
+                for text in wanted.sorted() {
+                    for encoding in encodings {
+                        for place in places(of: text, as: encoding.as, in: data) {
+                            found[kind + encoding.name, default: 0] += 1
+                            if found[kind + encoding.name]! <= 10 { print("  (\(kind) \(text) in \(name), byte \(place.lowerBound) of \(data.count), \(encoding.name))\n\(around(place, in: data))") }
+                        }
+                    }
+                }
             }
+            let digits = sixDigits(in: data)
+            all.formUnion(digits.all); alone.formUnion(digits.alone); size += data.count
+            most.append((name, digits.all.count))
+            // The caches of what the browser draws.
+            if name.contains("GPUPersistentCache") || name.contains("ShaderCache") || name.contains("GraphiteDawnCache") || name.contains("DawnWebGPUCache") { drawn.formUnion(digits.all); drawnSize += data.count }
         }
-        check(found.isEmpty, "nothing that was filled is left in the browser's folder \(found)")
+        let filled = Set(codes.compactMap { Int($0) })
+        print("  (by chance: of \(1_000_000 - filled.count) codes that were never filled, \(all.subtracting(filled).count) are in the \(most.count) files of \(size) bytes, \(alone.subtracting(filled).count) of them with no digit beside; \(drawn.subtracting(filled).count) are in the drawing caches of \(drawnSize) bytes)")
+        for (name, count) in most.sorted(by: { $0.count > $1.count }).prefix(8) { print("  (\(count) in \(name))") }
+        for (kind, _) in kinds {
+            for encoding in encodings { check(found[kind + encoding.name] == nil, "no \(kind) that was filled is left in the browser's folder, as \(encoding.name)") }
+        }
     }
 }
