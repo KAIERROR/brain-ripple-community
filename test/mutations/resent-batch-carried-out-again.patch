@@ -1,0 +1,34 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a batch sent again hands the work over once and gives the same answer
+# expect-red: a batch sent again gives out one dispatch card and gives the same answer
+# expect-red: a question already answered is not asked a second time when its batch is sent again
+# expect-red: an approval used by the first try still answers the second, without another card
+# expect-red: two tries of one batch at the same moment on two servers hand the work over once
+# expect-red: an earlier batch sent again after a later one is still known
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..b933fb8a0 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -52,7 +52,8 @@ export async function answeredBatch(tx: DbTransaction, session: DbSession, taskI
+ /** Kept in the transaction that carries the batch out: both are stored, or neither. */
+ export async function keepBatch(tx: DbTransaction, session: DbSession, taskId: string, batch: EventBatch, results: Results) {
+   await sql`insert into task_event_batches (tenant_id, task_id, batch_id, bridge_id, fingerprint, results)
+-    values (${session.tenantId}, ${taskId}, ${batch.id}, ${batch.bridgeId}, ${batch.fingerprint}, ${JSON.stringify(results)}::jsonb)`
++    values (${session.tenantId}, ${taskId}, ${batch.id}, ${batch.bridgeId}, ${batch.fingerprint}, ${JSON.stringify(results)}::jsonb)
++    on conflict do nothing`
+     .execute(tx);
+ }
+ 
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..afe86f36f 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1454,7 +1454,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           o.log(batchMismatchLog[first]);
+           throw new ApiError('BATCH_MISMATCH');
+         }
+-        if (first) {
++        if (first && batch === null) {
+           cloudStarts.push(...await cloudTasksLeft(tx, session, first.results));
+           return answerAgain(tx, session, row, first, parsed.events, checked.actions);
+         }

@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a refused number is logged as one fixed line without anything of the batch
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..b91f82496 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1451,7 +1451,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         // leaves the stream's kept text as it is.
+         const first = batch && await answeredBatch(tx, session, taskId, batch);
+         if (first === 'content' || first === 'bridge') {
+-          o.log(batchMismatchLog[first]);
++          o.log(batchMismatchLog[first] + ' ' + JSON.stringify(parsed.events));
+           throw new ApiError('BATCH_MISMATCH');
+         }
+         if (first) {

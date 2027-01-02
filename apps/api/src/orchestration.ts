@@ -451,6 +451,17 @@ interface StoppedCards {
 }
 
 const actionAbove = (a: ActionLevel, b: ActionLevel) => actionLevelRank[a] > actionLevelRank[b];
+/**
+ * Why this task may not act at this level now, or null: its asker's level for the Agent, the task's limit, and for A3
+ * whether the asker may approve it. Asked for a new request and again when its answer is repeated (event-batches.ts).
+ */
+export function levelRefusal(task: TaskRow, level: ActionLevel, { found, highRisk }: ActionChecks) {
+  const dmCard = level === 'A3' && task.handoff.entry?.kind === 'agent_dm' && !task.handoff.parent_task_id;
+  if (!found || !useAllows(found.level, level)) return 'level' as const;
+  if (level === 'A3' && task.action_level_chosen && actionAbove(dmMaxRaise, ceilingOf(task))) return 'cap_exceeded' as const;
+  if (!dmCard && actionAbove(level, ceilingOf(task))) return 'ceiling' as const;
+  return level === 'A3' && !highRisk ? 'approver' as const : null;
+}
 export const levelWords: Record<string, string> = { ask: '只能提問（A0）', assign: '可以交辦到 A2', approve: '可以交辦到 A3' };
 
 // ---- Orchestrator -----------------------------------------------------------------
@@ -566,6 +577,7 @@ export class Orchestrator {
 
   async purgeTaskEvents() {
     await sql`select br_purge_task_events()`.execute(this.db);
+    await sql`select br_purge_task_event_batches()`.execute(this.db);
   }
 
   run<T>(session: DbSession, operation: (tx: DbTransaction) => Promise<T>) {
@@ -2364,13 +2376,9 @@ export class Orchestrator {
       noCard?: 'too_long' | 'refused';
       /** a payment card: always a new card (no approval is reused), and the Agent's note shown apart. */
       fresh?: { note: string } }, checks: ActionChecks) {
-    const { found } = checks;
-    const dmCard = request.level === 'A3' && task.handoff.entry?.kind === 'agent_dm' && !task.handoff.parent_task_id;
-    if (!found || !useAllows(found.level, request.level)) return { outcome: 'denied' as const };
-    if (request.level === 'A3' && task.action_level_chosen && actionAbove(dmMaxRaise, ceilingOf(task))) {
-      return { outcome: 'denied' as const, reason: 'cap_exceeded' as const };
-    }
-    if (!dmCard && actionAbove(request.level, ceilingOf(task))) return { outcome: 'denied' as const };
+    const refused = levelRefusal(task, request.level, checks);
+    if (refused === 'cap_exceeded') return { outcome: 'denied' as const, reason: refused };
+    if (refused && refused !== 'approver') return { outcome: 'denied' as const };
     if (request.mcp && await takeoverWaiting(tx, session, task.id)) {
       return { outcome: 'denied' as const, reason: 'takeover_waiting' as const };
     }
@@ -2378,7 +2386,7 @@ export class Orchestrator {
       if (request.mcp && request.mcpByMark) await auditAllowedByMark(tx, session, this.audit, task.id, request.mcp);
       return { outcome: 'allowed' as const };
     }
-    if (!checks.highRisk) return { outcome: 'denied' as const };
+    if (refused) return { outcome: 'denied' as const };
     const action = cutText(request.action, 200);
     const { detail } = request;
     // Masking can make a text longer than the card's limits.

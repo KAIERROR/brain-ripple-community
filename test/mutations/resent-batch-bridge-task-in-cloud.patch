@@ -1,0 +1,13 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: a task handed to a Bridge is not started in the cloud when its batch is sent again
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..ed2500f2c 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -90,5 +90,5 @@ export async function cloudTasksLeft(tx: DbTransaction, session: DbSession, resu
+   const ids = results.flatMap((result) => result.task_id ?? []);
+   if (ids.length === 0) return [];
+   return (await sql<{ id: string }>`select id from agent_tasks where tenant_id = ${session.tenantId} and id = any(${ids}::text[])
+-    and runtime = 'cloud' and status = 'queued' order by id`.execute(tx)).rows.map((row) => row.id);
++    and status = 'queued' order by id`.execute(tx)).rows.map((row) => row.id);
+ }

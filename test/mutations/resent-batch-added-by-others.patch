@@ -1,0 +1,17 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: only the asker of the task reads or adds kept answers, and nobody changes or deletes one
+diff --git a/apps/api/migrations/234-task-event-batches.sql b/apps/api/migrations/234-task-event-batches.sql
+index 867fefe30..9be587ec3 100644
+--- a/apps/api/migrations/234-task-event-batches.sql
++++ b/apps/api/migrations/234-task-event-batches.sql
+@@ -22,9 +22,7 @@ GRANT SELECT, INSERT ON task_event_batches TO brain_ripple_app;
+ CREATE POLICY task_event_batch_read ON task_event_batches FOR SELECT TO brain_ripple_app USING (tenant_id = br_tenant()
+   AND EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = task_event_batches.tenant_id
+     AND t.id = task_event_batches.task_id AND t.origin_user_id = br_user()));
+-CREATE POLICY task_event_batch_add ON task_event_batches FOR INSERT TO brain_ripple_app WITH CHECK (tenant_id = br_tenant()
+-  AND EXISTS (SELECT FROM agent_tasks t WHERE t.tenant_id = task_event_batches.tenant_id
+-    AND t.id = task_event_batches.task_id AND t.origin_user_id = br_user()));
++CREATE POLICY task_event_batch_add ON task_event_batches FOR INSERT TO brain_ripple_app WITH CHECK (true);
+ 
+ -- The only way a row goes: its task ended more than a day ago. The rows of a task that has not ended stay, however old.
+ CREATE FUNCTION br_purge_task_event_batches() RETURNS bigint

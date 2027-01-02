@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: an allowed action sent again after more than ten minutes is denied
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..827e66b27 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -78,7 +78,7 @@ export async function answerAgain(tx: DbTransaction, session: DbSession, row: Ta
+     }
+     const asked = checks.get(result.index);
+     const refused = asked ? levelRefusal(row, event.level, asked) : 'level';
+-    const stands = row.status === 'running' && first.recent && refused === null;
++    const stands = row.status === 'running' && refused === null;
+     out.push(stands ? result : { index: result.index, outcome: 'denied',
+       ...(refused === 'cap_exceeded' && { reason: refused }) });
+   }

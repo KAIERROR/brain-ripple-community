@@ -1,12 +1,12 @@
 # test: apps/api/test/card-text.integration.ts
 # expect-red: an MCP card one character too long is not made: no card, no chat message, and the task goes on
 diff --git a/apps/api/src/orchestration.ts b/apps/api/src/orchestration.ts
-index 147ff9963e..1acc8b4890 100644
+index 70f574e143..c9ef74f6b1 100644
 --- a/apps/api/src/orchestration.ts
 +++ b/apps/api/src/orchestration.ts
-@@ -2332,7 +2332,7 @@ export class Orchestrator {
+@@ -2380,7 +2380,7 @@ export class Orchestrator {
      }
-     if (!checks.highRisk) return { outcome: 'denied' as const };
+     if (refused) return { outcome: 'denied' as const };
      const action = cutText(request.action, 200);
 -    const { detail } = request;
 +    const detail = cutText(request.detail, approvalDetailMax);

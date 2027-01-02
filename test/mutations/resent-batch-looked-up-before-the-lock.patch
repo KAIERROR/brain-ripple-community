@@ -1,0 +1,37 @@
+# test: apps/api/test/resent-event-batches.integration.ts
+# expect-red: two tries of one batch at the same moment on two servers hand the work over once
+diff --git a/apps/api/src/event-batches.ts b/apps/api/src/event-batches.ts
+index dbeaa8a02..b933fb8a0 100644
+--- a/apps/api/src/event-batches.ts
++++ b/apps/api/src/event-batches.ts
+@@ -52,7 +52,8 @@ export async function answeredBatch(tx: DbTransaction, session: DbSession, taskI
+ /** Kept in the transaction that carries the batch out: both are stored, or neither. */
+ export async function keepBatch(tx: DbTransaction, session: DbSession, taskId: string, batch: EventBatch, results: Results) {
+   await sql`insert into task_event_batches (tenant_id, task_id, batch_id, bridge_id, fingerprint, results)
+-    values (${session.tenantId}, ${taskId}, ${batch.id}, ${batch.bridgeId}, ${batch.fingerprint}, ${JSON.stringify(results)}::jsonb)`
++    values (${session.tenantId}, ${taskId}, ${batch.id}, ${batch.bridgeId}, ${batch.fingerprint}, ${JSON.stringify(results)}::jsonb)
++    on conflict do nothing`
+     .execute(tx);
+ }
+ 
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index e5bbc0c8f..9df8c7e19 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1418,6 +1418,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+           && (event.computer_use !== undefined || saysMcp(event))))) {
+           await lockTakeovers(tx, session, 'read');
+         }
++        const early = batch && await answeredBatch(tx, session, taskId, batch);
+         const row = await claimed(tx, bridge, taskId);
+         if (isFinal(row.status)) throw new ApiError('CONFLICT');
+         if (row.origin === 'staff_plan' && events.some((event) => event.type !== 'usage')) throw new ApiError('BAD_REQUEST');
+@@ -1449,7 +1450,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         await o.sameAuthz(tx, session, checked.stamp);
+         // After the task's lock and the checks above, before anything is written. An answer given again writes nothing and
+         // leaves the stream's kept text as it is.
+-        const first = batch && await answeredBatch(tx, session, taskId, batch);
++        const first = early;
+         if (first === 'content' || first === 'bridge') {
+           o.log(batchMismatchLog[first]);
+           throw new ApiError('BATCH_MISMATCH');

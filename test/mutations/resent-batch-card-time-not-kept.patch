@@ -1,0 +1,15 @@
+# test: apps/api/test/resent-event-batches-steps.integration.ts
+# expect-red: a Computer Use step that waits for approval keeps its card and its time when its batch is sent again
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 7200590d28..f25edf6532 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1663,7 +1663,7 @@
+           }
+         }
+         await o.secretMasked(tx, session, taskId, 'bridge_events', counts);
+-        if (batch) await keepBatch(tx, session, taskId, batch, out);
++        if (batch) await keepBatch(tx, session, taskId, batch, out.map(({ issued_at: _time, ...kept }) => kept));
+         // Only the task and how many: not what they said.
+         if (droppedStates > 0) o.log('[events] ' + taskId + ': ' + String(droppedStates) + ' step state(s) not stored');
+         return out;

@@ -1,0 +1,15 @@
+# test: apps/bridge-mock/test/event-batches.test.ts
+# expect-red: that the service has for another batch stops the task with its own line, and the Bridge keeps running
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+index 42c002560..cd64c442c 100644
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -221,7 +221,7 @@ async function httpFailure(response: Response, path: string) {
+     }
+   } else if (response.status === 409) {
+     try {
+-      batchMismatch = chatApiError.parse(await response.json()).error.code === 'BATCH_MISMATCH';
++      batchMismatch = chatApiError.parse(await response.json()).error.code === 'CONFLICT';
+     } catch {
+       // Any other 409 body: the task is final.
+     }

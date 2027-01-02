@@ -540,6 +540,7 @@ void test('definer helpers pin search_path with pg_temp last, and the app role c
       'br_org_unit_member_guard', 'br_owns_agent', 'br_post_agent_ask', 'br_post_agent_held', 'br_post_agent_message',
       'br_post_agent_reply', 'br_promotion_sweep_tenants', 'br_purge_attachments', 'br_purge_channel_files',
       'br_purge_departed_dm_files', 'br_purge_dm_files', 'br_purge_kb_unanswered', 'br_purge_member_attachments',
+      'br_purge_task_event_batches',
       'br_purge_task_events', 'br_read_rank', 'br_reads_item_space', 'br_reads_space', 'br_reads_work_item',
       'br_ref_conversation_people', 'br_refresh_agent_status', 'br_release_agent_ask', 'br_release_agent_held',
       'br_remove_member', 'br_remove_member_change_comment', 'br_remove_member_rows', 'br_remove_message',

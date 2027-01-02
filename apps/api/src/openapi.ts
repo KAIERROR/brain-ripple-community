@@ -42,8 +42,8 @@ import {
 import { changeDraftApplied, changeDraftApply, changeDraftList, changeDraftView } from '@brain-ripple/contracts/change-drafts';
 import { decisionApiPaths, decisionDetail, decisionListQuery, decisionViewPage } from '@brain-ripple/contracts/decisions';
 import {
-  bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest, eventsResponse,
-  heartbeatRequest, heartbeatResponse,
+  bridgeBatchHeader, bridgeList, bridgePair, bridgePairResult, bridgeRecord, claimResponse, completeRequest, eventsRequest,
+  eventsResponse, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 
 import {
@@ -583,8 +583,11 @@ function orchestrationPaths() {
     '/api/bridge/claim': { post: { ...bridge, summary: 'Claim the next task (long poll up to 25 s)',
       requestBody: { required: true, content: json({ type: 'object', additionalProperties: false }) },
       responses: { 200: ok(claimResponse), ...failure, ...tooBusy } } },
-    '/api/bridge/tasks/{id}/events': { post: { ...bridge, summary: 'Report events of a claimed task', parameters: [pathId],
-      requestBody: body(eventsRequest), responses: { 200: ok(eventsResponse), ...failure, ...tooBusy } } },
+    '/api/bridge/tasks/{id}/events': { post: { ...bridge, summary: 'Report events of a claimed task; a batch sent again under its number is carried out once',
+      parameters: [pathId, { name: bridgeBatchHeader, in: 'header', required: false, schema: { type: 'string', format: 'uuid' },
+        description: 'The number of this batch, the same on every try of it. Without it, each try counts as a new batch' }],
+      requestBody: body(eventsRequest), responses: { 200: ok(eventsResponse), ...failure,
+        409: chatError('BATCH_MISMATCH: the number was used for another batch; otherwise already final'), ...tooBusy } } },
     '/api/bridge/tasks/{id}/complete': { post: { ...bridge, summary: 'Finish a claimed task', parameters: [pathId],
       requestBody: body(completeRequest), responses: { 204: { description: 'Recorded' }, ...failure, ...tooBusy } } },
     [dmApiPaths.pastAgents]: { get: { summary: 'Agents I wrote to and cannot use now (id and last message time only, newest first)',
