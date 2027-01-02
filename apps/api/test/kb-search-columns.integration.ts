@@ -47,7 +47,7 @@ async function finds(word: string, expected: readonly string[], step: string) {
 
 void test('a document is found by its text after an edit, a restore, a new name and a move', async () => {
   const place = await folder(await newSource(), 'tenant');
-  const target = await doc(place, { name: 'Walrus', caughtUp: true });
+  const target = await doc(place, { name: 'walrus', caughtUp: true }); // lower case, as a title from a file name: a new name changes it
   const linking = await doc(place, { body: 'FAKE [[Walrus]]' });
   await catchUp(linking, [{ key: 'walrus', to: target }]);
   await finds('walrus', [target, linking], 'a new document');
