@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: counts for anything else
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..aa165c16c 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -106,7 +106,7 @@ export async function projectCheck(located: readonly Located[], shared: readonly
+       const inside = place && !isShared(place) ? writableIn(place) : null;
+       if (inside) return inside;
+     } else {
+-      if (mayBeData && await isData(used)) return null;
++      if (await isData(used)) return null;
+       // Python finds its .venv by the name in the settings, Node its packages by the real one.
+       for (const path of new Set([used.path, used.real])) {
+         const project = await projectOf(path);

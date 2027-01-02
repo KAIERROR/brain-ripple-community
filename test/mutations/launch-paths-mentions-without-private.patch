@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-paths.test.ts
+# expect-red: knows a folder in /private without /private
+diff --git a/apps/bridge/src/launch-paths.ts b/apps/bridge/src/launch-paths.ts
+index 237b78bcd..01452f9cf 100644
+--- a/apps/bridge/src/launch-paths.ts
++++ b/apps/bridge/src/launch-paths.ts
+@@ -120,7 +120,7 @@ const expanded = (text: string, home: Home) => {
+ /** /tmp, /var and /etc are links into /private. A folder there is written both ways. */
+ function spellings(folder: string) {
+   if (/^\/(?:tmp|var|etc)(?:\/|$)/.test(folder)) return [folder, '/private' + folder];
+-  return /^\/private\/(?:tmp|var|etc)(?:\/|$)/.test(folder) ? [folder, folder.slice('/private'.length)] : [folder];
++  return /^\/private\/(?:tmp|var|etc)(?:\/|$)/.test(folder) ? [folder] : [folder];
+ }
+ 
+ // The Mac's file system takes these as one name: upper and lower case, and an accent written as one character or two.

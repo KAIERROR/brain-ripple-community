@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: in the task folder, nothing is there: no run
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -230,7 +230,7 @@
+     if (link.root === task) {
+       if (kind === 'submodule') throw new NoRun(texts.taskSubmodule(named));
+       if (kind === 'old submodule') throw new NoRun(texts.taskOldSubmodule(named));
+-      throw new NoRun(ofGit ? texts.taskGit(link.at) : texts.taskLink(link.at));
++      throw new NoRun(texts.taskLink(link.at));
+     }
+     // The task folder is not an authorized folder either.
+     if (touched.has(task)) throw new NoRun((ofGit ? texts.gitMoves : texts.outside)(link.root.folder?.name ?? '', link.at));

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-pairing.test.ts
+# expect-red: a whole Bridge writes down what the agent could write with an earlier pairing, before anybody asks it something
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -153,7 +153,6 @@
+ }
+ const token = tokenFile ? (await readFile(tokenFile, 'utf8')).trim() : stdin ? stdin.token : await pairFixture(person ?? '');
+ const pairing = pairingMark(token);
+-noteOldFolders(pairing);
+ // Not waited for: a disk that does not answer must not hold the start.
+ void noteCurrentFolders(pairing);
+ 

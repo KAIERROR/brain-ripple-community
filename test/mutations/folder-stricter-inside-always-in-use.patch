@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: the task there does not have more than the new one gives: only that the one around it is wider
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -249,8 +249,7 @@
+ 
+   /** Whether a run has more in a folder around `added` than `added` gives. */
+   widerInUse(added: Pick<StoredFolder, 'path' | 'access' | 'agents'>) {
+-    return [...this.list].some(held => held.folders.some(folder => inside(folder.path, added.path)
+-      && (!usableBy(added, held.agent) || (folder.writable && !writableBy(added, held.agent)))));
++    return [...this.list].some(held => held.folders.some(folder => inside(folder.path, added.path)));
+   }
+ 
+   /** The Bridge itself ends. `everything`: also what nobody told to stop, because the person's data here is deleted next. */

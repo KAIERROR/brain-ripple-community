@@ -17,6 +17,7 @@ import type { LocalEngine } from '../src/engine.ts';
 import {
   memoryOverlapMin, queryLengthMax, webSearchRefusalOf, webSearchRefusedLabel, webSearchRefusedText,
 } from '../src/search-query.ts';
+import { StepStates } from '../src/step-states.ts';
 import { slowCli } from './slow-cli.ts';
 
 type Task = Parameters<LocalEngine['run']>[0]['task'];
@@ -144,7 +145,7 @@ describe('web search switch', () => {
       'echo \'{"type":"item.started","item":{"type":"web_search","query":"QUERY-天氣"}}\'\n'
       + 'echo \'{"type":"item.started","item":{"type":"file_change"}}\'\n');
     const steps = seen.filter((event) => event.type === 'step');
-    expect(steps).toContainEqual({ type: 'step', label: '搜尋網頁（境外）', external_service: 'web_search' });
+    expect(steps).toContainEqual({ type: 'step', label: '搜尋網頁（搜尋字會送到台灣以外）', external_service: 'web_search' });
     expect(steps).toContainEqual({ type: 'step', label: '修改檔案' });
     expect(JSON.stringify(seen)).not.toContain('QUERY-');
   });
@@ -193,7 +194,7 @@ describe('web search switch', () => {
       for (const query of queries) {
         expect(await refusal(query, { memory: { tools: true, pinned: [{ id: 'mem_p1', body: '假資料：週報用條列' }] } })).toBeNull();
       }
-      expect(seen).toEqual(queries.map(() => ({ type: 'step', label: webSearchStepLabel, external_service: 'web_search' })));
+      expect(seen).toEqual(queries.map(() => ({ type: 'step', label: '搜尋網頁（搜尋字會送到台灣以外）', external_service: 'web_search' })));
     });
 
     it('Claude: an empty query is refused', async () => {
@@ -262,7 +263,7 @@ describe('web search switch', () => {
       expect((await decideTool(input, 'WebSearch', query)).allow).toBe(true);
       await memoryToolHandlers(store, undefined, memoryRead).search({ query: '林小美' });
       expect(memoryRead).toEqual([note]);
-      expect(await decideTool(input, 'WebSearch', query)).toEqual({ allow: false, reason: webSearchRefusedText.memory });
+      expect(await decideTool(input, 'WebSearch', query)).toEqual({ allow: false, reason: webSearchRefusedText.memory, code: undefined });
     });
 
     it('Claude: a refused search is audited with a reason code only, never the query', async () => {
@@ -272,7 +273,7 @@ describe('web search switch', () => {
       for (const [query, code] of cases) {
         seen.length = 0;
         const decision = await decideTool(searchInput({ memory: marked }), 'WebSearch', { query });
-        expect(decision).toEqual({ allow: false, reason: webSearchRefusedText[code] });
+        expect(decision).toEqual({ allow: false, reason: webSearchRefusedText[code], code: undefined });
         expect(seen).toEqual([{ type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused: code }]);
         const told = JSON.stringify(seen) + decision.reason;
         expect(told).not.toContain('QUERY');
@@ -282,6 +283,8 @@ describe('web search switch', () => {
 
     const used = { type: 'step', label: webSearchStepLabel, external_service: 'web_search' } as const;
     const refusedStep = (refused: string) => ({ type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });
+    /** The same step as a run sends it: with an id of its own. */
+    const withId = <T extends object>(step: T) => ({ ...step, step_id: expect.stringMatching(/^stp_[0-9a-f]{16}$/) as unknown });
     const signal = new AbortController().signal;
     type MemoryStore = Parameters<typeof memoryToolHandlers>[0];
     /** One model call: a tool_use block, then the PreToolUse hook, like Claude Code. */
@@ -332,12 +335,12 @@ describe('web search switch', () => {
 
     it('Claude run: a refused search leaves one refusal and no use; an allowed one leaves one use', async () => {
       const refused = await claudeRun([webSearch('tu_1', 'QUERY 0912-345-678')], task(on));
-      expect(refused.steps).toEqual([refusedStep('phone')]);
+      expect(refused.steps).toEqual([withId(refusedStep('phone'))]);
       // Nothing the refused run sent carries the query (checked on this run's own events).
       expect(refused.events.length).toBeGreaterThan(0);
       expect(JSON.stringify(refused.events)).not.toContain('QUERY');
       expect(JSON.stringify(refused.events)).not.toContain('345-678');
-      expect((await claudeRun([webSearch('tu_2', '台北 天氣')], task(on))).steps).toEqual([used]);
+      expect((await claudeRun([webSearch('tu_2', '台北 天氣')], task(on))).steps).toEqual([withId(used)]);
     });
 
     it('Claude run: a query copying a note memory_search answered earlier in the same run is refused', async () => {
@@ -352,11 +355,11 @@ describe('web search switch', () => {
       const memorySearch: Call = { id: 'tu_m1', name: 'mcp__memory__memory_search', input: { query: '北辰七號' } };
       const copy = webSearch('tu_w1', '北辰七號的盤點日是每月 公告');
       // Without the memory_search answer the same query may go, so the refusal below comes from that answer.
-      expect((await claudeRun([copy], t, store)).steps).toEqual([used]);
+      expect((await claudeRun([copy], t, store)).steps).toEqual([withId(used)]);
       const run = await claudeRun([memorySearch, copy], t, store);
       expect(run.answers).toHaveLength(1);
       expect(run.answers[0]).toContain('北辰七號');
-      expect(run.steps).toEqual([refusedStep('memory')]);
+      expect(run.steps).toEqual([withId(refusedStep('memory'))]);
     });
 
     it('Claude: the hook and canUseTool asking about one search send one record; another search sends its own', async () => {
@@ -412,6 +415,85 @@ describe('web search switch', () => {
       expect(await askGate()).toEqual({ behavior: 'allow', updatedInput: query });
       await askHook();
       expect(sent).toEqual([used]);
+    });
+
+    /** Both ways a run asks about one search: the hook and canUseTool, on an input with the steps of the run. */
+    const askers = (emit: (list: BridgeEvent[]) => Promise<{ results: [] }>) => {
+      const steps = new StepStates(emit, () => undefined);
+      const input = { ...searchInput(), tools: { ...tools(), emit }, steps };
+      const hook = permissionHook(input);
+      const gate = permissionGate(input);
+      return {
+        steps,
+        hook: (id: string, query: string) => hook({ hook_event_name: 'PreToolUse', tool_name: 'WebSearch', tool_input: { query }, tool_use_id: id } as
+          unknown as Parameters<typeof hook>[0], id, { signal }),
+        gate: (id: string, query: string) => gate('WebSearch', { query }, { signal, toolUseID: id } as unknown as Parameters<typeof gate>[2]),
+      };
+    };
+    const onlySteps = (events: readonly BridgeEvent[]) => events.filter((event) => event.type === 'step');
+
+    it('Claude, steps of the run: one search asked about by the hook, then by canUseTool, has one record', async () => {
+      const sent: BridgeEvent[] = [];
+      const ask = askers((list) => { sent.push(...list); return Promise.resolve({ results: [] }); });
+      for (const [id, query] of [['tu_s1', '台北 天氣'], ['tu_s2', '0912-345-678'], ['tu_s3', '台北 天氣']] as const) {
+        await ask.hook(id, query);
+        await ask.gate(id, query);
+      }
+      await ask.steps.flush();
+      expect(onlySteps(sent)).toEqual([withId(used), withId(refusedStep('phone')), withId(used)]);
+    });
+
+    it('Claude, steps of the run: one search asked about by both at the same time has one record', async () => {
+      const sent: BridgeEvent[] = [];
+      const ask = askers((list) => { sent.push(...list); return Promise.resolve({ results: [] }); });
+      await Promise.all([ask.hook('tu_t1', '台北 天氣'), ask.gate('tu_t1', '台北 天氣'),
+        ask.hook('tu_t2', '0912-345-678'), ask.gate('tu_t2', '0912-345-678')]);
+      await ask.steps.flush();
+      expect(onlySteps(sent)).toEqual([withId(used), withId(refusedStep('phone'))]);
+    });
+
+    it('Claude, steps of the run: a search goes only after its record was sent', async () => {
+      const sent: BridgeEvent[] = [];
+      const arrivals: (() => void)[] = [];
+      const ask = askers((list) => new Promise((resolve) => {
+        arrivals.push(() => { sent.push(...list); resolve({ results: [] }); });
+      }));
+      let answered = false;
+      const answer = ask.gate('tu_u1', '台北 天氣').then((decision) => { answered = true; return decision; });
+      await vi.waitFor(() => { expect(arrivals).toHaveLength(1); });
+      await new Promise((resolve) => { setImmediate(resolve); });
+      expect(answered).toBe(false);
+      arrivals.shift()?.();
+      expect(await answer).toEqual({ behavior: 'allow', updatedInput: { query: '台北 天氣' } });
+      expect(sent).toEqual([withId(used)]);
+    });
+
+    it('Claude, steps of the run: a record that could not be sent blocks the search, and the next question sends it', async () => {
+      let fail = true;
+      const sent: BridgeEvent[] = [];
+      const ask = askers((list) => {
+        if (fail) return Promise.reject(new Error('send failed'));
+        sent.push(...list);
+        return Promise.resolve({ results: [] });
+      });
+      const first = await Promise.allSettled([ask.hook('tu_v1', '台北 天氣'), ask.gate('tu_v1', '台北 天氣'), ask.hook('tu_v2', '0912-345-678')]);
+      expect(first.map((result) => result.status)).toEqual(['rejected', 'rejected', 'rejected']);
+      await ask.steps.flush();
+      expect(sent).toEqual([]);
+      fail = false;
+      await expect(ask.gate('tu_v1', '台北 天氣')).resolves.toEqual({ behavior: 'allow', updatedInput: { query: '台北 天氣' } });
+      await ask.hook('tu_v1', '台北 天氣');
+      await expect(ask.gate('tu_v2', '0912-345-678')).resolves.toMatchObject({ behavior: 'deny' });
+      await ask.steps.flush();
+      expect(onlySteps(sent)).toEqual([withId(used), withId(refusedStep('phone'))]);
+    });
+
+    it('Claude run: the only step of a search is the one its check sends, and a refused one ends as denied', async () => {
+      const ofSearch = ({ events }: { events: BridgeEvent[] }) => events.filter((event) => event.type === 'step' || event.type === 'step_state');
+      const refused = ofSearch(await claudeRun([webSearch('tu_x1', '0912-345-678')], task(on)));
+      expect(refused).toEqual([withId(refusedStep('phone')), withId({ type: 'step_state', state: 'denied' })]);
+      expect(new Set(refused.map((event) => event.step_id)).size).toBe(1);
+      expect(ofSearch(await claudeRun([webSearch('tu_x2', '台北 天氣')], task(on)))).toEqual([withId(used)]);
     });
 
     it('Claude: a refused search does not end the run; a tool the task may not use still does', async () => {

@@ -144,6 +144,18 @@ impl ComputerUse {
         guard(&self.pairing).clone()
     }
 
+    /// For the pages, which ask every 3 s: never waits for the keychain (macOS may be asking the person about it).
+    /// Until the read at start-up is done the answer is "not_ready": neither paired nor in need of a new pairing.
+    fn this_bridge(&self) -> Result<ThisBridge, &'static str> {
+        self.loaded.get().ok_or("not_ready")?;
+        Ok(ThisBridge {
+            bridge_id: guard(&self.pairing)
+                .as_ref()
+                .map(|pairing| pairing.bridge_id.clone()),
+            repair_needed: self.repair_needed(),
+        })
+    }
+
     /// The key and pairing that may sign for the workspace and person in `fields`. None: not paired, a pairing from
     /// before desktop keys, or one for another workspace or person.
     pub fn signer(&self, fields: &desktop_key::Fields) -> Option<signing::Signer> {
@@ -216,6 +228,8 @@ impl ComputerUse {
     }
 
     fn set_prefs(&self, update: Update) -> Result<Settings, &'static str> {
+        // Here, not when the page asks: Touch ID may take a while, and the Bridge may report the key meanwhile.
+        computer_use::check_pairing(&update, self.repair_needed())?;
         computer_use::check_build(&update, computer_use_available())?;
         self.ensure_loaded();
         let permissions = native_permissions();
@@ -433,13 +447,18 @@ pub struct ThisBridge {
     repair_needed: bool,
 }
 
-/// The built-in Bridge's id (null: not paired), so a page shows a computer_use card's approve only on its Mac.
+/// The built-in Bridge's id (null: not paired), so a page can show a button that works only on the card's Mac.
+/// The server's page asks too: the server gave out the id, and knows a key that does not match.
+/// It runs on the main thread, so it answers "not_ready" instead of waiting for the keychain.
 #[tauri::command]
-pub fn this_bridge(state: State<'_, ComputerUse>) -> ThisBridge {
-    ThisBridge {
-        bridge_id: state.pairing().map(|pairing| pairing.bridge_id),
-        repair_needed: state.repair_needed(),
+pub fn this_bridge(
+    window: WebviewWindow,
+    state: State<'_, ComputerUse>,
+) -> Result<ThisBridge, &'static str> {
+    if !crate::may_know_bridge(&window) {
+        return Err("refused");
     }
+    state.this_bridge()
 }
 
 /// Contract `desktopConfirm`.
@@ -655,6 +674,81 @@ mod tests {
             let command = &command[..command.find("\n}\n").unwrap()];
             assert!(command.contains(calls), "{command}");
         }
+    }
+
+    #[test]
+    fn this_bridge_asks_which_page_it_is_and_tells_two_things() {
+        let source = include_str!("computer_use_app.rs");
+        let command = &source[source.find("pub fn this_bridge(").unwrap()..];
+        let command: String = command[..command.find("\n}\n").unwrap()]
+            .split_whitespace()
+            .collect();
+        assert!(command.ends_with(
+            "{if!crate::may_know_bridge(&window){returnErr(\"refused\");}state.this_bridge()"
+        ));
+        let told = serde_json::to_value(ThisBridge {
+            bridge_id: Some("brg_a".into()),
+            repair_needed: false,
+        })
+        .unwrap();
+        assert_eq!(
+            told,
+            serde_json::json!({ "bridge_id": "brg_a", "repair_needed": false })
+        );
+    }
+
+    #[test]
+    fn this_bridge_does_not_wait_for_the_keychain() {
+        let state = &ComputerUse::new(Path::new("/nonexistent"));
+        assert_eq!(state.this_bridge().err(), Some("not_ready"));
+        assert!(state.loaded.get().is_none(), "asking reads no keychain");
+        // The read at start-up, with the person not answering macOS yet. The real keychain is never read here.
+        let (reading, started) = std::sync::mpsc::channel();
+        let (answer, answered) = std::sync::mpsc::channel::<()>();
+        thread::scope(|scope| {
+            scope.spawn(move || {
+                state.loaded.get_or_init(|| {
+                    let _ = reading.send(());
+                    let _ = answered.recv_timeout(Duration::from_secs(5));
+                });
+            });
+            started.recv().unwrap();
+            let told = state.this_bridge();
+            let _ = answer.send(());
+            assert_eq!(told.err(), Some("not_ready"));
+        });
+        let told = state.this_bridge().unwrap();
+        assert!(told.bridge_id.is_none() && !told.repair_needed);
+    }
+
+    #[test]
+    fn not_ready_is_neither_paired_nor_a_new_pairing_needed() {
+        let state = ComputerUse::new(Path::new("/nonexistent"));
+        *guard(&state.pairing) = Some(desktop_key::Pairing {
+            bridge_id: "brg_a".into(),
+            tenant_id: None,
+            user_id: None,
+        });
+        state.repair_needed.store(true, Ordering::SeqCst);
+        assert_eq!(state.this_bridge().err(), Some("not_ready"));
+        let _ = state.loaded.set(()); // the real keychain is never read here
+        let told = state.this_bridge().unwrap();
+        assert_eq!(told.bridge_id.as_deref(), Some("brg_a"));
+        assert!(told.repair_needed);
+    }
+
+    #[test]
+    fn the_switch_stays_off_until_this_mac_is_paired_again() {
+        let state = ComputerUse::new(Path::new("/nonexistent"));
+        state.repair_needed.store(true, Ordering::SeqCst);
+        let on = Update {
+            enabled: Some(true),
+            ..Update::default()
+        };
+        assert_eq!(state.set_prefs(on).err(), Some("refused"));
+        // Refused before the keychain is read and before any choice is stored.
+        assert!(state.loaded.get().is_none());
+        assert!(!guard(&state.prefs).settings(true, true).status.enabled);
     }
 
     #[test]

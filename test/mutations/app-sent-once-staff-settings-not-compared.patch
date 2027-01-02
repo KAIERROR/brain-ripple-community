@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a message to my 幕僚 that came back has another number once its data level is changed
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index 2fff191f63..87447f9ab7 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -584,7 +584,7 @@ export function StaffChat({ agents, channels, context, draft = '', fixedAgent, t
+       body, ...(action && { action_level: action }), ...(data && { data_level: data }),
+       context: { message_ids: [], source_ids: [], ...(channelId && { channel_id: channelId }), ...(channelId && topic.trim() && { topic: topic.trim() }) },
+     };
+-    void run(() => sendNumbered(draftKey, typed, request, async number => {
++    void run(() => sendNumbered(draftKey, typed, { body }, async number => {
+       const result = await agents.api.staffRequest({ ...request, client_key: number.key }, fixedId);
+       agents.addStaff(result.message);
+       for (const task of result.tasks.length > 0 ? result.tasks : result.task ? [result.task] : []) agents.remember(task);

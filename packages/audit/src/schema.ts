@@ -441,7 +441,7 @@ const metadata = z.union([
     channel_id: objectId.optional(),
   }),
   z.strictObject({
-    source: z.enum(['bridge_events', 'bridge_complete', 'cloud']),
+    source: z.enum(['bridge_events', 'bridge_complete', 'bridge_handover', 'cloud']),
     masked: z.strictObject({
       rule: z.enum(maskRuleCodes),
       count: z.number().int().positive(),

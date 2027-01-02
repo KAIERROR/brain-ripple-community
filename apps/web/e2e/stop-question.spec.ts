@@ -110,27 +110,19 @@ test('我的執行中件數讀不到時，件數環照樣顯示', async ({ brows
   await expect(ring(alice, '件數讀不到')).toBeVisible();
 });
 
-test('對幕僚說的動作等級：調低直接套用，放寬要先按確認，確認前維持舊的', async ({ browser }) => {
+test('對幕僚說的動作等級：調低、放寬都直接套用，旁邊一行寫現在能做到哪裡', async ({ browser }) => {
   const alice = await signIn(browser);
   await category(alice, 'Agent');
   await alice.getByRole('button', { name: /^我的幕僚/ }).click();
   await alice.getByRole('button', { name: '自動判斷權限' }).click();
   const level = alice.getByRole('combobox', { name: '動作等級', includeHidden: true });
-  const question = alice.getByRole('alertdialog', { name: '確認放寬動作上限' });
   await level.selectOption('A0');
   await expect(level).toHaveValue('A0');
-  await expect(question).toHaveCount(0);
-  // The automatic limit is the wider one here.
+  await expect(level).toHaveAccessibleDescription('這一則只會讀和回答，不寫入、不對外。');
+  // The automatic limit is the wider one here: it applies at once too, and the line says what it allows.
   await level.selectOption('');
-  await expect(question).toBeVisible();
-  await expect(level).toHaveValue('A0');
-  // Either answer closes the menu, as every button in it does; its own button then says which limit applies.
-  await question.getByRole('button', { name: '取消' }).click();
-  await expect(question).toHaveCount(0);
-  await expect(level).toHaveValue('A0');
-  await alice.getByRole('button', { name: /^動作最高到 A0/ }).click();
-  await level.selectOption('');
-  await question.getByRole('button', { name: '確定放寬' }).click();
   await expect(level).toHaveValue('');
+  await expect(level).toHaveAccessibleDescription('這一則只會讀和寫草稿，不會改動或對外。');
+  await expect(alice.getByRole('alertdialog')).toHaveCount(0);
   await expect(alice.getByRole('button', { name: '自動判斷權限' })).toBeVisible();
 });

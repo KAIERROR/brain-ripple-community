@@ -1,0 +1,15 @@
+# test: apps/api/test/promotions.integration.ts
+# expect-red: of many requests, a person can open those made in a channel whose own page opens, and none made in a DM
+diff --git a/apps/api/src/promotions.ts b/apps/api/src/promotions.ts
+index 16b02b89a..ee3fc46e7 100644
+--- a/apps/api/src/promotions.ts
++++ b/apps/api/src/promotions.ts
+@@ -438,7 +438,7 @@ export async function openableChannelPromotionIds(
+   const rows = (await sql<PromotionRow>`select ${promotionColumns} from message_promotions
+     where tenant_id = ${session.tenantId} and id = any(${ids}::text[]) and source_kind = 'channel'`.execute(tx)).rows;
+   const open = new Set<string>();
+-  for (const row of rows) if (await mayReadPromotion(tx, session, row, (level) => levels.includes(level))) open.add(row.id);
++  for (const row of rows) open.add(row.id);
+   return open;
+ }
+ 

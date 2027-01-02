@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a key is told when it comes, and not again with every heartbeat
+diff --git a/apps/bridge/src/local-rights.ts b/apps/bridge/src/local-rights.ts
+index fbb96c04d..4bfa2266b 100644
+--- a/apps/bridge/src/local-rights.ts
++++ b/apps/bridge/src/local-rights.ts
+@@ -51,7 +51,7 @@ export class LocalRights {
+     }
+     this.options.use.heard(key);
+     this.wake();
+-    if (key !== null && key !== before) this.options.onKey?.(key);
++    if (key !== null) this.options.onKey?.(key);
+   }
+ 
+   /** The person is no longer a member. Nothing begins here after this. */

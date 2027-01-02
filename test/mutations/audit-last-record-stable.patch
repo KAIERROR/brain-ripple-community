@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-reads.integration.ts
+# expect-red: br_audit_last_record is volatile and only the app is granted it
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..c10609d62 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -16,7 +16,7 @@ REVOKE SELECT ON audit_daily_digests FROM brain_ripple_app;
+ -- VOLATILE, so each call reads with its own snapshot. The writer takes the tenant's lock in one statement and calls this in
+ -- the next, so it reads what the transaction that held the lock before has committed.
+ CREATE FUNCTION br_audit_last_record() RETURNS TABLE (seq bigint, hash text)
+-  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
++  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+   AS $$
+   #variable_conflict use_column
+   BEGIN

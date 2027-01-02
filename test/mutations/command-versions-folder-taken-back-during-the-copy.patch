@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that is taken back during the copy: the command does not run
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -212,7 +212,6 @@
+       // Also when only an earlier command found that out: its card said yes too.
+       if (promised && this.cannot) return keepFailedText;
+       // The copy may have taken a while.
+-      if (!await this.stillGiven()) return takenBackText;
+       this.alive.add(id);
+       return undefined;
+     });

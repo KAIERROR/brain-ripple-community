@@ -1,5 +1,6 @@
 import type { Approval } from '@brain-ripple/contracts/a2a';
 import { staffMessageListQuery } from '@brain-ripple/contracts/a2a';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import {
   attachmentRecord, dmApiPaths, dmLimits, dmPastAgentList, dmRefusalMessages, dmSend, dmSendResult, dmThreadPage, levelRaiseDecision,
   levelRaiseList, levelRaiseRecord, taskStreamPage, taskStreamQuery,
@@ -10,7 +11,8 @@ import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 import { skillApiPaths, skillList } from '@brain-ripple/contracts/skills';
 
 import type { AgentsApi } from '../agents-api.ts';
-import { apiFailure, approveRefusals, fetchWithLimits, knownSentence, request, uploadFailure } from '../api.ts';
+import { apiFailure, approveRefusals, errorCode, fetchWithLimits, knownSentence, refusalMessages, request, uploadFailure } from '../api.ts';
+import type { SignedScope } from '../human-press.ts';
 
 export interface DmApi {
   limits(agentId: string): Promise<DmLimits>;
@@ -25,7 +27,7 @@ export interface DmApi {
   skills?(agentId: string): Promise<{ id: string; name: string }[]>;
   pastAgents?(): Promise<DmPastAgent[]>;
   /** Always as a button press: an approval card has no ✅ / ❌. `proof`: the desktop app's signature of an approve. */
-  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', proof?: string): Promise<Approval>;
+  decideApproval(approvalId: string, decision: 'approve' | 'reject' | 'keep_draft', proof?: string, scope?: SignedScope): Promise<Approval>;
   /** Stream and card events (task.step, task.text_delta, task.level_raise_*). */
   listen(onEvent: (event: ServerEvent) => void): () => void;
 }
@@ -43,7 +45,7 @@ const id = (value: string) => encodeURIComponent(value);
 
 /** apps/api dm.ts dmSkillRefusal (not in the contract; if it changes there, a skill refusal reads as dmMessages). */
 const skillRefusal = '這個技能不是你的，或還沒有安裝在這個 Agent 上。';
-const knownRefusals: ReadonlySet<string> = new Set([...Object.values(dmRefusalMessages), skillRefusal]);
+const knownRefusals: ReadonlySet<string> = new Set([...Object.values(dmRefusalMessages), keyRefusalMessages.sent, skillRefusal]);
 
 /**
  * A 400 on a send says why (dmRefusalMessages: the level, the 「進階」 limit, an attachment; or the skill). Only those
@@ -58,9 +60,11 @@ async function post(path: string, body: object | FormData): Promise<unknown> {
     ...(form ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.ok) return response.json();
+  const code = await errorCode(response);
   const reason = response.status === 400 ? await refusal(form ? response.clone() : response) : undefined;
-  const messages = reason ? { ...dmMessages, 400: reason } : dmMessages;
-  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages);
+  const words = response.status === 409 ? await refusalMessages(response, dmMessages) ?? dmMessages : dmMessages;
+  const messages = reason ? { ...words, 400: reason } : words;
+  throw form ? await uploadFailure(response, messages) : apiFailure(response.status, messages, code);
 }
 
 export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (event: ServerEvent) => void) => () => void): DmApi {
@@ -97,7 +101,7 @@ export function httpDmApi(api: Pick<AgentsApi, 'decide'>, subscribe: (onEvent: (
       const page = skillList.parse(await request(skillApiPaths.list));
       return page.items.filter(skill => skill.installed_agent_ids.includes(agentId)).map(({ id: skillId, name }) => ({ id: skillId, name }));
     },
-    decideApproval: (approvalId, decision, proof) => api.decide(approvalId, decision, 'button', proof),
+    decideApproval: (approvalId, decision, proof, scope) => api.decide(approvalId, decision, 'button', proof, scope),
     listen: subscribe,
   };
 }

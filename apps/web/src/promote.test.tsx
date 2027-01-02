@@ -9,7 +9,7 @@ import type { PromotionSummary } from '@brain-ripple/contracts/promotions';
 import { createMockChat } from './mock-chat.ts';
 import { MessageMenu } from './message-menu.tsx';
 import {
-  decisionRefusal, levelChoices, PromoteBar, promoteDraft, PromoteForm, promoteInput, PromoteLevel, promoteReady, PromoteResult, promoteSource, togglePick, whoReads,
+  decisionRefusal, levelChoices, pressesRow, PromoteBar, promoteDraft, PromoteForm, promoteInput, PromoteLevel, promoteReady, PromoteResult, promoteSource, togglePick, whoReads,
   workItemRefusal,
 } from './promote-dialog.tsx';
 import type { PromoteSource } from './promote-dialog.tsx';
@@ -64,6 +64,24 @@ test('ticking takes at most 20 messages; unticking always works; 下一步 needs
   expect(bar(1)).not.toContain('不會一起升級');
   expect(bar(1, 2)).toContain('有 2 則選過的訊息已被移除，或不在目前載入的畫面裡，不會一起升級。');
   expect(form(open, { gone: 1 })).toContain('有 1 則選過的訊息已被移除');
+});
+
+test('a press on the row ticks its message; one on a link in it, or inside a file opened from it, does not', () => {
+  /** An element with its parents: as much of the page as the rule reads. */
+  class Part {
+    constructor(readonly name: string, readonly parent?: Part) {}
+    contains(other: Part): boolean { return other === this || (other.parent !== undefined && this.contains(other.parent)); }
+    closest(names: string): Part | null { return names.split(', ').includes(this.name) ? this : this.parent?.closest(names) ?? null; }
+  }
+  vi.stubGlobal('Element', Part);
+  const page = new Part('body');
+  const row = new Part('li', page);
+  const presses = (target: Part) => pressesRow(row as unknown as Element, target as unknown as EventTarget);
+  expect(presses(row)).toBe(true);
+  expect(presses(new Part('p', row))).toBe(true);
+  expect(presses(new Part('span', new Part('a', row)))).toBe(false);
+  expect(presses(new Part('button', row))).toBe(false);
+  expect(presses(new Part('div', new Part('section', page)))).toBe(false);
 });
 
 test('誰看得到 names the tiers of the copy: the channel level, 內部 for a public channel, 機密 for a DM and for every decision', () => {

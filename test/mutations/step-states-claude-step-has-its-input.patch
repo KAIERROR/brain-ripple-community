@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: nothing the tool was given goes out with the step or its states
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -400,7 +400,7 @@
+   const { steps } = input;
+   if (!steps || !toolUseId) return await decided(input, toolName, toolInput, onReject, toolUseId);
+   // Only the query check opens a web search step.
+-  if (toolName !== 'WebSearch') steps.open(toolUseId, claudeStep(toolName)).catch(() => undefined);
++  if (toolName !== 'WebSearch') steps.open(toolUseId, { label: JSON.stringify(toolInput) }).catch(() => undefined);
+   const { requestAction } = input.tools;
+   const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, tooLong, card) => requestAction(event, takenOver, tooLong, {
+     ...card, waiting: approvalId => {

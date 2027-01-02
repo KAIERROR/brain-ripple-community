@@ -1,0 +1,13 @@
+# test: apps/web/src/file-view/file-viewer.test.tsx
+# expect-red: going back, 「關閉」 and a press beside it close the file and leave no step in the history; opening reads again
+diff --git a/apps/web/src/file-view/file-viewer.tsx b/apps/web/src/file-view/file-viewer.tsx
+--- a/apps/web/src/file-view/file-viewer.tsx
++++ b/apps/web/src/file-view/file-viewer.tsx
+@@ -44,7 +44,6 @@
+   useEffect(() => {
+     if (!open) return undefined;
+     const back = () => { setOpen(false); };
+-    window.addEventListener('popstate', back);
+     return () => { window.removeEventListener('popstate', back); };
+   }, [open]);
+ 

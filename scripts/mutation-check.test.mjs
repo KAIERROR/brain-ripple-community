@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, test } from 'vitest';
-import { declaredTests, findTest, kindOf, mustFail, parseHeader, plan, readSwift, runItems, sources, split, summarize } from './mutation-check.mjs';
+import { declaredTests, findTest, kindOf, mustFail, parseHeader, partOf, plan, readPart, readSwift, runItems, runOnce, sources, split, summarize } from './mutation-check.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(repository, 'scripts/mutation-check.mjs');
@@ -220,6 +220,316 @@ describe('what a patch may change', () => {
     const repo = project();
     repo.add('a.patch', header() + change(repo, file, (text) => text + '// more\n'));
     expect(why(repo)).toContain(reason);
+  });
+  describe('a patch that main already has', () => {
+    const other = 'packages/demo/src/other.mjs';
+    const changes = `diff --git a/${other} b/${other}\n--- a/${other}\n+++ b/${other}\n@@ -1 +1 @@\n-export const other = 1;\n+export const other = 2;\n`;
+    test.each(['changes', 'list'])('keeps a file this branch leaves alone when only its header changes (--from %s)', (from) => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes);
+      if (from === 'list') list(repo, 'test/mutations/known.patch\n');
+      const { items, problems } = plan(repo.root, 'main', from);
+      expect(problems).toEqual([]);
+      expect(items.map(({ name, expect: names, files, kept }) => [name, names, files, kept])).toEqual([['test/mutations/known.patch', ['the label is right'], [other], true]]);
+    });
+    test('says so in the plan, and not for a patch of a file this branch changes', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changes);
+      repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+      expect(plan(repo.root, 'main', 'changes').items.find(({ name }) => name === 'test/mutations/a.patch')).not.toHaveProperty('kept');
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('  test/mutations/known.patch -> packages/demo/src/guard.test.mjs\n'
+        + '    header-only: test/mutations/known.patch may change files this branch leaves alone, because main has the same changes\n');
+      expect(result.stdout.match(/header-only/g)).toHaveLength(1);
+    });
+    test.each([
+      ['what the patch does', changes.replace('= 2', '= 3')],
+      ['only white space at the end of a line', changes.replace('= 2;\n', '= 2; \n')],
+    ])('refuses the file again when the branch also changes %s', (_, changed) => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('known.patch', header(guardTest, 'the label is right') + changed);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses the file when the branch lists the patch but leaves it alone', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      list(repo, 'test/mutations/known.patch\n');
+      expect(why(repo, 'list')).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses the file again when the branch also changes the test file of the patch', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes, [apiTest]: "import { test } from 'node:test';\nvoid test('outer', () => {});\n" });
+      repo.add('known.patch', header(apiTest, 'outer') + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses it as a new patch under another name', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.add('copy.patch', header() + changes);
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+    test('refuses it when the branch renames it', () => {
+      const repo = project({ 'test/mutations/known.patch': header() + changes });
+      repo.git('mv', 'test/mutations/known.patch', 'test/mutations/renamed.patch');
+      repo.commit();
+      expect(why(repo)).toContain(`only change files this branch changes, not "${other}"`);
+    });
+  });
+  describe('a patch of main with other lines', () => {
+    const other = 'packages/demo/src/other.mjs';
+    const third = 'packages/demo/src/third.mjs';
+    const notProduct = 'scripts/third.mjs';
+    // The branch changes guardTest, so these patches name another test file.
+    const [stillTest, nextTest] = ['still', 'next'].map((name) => `packages/demo/src/${name}.test.mjs`);
+    const known = 'test/mutations/known.patch';
+    const files = {
+      [third]: 'export const third = 1;\n',
+      [notProduct]: 'export const third = 1;\n',
+      [stillTest]: "import { expect, test } from 'vitest';\nimport { other } from './other.mjs';\n"
+        + "test('other is one', () => { expect(other).toBe(1); });\ntest('other is small', () => { expect(other).toBeLessThan(5); });\n",
+      [nextTest]: "import { test } from 'vitest';\ntest('other is one', () => {});\n",
+    };
+    const head = header(stillTest, 'other is one');
+    /** A patch that puts `value` in for the 1 of other.mjs or third.mjs. */
+    const puts = (value, file = other) => {
+      const name = path.basename(file, '.mjs');
+      return `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-export const ${name} = 1;\n+export const ${name} = ${value};\n`;
+    };
+    /** main has known.patch as `was`, and the branch makes it `now`. */
+    const rewrite = ({ was = head + puts(9), now = head + puts(2) } = {}) => {
+      const repo = project({ ...files, [known]: was });
+      repo.add('known.patch', now);
+      return repo;
+    };
+
+    test.each(['changes', 'list'])('is taken, and is one of the patches to run (--from %s)', (from) => {
+      const repo = rewrite();
+      if (from === 'list') list(repo, known + '\n');
+      const { items, problems } = plan(repo.root, 'main', from);
+      expect(problems).toEqual([]);
+      expect(items.map(({ name, test: file, expect: names, files: changed, kept, rewritten, moved }) => [name, file, names, changed, kept, rewritten, moved]))
+        .toEqual([[known, stillTest, ['other is one'], [other], undefined, true, undefined]]);
+    });
+    test('may keep two files', () => {
+      const { items, problems } = plan(rewrite({ was: head + puts(9) + puts(9, third), now: head + puts(2, third) + puts(2) }).root, 'main', 'changes');
+      expect(problems).toEqual([]);
+      expect(items.map(({ files: changed, rewritten }) => [changed, rewritten])).toEqual([[[other, third], true]]);
+    });
+    test('is named in the plan, and a patch of a file this branch changes is not', () => {
+      const repo = rewrite();
+      repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: repo.root, encoding: 'utf8', env });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`  ${known} -> ${stillTest}\n    rewritten: ${known} has other lines than on main, for the same files and the same tests\n`);
+      expect(result.stdout.match(/rewritten:/g)).toHaveLength(1);
+      expect(result.stdout).toContain('\n2 checks\n');
+    });
+    test('runs with its new lines, and must turn its test red', { timeout: slow }, async () => {
+      const red = await run(rewrite(), { from: 'changes' });
+      expect(red.log).toContain(`ok   ${known}\n  red: "other is one"`);
+      expect(red.done).toBe(1);
+      // main's lines turn the test red, and the new ones do not.
+      const green = await run(rewrite({ now: head + puts('1 + 0') }), { from: 'changes' });
+      expect(green.log).toContain(`FAIL ${known}`);
+      expect(green.done).toBe(0);
+    });
+
+    const either = 'It may not have other lines than on main either: ';
+    const lines = either + 'its "# test:" and "# expect-red:" lines must stay the same';
+    const elsewhere = 'On main it changes other files, or does not apply. It does not follow a function to its last version either: ';
+    test.each([
+      ['another test file', { now: header(nextTest, 'other is one') + puts(2) }, other, lines],
+      ['another test', { now: header(stillTest, 'other is small') + puts(2) }, other, lines],
+      ['one test more', { now: header(stillTest, 'other is one', 'other is small') + puts(2) }, other, lines],
+      ['one test less', { was: header(stillTest, 'other is one', 'other is small') + puts(9) }, other, lines],
+      ['its tests in another order', { was: header(stillTest, 'other is one', 'other is small') + puts(9), now: header(stillTest, 'other is small', 'other is one') + puts(2) }, other, lines],
+      ['another file', { now: head + puts(2, third) }, third, elsewhere],
+      ['one file more', { now: head + puts(2) + puts(2, third) }, other, elsewhere],
+      ['one file less', { was: head + puts(9) + puts(9, third) }, other, elsewhere],
+    ])('is refused with %s', (_, options, file, reason) => {
+      const reasons = why(rewrite(options));
+      expect(reasons).toContain(`only change files this branch changes, not "${file}"`);
+      expect(reasons).toContain(reason);
+    });
+    test.each([
+      ['a file more that this branch changes', (repo) => head + puts(2) + change(repo, guard, without(noGuard)), elsewhere],
+      ['a change to its test file', (repo) => { appendFileSync(path.join(repo.root, stillTest), '\n'); return head + puts(2); }, either + 'this branch also changes its test file'],
+    ])('is refused with %s', (_, make, reason) => {
+      const repo = project({ ...files, [known]: head + puts(9) });
+      repo.add('known.patch', make(repo));
+      const reasons = why(repo);
+      expect(reasons).toContain(`only change files this branch changes, not "${other}"`);
+      expect(reasons).toContain(reason);
+    });
+    test('is refused under another name, also when the old one goes', () => {
+      const copied = project({ ...files, [known]: head + puts(9) });
+      copied.add('copy.patch', head + puts(2));
+      const renamed = project({ ...files, [known]: head + puts(9) });
+      renamed.git('mv', known, 'test/mutations/copy.patch');
+      renamed.add('copy.patch', head + puts(2));
+      for (const repo of [copied, renamed]) expect(why(repo)).toBe(`it may only change files this branch changes, not "${other}"`);
+    });
+    test('is refused when it does not apply on main', () => {
+      expect(why(rewrite({ was: head + puts(9).replace('= 1;', '= 7;') }))).toContain(`only change files this branch changes, not "${other}". ${elsewhere}`);
+    });
+    test('may still not change a file that is not product code', () => {
+      expect(why(rewrite({ was: head + puts(9, notProduct), now: head + puts(2, notProduct) }))).toBe(`it may only change product code, not "${notProduct}"`);
+    });
+  });
+  describe('a patch that follows a function to a later migration', () => {
+    const migration = (name) => `apps/api/migrations/${name}.sql`;
+    const [first, second, third, later] = ['001-first', '002-second', '003-third', '004-later'].map(migration);
+    // The branch changes guardTest, so these patches name another test file.
+    const [leaveTest, otherTest] = ['leave', 'other'].map((name) => `packages/demo/src/${name}.test.mjs`);
+    const leaving = (...names) => header(leaveTest, ...names);
+    const seats = '  DELETE FROM seats WHERE id = member;';
+    const drafts = '  DELETE FROM drafts WHERE author = member;';
+    const gone = '  DELETE FROM notes WHERE author = member;';
+    const put = '  DELETE FROM notes WHERE false;';
+    const makes = (name, ...lines) => [`CREATE OR REPLACE FUNCTION ${name}(member text) RETURNS void LANGUAGE plpgsql`, 'SECURITY DEFINER', 'AS $$', 'BEGIN', ...lines, 'END $$;', ''].join('\n');
+    const plainly = (text) => text.replace(' OR REPLACE', '');
+    const files = {
+      [first]: plainly(makes('br_leave', seats)),
+      [second]: makes('br_leave', seats, gone),
+      [third]: '-- Also clears the drafts.\n' + makes('br_leave', seats, drafts, gone),
+      [leaveTest]: "import { test } from 'vitest';\ntest('a guest is refused', () => {});\ntest('an admin is let in', () => {});\n",
+      [otherTest]: "import { test } from 'vitest';\ntest('a guest is refused', () => {});\n",
+    };
+    /** A patch that takes the lines `out` out of a file where they stand for the nth time, and puts `into` in. */
+    const patchOf = (file, text, { out = [gone], into = [put], nth = 0, below = 1 }) => {
+      const lines = text.split('\n');
+      const at = lines.flatMap((line, i) => (out.every((one, n) => one === lines[i + n]) ? [i] : []))[nth];
+      const kept = (from, to) => lines.slice(from, to).map((line) => ` ${line}\n`).join('');
+      const lined = [...out.map((line) => `-${line}\n`), ...into.map((line) => `+${line}\n`)].join('');
+      return `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -${at},${out.length + 1 + below} +${at},${into.length + 1 + below} @@\n`
+        + kept(at - 1, at) + lined + kept(at + out.length, at + out.length + below);
+    };
+    /** main has a patch of the second migration, and the branch points it at the third. `was` and `now` change the two. */
+    const follow = ({ more = {}, was = {}, now = {}, head = leaving(), nowHead = head } = {}) => {
+      const all = { ...files, ...more };
+      const make = ({ file, edit = (text) => text, ...options }) => edit(patchOf(file, all[file], options), all);
+      const repo = project({ ...all, 'test/mutations/known.patch': head + make({ file: second, ...was }) });
+      repo.add('known.patch', nowHead + make({ file: third, ...now }));
+      return repo;
+    };
+
+    test.each(['changes', 'list'])('may move to the last version of the function (--from %s)', (from) => {
+      const repo = follow();
+      if (from === 'list') list(repo, 'test/mutations/known.patch\n');
+      const { items, problems } = plan(repo.root, 'main', from);
+      expect(problems).toEqual([]);
+      expect(items.map(({ name, files: changed, kept, moved }) => [name, changed, kept, moved])).toEqual([['test/mutations/known.patch', [third], undefined, 'br_leave']]);
+    });
+    test('says so in the plan', () => {
+      const result = spawnSync(process.execPath, [script, 'plan', '--base', 'main', '--from', 'changes'], { cwd: follow().root, encoding: 'utf8', env });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('  test/mutations/known.patch -> packages/demo/src/leave.test.mjs\n'
+        + '    moved: test/mutations/known.patch makes the same change as on main, in the last version of br_leave\n');
+    });
+    test.each([
+      ['a later migration only names it', { more: { [later]: "-- DROP FUNCTION br_leave(text);\n/* CREATE FUNCTION br_leave() */\nGRANT EXECUTE ON FUNCTION br_leave(text) TO app;\nSELECT br_leave('a');\n" + makes('br_other', "  PERFORM br_leave('b');") } }],
+      ['another function after it has the same line', { more: { [third]: makes('br_leave', gone) + makes('br_other', gone) } }],
+      ['a migration with a higher number runs before it', { more: { [migration('0021-between')]: makes('br_leave', seats) } }],
+      ['it was dropped and made again before that', { more: { [migration('0021-between')]: 'DROP FUNCTION br_leave(text);\n' + plainly(makes('br_leave', seats)) } }],
+    ])('may also move when %s', (_, options) => {
+      const { items, problems } = plan(follow(options).root, 'main', 'changes');
+      expect(problems).toEqual([]);
+      expect(items.map(({ moved }) => moved)).toEqual(['br_leave']);
+    });
+
+    const renumber = (by) => (patch) => patch.replace(/^@@ -(\d+),(\d+) \+(\d+),(\d+) @@/m, (_, a, b, c, d) => `@@ -${Number(a) + by},${b} +${Number(c) + by},${d} @@`);
+    const onlyPuts = (patch) => patch.replace(`\n-${gone}\n`, `\n ${gone}\n`).replace(/ \+(\d+),3 @@/, ' +$1,4 @@');
+    const elsewhere = 'packages/demo/src/leave.sql';
+    const inside = migration('old/003-third');
+    const vote = '  DELETE FROM votes WHERE author = member;';
+    const inOther = makes('br_other', drafts, gone);
+    const claim = 'CREATE OR REPLACE FUNCTION br_leave(member text) RETURNS void AS $$';
+    const renamed = 'it changed br_leave, and now changes br_other';
+    test.each([
+      // The header.
+      ['with another test file', { nowHead: header(otherTest) }, 'lines must stay the same'],
+      ['with another test', { nowHead: leaving('an admin is let in') }, 'lines must stay the same'],
+      ['with one test less', { head: leaving('a guest is refused', 'an admin is let in'), nowHead: leaving() }, 'lines must stay the same'],
+      ['with one test more', { nowHead: leaving('a guest is refused', 'an admin is let in') }, 'lines must stay the same'],
+      ['when the branch also changes the test file', { head: header(guardTest) }, 'this branch also changes its test file'],
+      // The changed lines.
+      ['with another line put in', { now: { into: ['  DELETE FROM notes WHERE true;'] } }, 'takes out and puts in must stay the same'],
+      ['with another line taken out', { now: { out: [drafts] } }, 'takes out and puts in must stay the same'],
+      ['with one more line taken out', { now: { out: [drafts, gone] } }, 'takes out and puts in must stay the same'],
+      ['with one more line put in', { now: { into: [put, '  PERFORM 1;'] } }, 'takes out and puts in must stay the same'],
+      ['with the same lines in another order', { was: { into: [put, '  PERFORM 1;'] }, now: { into: ['  PERFORM 1;', put] } }, 'takes out and puts in must stay the same'],
+      ['with a space at the end of a line', { now: { into: [put + ' '] } }, 'takes out and puts in must stay the same'],
+      // The files and places.
+      ['to a file that is no migration', { more: { [elsewhere]: makes('br_leave', gone) }, now: { file: elsewhere } }, 'must each change one place'],
+      ['from a file that is no migration', { more: { [elsewhere]: makes('br_leave', gone) }, was: { file: elsewhere } }, 'must each change one place'],
+      ['to a folder inside the migrations', { more: { [inside]: makes('br_leave', gone) }, now: { file: inside } }, 'must each change one place'],
+      ['with a second place in the file', { more: { [third]: makes('br_leave', gone) + makes('br_other', vote) }, now: { edit: (patch, all) => patch + patchOf(third, all[third], { out: [vote] }).replace(/^[^]*?(?=@@ )/, '') } }, 'must each change one place'],
+      ['with a second file', { now: { edit: (patch, all) => patch + patchOf(second, all[second], {}) } }, 'must each change one place'],
+      ['with a line that git skips', { now: { edit: (patch) => `${patch}-${seats}\n` } }, 'must each change one place'],
+      // The function around the place.
+      ['to a function when only a comment has the name', { more: { [third]: `-- ${claim}\n${inOther}` } }, renamed],
+      ['to a function when only a long comment has the name', { more: { [third]: `/* /* */ ${claim} */\n${inOther}` } }, renamed],
+      ['to a function when only a text has the name', { more: { [third]: `COMMENT ON TABLE notes IS 'it''s ${claim}';\n${inOther}` } }, renamed],
+      ['to a function when only the heading of the place has the name', { more: { [third]: inOther }, now: { edit: (patch) => patch.replace(/^(@@ .* @@)$/m, `$1 ${claim.replaceAll('$', '$$$$')}`) } }, renamed],
+      ['to another function in the same file', { more: { [third]: makes('br_leave', gone) + inOther }, now: { nth: 1 } }, renamed],
+      ['to a line above the body', { was: { out: ['SECURITY DEFINER'], into: ['SECURITY INVOKER'] }, now: { out: ['SECURITY DEFINER'], into: ['SECURITY INVOKER'] } }, 'must change the body of one CREATE OR REPLACE FUNCTION in "' + second],
+      ['to a line outside any function', { more: { [third]: `BEGIN;\n${gone}\nCOMMIT;\n` } }, 'must change the body of one CREATE OR REPLACE FUNCTION in "' + third],
+      ['to a function made without OR REPLACE', { more: { [third]: plainly(makes('br_leave', gone)) } }, 'must change the body of one CREATE OR REPLACE FUNCTION in "' + third],
+      ['from a function made without OR REPLACE', { more: { [second]: plainly(makes('br_leave', gone)) } }, 'must change the body of one CREATE OR REPLACE FUNCTION in "' + second],
+      ['to a line the function has twice', { more: { [third]: makes('br_leave', gone, drafts, gone) } }, `must be in br_leave in "${third}" exactly once`],
+      ['when it only puts lines in', { was: { edit: onlyPuts }, now: { edit: onlyPuts } }, `must be in br_leave in "${second}" exactly once`],
+      ['with a wrong line number', { now: { edit: renumber(1) } }, `its lines are not in "${third}" at the line it gives`],
+      ['when git finds the lines at the end of the file instead', { more: { [third]: `${makes('br_leave', drafts, gone)}${drafts}\n${gone}\n` }, now: { below: 0 } }, 'git applies it at another place'],
+    ])('may not move %s', (_, options, reason) => {
+      const reasons = why(follow(options));
+      expect(reasons).toContain('only change files this branch changes, not "');
+      expect(reasons).toContain('It does not follow a function to its last version either: ');
+      expect(reasons).toContain(reason);
+    });
+
+    const last = `the last version of br_leave is in "${later}"`;
+    const changed = `"${later}" alters or drops br_leave after its last version`;
+    const another = `"${later}" has another kind of br_leave, or one with other arguments`;
+    const unclear = `"${later}" has a statement this cannot judge`;
+    test.each([
+      ['replaces it', makes('br_leave', gone), last],
+      ['replaces it, in other letters', makes('br_leave', gone).replace('CREATE OR REPLACE FUNCTION br_leave', 'create or replace function BR_Leave'), last],
+      ['drops it and makes it again', 'DROP FUNCTION br_leave(text);\n' + plainly(makes('br_leave', gone)), last],
+      ['drops it', 'DROP FUNCTION IF EXISTS br_other(text), br_leave(text);\n', changed],
+      ['drops what it needs', 'DROP TYPE note CASCADE;\n', changed],
+      ['alters it', 'ALTER FUNCTION br_leave(text) SECURITY INVOKER;\n', changed],
+      ['renames it', 'ALTER FUNCTION br_leave(text) RENAME TO br_gone;\n', `"${later}" renames br_leave`],
+      ['gives its name to another function', 'ALTER FUNCTION br_other(text) RENAME TO br_leave;\n', `"${later}" renames br_leave`],
+      ['makes one with other arguments', makes('br_leave', gone).replace('(member text)', '(member text, team text)'), another],
+      ['makes one in a schema', makes('app.br_leave', gone), another],
+      ['makes one with its name in quotes', makes('"br_leave"', gone), another],
+      ['makes a procedure of that name', makes('br_leave', gone).replace('FUNCTION', 'PROCEDURE').replace(' RETURNS void', ''), another],
+      ['drops a function from inside a block', "DO $$ BEGIN EXECUTE 'DROP FUNCTION br_leave(text)'; END $$;\n", unclear],
+      ['changes the text of a function from inside a block', "DO $$ BEGIN EXECUTE replace(pg_get_functiondef('br_leave'::regproc), 'a', 'b'); END $$;\n", unclear],
+      ['changes the list of functions', "UPDATE pg_proc SET prosrc = '' WHERE proname = 'br_leave';\n", unclear],
+      ['drops a schema', 'DROP SCHEMA app;\n', unclear],
+      ['looks for functions in another schema', 'SET search_path = app;\n', unclear],
+      ['undoes what ran before', 'ROLLBACK;\n', unclear],
+      ['has a text without an end', "SELECT 1;\nSELECT 'open;\n", `cannot read the SQL in "${later}" at line 2`],
+      ['has a comment without an end', '/* /* open */\n', `cannot read the SQL in "${later}" at line 1`],
+      ['has a body without an end', 'DO $do$ BEGIN END $$;\n', `cannot read the SQL in "${later}" at line 1`],
+    ])('may not move when a later migration %s', (_, text, reason) => {
+      expect(why(follow({ more: { [later]: text } }))).toContain(reason);
+    });
+    test('may not move when the same file has a later version', () => {
+      expect(why(follow({ more: { [third]: makes('br_leave', gone) + makes('br_leave', gone) } }))).toContain(`the last version of br_leave is in "${third}"`);
+    });
+    test('may not move when a migration is a link', () => {
+      const repo = follow();
+      symlinkSync('001-first.sql', path.join(repo.root, later));
+      repo.commit();
+      expect(why(repo)).toContain(`"${later}" is not a regular file`);
+    });
+    test('may not be new, or a patch the branch leaves alone', () => {
+      const repo = project({ ...files, 'test/mutations/known.patch': leaving() + patchOf(third, files[third], {}) });
+      repo.add('copy.patch', leaving() + patchOf(third, files[third], {}));
+      list(repo, 'test/mutations/copy.patch\ntest/mutations/known.patch\n');
+      const { problems } = plan(repo.root, 'main', 'list');
+      expect(problems.map((problem) => problem.why)).toEqual([0, 1].map(() => `it may only change files this branch changes, not "${third}"`));
+    });
   });
   test.each([
     ['a new file', () => `diff --git a/packages/demo/src/new.mjs b/packages/demo/src/new.mjs\nnew file mode 100644\n--- /dev/null\n${add}`, 'unexpected "new file mode 100644"'],
@@ -630,6 +940,64 @@ describe('the list of a check/ branch', () => {
   });
 });
 
+describe('every patch, a part at a time', () => {
+  const other = 'packages/demo/src/other.mjs';
+  const otherTest = 'packages/demo/src/other.test.mjs';
+  const names = Array.from({ length: 900 }, (_, i) => `test/mutations/patch-${String(i)}.patch`);
+  test('a patch is always in the same part, and every part gets about as many', () => {
+    expect(names.map((name) => partOf(name, 9))).toEqual(names.map((name) => partOf(name, 9)));
+    const sizes = Array.from({ length: 9 }, (_, i) => names.filter((name) => partOf(name, 9) === i + 1).length);
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(900);
+    for (const size of sizes) expect(Math.abs(size - 100)).toBeLessThan(35);
+    expect(names.every((name) => partOf(name, 1) === 1)).toBe(true);
+  });
+  test.each(['', '0/5', '6/5', '1/0', '1', '1/5 ', ' 1/5', '10/12', '1/5/5'])('refuses the part "%s"', (part) => {
+    expect(() => readPart(part)).toThrow('not a part');
+  });
+  test('takes the patches of one part, also of files the branch does not change, and every patch is in one part', () => {
+    const repo = project({ [otherTest]: "import { expect, test } from 'vitest';\nimport { other } from './other.mjs';\ntest('one', () => { expect(other).toBe(1); });\n" });
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    repo.add('b.patch', header(otherTest, 'one') + change(repo, other, (text) => text.replace('1', '2')));
+    repo.add('c.patch', header(otherTest, 'one') + change(repo, other, (text) => text.replace('1', '3')));
+    const { items, problems } = plan(repo.root, 'HEAD', 'all', '1/1');
+    expect(items.map(({ name }) => name)).toEqual(['test/mutations/a.patch', 'test/mutations/b.patch', 'test/mutations/c.patch']);
+    // The one that came with the project has no header.
+    expect(problems.map(({ name }) => name)).toEqual(['test/mutations/old.patch']);
+    // Only every patch is free of the rule on the files of the branch.
+    expect(why(repo)).toContain('only change files this branch changes');
+    const parts = ['1/4', '2/4', '3/4', '4/4'].map((part) => plan(repo.root, 'HEAD', 'all', part));
+    const named = (part) => [...part.items, ...part.problems].map(({ name }) => name);
+    expect(parts.flatMap(named).sort()).toEqual([...items, ...problems].map(({ name }) => name).sort());
+    // From the name of the patch alone, so the many patches of one test file do not all land in one part.
+    expect(parts.map((part) => named(part).map((name) => name.slice('test/mutations/'.length)))).toEqual([['a.patch', 'c.patch'], [], ['b.patch', 'old.patch'], []]);
+  });
+  test('a patch that cannot run counts as failed, and the others are still planned', () => {
+    const repo = project();
+    repo.add('a.patch', header() + change(repo, guard, without(noGuard)));
+    const output = path.join(repo.root, 'node-output');
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'HEAD', '--from', 'all', '--part', '1/1'], { cwd: repo.root, encoding: 'utf8', env: { ...env, GITHUB_OUTPUT: output } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('FAIL "test/mutations/old.patch"');
+    expect(result.stdout).toContain('1 checks\n1 more cannot run, and count as failed\n');
+    expect(readFileSync(output, 'utf8')).toMatch(/^count=2\ngroups=\[\{"group":1,"env":"unit"\}\]\n/);
+  });
+  test.each([
+    ['every patch without a part', ['--from', 'all']],
+    ['a part of the changes', ['--from', 'changes', '--part', '1/2']],
+    ['a part that is not one', ['--from', 'all', '--part', '3/2']],
+  ])('refuses %s', (_, options) => {
+    const repo = project();
+    const result = spawnSync(process.execPath, [script, 'plan', '--base', 'HEAD', ...options], { cwd: repo.root, encoding: 'utf8', env });
+    expect([result.status, result.stdout]).toEqual([1, expect.stringMatching(/^FAIL (?:usage|not a part)/)]);
+  });
+  test('one run of a test file as it is, for the repeated runs', { timeout: slow }, async () => {
+    const repo = project();
+    const { code, tests } = await runOnce(repo.root, guardTest, { env, database: (root, given, use) => use() });
+    expect(code).toBe(0);
+    expect(tests.map(({ title, state }) => [title, state])).toEqual([['a guest is refused', 'passed'], ['an admin is let in', 'passed'], ['the label is right', 'passed']]);
+  });
+});
+
 describe('groups and the one result', () => {
   const workflow = (file) => readFileSync(path.join(repository, '.github/workflows', file), 'utf8').replace(/^\s*#.*$/gm, '');
   const many = (count, kind, seconds, testFile = kind) => Array.from({ length: count }, (_, i) => ({ name: `${testFile}-${String(i)}`, test: testFile, env: kind, seconds }));
@@ -683,6 +1051,7 @@ describe('groups and the one result', () => {
     ['one patch missing', { plan: 'success', run: 'success', count: '3', done: '2,,,' }, false],
     ['one patch too many', { plan: 'success', run: 'success', count: '3', done: '2,2,,' }, false],
     ['eight groups', { plan: 'success', run: 'success', count: '8', done: '1, 1, 1, 1, 1, 1, 1, 1' }, true],
+    ['ten groups, the last one on macOS', { plan: 'success', run: 'success', macos: 'success', count: '10', done: '1,1,1,1,1,1,1,1,1,,,,,,,,,,,1' }, true],
     ['a failed run', { plan: 'success', run: 'failure', count: '3', done: '2,1,,' }, false],
     ['a cancelled run', { plan: 'success', run: 'cancelled', count: '3', done: '2,1,,' }, false],
     ['a skipped run', { plan: 'success', run: 'skipped', count: '3', done: ',,,' }, false],
@@ -720,11 +1089,11 @@ describe('groups and the one result', () => {
     expect([own, listed].map((text) => /^name: (.*)$/m.exec(text)?.[1])).toEqual(['Mutations', 'Listed checks']);
     expect(listed).toContain("on:\n  push:\n    branches: ['check/**']\n\n");
     expect(own).not.toMatch(/^ {2}push:/m);
-    expect(own).toContain("name: ${{ inputs.listed && 'result' || 'mutations' }}");
+    expect(own).toContain("name: ${{ (inputs.listed || inputs.part) && 'result' || 'mutations' }}");
   });
   test('the workflow passes on the result of as many groups as there can be', () => {
     const used = workflow('mutations.yml');
-    const all = Array.from({ length: Math.max(sources.changes.groups, sources.list.groups) }, (_, i) => 'done_' + String(i + 1));
+    const all = Array.from({ length: Math.max(...Object.values(sources).map(({ groups }) => groups)) }, (_, i) => 'done_' + String(i + 1));
     // Once in the Ubuntu job and once in the macOS job.
     expect([...used.matchAll(/steps\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual([...all, ...all]);
     expect([...used.matchAll(/needs\.run\.outputs\.(done_\d+)/g)].map((match) => match[1])).toEqual(all);

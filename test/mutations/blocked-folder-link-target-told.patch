@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: what is in the way of the working folder is told with its place on this Mac, and the next look that finds nothing takes it back
+diff --git a/apps/bridge/src/local-scope.ts b/apps/bridge/src/local-scope.ts
+--- a/apps/bridge/src/local-scope.ts
++++ b/apps/bridge/src/local-scope.ts
+@@ -357,7 +357,7 @@
+   for (const { path, name } of authorized) {
+     let root = path;
+     try { root = await realpath(path); } catch { /* gone */ }
+-    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', path, name };
++    if (real === root || real.startsWith(root.endsWith('/') ? root : root + '/')) return { why: 'authorized', path: root, name };
+   }
+   // At the top of a folder git takes this for its own data, also when it is a link that leads nowhere.
+   if (await lstat(join(real, 'HEAD')).then(() => true, () => false)) return { why: 'head', path: real };

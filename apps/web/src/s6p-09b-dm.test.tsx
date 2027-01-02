@@ -109,6 +109,15 @@ test('a message\'s files: images preview, every file is a download link with its
   expect(html).toContain('截圖.png · 900 B');
 });
 
+test('a picture and a text file open when pressed, and each has its own link that says which file it downloads', () => {
+  for (const file of [{ id: 'att_2', name: '截圖.png', mime_type: 'image/png', size: 900 }, { id: 'att_3', name: '筆記.txt', mime_type: 'text/plain', size: 27 }] as const) {
+    const html = renderToStaticMarkup(<DmFiles url={one => '/files/' + one.id} files={[file]} />);
+    const where = `href="/files/${file.id}" download="${file.name}"`;
+    const id = new RegExp(`<a id="([^"]+)" ${where} aria-haspopup="dialog">`).exec(html)?.[1];
+    expect(html).toContain(`<a class="file-download" ${where} aria-describedby="${id ?? 'nothing opens'}">下載</a>`);
+  }
+});
+
 test('the DM composer offers files only when the API supports them; the real API does', async () => {
   const { changes, dm } = await setup();
   const props = { kind: 'dm' as const, draftKey: 'dm:test', members: [], defaultTopic: '一般', onSend: vi.fn() };

@@ -101,6 +101,39 @@ const officeTypes = new Map<string, OfficeKind>([
 ]);
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
+export const driveFolderType = 'application/vnd.google-apps.folder';
+
+/**
+ * The type a download of this file has: its own, or the one a Google document is exported as. Null when there is nothing
+ * to download (a folder, a form).
+ */
+export function driveDownloadType(mimeType: string): string | null {
+  if (!mimeType.startsWith('application/vnd.google-apps.')) return mimeType;
+  if (textExportTypes.has(mimeType)) return 'text/plain';
+  return mimeType === googleSheet ? excel : null;
+}
+
+export type DriveText = { text: string } | 'unsupported' | 'too_large';
+
+/** The text of a downloaded (or exported) file, with the size cap. */
+export async function driveFileText(mimeType: string, data: Uint8Array, limits: OfficeLimits = officeLimits): Promise<DriveText> {
+  const kind = officeTypes.get(mimeType);
+  if (!kind && !textExportTypes.has(mimeType) && !textTypes.has(mimeType)) return 'unsupported';
+  if (data.byteLength > kbMaxFileBytes) return 'too_large';
+  let text: string;
+  if (kind) {
+    const parsed = await readOfficeText(kind, data, kbMaxFileBytes, limits);
+    if (parsed === 'busy') throw new DriveUnavailableError('rate_limited');
+    // Too slow to parse counts as too large: the person can split the file; a damaged one is not a format we read.
+    if (parsed === 'timeout' || parsed === 'too_large') return 'too_large';
+    if (parsed === 'invalid') return 'unsupported';
+    text = parsed.text;
+  } else {
+    text = new TextDecoder().decode(data);
+  }
+  return bytes(text) > kbMaxFileBytes ? 'too_large' : { text };
+}
+
 /** True when a stored account scope (comma or space separated) includes drive.readonly. */
 export function hasDriveScope(scope: string | null | undefined) {
   return (scope ?? '').split(/[\s,]+/).includes(driveScope);
@@ -296,11 +329,8 @@ export function googleDriveClient(options: GoogleDriveOptions = {}): DriveClient
         const data = download === 'too_large' ? download : await guard(() => readCapped(download.data, kbMaxFileBytes), null);
         if (!data) return null;
         if (data === 'too_large') return 'too_large';
-        const parsed = await readOfficeText(officeTypes.get(file.mime_type) ?? 'xlsx', data, kbMaxFileBytes, options.office ?? officeLimits);
-        if (parsed === 'busy') throw new DriveUnavailableError('rate_limited');
-        // Too slow to parse counts as too large: the person can split the file; a damaged one is not a format we read.
-        if (parsed === 'timeout' || parsed === 'too_large') return 'too_large';
-        if (parsed === 'invalid') return 'unsupported';
+        const parsed = await driveFileText(file.mime_type, data, options.office);
+        if (typeof parsed === 'string') return parsed;
         text = parsed.text;
       } else {
         return 'unsupported';

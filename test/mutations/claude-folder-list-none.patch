@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a run on this computer is told the folders it may use, with 可讀寫 or 唯讀
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 27f6775e7b..b469fb61a1 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -814,8 +814,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
+     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
+     persistSession: Boolean(local),
+     ...(local?.resume && { resume: local.resume }),
+-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
+-      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
++    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
+   };
+ }
+ 

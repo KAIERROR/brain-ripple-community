@@ -1,0 +1,14 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: what is in the way of the working folder is told with its place on this Mac, and the next look that finds nothing takes it back
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -406,7 +406,7 @@
+         hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
+         const problem = await privateFolderProblem(paths.cwd,
+           [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
+-        localSetup?.onWorkFolder?.(problem);
++        if (problem) localSetup?.onWorkFolder?.(problem);
+         if (problem) {
+           return notHere('local working folder not used: ' + problem.why + ' in ' + JSON.stringify(problem.path),
+             blockedFolderText(problem, localSetup?.onWorkFolder !== undefined));

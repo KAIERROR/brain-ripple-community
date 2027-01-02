@@ -1,0 +1,14 @@
+# test: apps/api/test/agent-card-shown-text.integration.ts
+# expect-red: a takeover card that @Agent would make too long says a shorter mark, and the list can be read
+diff --git a/apps/api/src/takeover-payment.ts b/apps/api/src/takeover-payment.ts
+--- a/apps/api/src/takeover-payment.ts
++++ b/apps/api/src/takeover-payment.ts
+@@ -34,7 +34,7 @@ const toTakeover = (row: TakeoverRow): TakeoverCard => takeoverCard.parse({
+ const noteMax = 500; // the contract's (takeover card note)
+ /** Every card a person gets is made here, in the words that person may read; the Agent's name stays. */
+ export const toTakeovers = async (tx: DbTransaction, session: DbSession, access: AgentAccess, rows: TakeoverRow[]) =>
+-  (await maskAgentCards(tx, session, access, rows, (row, hide) => ({ ...row, note: hide(row.note, noteMax) }))).map(toTakeover);
++  (await maskAgentCards(tx, session, access, rows, (row, hide) => ({ ...row, note: hide(row.note) }))).map(toTakeover);
+ 
+ async function readableTakeover(tx: DbTransaction, session: DbSession, access: AgentAccess, row: TakeoverRow) {
+   const card = (await toTakeovers(tx, session, access, [row])).at(0);

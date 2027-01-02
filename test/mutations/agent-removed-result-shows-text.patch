@@ -1,0 +1,15 @@
+# test: apps/web/src/message-removal.test.tsx
+# expect-red: an Agent result in a channel is laid out, and once removed by 核心圈 shows only the tombstone
+diff --git a/apps/web/src/conversation.tsx b/apps/web/src/conversation.tsx
+index f99d41c7a..82a96ae30 100644
+--- a/apps/web/src/conversation.tsx
++++ b/apps/web/src/conversation.tsx
+@@ -107,7 +107,7 @@ export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuth
+ 
+ /** The words of a result an Agent handed back to the channel: laid out, or only the tombstone once it was removed. */
+ export function SummaryText({ line, me }: { line: Pick<Line, 'body' | 'deleted_by'>; me: string }) {
+-  return line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentReply text={line.body} me={me} />;
++  return <AgentReply text={line.body} me={me} />;
+ }
+ 
+ export function fromChannel(message: Message): Line {

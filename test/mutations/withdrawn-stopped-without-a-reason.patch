@@ -1,0 +1,15 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a local task is stopped with the programs it started, and its result says why
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 2830fcf24..74dd0dbf4 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -401,7 +401,7 @@ export class FolderUse {
+     const using = new Using([...this.list].filter(held => !held.withdrawn && held.scope !== scope
+       && (key === null || held.mine || (other && !held.theirs))));
+     for (const held of using) held.withdrawn = true;
+-    this.stop(using, withdrawnText);
++    this.stop(using);
+     // Nobody follows the task of another Bridge: whether that one has ended is seen here.
+     const theirs = [...this.list].filter(held => held.withdrawn && held.theirs);
+     if (theirs.length > 0) void this.look(theirs).then(() => { this.follow(); });

@@ -238,12 +238,14 @@ const numberGap = String.raw`[\s\p{Pd}\u2212]*`;
 /** A digit in a keycap, and everything but plain and full-width characters, spaces and dashes. */
 const numberSign = /[0-9]\u20e3|[^\p{ASCII}\s\p{Pd}\u2212\uff01-\uff5e]/gu;
 /**
- * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read twice, because a
- * circled or raised digit can be part of the number or a list mark right next to it: first as a digit, then as a separator.
+ * A text in one form for every way to write a number: half width, upper case, nothing invisible. Read three times, because
+ * a circled, raised or keycap digit can be part of the number or a list mark right next to it: as written, with the sign
+ * around each keycap digit taken away, and with every such digit as a separator.
  */
 const numberTexts = (body: string) => {
   const text = stripInvisible(body);
-  return [text, text.replace(numberSign, '|')].map((reading) => reading.normalize('NFKC').toUpperCase());
+  const readings = [text, text.replaceAll('\u20e3', ''), text.replace(numberSign, '|')];
+  return readings.map((reading) => reading.normalize('NFKC').toUpperCase());
 };
 const numberOnly = (written: string) => written.replace(/[^A-Z0-9]/gu, '');
 
@@ -290,12 +292,15 @@ export function memoryHasPaymentCard(body: string): boolean {
 }
 
 /**
- * Why a cleaned note may not be kept, or null. Every place that stores a note asks this. The checks read the text without
- * the joiners that cleaning leaves in emoji, so nothing stands between two letters or digits.
+ * Why a cleaned note may not be kept, or null. Every place that stores a note asks this. The check for a password reads the
+ * text without the joiners and selectors that cleaning leaves in emoji, so nothing stands between two letters or digits.
+ * The checks for a number read a space there: it may stand inside a number, and it keeps a digit next to it out of one.
  */
 export function memoryContentRefusal(body: string): 'secret' | 'personal_id' | 'payment_card' | null {
   const text = stripInvisible(body);
   if (memoryLooksSecret(text)) return 'secret';
-  if (memoryHasPersonalId(text)) return 'personal_id';
-  return memoryHasPaymentCard(text) ? 'payment_card' : null;
+  // Not in a keycap: its digit is read together with the sign around it.
+  const apart = body.replace(/\p{Default_Ignorable_Code_Point}(?!\u20e3)/gu, ' ');
+  if (memoryHasPersonalId(apart)) return 'personal_id';
+  return memoryHasPaymentCard(apart) ? 'payment_card' : null;
 }

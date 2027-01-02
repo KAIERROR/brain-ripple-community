@@ -1,0 +1,13 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: beside two private keys without an end the server's words between them stay
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -171,7 +171,6 @@
+   const reach = keyReach(text, visible, path);
+   // The text was searched twice, so the keys come in two rows: in one row here.
+   const keys = ranges.flatMap((range) => range.key ? [{ range, key: range.key }] : [])
+-    .sort((left, right) => left.key.markerEnd - right.key.markerEnd)
+     .map(({ range, key }) => ({ ...range, to: reach(range, key) }));
+   const counts: Counts = {};
+   let result = '';

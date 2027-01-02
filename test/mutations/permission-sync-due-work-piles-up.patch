@@ -1,0 +1,14 @@
+# test: apps/api/test/authz-sync-limits.integration.ts
+# expect-red: while a round does not come back, only one more waits, however many fall due
+# expect-red: while a read of what waits does not come back, only one more waits, however many fall due
+diff --git a/apps/api/src/authz-sync-limits.ts b/apps/api/src/authz-sync-limits.ts
+--- a/apps/api/src/authz-sync-limits.ts
++++ b/apps/api/src/authz-sync-limits.ts
+@@ -79,7 +79,6 @@
+       void this.last.then(() => work(undefined), failed);
+       return this;
+     }
+-    if (this.isWaiting) return this;
+     this.isWaiting = true;
+     this.last = this.last.then(async () => {
+       this.isWaiting = false;

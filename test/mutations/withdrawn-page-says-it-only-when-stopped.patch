@@ -1,0 +1,15 @@
+# test: apps/web/src/desktop-settings.test.tsx
+# expect-red: local work that may still be running is told in every phase, and no phase says then that this computer is connected or connecting
+diff --git a/apps/web/src/desktop-settings.tsx b/apps/web/src/desktop-settings.tsx
+index c0ad7a7e2..f788821e9 100644
+--- a/apps/web/src/desktop-settings.tsx
++++ b/apps/web/src/desktop-settings.tsx
+@@ -55,7 +55,7 @@ export const workMayRunText = '這台電腦的連線已停止。之前的本機
+ const connecting: readonly BuiltInBridge['phase'][] = ['not_paired', 'starting', 'running', 'restarting', 'stopped'];
+ 
+ export const builtInBridgeText = (status: BuiltInBridge) => {
+-  if (!status.work_may_run) return phaseText(status);
++  if (!status.work_may_run || status.phase !== 'stopped') return phaseText(status);
+   return connecting.includes(status.phase) ? workMayRunText : phaseText(status) + workMayRunText;
+ };
+ 

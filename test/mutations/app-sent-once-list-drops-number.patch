@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: the list has a number for every message that waits in it
+diff --git a/apps/web/src/agent-thread/dm-queue.ts b/apps/web/src/agent-thread/dm-queue.ts
+index 83b12d86dc..0bade6107a 100644
+--- a/apps/web/src/agent-thread/dm-queue.ts
++++ b/apps/web/src/agent-thread/dm-queue.ts
+@@ -146,7 +146,6 @@ const queueItem = settings.extend({
+   state: z.enum(['waiting', 'sending', 'held']),
+   notes: note.array(),
+   /** What it is sent as when it goes out by itself. */
+-  number: numbered.optional(),
+ });
+ export type QueueItem = z.infer<typeof queueItem>;
+ 

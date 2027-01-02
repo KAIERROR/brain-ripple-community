@@ -1,0 +1,13 @@
+# test: packages/contracts/src/s5a.test.ts
+# expect-red: cronShape gives null for any other cron
+diff --git a/packages/contracts/src/schedules.ts b/packages/contracts/src/schedules.ts
+--- a/packages/contracts/src/schedules.ts
++++ b/packages/contracts/src/schedules.ts
+@@ -41,7 +41,6 @@
+ /** The common shape a five-field cron has, or null for any other: a list, a step, a range other than `1-5` weekdays,
+  *  or a field out of its range. A month without a monthly shape's day (29 to 31) has no run. */
+ export function cronShape(expression: string): CronShape | null {
+-  if (!cronFieldsValid(expression)) return null;
+   const [minutes = '', hours = '', day = '', month = '', weekday = ''] = expression.trim().split(/\s+/);
+   const single = /^\d{1,2}$/;
+   if (!single.test(minutes) || month !== '*') return null;

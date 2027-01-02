@@ -6,6 +6,7 @@ mod code_check;
 mod computer_use;
 mod computer_use_app;
 mod cua_host;
+mod descendants;
 mod desktop_key;
 mod engine;
 mod extensions;
@@ -70,6 +71,7 @@ const IDENTIFIER: &str = "com.belltech.brainripple";
 const MENU_QUIT: &str = "app-quit";
 const MENU_CONNECT: &str = "app-connect";
 const MAIN: &str = "main";
+const NOTCH: &str = "notch";
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -242,8 +244,10 @@ fn server_addresses(
 }
 
 /// build.rs already refuses a release build whose address is plain http to another machine; a release build checks
-/// again here and leaves such an address out, so that the Bridge never sends anything over it.
-fn server_addresses_of(
+/// again here and leaves such an address out, so that the Bridge never sends anything over it. Public only for
+/// tests/server_address.rs.
+#[doc(hidden)]
+pub fn server_addresses_of(
     debug: bool,
     read: impl Fn(&str) -> Option<OsString>,
     (api, web): (Option<&str>, Option<&str>),
@@ -383,6 +387,12 @@ fn bridge_status(desktop: State<'_, Desktop>) -> BridgeStatus {
 #[tauri::command]
 fn bridge_kept(desktop: State<'_, Desktop>) -> Vec<String> {
     desktop.bridge.kept()
+}
+
+/// Where a local task did not start. For the app's own page only: it has a path on this Mac.
+#[tauri::command]
+fn bridge_blocked(desktop: State<'_, Desktop>) -> Option<bridge::BlockedFolder> {
+    desktop.bridge.blocked()
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1391,9 +1401,11 @@ pub fn run() {
             quit_request,
             bridge_status,
             bridge_kept,
+            bridge_blocked,
             bridge_connect,
             bridge_disconnect,
             folders::folders_list,
+            folders::folders_saved,
             folders::folder_pick,
             folders::folder_add,
             folders::folder_update,
@@ -1474,6 +1486,28 @@ fn trusted(
         return Some(TrustedPage::Own);
     }
     server_page(url, server).then(|| TrustedPage::Server(url.origin().ascii_serialization()))
+}
+
+/// The pages that may know this Mac's Bridge: the trusted ones, and the notch's own page.
+pub(crate) fn may_know_bridge(window: &tauri::WebviewWindow) -> bool {
+    let server = window.state::<Desktop>().server();
+    window.url().is_ok_and(|url| {
+        knows_bridge(
+            window.label(),
+            &url,
+            window.config().build.dev_url.as_ref(),
+            server.as_deref(),
+        )
+    })
+}
+
+fn knows_bridge(
+    label: &str,
+    url: &tauri::Url,
+    dev_url: Option<&tauri::Url>,
+    server: Option<&str>,
+) -> bool {
+    trusted(label, url, dev_url, server).is_some() || (label == NOTCH && own_page(url, dev_url))
 }
 
 /// A page of the server the app is on now: after a switch, the old server's page no longer is.
@@ -1714,6 +1748,7 @@ mod tests {
         for kept_out in [
             "allow-desktop-confirm",
             "allow-desktop-key-new",
+            "allow-bridge-blocked",
             "allow-bridge-connect",
             "allow-bridge-disconnect",
             "allow-computer-use-set",
@@ -1968,6 +2003,32 @@ mod tests {
         assert_eq!(on("main", &format!("{OLD}/settings"), Some(NEW)), None);
         assert_eq!(on("main", &settings, None), None);
         assert_eq!(on("main", "https://evil.example/", Some(NEW)), None);
+    }
+
+    #[test]
+    fn this_macs_bridge_is_told_only_to_the_trusted_pages_and_the_notch() {
+        let on = |label: &str, page: &str, server| {
+            knows_bridge(label, &page.parse().unwrap(), None, server)
+        };
+        let home = format!("{NEW}/");
+        for (label, page) in [
+            ("main", "tauri://localhost/index.html"),
+            ("main", home.as_str()),
+            ("notch", "tauri://localhost/index.html"),
+        ] {
+            assert!(on(label, page, Some(NEW)), "{label} {page}");
+        }
+        for (label, page, server) in [
+            ("main", format!("{OLD}/"), Some(NEW)),
+            ("main", home.clone(), None),
+            ("main", "https://evil.example/".into(), Some(NEW)),
+            ("notch", home.clone(), Some(NEW)),
+            ("notch", "https://evil.example/".into(), Some(NEW)),
+            ("other", "tauri://localhost/index.html".into(), Some(NEW)),
+            ("other", home.clone(), Some(NEW)),
+        ] {
+            assert!(!on(label, &page, server), "{label} {page} {server:?}");
+        }
     }
 
     /// The real pairing steps ask the app's own checks (signing.rs is tested with a pretend app).

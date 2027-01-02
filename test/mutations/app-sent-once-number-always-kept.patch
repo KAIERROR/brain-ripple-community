@@ -1,0 +1,15 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a message with anything else in it has another number
+diff --git a/apps/web/src/sent-once.ts b/apps/web/src/sent-once.ts
+index a6f4e1ff62..1444297011 100644
+--- a/apps/web/src/sent-once.ts
++++ b/apps/web/src/sent-once.ts
+@@ -13,7 +13,7 @@ export type Numbered = z.infer<typeof numbered>;
+ /** The number `message` goes out with: the one it was sent with before, or a new one when anything in it is different. */
+ export function numberFor(message: object, before?: Numbered, again?: string): Numbered {
+   const what = JSON.stringify(message);
+-  return before?.what === what ? { ...before } : { what, key: crypto.randomUUID(), ...(again !== undefined && { again }) };
++  return before ? { ...before } : { what, key: crypto.randomUUID(), ...(again !== undefined && { again }) };
+ }
+ 
+ /** What the server is told: never both (dmSend). */

@@ -1,0 +1,14 @@
+# test: apps/web/src/cards/task-times.test.tsx
+# expect-red: shows only the start while work is on_hold
+diff --git a/apps/web/src/cards/task-times.tsx b/apps/web/src/cards/task-times.tsx
+--- a/apps/web/src/cards/task-times.tsx
++++ b/apps/web/src/cards/task-times.tsx
+@@ -9,7 +9,7 @@
+   waiting_quota: 'both',
+   awaiting_approval: 'start',
+   awaiting_decision: 'start',
+-  on_hold: 'start',
++  on_hold: 'both',
+   succeeded: 'none',
+   failed: 'none',
+   cancelled: 'none',

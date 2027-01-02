@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: an attachment in a box without text is not replaced when the work is stopped
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..1d53c796d3 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -120,7 +120,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+   function occupied(own: readonly PendingFile[] = []) {
+     const kept = readBox(draftStore.get(boxKey));
+     const onlyOwn = mounted.current && filesNow.current.length > 0 && filesNow.current.every(file => own.includes(file));
+-    return hasContent(draftStore.get(draftKey), { ...kept, attached: kept.attached && !onlyOwn }) || draftStore.hasPastes(draftKey);
++    return hasContent(draftStore.get(draftKey), { ...kept, attached: false }) || draftStore.hasPastes(draftKey);
+   }
+   const changeFiles = useCallback((update: (items: PendingFile[]) => PendingFile[]) => {
+     const had = filesNow.current;

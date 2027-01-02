@@ -1,0 +1,14 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: takes no notice of empty names and dots
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -97,7 +97,7 @@
+   let here = '/';
+   let stats = root;
+   for (let name = names.pop(); name !== undefined; name = names.pop()) {
+-    if (name === '' || name === '.') continue;
++    if (name === '') continue;
+     const next = join(here, name);
+     const missing = { end: 'missing' as const, nearest: here, path: join(next, ...names.toReversed()) };
+     if (!stats.isDirectory()) return missing;

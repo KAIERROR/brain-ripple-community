@@ -1,0 +1,15 @@
+# test: apps/bridge/test/task-cleanup.test.ts
+# expect-red: a task that is done, neither local nor a staff plan, returns its text when its temporary folder cannot be deleted
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 0f3e7e0..2f40db9 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -420,7 +420,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         // What cannot be deleted is counted, not thrown: the result of this try, or its error, stays the same.
+         let left = 0;
+         const kept = () => { left += 1; };
+-        if (!paths) await rm(cwd, { recursive: true, force: true }).catch(kept);
++        if (!paths) await rm(cwd, { recursive: true, force: true });
+         else for (const file of files.values()) await rm(join(cwd, file.name), { force: true }).catch(kept);
+         if (left > 0) console.warn('[bridge] ' + task.task_id + ': files or folders not deleted: ' + String(left));
+       }

@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: without ON_CALL_WEBHOOK_URL nothing is sent and on-call is told in the log
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -39,7 +39,7 @@
+  */
+ export function onCallUrl(value: string | undefined): URL | undefined {
+   const text = value?.trim();
+-  if (!text) return undefined;
++  if (text === undefined) return undefined;
+   let url: URL;
+   try {
+     url = new URL(text);

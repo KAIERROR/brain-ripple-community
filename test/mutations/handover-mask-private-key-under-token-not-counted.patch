@@ -1,0 +1,13 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: after a private key without an end, and after the server's next mark, the token and a key are still masked
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -179,7 +179,6 @@
+   for (const range of mergeSecretRanges([...ranges.filter((entry) => !entry.key), ...keys])) {
+     result += text.slice(from, range.from) + maskedText;
+     counts[range.code] = (counts[range.code] ?? 0) + 1;
+-    if (range.withKey) counts.pem = (counts.pem ?? 0) + 1;
+     from = range.to;
+   }
+   return { text: result + text.slice(from), counts };

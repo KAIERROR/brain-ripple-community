@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: an MCP server that this Mac does not start says which part is in which folder, and what to do
+diff --git a/apps/web/src/this-mac/mcp-not-started.tsx b/apps/web/src/this-mac/mcp-not-started.tsx
+--- a/apps/web/src/this-mac/mcp-not-started.tsx
++++ b/apps/web/src/this-mac/mcp-not-started.tsx
+@@ -32,7 +32,7 @@
+   const isDownloads = part === 'package_cache' || part === 'package_settings';
+   // First: this folder is in no list, and pairing again does not clear it.
+   if (earlier) {
+-    return '這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。重新配對解不開，請照下面做。' + (isDownloads ? downloadsText(name) : newPlaceText);
++    return '這個資料夾是這台 Mac 以前的配對授權的，現在的清單看不到。重新配對解不開，請照下面做。' + (isDownloads && name === '' ? downloadsText(name) : newPlaceText);
+   }
+   if (part === 'package_settings') {
+     return `這台 Mac 的下載設定（${name}）放在 Agent 改得到的資料夾，可能已經被改成從別的地方下載程式。` + downloadsText(name);

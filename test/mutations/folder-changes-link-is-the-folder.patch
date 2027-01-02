@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-changes.test.ts
+# expect-red: is not given when it is gone, or a link by now
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+index 515122081..835c2ccd8 100644
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -204,7 +204,7 @@ async function numbersOf(path: string) {
+   const until = AbortSignal.timeout(lookMs);
+   try {
+     const walked = await walk(path, () => false, diskInTime(() => until));
+-    if (walked.end === 'found' && walked.path === path && walked.stats.isDirectory()) return { dev: walked.stats.dev, ino: walked.stats.ino };
++    if (walked.end === 'found' && walked.stats.isDirectory()) return { dev: walked.stats.dev, ino: walked.stats.ino };
+   } catch (problem) {
+     if (!(problem instanceof CannotWalk)) throw problem;
+   }

@@ -1,0 +1,15 @@
+# test: packages/contracts/src/desktop.test.ts
+# expect-red: an App that was allowed still asks for a step this list does not know
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+index c35482e5b..6e00054f7 100644
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -250,7 +250,7 @@ export function goesWithoutAsking(step: Pick<ComputerUseRequest, 'act' | 'fill'
+     case 'fill':
+       return step.fill?.field === 'username';
+     default:
+-      return false;
++      return step.act !== 'click' && step.act !== 'key' && step.act !== 'navigate' && step.act !== 'launch';
+   }
+ }
+ 

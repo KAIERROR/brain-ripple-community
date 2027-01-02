@@ -1,0 +1,13 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: a request without an answer ends at the time limit and is tried again
+diff --git a/apps/api/src/on-call.ts b/apps/api/src/on-call.ts
+--- a/apps/api/src/on-call.ts
++++ b/apps/api/src/on-call.ts
+@@ -163,7 +163,6 @@
+         body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+         // A redirect is a failure: the text goes only to the address that was checked.
+         redirect: 'manual',
+-        signal,
+       });
+       // The body of the answer is not read.
+       void response.body?.cancel().catch(() => undefined);

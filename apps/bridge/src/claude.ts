@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, McpServerConfig, Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { actionLevelRank } from '@brain-ripple/contracts/policy';
 import type { ActionLevel } from '@brain-ripple/contracts/policy';
@@ -36,26 +37,38 @@ import {
   readComputerUseSettings, recordCuaResult,
 } from './computer-use.ts';
 import type { ComputerUseHost, ComputerUseSettings, CuaContext } from './computer-use.ts';
-import { decideUserMcp, openRunMcps, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
+import { decideUserMcp, openRunMcps, userMcpNotShownText, type UserMcps, type UserMcpSetup } from './user-mcp-gate.ts';
 import { userMcpTakenOverText } from './user-mcp.ts';
 import { cuaCallTimeoutMs, cuaProxyServer, type CuaTools } from './cua-socket.ts';
 import { notBackText, takenOverText } from './takeover.ts';
 import type { BridgeStdinIdentity } from '@brain-ripple/contracts/desktop';
 import type { ClaudeInstall, Version } from './claude-exec.ts';
-import type { FallbackReason } from '@brain-ripple/contracts/bridge';
+import { claudeQuery, type ClaudeQuery } from './claude-process.ts';
+import type { FallbackReason, StepWaitingFor } from '@brain-ripple/contracts/bridge';
 import { cutForSending, cutText } from '@brain-ripple/contracts/text';
+import { CommandKeeper, keepFailedText, keptText, notKeptText } from './command-versions.ts';
 import { cardToolNames, dispatchMcpServer, dispatchServerName } from './dispatch-tools.ts';
 import {
   ActionRejected, agentInstructionsOf, approvalDetailMax, compileTask, EngineFailure, engineEnv, fallbackFailure, timeLimitFailure, webSearchOn,
 } from './engine.ts';
 import type { Account, LocalEngine } from './engine.ts';
-import { closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, inProtectedMetadata, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableFolders } from './folders.ts';
+import {
+  closedInsideWritable, closedToAgent, folderFor, holdsClosedFolder, isSyncedCloud, keepOldVersion, logFileName, pathFrom, realPathOf, writableBy, writableFolders,
+} from './folders.ts';
 import type { FolderLogNote, StoredFolder } from './folders.ts';
+import { foldersSection } from './folder-texts.ts';
+import { stopWaitMs } from './folder-use.ts';
+import { inGitData } from './git-data.ts';
 import { companyLimits, sessionInScope } from './local-scope.ts';
 import type { LocalRun } from './local-scope.ts';
+import { checkLinks, writeRefusal } from './protected-links.ts';
+import type { LinkCheck } from './protected-links.ts';
 import type { UserTextsRun } from './user-texts.ts';
+import { copyDisk, type CopyDisk } from './version-disk.ts';
 import { isCredentialPath, noSandboxWarning, probeSandbox, sandboxSettings } from './sandbox.ts';
 import type { SandboxProbe } from './sandbox.ts';
+import { StepStates } from './step-states.ts';
+import type { ToolDecision } from './step-states.ts';
 import { cliDetectTimeoutMs, execPath, finder } from './exec.ts';
 
 const capture = execPath;
@@ -78,6 +91,12 @@ export async function commandGitEnv(read = globalGitValue): Promise<Record<strin
   const email = await read('user.email');
   return { GIT_CONFIG_GLOBAL: '/dev/null', ...(email && { EMAIL: email }) };
 }
+
+/** On macOS, Claude Code gets the real path of /tmp for runs with commands. It makes the commands' $TMPDIR in a folder of
+ *  its own there. */
+const commandTempEnv = (): Record<string, string> =>
+  process.platform === 'darwin' ? { CLAUDE_CODE_TMPDIR: '/private/tmp' } : {};
+
 export const claudeModelDefault = 'sonnet';
 
 const authShape = z.object({
@@ -115,7 +134,12 @@ const stepNames: Record<string, string> = {
   [askToolId]: '詢問別的 Agent',
 };
 /** The step of a web search the gate let go (toolDecision); the run loop sends none for WebSearch. */
-export const webSearchStepLabel = '搜尋網頁（境外）';
+export const webSearchStepLabel = '搜尋網頁（搜尋字會送到台灣以外）';
+
+/** What the asker reads of a tool call: a fixed name, never the tool's own words. */
+const claudeStep = (toolName: string) => ({
+  label: stepNames[toolName] ?? (/^mcp__u[0-9]/.test(toolName) ? '使用你帶入的 MCP 工具' : '使用工具'),
+});
 
 /** The shared-table tools by exact name; any other name on that server is refused. */
 const tableToolPrefix = 'mcp__tables__';
@@ -138,6 +162,11 @@ type Run = Parameters<LocalEngine['run']>[0] & {
   userMcps?: UserMcps | undefined;
   memoryRead?: string[] | undefined;
   userTexts?: string | undefined;
+  steps?: StepStates | undefined;
+  /** Where the links with protected names lead, found once when the run starts. */
+  links?: LinkCheck | undefined;
+  /** Keeps the files that commands change or delete in the authorized folders. */
+  keeper?: CommandKeeper | undefined;
 };
 
 export interface ComputerUseRun extends CuaContext {
@@ -156,19 +185,19 @@ export interface ComputerUseRun extends CuaContext {
 
 /** a step that came, waited or was allowed while a person took over: wait until they gave the browser back,
  *  then refuse it all the same. It was chosen on a screen that is not there any more. */
-async function refusedAfterTakeover(input: Run, cu: ComputerUseRun) {
+async function refusedAfterTakeover(input: Run, cu: ComputerUseRun): Promise<ToolDecision> {
   const wait = async () => await cu.agentBrowser?.takeover.over(input.tools.signal) ?? true;
-  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText };
+  return { allow: false, reason: await (cu.paused ? cu.paused(wait) : wait()) ? takenOverText : notBackText, code: 'taken_over' };
 }
 
 export const computerUseLeadMs = 100;
 
 export { takenOverText };
 
-async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+async function decideComputerUse(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
   const cu = input.computerUse;
-  if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.' };
-  if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  if (!cu || input.task.local !== true) return { allow: false, reason: 'Computer Use is not available for this task.', code: 'not_allowed' };
+  if (!cu.host.acknowledged || !cu.host.desktopKeyMatches) return { allow: false, reason: 'Computer Use is off on this Mac.', code: 'not_allowed' };
   const takeover = cu.agentBrowser?.takeover;
   // Every tool, also one that only lists windows: a title can hold what the person is doing.
   if (takeover?.waiting) return await refusedAfterTakeover(input, cu);
@@ -176,40 +205,41 @@ async function decideComputerUse(input: Run, toolName: string, toolInput: unknow
   const takenOver = () => takeover !== undefined && (takeover.waiting || takeover.round !== round);
   forgetBefore(cu.state, round);
   const settings = await cu.reread();
-  if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.' };
+  if (!computerUseOffered(true, settings) || !settings) return { allow: false, reason: 'Computer Use is off on this Mac.', code: 'not_allowed' };
   cu.settings = settings;
   const browser = cu.agentBrowser;
-  if (!browser && toolName.startsWith(agentBrowserToolPrefix)) return { allow: false, reason: 'The Agent browser is not available for this task.' };
+  if (!browser && toolName.startsWith(agentBrowserToolPrefix)) return { allow: false, reason: 'The Agent browser is not available for this task.', code: 'not_allowed' };
   // Asked before every step, also a free one: the pid is known when the browser closes during the step.
   const agentPids = await browser?.pids();
   const step = browser && toolName.startsWith(agentBrowserToolPrefix)
-    ? agentBrowserStep(toolName.slice(agentBrowserToolPrefix.length), toolInput, {
+    ? await agentBrowserStep(toolName.slice(agentBrowserToolPrefix.length), toolInput, {
         browser, settings, blockedHosts: cu.blockedHosts, sandboxed: input.sandbox?.available === true,
       })
     : await cuaStep(toolName.slice(cuaToolPrefix.length), toolInput, browser ? { ...cu, agentBrowserPids: () => Promise.resolve(agentPids) } : cu);
   if (takenOver()) return await refusedAfterTakeover(input, cu);
   if (step.kind === 'free') return { allow: true, reason: '' };
-  if (step.kind === 'refused') return { allow: false, reason: step.reason };
+  if (step.kind === 'refused') return { allow: false, reason: step.reason, code: 'not_allowed' };
   // One task at a time (cua-driver has one cursor; the COMPUTER_USE line is the whole Bridge's).
   if (cu.host.owner !== null && cu.host.owner !== input.task.task_id) {
-    return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.' };
+    return { allow: false, reason: 'Another task is using Computer Use on this Mac. Try again after it ends.', code: 'not_allowed' };
   }
   cu.host.owner = input.task.task_id;
   // The card is the request's own, and the person must be able to press it: the app does not hear 「running」.
   if (step.kind === 'takeover') return { allow: true, reason: '' };
   if (step.detail.length > approvalDetailMax) {
-    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.' };
+    return { allow: false, reason: 'This step is too long to show on an approval card. Use a shorter one.', code: 'too_long' };
   }
-  const held = { takenOver: false };
+  const held = { takenOver: false, tooLong: false, rejected: false };
   const ok = await input.tools.requestAction({
     type: 'action_request', level: 'A3', action: 'computer_use.' + step.request.act, detail: step.detail,
     computer_use: step.request, ...(step.allowed_by && { allowed_by: step.allowed_by }),
-  }, () => { held.takenOver = true; });
+  }, () => { held.takenOver = true; }, () => { held.tooLong = true; }, { rejected: () => { held.rejected = true; } });
   if (!ok) {
     if (takenOver()) return await refusedAfterTakeover(input, cu);
-    if (held.takenOver) return { allow: false, reason: takenOverText };
+    if (held.takenOver) return { allow: false, reason: takenOverText, code: 'taken_over' };
+    if (held.tooLong) return { allow: false, reason: stepNotShownText, code: 'too_long' };
     onReject();
-    return { allow: false, reason: 'The approver rejected this step.' };
+    return { allow: false, reason: 'The approver rejected this step.', code: held.rejected ? 'rejected' : 'not_allowed' };
   }
   if (takenOver()) return await refusedAfterTakeover(input, cu);
   const inFlight = toolUseId ?? 'unknown';
@@ -236,8 +266,15 @@ export async function insideTaskFolder(cwd: string, value: string) {
   }
 }
 
-const localWritable = async (local: Run['local']) => local?.folders ? writableFolders(local.folders.list, local.folders.agent) : [];
-const localReadOnly = async (local: Run['local']) => local?.folders ? closedInsideWritable(local.folders.list, local.folders.agent) : [];
+/** The authorized folders as this run's commands get them: one that is closed for this run is read only. */
+const commandFolders = (folders: NonNullable<LocalRun['folders']>, links: LinkCheck | undefined): StoredFolder[] =>
+  folders.list.map(folder => links?.closed.includes(folder.path) ? { ...folder, access: 'read' } : folder);
+const localWritable = async ({ local, links }: Run) => local?.folders ? writableFolders(commandFolders(local.folders, links), local.folders.agent) : [];
+/** What a command may not write in the folders it may write to. */
+const localReadOnly = async ({ local, links }: Run) => [
+  ...(local?.folders ? await closedInsideWritable(commandFolders(local.folders, links), local.folders.agent) : []),
+  ...(links ? [...links.places, ...links.git, ...links.pins] : []),
+];
 async function usableFolders(folders: NonNullable<LocalRun['folders']>) {
   const out: string[] = [];
   for (const folder of folders.list) {
@@ -256,6 +293,18 @@ async function foldersNow(folders: NonNullable<LocalRun['folders']>): Promise<re
   }
 }
 
+/** Keeps what the commands of a run change in the folders they may write to. None where nothing is kept at all. */
+function keeperFor(taskId: string, folders: NonNullable<LocalRun['folders']>, links: LinkCheck | undefined, signal: AbortSignal, disk: CopyDisk | undefined) {
+  const { versions, bases, agent } = folders;
+  if (!versions || !bases) return undefined;
+  const rows = (list: readonly StoredFolder[]) => list.map(folder => ({ id: folder.id, path: folder.path, writable: writableBy(folder, agent) }));
+  return new CommandKeeper({
+    taskId, versions, bases, signal, disk, folders: rows(commandFolders(folders, links)), now: async () => rows(await foldersNow(folders)),
+  });
+}
+/** How long the last look waits for programs that a finished run left behind. */
+const leftWaitMs = 2000;
+
 const hasParent = (pattern: string) => pattern.split(/[\\/]/).includes('..');
 
 /** Tools that change a file. NotebookEdit is not offered (claudeTools), but would count as one if it were. */
@@ -264,7 +313,7 @@ const writeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
 const searchTools = new Set(['Glob', 'Grep']);
 
 async function fileCallInside(cwd: string, toolName: string, toolInput: unknown, folders?: LocalRun['folders'],
-  denied: readonly string[] = []) {
+  denied: readonly string[] = [], links?: LinkCheck) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const needsPath = ['Read', 'Write', 'Edit'].includes(toolName);
   const paths = ['file_path', 'path', 'notebook_path'].map(key => fields[key]).filter(value => value !== undefined);
@@ -276,6 +325,10 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (pattern === undefined) continue;
     if (typeof pattern !== 'string' || isAbsolute(pattern) || pattern.startsWith('~') || hasParent(pattern)) return false;
   }
+  const mayNotWrite = async (value: string, target: string, folder: string) => writeRefusal({
+    written: pathFrom(cwd, value), target, folder, check: links, started: folders?.list.map(each => each.path) ?? [],
+    roots: [await realpath(cwd), ...(folders ? await foldersNow(folders) : []).map(each => each.path)],
+  });
   for (const value of paths as string[]) {
     if (value.startsWith('~')) return false;
     // The real path, walked as the system walks it (`link/..` included); one that cannot be resolved is refused.
@@ -290,7 +343,8 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
     if (await insideTaskFolder(cwd, target)) {
       // K-4: never a credential location, nor a path this run is denied.
       if (await isCredentialPath(target, undefined, denied)) return false;
-      if (writeTools.has(toolName) && inProtectedMetadata(await realpath(cwd), target)) return false;
+      if (writeTools.has(toolName) && await mayNotWrite(value, target, await realpath(cwd))) return false;
+      if (writeTools.has(toolName) && await inGitData(await realpath(cwd), pathFrom(cwd, value), target)) return false;
       if (await holdsClosed()) return false;
       continue;
     }
@@ -321,7 +375,9 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
       continue;
     }
     if (folder.access !== 'read_write') return refuse('read only folder');
-    if (inProtectedMetadata(folder.path, target)) return refuse('protected metadata');
+    const refusal = await mayNotWrite(value, target, folder.path);
+    if (refusal) return refuse(refusal);
+    if (await inGitData(folder.path, pathFrom(cwd, value), target)) return refuse('protected metadata');
     // README decision 5: changing a file there does not ask, but keeps the old version first. No copy, no change.
     if (!folders.versions) return refuse('old version cannot be kept');
     let copy: string | null;
@@ -338,42 +394,87 @@ async function fileCallInside(cwd: string, toolName: string, toolInput: unknown,
 
 export { approvalDetailMax };
 
-export function approvalDetail(toolInput: unknown, unsandboxed = false) {
+/** `kept`: whether the files that a command changes are kept. null: it can write to no authorized folder, and nothing is said. */
+export function approvalDetail(toolInput: unknown, unsandboxed = false, kept?: boolean | null) {
   const fields = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const { command, url, ...rest } = fields;
-  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }),
-    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }), ...rest });
+  // Ours after the tool's own fields: a field of the same name never takes the place of the warning.
+  return JSON.stringify({ ...(command !== undefined && { command }), ...(url !== undefined && { url }), ...rest,
+    ...(unsandboxed && command !== undefined && { sandbox: 'off', warning: noSandboxWarning }),
+    // Also when nothing is said: a field of that name in the call would look like ours.
+    ...(kept !== undefined && { old_files: kept === null ? undefined : kept ? keptText : notKeptText }) });
 }
 
-export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string) {
+/** For a request the server made no card of: nobody refused it, so the Agent may try again in a way a card can show. */
+export const notShownText = 'This action cannot be shown in full on an approval card, so it was not run. Do not put a key, a private key or'
+  + ' an account password in a command or an address, and do not split one up; put `/` after the port of an address.'
+  + ' If it is long, use a shorter command.';
+/** The same for a Computer Use step. */
+export const stepNotShownText = 'This step cannot be shown in full on an approval card, so it was not done. Do not type a key, a private key or'
+  + ' an account password, and do not split one up. In an address, put no account password, and put `/` after the port.'
+  + ' If the text is long, type it in several steps, less each time.';
+
+/** The tools that wait for a person as soon as they run, and for what. */
+const personTools: Partial<Record<string, StepWaitingFor>> = {
+  mcp__task__request_decision: 'decision', [agentBrowserToolPrefix + 'request_takeover']: 'takeover',
+};
+
+export async function decideTool(input: Run, toolName: string, toolInput: unknown, onReject: () => void = () => undefined, toolUseId?: string): Promise<ToolDecision> {
+  const { steps } = input;
+  if (!steps || !toolUseId) return await decided(input, toolName, toolInput, onReject, toolUseId);
+  // Only the query check opens a web search step.
+  if (toolName !== 'WebSearch') steps.open(toolUseId, claudeStep(toolName)).catch(() => undefined);
+  const { requestAction } = input.tools;
+  const decision = await decided({ ...input, tools: { ...input.tools, requestAction: (event, takenOver, tooLong, card) => requestAction(event, takenOver, tooLong, {
+    ...card, waiting: approvalId => {
+      steps.change(toolUseId, { state: 'waiting', waiting_for: 'approval', ...(approvalId && { approval_id: approvalId }) });
+    },
+  }) } }, toolName, toolInput, onReject, toolUseId).catch((error: unknown) => {
+    steps.change(toolUseId, { state: 'interrupted' }); // the check itself went wrong: the call does not run, and why is not said
+    throw error;
+  });
+  const waitsFor = personTools[toolName];
+  if (!decision.allow) {
+    steps.change(toolUseId, {
+      state: decision.code === 'taken_over' ? 'interrupted' : 'denied',
+      ...(decision.code !== undefined && { reason: decision.code }),
+    });
+  } else steps.change(toolUseId, waitsFor ? { state: 'waiting', waiting_for: waitsFor } : { state: 'running' });
+  return decision;
+}
+
+async function decided(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
   const decision = await toolDecision(input, toolName, toolInput, onReject, toolUseId);
   if (decision.allow) input.toolsUsed?.add(toolName);
   return decision;
 }
 
 /**
- * One audit record per WebSearch call: the hook and canUseTool share the run input, and both may ask about the same
- * tool_use id, also at the same time. The id is taken before the record is sent, so a second question waits for that
- * send and fails with it. A send that fails frees the id: the call is blocked, and a later question sends again.
- * A call without an id sends a record each time it is asked.
+ * One audit record per WebSearch call: the hook and canUseTool share the steps of the run, and both may ask about the
+ * same tool_use id, also at the same time. The input is the key only for a run without steps: with steps, decideTool
+ * hands on a copy of it for each question. The id is taken before the record is sent, so a second question waits for
+ * that send and fails with it. A send that fails frees the id: the call is blocked, and a later question sends again.
+ * A call without an id sends a record each time.
  */
-const searchesAudited = new WeakMap<Run, Map<string, Promise<unknown>>>();
-async function auditSearchOnce(input: Run, toolUseId: string | undefined, step: Parameters<Run['tools']['emit']>[0][number]) {
+const searchesAudited = new WeakMap<object, Map<string, Promise<unknown>>>();
+async function auditSearchOnce(input: Run, toolUseId: string | undefined, step: Parameters<StepStates['open']>[1]) {
+  const send = () => input.steps ? input.steps.open(toolUseId, step, true) : input.tools.emit([{ type: 'step', ...step }]);
   if (toolUseId === undefined) {
-    await input.tools.emit([step]);
+    await send();
     return;
   }
-  let sent = searchesAudited.get(input);
+  const run = input.steps ?? input;
+  let sent = searchesAudited.get(run);
   if (!sent) {
     sent = new Map();
-    searchesAudited.set(input, sent);
+    searchesAudited.set(run, sent);
   }
   const earlier = sent.get(toolUseId);
   if (earlier) {
     await earlier;
     return;
   }
-  const sending = input.tools.emit([step]);
+  const sending = send();
   sent.set(toolUseId, sending);
   try {
     await sending;
@@ -383,11 +484,12 @@ async function auditSearchOnce(input: Run, toolUseId: string | undefined, step: 
   }
 }
 
-async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string) {
+async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
+  if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
   if (toolName === askToolId) {
-    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.' };
-    return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid };
+    if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
+    return input.asks.allows(toolInput) ? { allow: true, reason: '' } : { allow: false, reason: askAnswers.invalid, code: 'not_allowed' };
   }
   if (toolName.startsWith('mcp__kb__')) return { allow: true, reason: '' };
   if (toolName.startsWith('mcp__memory__')) return { allow: true, reason: '' };
@@ -396,14 +498,14 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (toolName.startsWith(tableToolPrefix)) {
     const name = toolName.slice(tableToolPrefix.length);
     if (tableReadTools.includes(name)) return { allow: true, reason: '' };
-    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+    if (!tableWriteTools.includes(name)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
     return actionLevelRank[input.task.action_level] >= actionLevelRank.A2
-      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level };
+      ? { allow: true, reason: '' } : { allow: false, reason: tableRefusalMessages.needs_level, code: 'not_allowed' };
   }
   // Preparing is no step of its own: nothing happens until the asker presses the card, so it needs no action level.
   if (toolName.startsWith(changeDraftToolPrefix)) {
     return input.tools.changeDrafts && changeDraftToolNames.includes(toolName.slice(changeDraftToolPrefix.length))
-      ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.' };
+      ? { allow: true, reason: '' } : { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
   }
   if (toolName.startsWith(cuaToolPrefix) || toolName.startsWith(agentBrowserToolPrefix)) return decideComputerUse(input, toolName, toolInput, onReject, toolUseId);
   if (toolName === 'mcp__task__request_level_raise') return { allow: true, reason: '' };
@@ -412,30 +514,51 @@ async function toolDecision(input: Run, toolName: string, toolInput: unknown, on
   if (toolName.startsWith('mcp__')) {
     return decideUserMcp(input.userMcps, input.task.local, toolName, toolInput, input.tools.requestAction, onReject);
   }
-  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.' };
+  if (!claudeTools(input.task.action_level, webSearchOn(input.task)).includes(toolName)) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };
   if (toolName === 'WebSearch') {
     const refused = webSearchRefusalOf(toolInput, [...(input.task.memory?.pinned ?? []).map(note => note.body), ...(input.memoryRead ?? [])]);
     if (!refused) {
-      await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchStepLabel, external_service: 'web_search' });
+      await auditSearchOnce(input, toolUseId, { label: webSearchStepLabel, external_service: 'web_search' });
       return { allow: true, reason: '' };
     }
-    await auditSearchOnce(input, toolUseId, { type: 'step', label: webSearchRefusedLabel, external_service: 'web_search', refused });
-    return { allow: false, reason: webSearchRefusedText[refused] };
+    await auditSearchOnce(input, toolUseId, { label: webSearchRefusedLabel, external_service: 'web_search', refused });
+    return { allow: false, reason: webSearchRefusedText[refused], code: undefined };
   }
   if (!externalTools.includes(toolName)) {
-    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied)
+    return await fileCallInside(input.cwd, toolName, toolInput, input.local?.folders, input.denied, input.links)
       ? { allow: true, reason: '' } : { allow: false, reason: input.local?.folders
         ? 'This path is outside the task folder and the authorized folders (or the folder is read only, or a search'
           + ' would reach a folder this agent may not use: search a smaller folder).'
-        : 'This path is outside the task folder.' };
+        : 'This path is outside the task folder.', code: 'not_allowed' };
   }
-  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false);
+  const keeper = toolName === 'Bash' ? input.keeper : undefined;
+  const kept = await keeper?.willKeep(input.sandbox?.available === true);
+  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false, toolName === 'Bash' ? kept ?? null : undefined);
   if (detail.length > approvalDetailMax) {
-    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.' };
+    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
   }
-  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail });
+  const answer = { tooLong: false, rejected: false };
+  const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },
+    undefined, () => { answer.tooLong = true; }, { rejected: () => { answer.rejected = true; } });
+  if (answer.tooLong) return { allow: false, reason: notShownText, code: 'too_long' };
   if (!ok) onReject();
-  return ok ? { allow: true, reason: '' } : { allow: false, reason: 'The approver rejected this action.' };
+  // The time of the yes: a card may wait for hours.
+  if (ok && toolName === 'Bash' && input.local?.use) {
+    const stoppedMeanwhile = () => input.tools.signal.aborted;
+    const noted = await input.local.use.allowed();
+    if (stoppedMeanwhile()) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
+    if (!noted) return { allow: false, reason: 'This command cannot run now: the computer could not note that a command was started.', code: 'not_allowed' };
+    // Only now: while the card waited, a person may have changed the files that this command deletes.
+    if (keeper) {
+      const call = toolUseId ?? randomUUID();
+      const refusal = await keeper.before(call, kept === true);
+      if (stoppedMeanwhile()) keeper.notRun(call);
+      const why = stoppedMeanwhile() ? 'This task was stopped.' : refusal;
+      if (why) return { allow: false, reason: why, code: 'not_allowed' };
+    }
+  }
+  return ok ? { allow: true, reason: '' }
+    : { allow: false, reason: 'The approver rejected this action.', code: answer.rejected ? 'rejected' : 'not_allowed' };
 }
 
 // Claude Code approves some calls on its own (e.g. read-only shell commands) without asking canUseTool,
@@ -447,6 +570,29 @@ export function permissionHook(input: Run, onReject: () => void = () => undefine
     return { hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: decision.allow ? 'allow' : 'deny', permissionDecisionReason: decision.reason || 'allowed',
     } };
+  };
+}
+
+/** How the call ended. Only whether it did is read: never what the tool answered or why it failed. */
+export function stepDone(steps: StepStates): HookCallback {
+  return (hookInput) => {
+    if (hookInput.hook_event_name === 'PostToolUse') steps.change(hookInput.tool_use_id, { state: 'done' });
+    if (hookInput.hook_event_name === 'PostToolUseFailure') {
+      steps.change(hookInput.tool_use_id, hookInput.is_interrupt === true ? { state: 'interrupted' } : { state: 'failed', reason: 'tool_error' });
+    }
+    return Promise.resolve({});
+  };
+}
+
+/** A command ended, or goes on in the background: what it changed is kept now. The Agent waits for it. */
+export function commandDone(keeper: CommandKeeper): HookCallback {
+  return async (hookInput) => {
+    if (hookInput.hook_event_name === 'PostToolUseFailure') await keeper.after(hookInput.tool_use_id);
+    if (hookInput.hook_event_name === 'PostToolUse') {
+      const response = hookInput.tool_response as { backgroundTaskId?: unknown } | null | undefined;
+      await keeper.after(hookInput.tool_use_id, typeof response?.backgroundTaskId === 'string');
+    }
+    return {};
   };
 }
 
@@ -473,7 +619,10 @@ const searchRefusals: ReadonlySet<string> = new Set(Object.values(webSearchRefus
 /** Second line: anything that still asks for permission is checked the same way. */
 export function permissionGate(input: Run, onReject: () => void = () => undefined): CanUseTool {
   return async (toolName, toolInput, options) => {
-    if (options.blockedPath) return { behavior: 'deny', message: 'This path is outside the task folder.' };
+    if (options.blockedPath) {
+      input.steps?.change(options.toolUseID, { state: 'denied', reason: 'not_allowed' });
+      return { behavior: 'deny', message: 'This path is outside the task folder.' };
+    }
     const decision = await decideTool(input, toolName, toolInput, onReject, options.toolUseID);
     // A question that is not written right was not sent, and the run goes on.
     if (toolName === askToolId && decision.reason === askAnswers.invalid) return { behavior: 'deny', message: decision.reason };
@@ -481,6 +630,9 @@ export function permissionGate(input: Run, onReject: () => void = () => undefine
     // Nobody said no to a step a takeover ended: the run goes on, or says what it still needs.
     return { behavior: 'deny', message: decision.reason,
       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+        // Nor to one no card could show.
+        && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
+        && decision.reason !== notShownText && decision.reason !== userMcpNotShownText
         && !searchRefusals.has(decision.reason) };
   };
 }
@@ -800,6 +952,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
   const { local } = input;
   const limits = local?.limits ?? companyLimits;
   const env = { ...engineEnv(), ...(commands && input.sandbox && await commandGitEnv()),
+    ...(commands && input.sandbox && commandTempEnv()),
     ...(local?.configDir && { CLAUDE_CONFIG_DIR: local.configDir }),
     ...((!local || input.task.memory?.tools === true) && { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }) };
   const raise = canRaise(input) ? input.tools.requestLevelRaise : undefined;
@@ -825,6 +978,9 @@ export async function claudeOptions(input: Run, abortController: AbortController
     ...(input.task.local === true && Object.fromEntries((input.userMcps?.servers ?? [])
       .map(server => [server.name, server.sdkServer(cuaCallTimeoutMs, input.userMcps?.takeover?.state)]))),
   };
+  const done = [...(input.computerUse ? [computerUseDone(input.computerUse)] : []), ...(input.steps ? [stepDone(input.steps)] : [])];
+  const after = [...(done.length > 0 ? [{ hooks: done }] : []),
+    ...(input.keeper ? [{ matcher: 'Bash', hooks: [commandDone(input.keeper)], timeout: 600 }] : [])];
   return {
     ...(input.executable && { pathToClaudeCodeExecutable: input.executable }),
     // MCP server settings (and any header) go over stdin, never on the command line.
@@ -832,14 +988,15 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Flag settings: only the helper command, never the key itself.
     ...(input.apiKeyHelper && { settings: { apiKeyHelper: input.apiKeyHelper } }),
     ...(commands && input.sandbox && { sandbox: await sandboxSettings({
-      writable: [input.cwd, ...await localWritable(local)], readable: usable, readOnly: await localReadOnly(local),
+      writable: [input.cwd, ...await localWritable(input)], readable: usable, readOnly: await localReadOnly(input),
       closed: local?.folders ? closedToAgent(local.folders.list, local.folders.agent) : [], allowedDomains: input.allowedDomains,
       probe: input.sandbox, denied: input.denied,
     }) }),
     model: input.model || claudeModelDefault,
     ...(input.effort && { effort: input.effort }),
     cwd: input.cwd,
-    additionalDirectories: usable,
+    // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+    additionalDirectories: await localWritable(input),
     env,
     settingSources: [],
     // A task that may be raised lists the tools of the highest level it can reach; the gate (decideTool) still
@@ -853,10 +1010,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
     canUseTool: permissionGate(input, onReject),
     hooks: {
       PreToolUse: [{ hooks: [permissionHook(input, onReject)], onFailure: 'block', timeout: 3600 }],
-      ...(input.computerUse && {
-        PostToolUse: [{ hooks: [computerUseDone(input.computerUse)] }],
-        PostToolUseFailure: [{ hooks: [computerUseDone(input.computerUse)] }],
-      }),
+      ...(after.length > 0 && { PostToolUse: after, PostToolUseFailure: after }),
     },
     abortController,
     ...(limits.max_turns !== null && { maxTurns: limits.max_turns }),
@@ -864,7 +1018,8 @@ export async function claudeOptions(input: Run, abortController: AbortController
     // Local conversations are kept so the next task resumes them; everything else leaves nothing behind.
     persistSession: Boolean(local),
     ...(local?.resume && { resume: local.resume }),
-    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
+    systemPrompt: [agentInstructionsOf(input.task), input.task.local === true && foldersSection(usable, await localWritable(input)),
+      input.task.local === true && input.userTexts].filter(Boolean).join('\n\n'),
   };
 }
 
@@ -958,6 +1113,10 @@ export interface ClaudeEngineOptions {
   userTexts?: (key: string) => Promise<UserTextsRun>;
   log?: (message: string) => void;
   detectTimeoutMs?: number;
+  /** How files are copied before a command runs. Default: as this system can, or not at all. */
+  copies?: CopyDisk | undefined;
+  /** Masked in what is told of the stderr of Claude Code. Asked when Claude Code failed, not before. */
+  bridgeToken?: () => string | undefined;
 }
 
 export async function computerUseFor(local: boolean | undefined, setup: ClaudeEngineOptions['computerUse']): Promise<ComputerUseRun | undefined> {
@@ -981,7 +1140,8 @@ function computerUseEnded(cu: ComputerUseRun, taskId: string) {
   cu.report(computerUseLine(false, null, null));
 }
 
-export function claudeEngine(bin = 'claude', run: typeof query = query, options: ClaudeEngineOptions = {}): LocalEngine {
+export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeEngineOptions = {}): LocalEngine {
+  const ask = run ?? claudeQuery(options.bridgeToken);
   let install: ClaudeInstall | undefined;
   let prompted = '';
   const log = options.log ?? ((message: string) => { console.warn(message); });
@@ -1033,11 +1193,14 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       signal.throwIfAborted();
       const abort = () => { abortController.abort(); };
       signal.addEventListener('abort', abort, { once: true });
+      // Every stop, also one that comes from here: the time limit, or an MCP server from outside.
+      abortController.signal.addEventListener('abort', () => { local?.use?.aborted(); }, { once: true });
       let text = '';
       let model = input.model || claudeModelDefault;
       let tokens = 0;
       let failure: EngineFailure | undefined;
       const approval = { rejected: false };
+      const steps = new StepStates(input.tools.emit, log);
       const task = { ...input.task };
       const waiting = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
         clock.pause();
@@ -1067,6 +1230,13 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
       const instructions: string[] = [];
       const memoryRead: string[] = [];
       let queue: PromptQueue | undefined;
+      // Before the conversation's record is touched: a run that does not start changes nothing.
+      const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+      signal.throwIfAborted();
+      if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
+      for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
+      for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
+      const keeper = local?.folders && local.use && keeperFor(input.task.task_id, local.folders, links, signal, options.copies ?? copyDisk);
       let resume = local ? await local.sessions.get(local.conversationId) : undefined;
       // K-1: only a session whose transcript is in this key's own projects folder.
       if (local && resume && !await sessionInScope(input.cwd, resume, local.projectsRoot)) {
@@ -1099,12 +1269,13 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         for (;;) {
           const sdkOptions = await claudeOptions({
             ...input, ...(dispatch && { dispatch }), ...(asks && { asks }), task, tools, executable, sandbox, allowedDomains: options.allowedDomains,
-            toolsUsed, memoryRead, computerUse, userMcps, userTexts: userTexts?.text,
+            toolsUsed, steps, links, keeper, memoryRead, computerUse, userMcps, userTexts: userTexts?.text,
             ...(options.apiKey && { apiKeyHelper: options.apiKey.helper() }),
             ...(local && { local: { ...local, resume } }),
           }, abortController, () => { approval.rejected = true; });
           queue?.close();
-          queue = input.tools.onInstruction ? new PromptQueue() : undefined;
+          // Always one for a run with folders: the SDK ends the input of a plain text by itself, maybe before `look`.
+          queue = input.tools.onInstruction || local?.use ? new PromptQueue() : undefined;
           queue?.push(first);
           for (const body of instructions) queue?.push(instructionPrompt(body));
           const prompt = queue ?? first;
@@ -1113,7 +1284,10 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
           let session: string | undefined;
           failure = undefined;
           try {
-            for await (const message of run({ prompt, options: sdkOptions })) {
+            signal.throwIfAborted();
+            await local?.use?.opening((userMcps?.servers.length ?? 0) > 0);
+            signal.throwIfAborted();
+            for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
               session ??= sessionOf(message);
               if (message.type === 'system' && message.subtype === 'init') {
                 model = message.model;
@@ -1125,6 +1299,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                   break;
                 }
               }
+              if (message.type === 'system' && message.subtype === 'task_notification' && message.tool_use_id) void keeper?.after(message.tool_use_id);
               failure ??= claudeFailure(message);
               if (message.type === 'stream_event' && message.parent_tool_use_id === null && message.event.type === 'content_block_delta'
                 && message.event.delta.type === 'text_delta') {
@@ -1134,7 +1309,7 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                 answered = true;
                 for (const block of message.message.content) {
                   if (block.type === 'tool_use' && block.name !== 'WebSearch') {
-                    await input.tools.emit([{ type: 'step', label: stepNames[block.name] ?? (/^mcp__u[0-9]/.test(block.name) ? '使用你帶入的 MCP 工具' : '使用工具') }]);
+                    await steps.open(block.id, claudeStep(block.name));
                   }
                 }
               }
@@ -1146,10 +1321,18 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
                     + ', cache read ' + String(message.usage.cache_read_input_tokens)
                     + ', cache write ' + String(message.usage.cache_creation_input_tokens));
                 }
-                // One result per turn: end the run unless a 補充指示 is still waiting for its own turn.
-                if (!queue?.waiting) queue?.close();
+                // When Claude Code is gone, a program of its own that no look has seen yet may not be known as such: look
+                // first. One result per turn: end the run unless a 補充指示 is still waiting for its own turn, or came
+                // meanwhile. The SDK reads the queue at once, so only the number of them shows that.
+                const before = instructions.length;
+                try {
+                  if (local?.use) await waiting(local.use.look)();
+                } finally {
+                  if (!queue?.waiting && instructions.length === before) queue?.close();
+                }
               }
             }
+            if (text) await steps.flush();
             if (text) await input.tools.emit([{ type: 'text', text }, { type: 'usage', tokens }]);
           } catch (problem) {
             input.tools.signal.throwIfAborted();
@@ -1181,6 +1364,9 @@ export function claudeEngine(bin = 'claude', run: typeof query = query, options:
         clock.stop();
         if (computerUse) computerUseEnded(computerUse, input.task.task_id);
         await userMcps?.close();
+        await steps.flush();
+        // A run that was stopped ends its programs first; one that is over may leave some that stay.
+        await keeper?.end(() => local?.use?.gone(signal.aborted ? stopWaitMs : leftWaitMs) ?? Promise.resolve(false));
       }
       input.tools.signal.throwIfAborted();
       if (clock.signal.aborted) throw tooLong();

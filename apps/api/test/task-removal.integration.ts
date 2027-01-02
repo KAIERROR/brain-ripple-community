@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { sql } from 'kysely';
 import { audit, verifyAudit } from '@brain-ripple/audit';
-import { agentApiPaths, approvalList, decisionCardList, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
+import { agentApiPaths, approvalDetailMax, approvalList, decisionCardList, taskList, taskRecord } from '@brain-ripple/contracts/a2a';
 import { agentDetail } from '@brain-ripple/contracts/agents';
 import { bridgePairResult, claimResponse } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
@@ -156,7 +156,7 @@ async function fixture(tiers: Record<string, Tier>) {
     return dmSendResult.parse(sent.json);
   }
   async function auditRows() {
-    const chain = await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId));
+    const chain = await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId));
     assert.equal(chain.firstBreak, null);
     return (await sql<{ action: string; actor_id: string | null; object_id: string | null; metadata: unknown }>`select action,
       actor_id, object_id, metadata from audit_records where tenant_id = ${tenantId} order by seq`.execute(admin)).rows;
@@ -222,6 +222,8 @@ void test('output: one core member removes it; every read path shows the label; 
     { type: 'text', text: '整理好了 ' + output }]);
   await bridge.complete(taskId, '完整名單：' + output + '，共 3 筆。', '摘要：' + output);
   assert.ok((await readPaths(f, 'asker', agent.id, taskId)).includes(output), 'the fixture has the output first');
+  const before = taskRecord.parse((await f.call('asker', '/tasks/' + taskId)).json);
+  assert.ok(before.started_at && before.last_step_at);
 
   // Not core: 403, and nothing changes. The asker is not core either.
   await f.expectError(f.call('other', '/tasks/' + taskId + '/output-removal', { reason: 'personal_data' }), 403, 'FORBIDDEN');
@@ -243,6 +245,8 @@ void test('output: one core member removes it; every read path shows the label; 
   assert.ok(!(await readPaths(f, 'asker', agent.id, taskId)).includes(output));
   const task = taskRecord.parse((await f.call('asker', '/tasks/' + taskId)).json);
   assert.deepEqual([task.summary, task.result, task.output_removed, task.status], [taskRemovedLabel, taskRemovedLabel, true, 'succeeded']);
+  // The steps went with the output, so there is no time of the last one; the start stays.
+  assert.deepEqual([task.started_at, task.last_step_at], [before.started_at, null]);
   assert.ok(taskList.parse((await f.call('asker', '/tasks')).json).items.some((item) => item.id === taskId && item.output_removed));
   // Nor in any table the app reads. The receipt in the Agent DM stays.
   assert.deepEqual(await f.tablesWith(output), []);
@@ -454,11 +458,13 @@ void test('the text of its approval, decision and level raise cards goes; who de
   // A task that did not start in an Agent DM says the question in the 幕僚 conversation (decisions.ts).
   await sql`insert into staff_messages (id, tenant_id, owner_id, role, body, task_id)
     values (${'stm_' + randomUUID()}, ${f.tenantId}, ${f.ids.core}, 'staff', ${'這件工作需要你做個決定：' + pii + '\n請在決定卡上選擇。'}, ${taskId})`.execute(admin);
+  // The longest text a card holds, with the personal data at its end.
+  const typed = pii.padStart(approvalDetailMax, '字');
   await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, requested_by_bridge, kind,
       computer_use, status, decided_by, decided_at)
     select ${'apr_' + randomUUID()}, t.tenant_id, t.id, t.agent_id, t.origin_user_id, 'computer_use.type', ${'輸入 ' + pii},
       t.claimed_by_bridge, 'computer_use', ${JSON.stringify({ app: { bundle_id: 'com.apple.mail', name: '郵件' }, act: 'type',
-        target: '收件人 ' + pii, text_preview: pii, text_length: 80 })}::jsonb, 'rejected', t.origin_user_id, now()
+        target: '收件人 ' + pii, text_preview: typed, text_length: typed.length })}::jsonb, 'rejected', t.origin_user_id, now()
     from agent_tasks t where t.id = ${taskId}`.execute(admin);
   // a vault fill also carries the vault item's name, which is often a login name.
   await sql`insert into approvals (id, tenant_id, task_id, agent_id, origin_user_id, action, detail, requested_by_bridge, kind,

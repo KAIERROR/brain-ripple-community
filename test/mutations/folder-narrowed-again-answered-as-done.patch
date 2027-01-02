@@ -1,0 +1,24 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: narrowed again: the answer is still not that all has ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..9f0d0d070 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -390,7 +390,7 @@ export class FolderUse {
+   }
+ 
+   private meets(held: Held, scope: string, target: StoredFolder, change: FolderChange) {
+-    return held.folders.some(folder => (folder.id === target.id || (change.narrower && overlaps(folder.path, target.path)))
++    return held.folders.some(folder => change.narrower && (folder.id === target.id || overlaps(folder.path, target.path))
+       && this.gives(folder, held, scope, change.saved).less);
+   }
+ 
+@@ -404,7 +404,7 @@ export class FolderUse {
+         || (change.all && held.scope === scope && held.folders.some(folder => this.gives(folder, held, scope, change.saved).less))) found.add(held);
+     }
+     for (const record of this.records) {
+-      if (record.scope !== scope || !(change.all || change.ids.includes(record.id))) continue;
++      if (record.scope === scope) continue;
+       const now = change.saved.find(folder => folder.id === record.id);
+       if (now && !(record.read_only && now.access === 'read') && !(record.staff_only && now.agents === 'staff')) continue;
+       for (const held of record.held) found.add(held);

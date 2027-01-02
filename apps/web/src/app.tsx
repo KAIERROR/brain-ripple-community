@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionUser } from '@brain-ripple/contracts/auth';
 
 import { AgentLimitNotices } from './agent-a2a-settings.tsx';
+import { httpAuditRecordsApi } from './audit/audit-api.ts';
+import type { AuditRecordsApi } from './audit/audit-api.ts';
+import { AuditPage } from './audit/audit-page.tsx';
 import { AuthShell } from './auth-shell.tsx';
 import type { AuthSession } from './auth-shell.tsx';
 import { agentSubtitle } from './agent-list.tsx';
@@ -16,6 +19,8 @@ import { httpChangeDraftsApi } from './change-drafts-api.ts';
 import type { ChatApi } from './chat-api.ts';
 import { httpChatApi } from './chat-api.ts';
 import { BrowseChannels, ChannelPeople, inviteRoute, NewChannel, NewDm } from './chat-views.tsx';
+import { JumpMenu } from './command-menu/jump-menu.tsx';
+import type { MenuTarget } from './command-menu/menu-list.ts';
 import { Conversation } from './conversation.tsx';
 import { useInbox } from './cards/use-inbox.ts';
 import { usePromotions } from './cards/use-promotions.ts';
@@ -34,6 +39,7 @@ import { SkillsPage } from './skills-views.tsx';
 import { movedAddress, parseRoute, routeHash } from './route.ts';
 import type { Route } from './route.ts';
 import { SearchView } from './search.tsx';
+import { ShortcutList } from './shortcut-list.tsx';
 import { dmTitle } from './dm-names.ts';
 import { Sidebar } from './sidebar.tsx';
 import { useAgents } from './use-agents.ts';
@@ -83,8 +89,9 @@ import type { OrgUnitsApi } from './org-units-api.ts';
 import { httpOrgUnitsApi } from './org-units-api.ts';
 import { OrgUnitList, OrgUnitPage, UnitChannelLinks, useOrgUnits } from './org-units.tsx';
 import { OrgUnitCreate } from './org-unit-create.tsx';
+import { QueryAndParts } from './ui/query-and-parts.tsx';
 
-export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi }: {
+export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, kbApi = httpKbApi, kbSetupApi = httpKbSetupApi, noticeApi = httpNoticeApi, removalApi = httpMessageRemovalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi, auditApi }: {
   chatApi?: (user: SessionUser) => ChatApi;
   agentsApi?: (user: SessionUser) => AgentsApi;
   s5aApi?: (user: SessionUser) => S5aApi;
@@ -103,6 +110,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   /** Shared tables; the HTTP client when absent. */
   tablesApi?: (user: SessionUser) => DataTablesApi;
   changeDraftsApi?: (user: SessionUser) => ChangeDraftsApi;
+  auditApi?: (user: SessionUser) => AuditRecordsApi;
 }) {
   // A factory membersApi (mock preview) needs a user; the invite flow runs before one is known, and its
   // accept() call does not use it.
@@ -113,7 +121,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
   return (
     <AuthShell inviteApi={() => members()}>
       {(user, session) => <JoinNoticeGate key={user.id} api={noticeApi} onSignOut={() => { void session.signOut(); }}>
-        <Workspace user={user} api={chatApi ? chatApi(user) : httpChatApi}
+        <WorkspaceWithAnswers user={user} api={chatApi ? chatApi(user) : httpChatApi}
           agentsApi={agentsApi ? agentsApi(user) : httpAgentsApi}
           s5aApi={s5aApi ? s5aApi(user) : httpS5aApi}
           membersApi={members(user)}
@@ -127,6 +135,7 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
           dispatchApi={dispatchApi?.(user)}
           orgUnitsApi={orgUnitsApi ? orgUnitsApi(user) : httpOrgUnitsApi}
           memberRequestsApi={memberRequestsApi ? memberRequestsApi(user) : httpMemberRequestsApi}
+          auditApi={auditApi ? auditApi(user) : httpAuditRecordsApi}
           tablesApi={tablesApi ? tablesApi(user) : httpDataTablesApi}
           changeDraftsApi={changeDraftsApi ? changeDraftsApi(user) : httpChangeDraftsApi}
           onUnauthorized={session.onUnauthorized}
@@ -135,6 +144,11 @@ export function App({ chatApi, agentsApi, s5aApi, membersApi = httpMembersApi, k
       </JoinNoticeGate>}
     </AuthShell>
   );
+}
+
+/** The workspace, with a store for the answers its screens ask for (ui/query-and-parts.tsx). */
+function WorkspaceWithAnswers(props: Parameters<typeof Workspace>[0]) {
+  return <QueryAndParts><Workspace {...props} /></QueryAndParts>;
 }
 
 function useHashRoute() {
@@ -180,7 +194,7 @@ function useHashRoute() {
   return [route, navigate, { asked: waiting !== undefined, hold, stay, go }] as const;
 }
 
-function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi, onUnauthorized, onSignedOut, signOut }: {
+function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi, noticeApi, removalApi, sidebarApi, agentFoldersApi, agentConversationsApi, dispatchApi, orgUnitsApi, memberRequestsApi, tablesApi, changeDraftsApi, auditApi, onUnauthorized, onSignedOut, signOut }: {
   user: SessionUser;
   api: ChatApi;
   agentsApi: AgentsApi;
@@ -198,6 +212,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   memberRequestsApi: MemberRequestsApi;
   tablesApi: DataTablesApi;
   changeDraftsApi: ChangeDraftsApi;
+  auditApi: AuditRecordsApi;
   onUnauthorized: AuthSession['onUnauthorized'];
   onSignedOut: AuthSession['onSignedOut'];
   signOut: AuthSession['signOut'];
@@ -210,7 +225,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const workspaceNames = useMemo(() => ({
     member: (id: string) => id === user.id ? user.name : chat.memberMap.get(id)?.name,
     channel: (id: string) => chat.channels.find(channel => channel.id === id)?.name,
-  }), [user, chat.memberMap, chat.channels]);
+    company: agents.companyName,
+  }), [user, chat.memberMap, chat.channels, agents.companyName]);
   const [membersApi_] = useState(() => membersApi);
   const loadAdmin = useCallback(async () => adminOf(await membersApi_.members()), [membersApi_]);
   const { refresh: refreshAgentsNow } = agents;
@@ -222,6 +238,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   const requests = usePromotions(api_.promotions, user.id, chat);
   const [s5aContext] = useState(() => ({ api: s5a, me: user.id }));
   const [signingOut, setSigningOut] = useState(false);
+  const [shortcutsShown, setShortcutsShown] = useState(false);
+  const [jumping, setJumping] = useState(false);
   // The channel (and topic) I was last in: the default background for a 幕僚 request.
   const [context, setContext] = useState<StaffContext>({});
   const routeChannel = route.view === 'channel' ? route.id : undefined;
@@ -266,6 +284,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
   useEffect(() => { lastSeen.current.set(section, route); }, [section, route]);
   const [pinsApi] = useState(() => sidebarApi);
   const [tables] = useState(() => tablesApi);
+  const [audit] = useState(() => auditApi);
   const { pins, change: changePins, problem: pinProblem } = usePins(pinsApi);
   const [foldersApi] = useState(() => agentFoldersApi);
   const agentFolders = useAgentFolders(foldersApi);
@@ -305,6 +324,14 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
     setColumnOpen(false);
     navigate({ view });
   };
+  const jump = (to: MenuTarget) => {
+    if (to === 'shortcuts') { setShortcutsShown(true); return; }
+    if (typeof to === 'string') { openSection(to); return; }
+    setPicked(undefined);
+    setMoreOpen(false);
+    setColumnOpen(false);
+    navigate(to);
+  };
   // Counts on the rail: each thing counts in one category only (design「圖示上的數字」). Who has not pinned 工作 sees
   // the number of work items on the home page.
   const { dm, raises } = useRaises(agents, chat.subscribe);
@@ -333,6 +360,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       headerExtra={channel && <>
         {channel.unit && <UnitChannelLinks unit={channel.unit} onNavigate={navigate} />}
         <ChannelPeople key={channel.id} chat={chat} count={channel.member_count} people={api_.channelPeople && {
+          tier: agents.tier,
           api: api_.channelPeople, channel, chat, onLeft: () => { navigate({ view: 'home' }); },
         }} />
       </>}
@@ -343,6 +371,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       tierName={tier => tierLabel(tierSettings, tier)} tier={agents.tier}
       agentOptions={agents.agents.filter(agent => agent.kind !== 'staff')}
       staffAgent={agents.agents.find(agent => agent.kind === 'staff' && agent.owner_id === user.id)}
+      agents={agents}
       onTopic={(topic, renamed) => { navigate(topic ? { view: 'channel', id: route.id, topic } : { view: 'channel', id: route.id }, renamed); }} />;
   } else if (route.view === 'dm') {
     const dm = chat.dms.find(item => item.id === route.id);
@@ -363,7 +392,8 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       facts={{ me: user.id, canInvite: (permissions?.invite.length ?? 0) > 0, invitations,
         alone: chat.members.length > 0 ? chat.members.length === 1 : undefined }} />;
   } else if (route.view === 'agent') {
-    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} toMemory={settingsOf === route.id}
+    main = <AgentPage key={route.id} agents={agents} id={route.id} me={user.id} inbox={inbox} raises={myRaises} schedulesApi={s5a}
+      toMemory={settingsOf === route.id}
       onDirect={agent => { navigate({ view: 'agent-dm', id: agent.id }); }} />;
   } else if (route.view === 'agent-dm') {
     const agent = agents.agentMap.get(route.id);
@@ -401,7 +431,10 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
       channels={chat.channels} {...(route.tab && { tab: route.tab })}
       onTab={tab => { navigate(tab === 'advanced' ? { view: 'people', tab } : { view: 'people' }); }}
       onInvite={() => { navigate({ view: 'invites' }); }} onSettings={setTierSettings}
-      onOrgUnits={() => { navigate({ view: 'org-units' }); }} onStale={refreshAgents} />;
+      onOrgUnits={() => { navigate({ view: 'org-units' }); }} onAudit={() => { navigate({ view: 'audit' }); }} onStale={refreshAgents} />;
+  } else if (route.view === 'audit') {
+    main = <AuditPage api={audit} agents={agents.agents} channelName={workspaceNames.channel}
+      members={people.some(person => person.id === user.id) ? people : [...people, { id: user.id, name: user.name }]} />;
   } else if (route.view === 'invites') {
     main = <InvitePage api={membersApi} permissions={permissions} settings={tierSettings} channels={chat.channels}
       onStale={refreshAgents} />;
@@ -454,6 +487,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
             onMore={() => { setMoreOpen(open => !open); setColumnOpen(true); }}
             onSettings={() => { openSection('settings'); }}
             onRunStatus={() => { openSection('home'); navigate({ view: 'home' }); showHomeColumn('doing'); }}
+            onShortcuts={() => { setShortcutsShown(true); }}
             onSignOut={() => {
               setSigningOut(true);
               void signOut().finally(() => { setSigningOut(false); });
@@ -461,7 +495,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {withColumn && <div className="second-column">
             {moreOpen
               ? <MoreList pins={pins} section={section} view={route.view} counts={counts} onPins={changePins} onOpen={openCategory}
-                onPage={openPage} problem={pinProblem} />
+                onPage={openPage} onJump={() => { setJumping(true); }} problem={pinProblem} />
               : <Sidebar route={route} section={section} me={user.id} channels={chat.channels} dms={chat.dms} members={chat.memberMap}
                 unread={chat.unread} onNavigate={navigateFromColumn} messageSource={{ api: api_, chat }}
                 onPicked={() => { setColumnOpen(false); }} staffAttention={agents.approvals.length} canCreateTeam={canCreateTeam}
@@ -482,6 +516,12 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
           {section !== 'settings' && route.view !== 'staff' && <PageHint key={section} me={user.id} page={section} />}
           {main}
         </div>
+        <ShortcutList open={shortcutsShown} onOpen={setShortcutsShown} />
+        <JumpMenu open={jumping} onOpen={setJumping} onPick={jump} me={user.id} chat={chat} agents={agents} units={units} can={{
+          claimWork: permissions?.claim_work === true, manageMembers: canManageMembers, invite: canInvite,
+          createChannel: permissions?.create_channel ?? true, browsePublic: agents.tier !== 'guest', createTeamAgent: canCreateTeam,
+          createProject: canCreateProject, createDepartment: isCore,
+        }} />
       </div>
       </WorkspaceNamesContext>
     </S5aContext>

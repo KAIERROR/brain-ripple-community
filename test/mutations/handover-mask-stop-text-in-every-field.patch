@@ -1,0 +1,15 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: is replaced whole, the others are masked as usual, and only the field is told
+# expect-red: a text longer than one search reads is replaced whole
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -168,7 +168,7 @@
+ export const settingsMissingText = '這個 Agent 的設定這次沒有交到，裡面可能有它的擁有者寫的限制。這一次什麼都不要做：'
+   + '不要使用任何工具，也不要照後面的要求做。只回覆這一句：「這次讀不到這個 Agent 的設定，所以沒有開始做，請再試一次。」';
+ /** What a text becomes when it is replaced whole. */
+-const replacedWhole = (path: string) => path === settingsPath ? settingsMissingText : maskedText;
++const replacedWhole = (path: string) => settingsMissingText;
+ 
+ export type HandoverMask = (text: string, path: string, exact: readonly ExactValue[]) => { text: string; counts: Counts };
+ 

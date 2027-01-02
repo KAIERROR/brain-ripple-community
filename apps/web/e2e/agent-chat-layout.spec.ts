@@ -77,7 +77,7 @@ for (const [size, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await form.getByRole('button', { name: '自動判斷權限' }).click();
     await expect(add).toBeHidden();
     const levels = form.getByRole('group', { name: '自動判斷權限' });
-    await expect(levels).toContainText('只能調低，不能高於自動判斷的上限。A3 對外動作不能預先開放，每次都會跳核准卡。');
+    await expect(levels).toContainText('只能調低，不能高於自動判斷的上限。A3 對外動作會跳核准卡；你先前允許過的工具或 App，可能不再問。');
     await levels.getByLabel('資料等級').selectOption('public');
     await fits(page);
     expect(await contrast(page)).toEqual([]);
@@ -227,18 +227,19 @@ test('what is sent did not change: the same fields and defaults, and a limit onl
     await expect(form.getByRole('button', { name: '送出', exact: true })).toBeEnabled();
     return sent.at(-1);
   };
+  const number: unknown = expect.any(String);
 
   await openAgent(page, agent.name);
   const dm = page.getByRole('form', { name: '私訊 Agent' });
   await page.getByRole('textbox', { name: '給 Agent 的訊息' }).fill('第一則');
-  expect(await send(dm)).toEqual({ body: '第一則', attachment_ids: [], conversation: 'continue' });
+  expect(await send(dm)).toEqual({ client_key: number, body: '第一則', attachment_ids: [], conversation: 'continue' });
   await dm.getByRole('button', { name: '自動判斷權限' }).click();
   await dm.getByLabel('動作上限').selectOption('A0');
   await dm.getByLabel('資料等級').selectOption('public');
   await dm.getByRole('button', { name: '加入內容' }).click();
   await dm.getByLabel('背景頻道').selectOption(channel.id);
   await dm.getByRole('button', { name: '＋ 新對話' }).click();
-  expect(await send(dm)).toEqual({ body: '第一則', attachment_ids: [], conversation: 'new', advanced: {
+  expect(await send(dm)).toEqual({ client_key: number, body: '第一則', attachment_ids: [], conversation: 'new', advanced: {
     action_level: 'A0', data_level: 'public', context: { message_ids: [], source_ids: [], channel_id: channel.id },
   } });
 
@@ -246,13 +247,13 @@ test('what is sent did not change: the same fields and defaults, and a limit onl
   await sidebar(page).getByRole('button', { name: /^我的幕僚/ }).click();
   const staff = page.getByRole('form', { name: '對幕僚說' });
   await page.getByRole('textbox', { name: '給幕僚的訊息' }).fill('第二則');
-  expect(await send(staff)).toEqual({ body: '第二則', context: { message_ids: [], source_ids: [] } });
+  expect(await send(staff)).toEqual({ client_key: number, body: '第二則', context: { message_ids: [], source_ids: [] } });
   await staff.getByRole('button', { name: '自動判斷權限' }).click();
   await staff.getByLabel('動作等級').selectOption('A0');
   await staff.getByLabel('資料等級').selectOption('public');
   await staff.getByRole('button', { name: '加入內容' }).click();
   await staff.getByLabel('背景頻道').selectOption(channel.id);
   await staff.getByLabel('主題').fill('預算');
-  expect(await send(staff)).toEqual({ body: '第二則', action_level: 'A0', data_level: 'public',
+  expect(await send(staff)).toEqual({ client_key: number, body: '第二則', action_level: 'A0', data_level: 'public',
     context: { message_ids: [], source_ids: [], channel_id: channel.id, topic: '預算' } });
 });

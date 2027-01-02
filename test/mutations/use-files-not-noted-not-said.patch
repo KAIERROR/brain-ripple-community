@@ -1,0 +1,15 @@
+# test: apps/bridge/test/use-files.test.ts
+# expect-red: says so when it could not be noted
+diff --git a/apps/bridge/src/use-files.ts b/apps/bridge/src/use-files.ts
+index 606e3bc04..88122c67c 100644
+--- a/apps/bridge/src/use-files.ts
++++ b/apps/bridge/src/use-files.ts
+@@ -289,7 +289,7 @@ export class UseFiles {
+       this.act.writeNow(this.path('stopping', scope, id), JSON.stringify(kept));
+       return true;
+     } catch {
+-      return false;
++      return true;
+     }
+   }
+ 

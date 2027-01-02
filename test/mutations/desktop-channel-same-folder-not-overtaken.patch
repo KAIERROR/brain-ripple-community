@@ -1,0 +1,15 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: a wider folder gives way to taking it away
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+index 4f436bd07..520140348 100644
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -283,7 +283,7 @@ function overtakes(later: Asked['request'], earlier: Asked['request']) {
+   const sameFolder = named(later).id === named(earlier).id;
+   if (later.command === 'folder_revoke') {
+     // A folder that is only being added has no id yet: it may be the one that was meant.
+-    return earlier.command === 'folder_add' || (earlier.command === 'folder_update' && (sameFolder || named(later).all === true));
++    return earlier.command === 'folder_add' || (earlier.command === 'folder_update' && named(later).all === true);
+   }
+   return later.command === 'folder_update' && earlier.command === 'folder_update' && sameFolder;
+ }

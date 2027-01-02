@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: too many files after the card said yes: the command does not run, and the next card says no
+# expect-red: a copy that fails: the command does not run when its card promised it, and runs when it did not
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -210,7 +210,6 @@
+       } catch { /* not kept */ }
+       if (!kept) this.cannot = true;
+       // Also when only an earlier command found that out: its card said yes too.
+-      if (promised && this.cannot) return keepFailedText;
+       // The copy may have taken a while.
+       if (!await this.stillGiven()) return takenBackText;
+       this.alive.add(id);

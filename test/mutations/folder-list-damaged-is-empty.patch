@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-list.test.ts
+# expect-red: are an error when the list is damaged, not an empty list
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -335,7 +335,7 @@
+     saved: () => atOnce(() => {
+       const row = shown();
+       return load().map(folder => row(folder));
+-    }),
++    }).catch(() => []),
+     /** Raw entries for the gate (no stat calls). */
+     load: () => atOnce(load),
+     async add(input: DesktopInput<'folder_add'>, hooks: FolderHooks = {}) {

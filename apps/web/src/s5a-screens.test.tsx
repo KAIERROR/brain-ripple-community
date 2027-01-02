@@ -22,8 +22,8 @@ import { createMockS5aLists } from './mock-s5a.ts';
 import { parseRoute, routeHash } from './route.ts';
 import { skillRefusalText } from './s5a-api.ts';
 import type { DecisionView } from './s5a-api.ts';
-import { cronFor, cronWords, lastRunWords, resumeWords, schedulableAgents, scheduleStateWords, testRunFailure,
-  tokenOnce } from './schedules-views.tsx';
+import { cronWords, scheduleStateWords } from './schedule-words.ts';
+import { cronFor, lastRunWords, resumeWords, schedulableAgents, testRunFailure, tokenOnce } from './schedules-views.tsx';
 import { initialInstall, installableAgents, skillMarkdown, skillPreview } from './skills-views.tsx';
 
 const me = 'usr_alice';
@@ -51,6 +51,10 @@ const agent = (id: string, kind: Agent['kind'], owner: string, extra: Partial<Ag
   scope: { space_ids: [], channel_ids: [], tools: [] }, capability: { summary: id, skills: [], examples: [] },
   home_channel_id: null, status: 'idle', template_id: null, created_at: iso(now), updated_at: iso(now), my_use: 'approve', ...extra,
 });
+
+// Tokens the chat would turn into links and names, a line break, and two spaces in a row.
+const asWritten = '先看 [[kb:kbd_a#一|週報]]，再看 [[drive:1AbC|預算]]，交給 @[小明](usr_bob)\n網址 https://example.test/a  b';
+const markedNote = '這張卡有看不見或會改變文字方向的字，已在原處標成 U+ 開頭的代號。';
 
 describe('decision card states', () => {
   test('pending until due, then expired; answered and stopped as given', () => {
@@ -142,6 +146,44 @@ describe('decision card states', () => {
     expect(html(card())).not.toContain(words);
   });
 
+  /** What the card shows of the Agent's words, in the order they stand, each as the HTML inside its element. */
+  const shownWords = (html: string) => [...html.matchAll(/<bdi dir="ltr" class="plain-words">(.*?)<\/bdi>/gs)].map(found => found[1]);
+  /** A pending card with something of the Agent's in every place, and what each place says. */
+  const everyPlace = (change: (text: string, place: number) => string = text => text) => {
+    const [question = '', draft = '', label1 = '', detail1 = '', label2 = '', detail2 = '', reason = '', risk = ''] = [
+      asWritten + ' 問題', asWritten + ' 草稿', '看 [[kb:kbd_a#一|週報]] 甲', asWritten + ' 說明甲',
+      '看 [[kb:kbd_a#一|週報]] 乙', asWritten + ' 說明乙', asWritten + ' 理由', asWritten + ' 風險',
+    ].map(change);
+    return card({ question, speech_draft: draft, risk, recommended: { option_id: 'a', reason },
+      options: [{ id: 'a', label: label1, detail: detail1 }, { id: 'b', label: label2, detail: detail2 }] });
+  };
+  const show = (shown: DecisionCard) => renderToStaticMarkup(
+    <DecisionCardView card={shown} agentName="研究助理" me={me} onAnswer={noop} onRelease={noop} now={now} />);
+
+  test('every word of the Agent on a decision card shows exactly as written: question, draft, options, reason and risk', () => {
+    const shown = everyPlace();
+    const [first, second] = shown.options;
+    expect(shownWords(show(shown))).toEqual([shown.question, shown.speech_draft, first?.label, first?.detail, second?.label, second?.detail,
+      shown.recommended?.reason, shown.risk]);
+    expect(show(shown)).not.toContain(markedNote);
+    // The question alone on a card that is past its time, and on one that holds an Agent's reply.
+    expect(shownWords(show({ ...shown, due_at: iso(now - 1) }))).toEqual([shown.question]);
+    expect(shownWords(show({ ...shown, held_message_id: 'msg_00000000-0000-4000-8000-000000000003' }))).toEqual([shown.question]);
+  });
+
+  test('a character that does not show stands as its code in whichever place of a decision card has it, with one note for the card', () => {
+    for (let place = 0; place < 8; place += 1) {
+      const html = show(everyPlace((text, at) => at === place ? text + '\u202E尾' : text));
+      expect(shownWords(html).map(words => words?.includes('<mark class="unseen">U+202E</mark>尾'))).toEqual(
+        Array.from({ length: 8 }, (_, at) => at === place));
+      expect(html.split(markedNote)).toHaveLength(2);
+    }
+    // Past its time the card shows the question only, so a character in the risk is not on it.
+    const expired = show({ ...everyPlace((text, at) => at === 7 ? text + '\u202E尾' : text), due_at: iso(now - 1) });
+    expect(expired).not.toContain(markedNote);
+    expect(expired).not.toContain('U+202E');
+  });
+
   test('an expired card that stays offers only cancelling the task', () => {
     const html = renderToStaticMarkup(<DecisionCardView card={card({ due_at: iso(now - 1) })} agentName="研究助理" me={me}
       onAnswer={noop} onCancelTask={noop} now={now} />);
@@ -198,6 +240,29 @@ describe('approval card states (保留草稿)', () => {
       agentName="一位你看不到的 Agent" me={me} onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
     expect(buttons(theirs)).toEqual(['(off) 核准', '(off) 拒絕']);
     expect(theirs).toContain('只有原始提問人可以決定');
+  });
+
+  test('a home card shows its detail exactly as written: no link, no name in place of a token, spaces and lines kept', () => {
+    const html = renderToStaticMarkup(<ApprovalCardView approval={approval({ detail: asWritten })} agentName="研究助理" me={me}
+      onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    expect(html).toContain('<p class="detail"><bdi dir="ltr" class="plain-words">' + asWritten + '</bdi></p>');
+    expect(html).not.toContain(markedNote);
+  });
+
+  test('a home card shows the words a step types, says when only their start is here, and has no such line without them', () => {
+    const show = (text_preview: string | null) => renderToStaticMarkup(<ApprovalCardView approval={approval({
+      action: 'computer_use.type', detail: '{}', kind: 'computer_use', bridge_id: 'brg_1',
+      computer_use: { app: { bundle_id: 'com.example.notes', name: '備忘錄' }, act: text_preview === null ? 'click' : 'type',
+        target: '編輯區', text_preview, text_length: 120 },
+    })} agentName="研究助理" me={me} onDecide={noop} onResubmit={noop} onCancelTask={noop} now={now} />);
+    const start = '假資料：' + '字'.repeat(75) + '…';
+    expect(show(start)).toContain('<p class="muted detail-label">要打的字（共 120 字，這裡只看得到開頭）：</p>'
+      + '<p class="detail typed"><bdi dir="ltr" class="plain-words">' + start + '</bdi></p>');
+    expect(show(start)).not.toContain(markedNote);
+    expect(show(null)).not.toContain('要打的字');
+    const hidden = show('匯款\u202E給小明…');
+    expect(hidden).toContain('匯款<mark class="unseen">U+202E</mark>給小明…');
+    expect(hidden.split(markedNote)).toHaveLength(2);
   });
 
   test('the cards render buttons, never clickable text', () => {

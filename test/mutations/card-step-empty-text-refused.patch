@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a step that types 0 characters opens a card
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index d51a37c1fc..d9fc902a55 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -113,7 +113,7 @@ export function detailFits(detail: string, fits: FitsCard) {
+ export function stepFits(step: ComputerUseRequest, detail: string, fits: FitsCard) {
+   const { act, target, text_preview: typed, text_length: length } = step;
+   if (act === 'type' || typed !== null || length !== undefined) {
+-    if (typed === null || length !== typed.length) return false;
++    if (!typed || length !== typed.length) return false;
+     if (!fits(typed)) return false;
+   }
+   if (act === 'navigate' && !fits(target, true)) return false;

@@ -1,15 +1,15 @@
 # test: apps/api/test/stop-cancels-plans.integration.ts
 # expect-red: a plan asked for after a stop can be confirmed
-diff --git a/apps/api/src/stop-record.ts b/apps/api/src/stop-record.ts
-index 95aa654..f09fa75 100644
---- a/apps/api/src/stop-record.ts
-+++ b/apps/api/src/stop-record.ts
-@@ -28,7 +28,7 @@ export async function stopSinceAsked(tx: DbTransaction, session: DbSession, plan
-         max(seq) filter (where action = 'staff_plan.created' and object_id = ${planId}) as asked,
-         max(seq) filter (where ${endsMine(session)}) as stopped from page)
-       select newest::text as newest, oldest::text as oldest, asked is not null as asked,
--        stopped is not null and (asked is null or stopped > asked) as stopped,
-+        stopped is not null as stopped,
-         back_to < now() - make_interval(secs => ${lookbackMs / 1000}) as too_old from found`.execute(tx)).rows.at(0);
-     if (!page?.newest) return 'unknown';
-     newest ??= page.newest;
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..0cdccecb0 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -241,7 +241,7 @@ CREATE FUNCTION br_audit_stop_since_asked(p_plan text) RETURNS TABLE (asked bool
+           max(seq) FILTER (WHERE action = 'agent.emergency_stop'
+             AND (metadata->>'scope' = 'tenant' OR actor_id = br_user())) AS stopped FROM page)
+         SELECT newest, oldest, asked IS NOT NULL AS asked,
+-          stopped IS NOT NULL AND (asked IS NULL OR stopped > asked) AS stopped,
++          stopped IS NOT NULL AS stopped,
+           back_to < now() - make_interval(hours => 25) AS too_old INTO v_page FROM places;
+       v_newest := coalesce(v_newest, v_page.newest);
+       EXIT WHEN v_page.newest IS NULL OR v_page.stopped OR v_page.asked OR v_page.too_old;

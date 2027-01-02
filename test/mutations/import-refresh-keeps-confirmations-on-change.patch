@@ -1,0 +1,14 @@
+# test: apps/web/src/kb-import-card.test.tsx
+# expect-red: a newly listed reader clears confirmations and is named in the notice
+diff --git a/apps/web/src/kb-import-card.tsx b/apps/web/src/kb-import-card.tsx
+--- a/apps/web/src/kb-import-card.tsx
++++ b/apps/web/src/kb-import-card.tsx
+@@ -61,7 +61,7 @@
+       return before ? folderChanges(before, folder) : [];
+     });
+     if (previousOutcome !== nextOutcome) changes.unshift('設定後的讀取對象說明已變更');
+-    return { confirmed: [], message: changes.length
++    return { confirmed, message: changes.length
+       ? `有變動，請重新確認：${changes.join('；')}。請重看整份預覽。`
+       : '內容有變動，請重看一次。' };
+   }

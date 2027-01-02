@@ -169,4 +169,20 @@ describe('an answer counts only for the card it names', () => {
     await fake.waitFor(done('tsk_two'));
     expect(told).toEqual({ first: false, second: true });
   });
+
+  it('a request no card could show is told apart from one that was refused', async () => {
+    fake.outcomes.action = 'denied';
+    const heard: string[] = [];
+    const asks = async (tools: Tools, detail: string) => {
+      told[detail] = await tools.requestAction({ type: 'action_request', level: 'A3', action: 'mail.send', detail }, undefined,
+        () => { heard.push(detail); });
+    };
+    start('tsk_refused', tools => asks(tools, 'refused'));
+    await fake.waitFor(done('tsk_refused'));
+    fake.noCard.tooLong = true;
+    start('tsk_long', tools => asks(tools, 'long'));
+    await fake.waitFor(done('tsk_long'));
+    expect(told).toEqual({ refused: false, long: false });
+    expect(heard).toEqual(['long']);
+  });
 });

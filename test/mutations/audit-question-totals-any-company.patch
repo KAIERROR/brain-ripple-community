@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: br_audit_question_totals counts the questions of the own company only
+diff --git a/apps/api/migrations/224-audit-read-functions.sql b/apps/api/migrations/224-audit-read-functions.sql
+index 80cc2d86d..c94dfc0a8 100644
+--- a/apps/api/migrations/224-audit-read-functions.sql
++++ b/apps/api/migrations/224-audit-read-functions.sql
+@@ -208,7 +208,7 @@ CREATE FUNCTION br_audit_question_totals()
+     RETURN QUERY SELECT v_since, v_until, count(*)::integer,
+         (count(*) FILTER (WHERE (a.metadata->>'has_source')::boolean))::integer
+       FROM audit_records a
+-      WHERE a.tenant_id = br_tenant() AND a.action = 'kb.question_answered' AND a.recorded_at >= v_since;
++      WHERE a.action = 'kb.question_answered' AND a.recorded_at >= v_since;
+   END $$;
+ REVOKE ALL ON FUNCTION br_audit_question_totals() FROM PUBLIC;
+ GRANT EXECUTE ON FUNCTION br_audit_question_totals() TO brain_ripple_app;

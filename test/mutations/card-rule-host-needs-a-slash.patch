@@ -1,0 +1,15 @@
+# test: packages/audit/src/secret-mask.test.ts
+# expect-red: no card for a hidden key where an address has its host
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+index 76a8432a0a..ab42d2aaa7 100644
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -187,7 +187,7 @@ function hostReader(text: string) {
+       const char = text[at] ?? '';
+       const slashBefore = at > 0 && (text[at - 1] === '/' || text[at - 1] === '\\');
+       if (/[ \t\n\v\f\r?#]/.test(char)) open = false;
+-      else if (char === ':' && /(?:https?|wss?|ftp)$/i.test(text.slice(Math.max(0, at - 5), at))) { open = true; scheme = at; }
++      else if (char === ':' && /(?:https?|wss?|ftp)$/i.test(text.slice(Math.max(0, at - 5), at))) { scheme = at; }
+       else if (char === '/') open = slashBefore || scheme === at - 1;
+       // A shell reads one `\` as part of the host, so it opens a host but never ends one.
+       else if (char === '\\') open ||= slashBefore;

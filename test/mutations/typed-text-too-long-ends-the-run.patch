@@ -1,0 +1,15 @@
+# test: apps/bridge/test/computer-use.test.ts
+# expect-red: a text to type that no card could show is told so to the Agent, which goes on: nobody refused it
+# expect-red: an address to open that no card could show is told so to the Agent, which goes on: nobody refused it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -631,7 +631,7 @@
+     return { behavior: 'deny', message: decision.reason,
+       interrupt: decision.reason !== takenOverText && decision.reason !== notBackText && decision.reason !== userMcpTakenOverText
+         // Nor to one no card could show.
+-        && decision.reason !== stepNotShownText && decision.reason !== keepFailedText
++        && decision.reason !== keepFailedText
+         && decision.reason !== notShownText && decision.reason !== userMcpNotShownText
+         && !searchRefusals.has(decision.reason) };
+   };

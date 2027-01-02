@@ -2,11 +2,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { sql } from 'kysely';
+import { finalTaskStatuses } from '@brain-ripple/contracts/a2a';
 import type { TaskStatus } from '@brain-ripple/contracts/a2a';
+import { keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { actionLevelRank, useAllows } from '@brain-ripple/contracts/policy';
 import type { ActionLevel, DataLevel } from '@brain-ripple/contracts/policy';
 import {
-  ScheduleId, scheduleApiPaths, scheduleCreate, scheduleList, scheduleRecord, scheduleRun, scheduleRunList, scheduleUpdate,
+  ScheduleId, cronShape, scheduleApiPaths, scheduleCreate, scheduleList, scheduleRecord, scheduleRun, scheduleRunList, scheduleUpdate,
   webhookTokenResult,
 } from '@brain-ripple/contracts/schedules';
 import type { scheduleEvent } from '@brain-ripple/contracts/schedules';
@@ -52,7 +54,7 @@ export interface ScheduleRow {
 interface RunRow {
   id: string; tenant_id: string; schedule_id: string; executor_id: string | null; task_id: string | null; test: boolean;
   status: RunStatus; location: RunLocation | null; needs_person_notified: boolean; notified: boolean; digested: boolean;
-  slot: Date | null; folded: number; started_at: Date; finished_at: Date | null;
+  slot: Date | null; folded: number; last_folded_slot: Date | null; started_at: Date; finished_at: Date | null;
 }
 export type RunView = z.infer<typeof scheduleRun>;
 type Standing = 'ok' | 'lost' | 'unknown';
@@ -69,7 +71,7 @@ export function runStatusOf(status: TaskStatus): RunStatus {
   }
 }
 
-/** The audit action (and its `to`) each event reads: the inverse of eventOf, used to read only a schedule's own events. */
+/** The audit action (and its `to`) of each event: the inverse of eventOf. br_audit_schedule_events reads by the same list. */
 const eventSource: Record<z.infer<typeof scheduleEvent>, { action: string; to?: string }> = {
   'work_item.status_changed': { action: 'work_item.status_changed' },
   'decision.superseded': { action: 'decision.status_changed', to: 'superseded' },
@@ -100,7 +102,7 @@ class SlotTaken extends Error {}
 class TurnedOff extends Error {}
 /** A test run of a schedule 「停止」 paused: refused until its owner turns it back on (that re-checks their access). */
 const pausedByStop = () => new ApiError('CONFLICT', '這個排程在按「停止」時暫停了，請先按恢復再試跑。');
-/** A run was already waiting when the lock was taken: this firing folds into it. */
+/** A run to fold into was found when the lock was taken: this firing folds into it. */
 class Folded extends Error {
   readonly run: RunRow;
   constructor(run: RunRow) {
@@ -112,9 +114,12 @@ class Folded extends Error {
 /** A cron firing's slot: its minute. */
 const slotOf = (at: Date) => new Date(Math.floor(at.getTime() / 60_000) * 60_000);
 
+const shapeOf = ({ trigger }: ScheduleRow) => trigger.kind === 'cron' ? cronShape(trigger.cron)?.kind : undefined;
+
 const reportText = {
   completed: (title: string) => `排程「${title}」已達完成條件，已自動停用。`,
   needsPerson: (title: string) => `排程「${title}」的工作在等人決定，請到核准卡或決定卡處理。`,
+  onHold: (title: string) => `排程「${title}」的工作先暫停了，要有人處理。請到首頁打開這件工作的卡片；有的可以繼續，有的只能取消。`,
   failedTwice: (title: string) => `排程「${title}」連續兩次沒有完成。請看排程頁的執行紀錄。`,
   digest: (counts: Record<string, number>, folded: number) => '排程每日摘要：' + Object.entries(counts)
     .map(([status, count]) => `${({ succeeded: '完成', failed: '失敗', blocked_policy: '被政策擋下',
@@ -128,8 +133,6 @@ export interface ScheduleOptions {
   baseUrl?: string;
   log?: Log;
   syncDb?: Db;
-  /** Audit records one event schedule reads per tick (1000); tests make it small. */
-  eventBatch?: number;
 }
 
 export class ScheduleService {
@@ -140,7 +143,6 @@ export class ScheduleService {
   private readonly log: Log;
   private orchestratorRef: Orchestrator | undefined;
   private readonly ownSyncDb: Db | undefined;
-  private readonly eventBatch: number;
 
   constructor(db: Db, audit: Audit, options: ScheduleOptions = {}) {
     this.db = db;
@@ -149,7 +151,6 @@ export class ScheduleService {
     this.scheduler = options.scheduler;
     this.baseUrl = options.baseUrl ?? 'http://localhost:4310';
     this.log = options.log ?? ((message) => { console.warn(message); });
-    this.eventBatch = options.eventBatch ?? 1000;
   }
 
   private get syncDb(): Db {
@@ -243,7 +244,7 @@ export class ScheduleService {
     if (!this.scheduler) return;
     if (row.trigger.kind === 'cron' && row.enabled && !row.completed_at) {
       await this.scheduler.schedule(scheduleFireQueue, row.trigger.cron, { tenant_id: row.tenant_id, schedule_id: row.id },
-        row.id, row.trigger.timezone);
+        row.id, row.trigger.timezone, shapeOf(row) === 'monthly' ? { missed: 'once' } : {});
     } else {
       await this.scheduler.unschedule(scheduleFireQueue, row.id);
     }
@@ -288,6 +289,7 @@ export class ScheduleService {
     const id = 'sch_' + randomUUID();
     const row = await withSession(this.db, session, async (tx) => {
       const { company } = await this.checkAgent(tx, session, input.agent_id, input.action_level);
+      for (const text of [input.title, input.instructions]) this.o.refuseSecret(text, keyRefusalMessages.schedule);
       if (actionLevelRank[input.action_level] > 0) await refuseWhileComputerUse(tx, session);
       await sql`insert into schedules (id, tenant_id, owner_id, agent_id, company, title, instructions, trigger, completion,
           action_level, data_level, enabled, event_cursor)
@@ -330,6 +332,11 @@ export class ScheduleService {
       }
       const actionLevel = input.action_level ?? before.action_level;
       await this.checkAgent(tx, session, before.agent_id, actionLevel);
+      // Only words that change: whatever its stored words hold, a schedule can be turned off or moved to another time.
+      for (const key of ['title', 'instructions'] as const) {
+        const text = input[key];
+        if (text !== undefined && text !== before[key]) this.o.refuseSecret(text, keyRefusalMessages.schedule);
+      }
       const harmless = (Object.keys(input) as (keyof typeof input)[]).every((key) => input[key] === undefined || key === 'title'
         || (key === 'enabled' && input.enabled === false)
         || (key === 'action_level' && actionLevelRank[actionLevel] <= actionLevelRank[before.action_level]));
@@ -341,8 +348,9 @@ export class ScheduleService {
       // and condition changes while it was off, the stop's own among them, never run late. A condition trigger records
       // whether its condition holds right now, read as the owner: one that already holds counts as seen, and one that
       // comes true after this fires at the next check. This wins over a trigger changed in the same PATCH.
-      // max(seq) is the whole company's: audit_read lets the owner read every record of the tenant (as at create). Were it
-      // narrowed, the worst case is a late run on an event the owner cannot read, which readableBy still refuses.
+      // max(seq) is the whole company's: audit_read lets the owner read the number of every record of the tenant (as at
+      // create). Were it narrowed, the worst case is a late run on an event the owner cannot read, which readableBy still
+      // refuses.
       const resumed = input.enabled === true && !before.enabled;
       const holdsNow = resumed && trigger.kind === 'condition'
         ? await this.conditionHolds(tx, session.tenantId, trigger.condition, trigger.object_id) : undefined;
@@ -476,32 +484,51 @@ export class ScheduleService {
     });
   }
 
-  /** A run this firing folds into: the same cron slot, or a real run whose task still waits for the owner's Bridge.
-   *  Read as the owner, who is the only one who can see the task. */
+  /** A run this firing folds into: the same cron slot, or a real run whose task still waits for the owner's Bridge. A cron
+   *  firing (the only one with a slot) of an hourly schedule also folds into the last real run until that run's task has
+   *  ended, whatever it waits for; the same slot comes first, then the last run. Read as the owner, who is the only one who
+   *  can see the task. */
   private async pendingRun(tenantId: string, row: ScheduleRow, slot: Date | null) {
     return withSession(this.db, { tenantId, userId: row.owner_id }, (tx) => this.pendingRunIn(tx, tenantId, row, slot));
   }
 
   private async pendingRunIn(tx: DbTransaction, tenantId: string, row: ScheduleRow, slot: Date | null) {
+    const hourly = slot !== null && shapeOf(row) === 'hourly';
+    const last = sql`r.id = (select l.id from schedule_runs l
+      where l.tenant_id = r.tenant_id and l.schedule_id = r.schedule_id and not l.test
+      order by l.started_at desc, l.id desc limit 1)`;
+    const open = hourly ? sql`(t.status = 'waiting_bridge' or (t.status <> all(${finalTaskStatuses}::text[]) and ${last}))`
+      : sql`t.status = 'waiting_bridge'`;
+    const sameSlotFirst = hourly ? sql`(r.slot is not distinct from ${slot}) desc,` : sql``;
+    const lastFirst = hourly ? sql`(${last}) desc,` : sql``;
     return (await sql<RunRow>`select r.* from schedule_runs r
       where r.tenant_id = ${tenantId} and r.schedule_id = ${row.id} and not r.test
-        and (exists (select from agent_tasks t where t.tenant_id = r.tenant_id and t.id = r.task_id and t.status = 'waiting_bridge')
+        and (exists (select from agent_tasks t where t.tenant_id = r.tenant_id and t.id = r.task_id and ${open})
           ${slot ? sql`or r.slot = ${slot}` : sql``})
-      order by r.started_at, r.id limit 1`.execute(tx)).rows.at(0);
+      order by ${sameSlotFirst} ${lastFirst} r.started_at, r.id limit 1`.execute(tx)).rows.at(0);
   }
 
-  /** A firing merged into a waiting run: count it on the run and in the audit (trigger kind only, never content).
-   *  A repeat of the same cron slot is the same firing delivered twice, not a new one. */
+  /** A firing merged into an earlier run: count it on the run and in the audit (trigger kind only, never content).
+   *  A repeat of the same cron slot is the same firing delivered twice, not a new one. The repeat of an hourly firing that
+   *  was itself folded is known by the slot the run last folded: slots go forward, so one that is not later has been
+   *  counted. A run without that slot has folded no hourly firing, or only before the column was there: count this one. */
   private async fold(tenantId: string, row: ScheduleRow, trigger: FireTrigger, pending: RunRow, slot: Date | null) {
     if (slot && pending.slot?.getTime() === slot.getTime()) return { run: this.runView(pending), folded: true };
+    const hourlySlot = shapeOf(row) === 'hourly' ? slot : null;
     const updated = await withSystemTenant(this.db, tenantId, async (tx) => {
+      if (hourlySlot) {
+        const current = (await sql<RunRow>`select * from schedule_runs where tenant_id = ${tenantId} and id = ${pending.id}
+          for update`.execute(tx)).rows.at(0);
+        if (current?.last_folded_slot && current.last_folded_slot >= hourlySlot) return current;
+      }
       const run = (await sql<RunRow>`update schedule_runs set folded = folded + 1
+          ${hourlySlot ? sql`, last_folded_slot = ${hourlySlot}` : sql``}
         where tenant_id = ${tenantId} and id = ${pending.id} returning *`.execute(tx)).rows.at(0);
       await this.audit.record(tx, { tenantId, actorId: null, action: 'schedule.folded', objectId: row.id,
         metadata: { trigger, run_id: pending.id, folded: run?.folded ?? 0 } });
       return run;
     });
-    this.log('[schedules] folded ' + trigger + ' into a pending run');
+    this.log('[schedules] folded ' + trigger + ' into an earlier run');
     return { run: this.runView(updated ?? pending), folded: true };
   }
 
@@ -525,14 +552,15 @@ export class ScheduleService {
    * Fires one run. Returns the run, or null when the schedule is gone, off or completed (test runs ignore "off").
    * The run always belongs to the owner: one task asked by the owner, claimable only by the owner's own Bridges.
    * While the owner is offline the run waits (waiting_owner); later firings fold into it, so the owner's Bridge
-   * catches up once. A cron firing carries its slot (minute), and one slot never makes two runs.
+   * catches up once. An hourly schedule's cron firings fold into its last real run until that run's task has ended.
+   * A cron firing carries its slot (minute), and one slot never makes two runs.
    * Never calls an external API.
    */
   async fire(tenantId: string, scheduleId: string, trigger: FireTrigger, options: { payload?: string; slot?: Date } = {}) {
     return (await this.fireDetailed(tenantId, scheduleId, trigger, options))?.run ?? null;
   }
 
-  /** Like fire, and says whether this firing folded into a run that was already waiting. */
+  /** Like fire, and says whether this firing folded into an earlier run. */
   async fireDetailed(tenantId: string, scheduleId: string, trigger: FireTrigger, options: { payload?: string; slot?: Date } = {}):
     Promise<{ run: RunView; folded: boolean } | null> {
     const row = await withSystemTenant(this.db, tenantId, (tx) => this.row(tx, tenantId, scheduleId));
@@ -722,13 +750,14 @@ export class ScheduleService {
         select status from agent_tasks where tenant_id = ${tenantId} and id = ${run.task_id}`.execute(tx)).rows.at(0));
       const status: RunStatus = task ? runStatusOf(task.status) : 'failed';
       const waitingOnPerson = task?.status === 'awaiting_approval' || (task?.status as string | undefined) === 'awaiting_decision';
+      const onHold = task?.status === 'on_hold';
       const final = finalRunStatuses.includes(status);
       await withSystemTenant(this.db, tenantId, async (tx) => {
         await sql`update schedule_runs set status = ${status}, finished_at = ${final ? sql`now()` : null}
           where tenant_id = ${tenantId} and id = ${run.id}`.execute(tx);
-        if (waitingOnPerson && !run.needs_person_notified && !run.test) {
+        if ((waitingOnPerson || onHold) && !run.needs_person_notified && !run.test) {
           const row = await this.row(tx, tenantId, run.schedule_id);
-          if (row) await this.tell(tx, tenantId, row.owner_id, reportText.needsPerson(row.title));
+          if (row) await this.tell(tx, tenantId, row.owner_id, (onHold ? reportText.onHold : reportText.needsPerson)(row.title));
           await sql`update schedule_runs set needs_person_notified = true, notified = true
             where tenant_id = ${tenantId} and id = ${run.id}`.execute(tx);
         }
@@ -749,36 +778,33 @@ export class ScheduleService {
       if (row.trigger.kind !== 'event') continue;
       const trigger = row.trigger;
       const source = eventSource[trigger.event];
-      // seq is per company and handed out under the company's audit lock until commit: nothing later commits below `top`.
-      const { top, events } = await withSystemTenant(this.db, tenantId, async (tx) => {
-        const top = (await sql<{ seq: string }>`select coalesce(max(seq), 0)::text as seq from audit_records
-          where tenant_id = ${tenantId}`.execute(tx)).rows.at(0)?.seq ?? '0';
-        const events = (await sql<{ seq: string; action: string; object_id: string | null; metadata: { to?: unknown };
-          scheduled: boolean }>`select a.seq, a.action, a.object_id, a.metadata,
-            exists (select from schedule_runs r where r.tenant_id = a.tenant_id and r.task_id = a.object_id) as scheduled
-          from audit_records a where a.tenant_id = ${tenantId} and a.seq > ${row.event_cursor} and a.action = ${source.action}
-            ${source.to ? sql`and a.metadata->>'to' = ${source.to}` : sql``}
-            ${trigger.object_id ? sql`and a.object_id = ${trigger.object_id}` : sql``}
-          order by a.seq limit ${this.eventBatch}`.execute(tx)).rows;
-        return { top, events };
+      const { read, events } = await withSystemTenant(this.db, tenantId, async (tx) => {
+        // Reads by the schedule's own row as it is now: its event, object and cursor. No row: it no longer waits for an event.
+        const found = (await sql<{ event: string; read_to: string; seq: string | null; object_id: string | null;
+          moved_to: string | null }>`select event, read_to, seq, object_id, moved_to
+            from br_audit_schedule_events(${row.id})`.execute(tx)).rows;
+        const own = new Set((await sql<{ task_id: string }>`select task_id from schedule_runs where tenant_id = ${tenantId}
+          and task_id = any(${found.flatMap((event) => event.object_id ?? [])}::text[])`.execute(tx)).rows
+          .map((run) => run.task_id));
+        return { read: found.at(0), events: found.flatMap((event) => event.seq === null ? [] : [{ seq: event.seq,
+          object_id: event.object_id, moved_to: event.moved_to, scheduled: event.object_id !== null && own.has(event.object_id) }]) };
       });
-      // A full batch may have more after it: stop at its end. Otherwise every event up to `top` has been read.
-      const lastRead = events.at(-1)?.seq;
-      let upTo = lastRead && events.length >= this.eventBatch ? lastRead
-        : lastRead && BigInt(lastRead) > BigInt(top) ? lastRead : top;
-      const candidates = events.filter((event) => eventOf(event.action, event.metadata) === trigger.event
+      // Changed since the list above was read: its cursor stays, and the next tick reads it by its new trigger.
+      if (read?.event !== trigger.event) continue;
+      let upTo = read.read_to;
+      const candidates = events.filter((event) => eventOf(source.action, { to: event.moved_to }) === trigger.event
         && !(trigger.event === 'task.succeeded' && event.scheduled));
       const readable = await this.readableBy(tenantId, row.owner_id, trigger.event,
         candidates.flatMap((event) => event.object_id ? [event.object_id] : []));
       const matches = candidates.filter((event) => event.object_id !== null && readable.has(event.object_id));
       // One run per matching event, in order; stop once the schedule turns itself off.
-      for (const [index, event] of matches.entries()) {
+      for (const index of matches.keys()) {
         if (index === eventFiresPerTick) {
           upTo = matches[index - 1]?.seq ?? upTo;
           break;
         }
         if (!await this.fire(tenantId, row.id, 'event')) break;
-        this.log('[schedules] event ' + event.action);
+        this.log('[schedules] event ' + source.action);
       }
       if (BigInt(upTo) <= BigInt(row.event_cursor)) continue;
       await withSystemTenant(this.db, tenantId, (tx) => sql`update schedules set event_cursor = greatest(event_cursor, ${upTo})

@@ -9,5 +9,5 @@ diff --git a/apps/bridge/src/sandbox.ts b/apps/bridge/src/sandbox.ts
      join(env, '.condarc'),
 -    join(env, 'condarc'),
      join(env, 'condarc.d'),
-     // The packages pyenv installs into each new Python version.
+     // The package list used by the pyenv-default-packages plugin.
      join(home, '.pyenv', 'default-packages'),

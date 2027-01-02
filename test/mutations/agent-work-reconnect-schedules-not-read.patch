@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-work-groups.test.tsx
+# expect-red: after a reconnect all three lists are read again: what ended meanwhile is no longer listed as running
+diff --git a/apps/web/src/agent-work-groups.tsx b/apps/web/src/agent-work-groups.tsx
+--- a/apps/web/src/agent-work-groups.tsx
++++ b/apps/web/src/agent-work-groups.tsx
+@@ -64,7 +64,7 @@
+     readers.current = { ...readers.current, schedules: loader };
+     loader.run();
+     return () => { loader.stop(); };
+-  }, [schedulesApi, resync]);
++  }, [schedulesApi]);
+   return { open, final, schedules, retry: (which: 'open' | 'final' | 'schedules') => { readers.current[which]?.run(); } };
+ }
+ 

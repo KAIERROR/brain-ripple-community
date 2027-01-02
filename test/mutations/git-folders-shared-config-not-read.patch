@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: only the config that a work tree shares names one that is not whole: the folder is read only, and the sentence is another
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -341,7 +341,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+     for (const name of gitNames) keep(join(dir, name));
+     const common = await read(join(dir, 'commondir'), from);
+     const settings = common === null ? dir : await follow(join(dir, 'commondir'), withoutLineEnd(common), from);
+-    if (settings !== null) configs.push({ dir, list: join(settings, 'config'), from });
++    if (settings !== null) configs.push({ dir, list: join(dir, 'config'), from });
+   }
+   /** Read last: a submodule that `.gitmodules` names as well gets the sentence that says how to clone it. */
+   const configs: { dir: string; list: string; from: Place }[] = [];

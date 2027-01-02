@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use-kept.test.ts
+# expect-red: is still shown by the next Bridge, and taking it away again says that it has not ended
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..e7b4ae89e 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -199,7 +199,6 @@ export class FolderUse {
+     }
+     for (const { scope, id, kept } of read.stopping) {
+       if (files.touched.has(id) || [...this.records].some(record => record.file === id)) continue;
+-      this.records.add({ ...kept, scope, held: new Set(), missing: kept.held, file: id, written: true, made: false });
+     }
+     for (const record of this.records) {
+       const missing: string[] = [];

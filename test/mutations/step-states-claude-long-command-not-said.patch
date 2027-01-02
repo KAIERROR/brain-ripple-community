@@ -1,0 +1,14 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a call too long for its card says so, on each of the three ways
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -484,7 +484,7 @@
+   const kept = await keeper?.willKeep(input.sandbox?.available === true);
+   const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false, toolName === 'Bash' ? kept ?? null : undefined);
+   if (detail.length > approvalDetailMax) {
+-    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
++    return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'not_allowed' };
+   }
+   const answer = { tooLong: false, rejected: false };
+   const ok = await input.tools.requestAction({ type: 'action_request', level: 'A3', action: 'claude.' + toolName, detail },

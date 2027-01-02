@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-check.test.ts
+# expect-red: by its program
+# expect-red: by the program that reads it
+diff --git a/apps/bridge/src/launch-check.ts b/apps/bridge/src/launch-check.ts
+--- a/apps/bridge/src/launch-check.ts
++++ b/apps/bridge/src/launch-check.ts
+@@ -70,7 +70,7 @@ async function check(launch: Launch, given: readonly Located[], always: readonly
+   const path = await safePath(launch.path, [...folders, ...others.map(({ folder }) => folder)], disk);
+   const found = await findProgram(name, path, disk);
+   const started: Programs = found === null ? { writable: null, programs: [], args: [] } : await programsOf(found, path, folders, disk);
+-  if (started.writable) return writable({ kind: started.interpreter ? 'interpreter' : 'program', name: '' }, started.writable);
++  if (started.writable) return { ok: false, reason: 'not_found' };
+   for (const [index, program] of started.programs.entries()) {
+     const folder = await loads(program);
+     if (folder) return writable({ kind: index === 0 ? 'program' : 'interpreter', name: '' }, folder);

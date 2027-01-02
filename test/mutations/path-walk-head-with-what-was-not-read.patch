@@ -1,0 +1,15 @@
+# test: apps/bridge/test/path-walk.test.ts
+# expect-red: are given as text, and no more than a line needs
+diff --git a/apps/bridge/src/path-walk.ts b/apps/bridge/src/path-walk.ts
+index 6cf9b4fdd..c66b361b6 100644
+--- a/apps/bridge/src/path-walk.ts
++++ b/apps/bridge/src/path-walk.ts
+@@ -25,7 +25,7 @@ async function head(path: string) {
+   try {
+     if (!(await file.stat()).isFile()) throw new CannotWalk('not a file');
+     const { buffer, bytesRead } = await file.read(Buffer.alloc(headBytes), 0, headBytes, 0);
+-    return buffer.toString('utf8', 0, bytesRead);
++    return buffer.toString('utf8');
+   } finally {
+     await file.close();
+   }

@@ -1,0 +1,14 @@
+# test: apps/api/test/on-call.integration.ts
+# expect-red: with ON_CALL_WEBHOOK_URL the server also sends the totals there, without the ids that are in the log
+diff --git a/apps/api/src/auth.ts b/apps/api/src/auth.ts
+--- a/apps/api/src/auth.ts
++++ b/apps/api/src/auth.ts
+@@ -232,7 +232,7 @@
+ export function createAuthenticated(db: Db, config: AuthConfig, audit: Audit, options: AppOptions = {}) {
+   const auth = makeAuth(db, config);
+   const sync = options.authzSync ?? options.agentAccess?.sync
+-    ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, notify: options.notifyOnCall, ...options.authzPendingWait });
++    ?? new AuthzSync(db, options.authz ?? unavailableAuthz, undefined, { syncDb: options.authzSyncDb, ...options.authzPendingWait });
+   const agentAccess = options.agentAccess ?? new AgentAccess(sync);
+   const kb = options.kb ?? new KbService(db, sync);
+   const driveClient: DriveClient | undefined = options.driveClient ?? (config.google ? googleDriveClient() : undefined);

@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: does not stop at a mark the server does not write in that field
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -120,7 +120,7 @@
+     const at = text.indexOf('\n', from);
+     return at < 0 ? null : { at };
+   });
+-  const marks = marksOf.get(path);
++  const marks = marksOf.has(path) ? [...contentMarks, ...skillMarks] : undefined;
+   const mark = new RegExp(marks?.join('|') ?? '(?!)', 'g');
+   const markedLine = forward((from) => {
+     mark.lastIndex = from;

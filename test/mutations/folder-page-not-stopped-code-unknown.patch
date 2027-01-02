@@ -1,0 +1,13 @@
+# test: apps/web/src/this-mac/desktop-api.test.tsx
+# expect-red: tasks that have not stopped: the page hears it from the app as its own answer
+diff --git a/packages/contracts/src/desktop.ts b/packages/contracts/src/desktop.ts
+--- a/packages/contracts/src/desktop.ts
++++ b/packages/contracts/src/desktop.ts
+@@ -12,7 +12,6 @@
+   // An MCP server of the user runs on this Mac: until it ends the agent gets no folder to write.
+   'mcp_running',
+   // The folder is revoked or narrowed, but a task that had it, or a program it left behind, may still be using it.
+-  'still_stopping',
+   // The same, and like `not_noted` of folder_revoke: which folders the agent could write is not written down.
+   'still_stopping_not_noted',
+   // Turning on an own MCP server: the server has not been told of the last off, too many tools to read, no pairing, or

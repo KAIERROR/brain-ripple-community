@@ -1,0 +1,14 @@
+# test: packages/contracts/src/mcp-identity.test.ts
+# expect-red: knows the program by its name with the tag of an image
+diff --git a/packages/contracts/src/mcp-identity.ts b/packages/contracts/src/mcp-identity.ts
+--- a/packages/contracts/src/mcp-identity.ts
++++ b/packages/contracts/src/mcp-identity.ts
+@@ -422,7 +422,7 @@
+ 
+ /** The program a word names: /usr/bin/python3.12, python.exe, node:20, tsx@4 and --entrypoint=python name one too. */
+ function runnerOf(word: string) {
+-  const file = programOf(word.slice(word.lastIndexOf('=') + 1)).split(/[@:]/)[0] ?? '';
++  const file = programOf(word.slice(word.lastIndexOf('=') + 1)).split('@')[0] ?? '';
+   const name = /^([a-z-]+)(?:\d+(?:\.\d+)*t?)?(?:\.exe)?$/i.exec(file)?.[1] ?? '';
+   return runners.find(({ names }) => names.includes(name === 'R' ? name : name.toLowerCase()));
+ }

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: all cloned: the folder can be changed, and the one for submodules is not listed
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -323,8 +323,8 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+   async function submodules(dir: string, list: string, from: Place, kind: GitUnsure) {
+     const modules = join(dir, 'modules');
+     const found = await lstat(modules).catch((problem: unknown) => (problem as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined);
++    keep(modules);
+     if (found === null) {
+-      keep(modules);
+       return;
+     }
+     const root = smallest(roots, dir);

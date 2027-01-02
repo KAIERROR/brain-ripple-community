@@ -1,0 +1,18 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: while its Claude Code is not: that still counts, and the Bridge ends it itself
+# expect-red: is not stopped through its task id: the same task may run again
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index 01895d59b..66447e68b 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -547,9 +547,8 @@ export class FolderUse {
+   private stop(using: Using, why?: string) {
+     for (const held of using) {
+       held.hurriedAt = performance.now();
+-      if (held.returned) for (const claude of held.claudes) claude.direct = true;
+       // Only a run that is not over: the same task may already run again, with other folders.
+-      else if (!held.stopping) this.options.stopTasks([held.taskId], why);
++      if (!held.stopping) this.options.stopTasks([held.taskId], why);
+       held.stopping = true;
+     }
+     if (using.size > 0) this.follow();

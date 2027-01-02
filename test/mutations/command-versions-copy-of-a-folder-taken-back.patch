@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that was taken back: the command does not run, and nothing is copied
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -200,7 +200,6 @@
+   before(id: string, promised: boolean): Promise<string | undefined> {
+     return this.turn(async () => {
+       if (this.roots.length === 0) return undefined;
+-      if (!await this.stillGiven()) return takenBackText;
+       let kept = false;
+       try {
+         kept = this.base ? await this.look({ signal: this.within(this.limits.laterMs) }) : await this.first();

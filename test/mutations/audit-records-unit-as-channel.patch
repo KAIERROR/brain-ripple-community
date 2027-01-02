@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: the kind of the object fits the id that the program recorded, for the records made here
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index b212d4fb8..20b92d963 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -222,7 +222,7 @@ export const auditVisibility = {
+   'promotion.expired': readable('promotion', 'target_kind', 'message_count'),
+   'kb.doc_shared_by_mention': later,
+   'kb.share_revoked': later,
+-  'org_unit.created': always('org_unit', 'kind', 'channel_id', 'lead_id', 'data_level'),
++  'org_unit.created': always('channel', 'kind', 'channel_id', 'lead_id', 'data_level'),
+   'org_unit.renamed': always('org_unit'),
+   'org_unit.archived': always('org_unit'),
+   'org_unit.unarchived': always('org_unit'),

@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-records.integration.ts
+# expect-red: audit records: one about a thing above the levels the permission service allows is left out
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index f61036440..d7abb3123 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -153,7 +153,7 @@ export async function openableCardIds(tx: DbTransaction, session: DbSession, lev
+   const rows = (await sql<CardRow>`select ${cardColumns} from dispatch_cards c
+       join work_items w on w.tenant_id = c.tenant_id and w.id = c.work_item_id
+     where c.tenant_id = ${session.tenantId} and c.id = any(${ids}::text[])`.execute(tx)).rows;
+-  return new Set(rows.filter((row) => levels.includes(cardLevel(row)) && !(row.unsent && row.origin_user_id !== session.userId))
++  return new Set(rows.filter((row) => !(row.unsent && row.origin_user_id !== session.userId))
+     .map((row) => row.id));
+ }
+ 

@@ -2,6 +2,7 @@ import { hiddenAgentId } from '@brain-ripple/contracts/a2a';
 import type { AgentTask, Approval, DecisionCard } from '@brain-ripple/contracts/a2a';
 import type { Agent } from '@brain-ripple/contracts/agents';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
+import { taskRemovedLabel } from '@brain-ripple/contracts/dm';
 import { paymentAction, paymentApprovalMinutes } from '@brain-ripple/contracts/takeover-payment';
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
@@ -26,6 +27,11 @@ export const decisionTimeoutWords: Record<DecisionCard['on_timeout'], string> = 
   recommended: '時間到了還沒選：照 Agent 建議的選項繼續。',
   cancel: '時間到了還沒選：取消這項工作。',
 };
+
+/** What a screen reader calls the card: its question, in the words the card itself shows. */
+export function decisionCardName(card: Pick<DecisionCard, 'question'>) {
+  return '決定卡：' + card.question;
+}
 
 /** The send button is named for the option it sends; nothing picked → nothing to send. */
 export function decisionSendLabel(card: Pick<DecisionCard, 'options'>, picked: string | undefined) {
@@ -245,9 +251,78 @@ export function fillNotice(approval: Pick<Approval, 'computer_use'>) {
     ? '密碼和驗證碼每次都會問你，這次核准只填這一次。網頁換了，這次核准就作廢。' : null;
 }
 
+// ---- typing ---------------------------------------------------------------------------------------------------
+
+export interface TypedText { label: string; text: string }
+
+/** What the server writes in place of words that look like a key or a password (packages/audit maskedText). */
+const masked = '[已遮蔽]';
+
+/**
+ * The words a Computer Use step types, and what the card calls them; null on any other card. They are in text_preview
+ * only, never in the detail (contracts desktop.ts computerUseRequest). text_length counts them before anything was cut
+ * or masked, so the same length means that all of them are here. When some are not, the label says so: how many places
+ * do not show, and whether the end may be missing. Cut text ends in 「…」, unless what was masked ran to the end.
+ */
+function countedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
+  const step = approval.computer_use;
+  const text = step?.text_preview ?? null;
+  if (!step || text === null) return null;
+  const length = step.text_length;
+  // Removed work keeps its old length, which says nothing about these words.
+  if (text === taskRemovedLabel) return { label: '要打的字', text };
+  const places = text.split(masked).length - 1;
+  const gaps = places > 0 ? [`有 ${String(places)} 處沒有顯示`] : [];
+  const called = (facts: readonly string[]) => ({ label: `要打的字（${facts.join('，')}）`, text });
+  if (length === undefined) return called([...gaps, '可能只看得到開頭']);
+  const total = `共 ${String(length)} 字`;
+  if (length === text.length) return length === 0 ? { ...called([total]), text: '（沒有字，欄位可能會被清空）' } : called([total]);
+  if (places === 0) return called([total, '這裡只看得到開頭']);
+  const mayBeCut = text.endsWith('…') || text.endsWith(masked);
+  return called([total, ...gaps, ...(mayBeCut ? ['可能只看得到開頭'] : [])]);
+}
+
+/** The most characters an older card holds. Its text was cut to this twice: by the Bridge before it was masked, with a
+ *  「…」, and by the service after, with none, which can leave one character less. A newer card has all of the text. */
+const olderCardMax = 80;
+
+/** Whether all of the text is surely on the card, but for what is masked: longer than an older card can be, or too
+ *  short for either cut. A longer text whose card is short looks the same cut or not, so it is not sure. */
+const surelyWhole = (text: string, length: number) =>
+  text.length > olderCardMax || (length <= olderCardMax && text.length < olderCardMax - 1);
+
+/** A line break at the end does not show, nor does one with only spaces after it. Any other blank has its code there. */
+const breakAtEnd = /[\r\n][ \t\u3000]*$/;
+
+/**
+ * What the card calls the words a step types (countedText), without a doubt about the end when all of them are surely
+ * here, and with a warning when they end with a line break: it runs a command in a terminal and sends in a chat app.
+ */
+export function typedText(approval: Pick<Approval, 'computer_use'>): TypedText | null {
+  const typed = countedText(approval);
+  if (!typed) return null;
+  const { text } = typed;
+  const length = approval.computer_use?.text_length;
+  const whole = length !== undefined && surelyWhole(text, length);
+  const label = whole ? typed.label.replace('，可能只看得到開頭', '') : typed.label;
+  return { label: breakAtEnd.test(text) ? label.replace(/）$/, '，結尾有換行，可能會直接送出或執行）') : label, text };
+}
+
 // ---- allowing an App for the whole conversation -----------------------------------------------------------------
 
-/** The Mac that may offer 「這次對話、這個 App 都允許」 on this card, or null where the card never offers it:
+/** The ids of the person's messages that are surely in the DM's current conversation (inCurrentConversation). `shown` is
+ *  every message of the DM, oldest first, the Agent's own too; `extras` has the messages that the DM's history or a send
+ *  from here told about, with their 「新對話」 marks. One that is not in it, such as a message from another device, may
+ *  have started a new conversation: until the history is read again, neither it nor any message before it counts. */
+export function currentMessages(
+  shown: readonly { id: string; role: string }[], extras: ReadonlyMap<string, { context_start?: boolean | undefined }>,
+): ReadonlySet<string> {
+  const asked = shown.filter(item => item.role === 'user').map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
+  return new Set(asked.filter((item, at) => asked.slice(at).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
+    .map(item => item.id));
+}
+
+/** The Mac that may offer the allow-this-App button on this card, or null where the card never offers it:
  *  - a Computer Use step that is still waiting (an ordinary approval card or an MCP card has no App);
  *  - not one that fills a password or a code: those are asked every time (asksEachTime);
  *  - the asker's own card, not one for an Agent hidden from them (canDecideApproval);

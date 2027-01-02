@@ -11,6 +11,7 @@ import { takeoverDesktopOnlyText } from '@brain-ripple/contracts/takeover-paymen
 import type { TakeoverCard } from '@brain-ripple/contracts/takeover-payment';
 
 import type { DmApi } from './agent-thread/dm-api.ts';
+import type { Agent } from './agents-api.ts';
 import type { AgentsState } from './use-agents.ts';
 
 const tauri = vi.hoisted(() => ({ desktop: true, behind: 0, invoke: vi.fn<(cmd: string, args?: unknown) => Promise<unknown>>() }));
@@ -35,7 +36,9 @@ vi.mock('react', async original => {
   };
 });
 
-const { HumanPressRefused, notSignedText, refreshProofNeeded, setSigner, signedByHuman, touchIdFailedText } = await import('./human-press.ts');
+const {
+  HumanPressRefused, approveOf, notSignedText, refreshProofNeeded, setSigner, signedByHuman, touchIdFailedText,
+} = await import('./human-press.ts');
 const { desktopMismatchText, resetDesktopReady } = await import('./desktop-ipc.tsx');
 const { httpAgentsApi } = await import('./agents-api.ts');
 const { httpS5aApi } = await import('./s5a-api.ts');
@@ -45,8 +48,10 @@ const { httpReviewsApi } = await import('./dispatch-reviews.ts');
 const { ApprovalInline } = await import('./agent-thread/agent-dm.tsx');
 const { RaiseCard } = await import('./agent-thread/raise-card.tsx');
 const { InlineDecision } = await import('./agent-thread/inline-decision.tsx');
-const { ApprovalCard, useDecide } = await import('./agents-views.tsx');
+const { ApprovalCard, StaffChat } = await import('./agents-views.tsx');
 const { ApprovalCardView } = await import('./cards/approval-card.tsx');
+const { AllowApp } = await import('./cards/allow-app.tsx');
+const { AllowTool } = await import('./cards/allow-tool.tsx');
 const { DecisionCardView } = await import('./cards/decision-card.tsx');
 const { TakeoverCardView } = await import('./cards/takeover-card.tsx');
 const { ChangeDraftCard } = await import('./change-drafts.tsx');
@@ -86,10 +91,10 @@ const takeover: TakeoverCard = {
 /** Called when a card was answered and leaves the list. */
 const settled = vi.fn();
 const agents: AgentsState = {
-  api: httpAgentsApi, role: 'member', permissions: undefined, tier: undefined, identity: 'ok', isAdmin: false,
+  api: httpAgentsApi, role: 'member', permissions: undefined, tier: undefined, companyName: undefined, identity: 'ok', isAdmin: false,
   agents: [], agentMap: new Map(), tasks: new Map(), openTasks: [], openTasksRead: 'ok', approvals: [approval()], staff: [],
   loaded: true, resync: 0, refresh: vi.fn(), reloadAgents: vi.fn(), remember: vi.fn(), addStaff: vi.fn(), addAgent: vi.fn(),
-  settle: settled, report: vi.fn(),
+  settle: settled, report: vi.fn(), bridges: undefined, readBridges: vi.fn(),
 };
 const dm: DmApi = httpDmApi(httpAgentsApi, () => () => undefined);
 
@@ -170,8 +175,8 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 /** The approval card waiting now: an ordinary one unless a test puts another there. */
 const waiting = () => agents.approvals[0] ?? approval();
-const inlineApproval = () => {
-  const element = find(shown(() => ApprovalInline({ approval: waiting(), agents, me, dm, onDecided: settled })), item => item.type === InlineDecision);
+const inlineApproval = (appMac: string | null = null) => {
+  const element = find(shown(() => ApprovalInline({ approval: waiting(), agents, me, dm, appMac, onDecided: settled })), item => item.type === InlineDecision);
   return shown(() => InlineDecision(element?.props as unknown as Parameters<typeof InlineDecision>[0]));
 };
 const inlineRaise = () => {
@@ -195,15 +200,21 @@ const pickFull = (tree: ReactNode) => {
   const radio = find(tree, element => element.type === 'input' && element.props['value'] === 'full');
   (radio?.props['onChange'] as () => void)();
 };
+/** The card as the 幕僚 conversation shows it, with what that page hands to it. The person is the 幕僚's owner. */
 const staff = () => {
-  let decide: ReturnType<typeof useDecide>['decide'] | undefined;
-  void shown(() => { decide = useDecide(agents).decide; return null; });
-  return ApprovalCard({ approval: waiting(), agentName: '助理', me, busy: false, onDecide: (value, human) => { void decide?.(waiting(), value, human); } });
+  const state: AgentsState = {
+    ...agents, agents: [{ id: 'agt_staff', kind: 'staff', name: '我的幕僚', owner_id: me, my_use: 'approve', runtime: 'bridge' } as Agent],
+    staff: [{ id: 'stm_1', owner_id: me, role: 'staff', body: '這一步要你核准。', task_id: 'tsk_1', approval_id: 'apr_1', created_at: made }],
+  };
+  const page = shown(() => StaffChat({ agents: state, channels: [], context: {}, subscribe: () => () => undefined }));
+  const card = find(page, item => item.type === ApprovalCard);
+  expect(card).toBeDefined();
+  return ApprovalCard(card?.props as unknown as Parameters<typeof ApprovalCard>[0]);
 };
 const members = () => {
   const page = shown(() => PeopleAdvanced({
     api: httpMembersApi, me, settings: undefined, changes: [change], changesProblem: '',
-    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onStale: vi.fn(),
+    onChanges: vi.fn(), onSettings: vi.fn(), onPeople: vi.fn(), onOrgUnits: vi.fn(), onAudit: vi.fn(), onStale: vi.fn(),
   }));
   const onAction = given(page, TierChangePanel, 'onAction') as Parameters<typeof TierChangePanel>[0]['onAction'];
   const panel = TierChangePanel({ changes: [change], me, settings: undefined, error: '', onAction });
@@ -424,6 +435,163 @@ test.each([
   } finally {
     agents.approvals = [approval()];
   }
+});
+
+// 「這次對話、這個工具都允許」 in the three places an approval card shows. When it shows: cards/allow-tool.test.tsx.
+const allowPlaces = [
+  { name: '首頁的核准卡', tree: () => homeCard(ApprovalCardView) },
+  { name: '對話裡的核准卡', tree: () => inlineApproval() },
+  { name: 'Agent 頁的核准卡', tree: () => staff() },
+];
+/** Presses it as on the Mac that opened the card. */
+function pressAllow(tree: ReactNode) {
+  const props = find(tree, item => item.type === AllowTool)?.props as unknown as Parameters<typeof AllowTool>[0] | undefined;
+  expect(props?.card.allow_tool_bridge_id).toBe('brg_1');
+  expect(props?.disabled).toBe(false);
+  if (props) props.onPress(signedByHuman('approve', approveOf(props.card), press, 'conversation_tool'));
+}
+async function withMcpCard(run: () => Promise<void>) {
+  agents.approvals = [approval({ action: 'mcp.notes.search', allow_tool_bridge_id: 'brg_1' })];
+  try { await run(); } finally { agents.approvals = [approval()]; }
+}
+
+test.each(allowPlaces)('$name：整段對話允許一個工具，簽的和送的都是 conversation_tool', async ({ tree }) => {
+  await withMcpCard(async () => {
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(sent[0]?.path).toContain('/api/approvals/apr_1');
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'conversation_tool', desktop_proof: proof });
+    expect(signedFields()).toEqual([{ ...apr, scope: 'conversation_tool', tenant_id: 'tnt_belltech', user_id: me, issued_at: made }]);
+  });
+});
+
+test.each(allowPlaces)('$name：伺服器說現在不用證明，整段對話的允許還是要 App 簽；App 不簽就不送', async ({ tree }) => {
+  proofs.needed = false;
+  await refreshProofNeeded();
+  await withMcpCard(async () => {
+    app('not_mouse');
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(states).toContain(touchIdFailedText); });
+    expect(sent).toEqual([]);
+    app();
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(signedFields().map(fields => [fields.kind, fields.scope])).toEqual([['approval', 'conversation_tool'], ['approval', 'conversation_tool']]);
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'conversation_tool', desktop_proof: proof });
+  });
+});
+
+test.each(allowPlaces)('$name：伺服器不收整段對話的允許時，卡片還在等，畫面說原因', async ({ tree }) => {
+  await withMcpCard(async () => {
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(states).toContain(desktopOnlyApproveText); });
+    expect(sent).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
+test.each(allowPlaces)('$name：伺服器建不了整段對話的允許時，說沒有允許成功、這一步還沒做；只核准一次的 400 照舊', async ({ tree }) => {
+  server('請確認請求欄位。');
+  await withMcpCard(async () => {
+    pressAllow(tree());
+    await vi.waitFor(() => { expect(states).toContain('沒有允許成功，這一步還沒做。這張卡還在等你，請改按卡片上的其他按鈕。'); });
+    expect(sent).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+  for (const once of [() => httpS5aApi.decideApproval('apr_1', 'approve', proof, 'once'), () => httpAgentsApi.decide('apr_1', 'approve', 'button', proof, 'once')]) {
+    await expect(once()).rejects.toThrow('請檢查填寫的資料後再試一次。');
+  }
+});
+
+// 「這次對話、這個 App：看、捲動、打字都允許」 is on the step card in an Agent DM. When it shows: cards/allow-app.test.tsx.
+const stepCard = () => approval({
+  kind: 'computer_use', action: 'computer_use.click', bridge_id: 'brg_1',
+  computer_use: { app: { bundle_id: 'com.apple.TextEdit', name: '文字編輯' }, act: 'click', target: '儲存', text_preview: null },
+});
+const appButton = (tree: ReactNode) => find(tree, item => item.type === AllowApp)?.props as unknown as Parameters<typeof AllowApp>[0] | undefined;
+async function withStepCard(run: () => Promise<void>) {
+  agents.approvals = [stepCard()];
+  try { await run(); } finally { agents.approvals = [approval()]; }
+}
+
+test('對話裡的步驟卡：整段對話允許一個 App，簽的和送的都是 conversation_app', async () => {
+  await withStepCard(async () => {
+    const button = appButton(inlineApproval('brg_1'));
+    expect(button).toMatchObject({ cardId: 'apr_1', mac: 'brg_1', disabled: false });
+    button?.onPress(press);
+    await vi.waitFor(() => { expect(sent).toHaveLength(1); });
+    expect(sent[0]?.path).toContain('/api/approvals/apr_1');
+    expect(sent[0]?.body).toMatchObject({ decision: 'approve', scope: 'conversation_app', desktop_proof: proof });
+    expect(signedFields()).toEqual([{
+      ...apr, kind: 'computer_use_step', scope: 'conversation_app', tenant_id: 'tnt_belltech', user_id: me, issued_at: made,
+    }]);
+  });
+});
+
+test('對話裡的步驟卡：App 不簽，整段對話的允許就不送，畫面說原因', async () => {
+  await withStepCard(async () => {
+    app('not_mouse');
+    appButton(inlineApproval('brg_1'))?.onPress(press);
+    await vi.waitFor(() => { expect(states).toContain(touchIdFailedText); });
+    expect(signedFields().map(fields => fields.scope)).toEqual(['conversation_app']);
+    expect(sent).toEqual([]);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
+test('對話裡的步驟卡：伺服器不收整個 App 的允許時，卡片還在等，畫面說原因', async () => {
+  await withStepCard(async () => {
+    appButton(inlineApproval('brg_1'))?.onPress(press);
+    await vi.waitFor(() => { expect(states).toContain(desktopOnlyApproveText); });
+    expect(sent).toHaveLength(1);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});
+
+test('沒有說是哪台 Mac 的卡，或不是我能決定的卡：沒有整個 App 都允許的按鈕', () => {
+  try {
+    agents.approvals = [stepCard()];
+    expect(appButton(inlineApproval())?.mac).toBeNull();
+    agents.approvals = [{ ...stepCard(), origin_user_id: 'usr_bob' }];
+    expect(appButton(inlineApproval('brg_1'))).toBeUndefined();
+  } finally {
+    agents.approvals = [approval()];
+  }
+});
+
+test('對話裡的核准卡：可以允許整段對話的卡，不說每次都要你核准', () => {
+  const caption = (card: Approval, appMac: string | null = null) => (find(shown(() => ApprovalInline({ approval: card, agents, me, dm, appMac, onDecided: settled })), item => item.type === InlineDecision)
+    ?.props as unknown as Parameters<typeof InlineDecision>[0]).caption;
+  expect(caption(approval({ action: 'mcp.notes.search', allow_tool_bridge_id: 'brg_1' }))).toBe('這是 A3 對外動作，要你核准。');
+  expect(caption(stepCard(), 'brg_1')).toBe('這是 A3 對外動作，要你核准。');
+  expect(caption(stepCard())).toBe('這是 A3 對外動作，每次都要你核准。');
+  expect(caption(approval())).toBe('這是 A3 對外動作，每次都要你核准。');
+});
+
+async function neverSentUnsigned(kind: 'approval' | 'computer_use_step', scope: 'conversation_tool' | 'conversation_app') {
+  const allow = () => signedByHuman('approve', { kind, id: 'apr_1', answer: 'approve', issued_at: made }, press, scope);
+  tauri.desktop = false;
+  await expect(allow(), 'browser').rejects.toThrow(notSignedText);
+  tauri.desktop = true;
+  setSigner(undefined);
+  await expect(allow(), 'nobody signed in').rejects.toThrow(notSignedText);
+  expect(tauri.invoke).not.toHaveBeenCalled();
+  setSigner({ tenant_id: 'tnt_belltech', user_id: me });
+  for (const [code, words] of [['not_paired', notSignedText], ['invalid', notSignedText], ['not_mouse', touchIdFailedText]] as const) {
+    app(code);
+    await expect(allow(), code).rejects.toThrow(words);
+    await expect(allow(), code).rejects.toBeInstanceOf(HumanPressRefused);
+  }
+  expect(asked('confirm_human_click')).toEqual([]);
+  expect(asked('confirm_with_touch_id')).toEqual([]);
+}
+
+test('整段對話的允許沒有簽名就不送：瀏覽器、不知道是誰、沒配對、App 拒絕', async () => {
+  await neverSentUnsigned('approval', 'conversation_tool');
+});
+
+test('整段對話允許一個 App 也要簽名才送：瀏覽器、不知道是誰、沒配對、App 拒絕，都不送', async () => {
+  await neverSentUnsigned('computer_use_step', 'conversation_app');
 });
 
 test('點擊在第一個 await 之前就讀好（React 處理完就清掉 currentTarget）', async () => {

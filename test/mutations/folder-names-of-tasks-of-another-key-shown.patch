@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a person never sees the folder names of another key
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..bbbc0b39e 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -503,7 +503,6 @@ export class FolderUse {
+     type Found = Pick<TakenAway, 'id' | 'path' | 'name' | 'revoked' | 'read_only' | 'staff_only' | 'held' | 'missing'> & { since?: string | undefined };
+     const found: Found[] = [...this.records].filter(record => record.scope === scope);
+     for (const held of this.list) {
+-      if (held.scope !== scope) continue;
+       for (const folder of held.folders) {
+         if (found.some(each => each.id === folder.id && each.held.has(held))) continue;
+         const { now, less } = this.gives(folder, held, scope, saved);

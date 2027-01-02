@@ -1,0 +1,16 @@
+# test: apps/api/test/step-states.integration.ts
+# expect-red: an approval past its time when it is handed over is a no that says it lapsed
+# expect-red: an approval whose approver may no longer approve is a no that says it lapsed
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+index 60e60b0f7..4ce4ced7b 100644
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -848,7 +848,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+         approvals: decided.map((row) => row.voided
+           ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
+           : row.status === 'stopped' ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'mcp_stopped' }
+-          : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, delivery_refused: true }
++          : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
+           : { task_id: row.task_id, decision: words[row.status],
+             ...(row.status !== 'kept' && { approval_id: row.id }),
+             ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),

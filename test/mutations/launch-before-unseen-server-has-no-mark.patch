@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: does not start until all of it was looked at
+diff --git a/apps/bridge/src/server-marks.ts b/apps/bridge/src/server-marks.ts
+--- a/apps/bridge/src/server-marks.ts
++++ b/apps/bridge/src/server-marks.ts
+@@ -289,7 +289,7 @@
+       return row => {
+         markPackages(row.id);
+         const missed = writeDown(() => row).filter(({ whole }) => !whole);
+-        for (const server of [...incomplete, ...missed.map(one => one.server)]) markUnsure(server);
++        for (const server of incomplete) markUnsure(server);
+         // Looked at once more, before the first run with the folder if there is time.
+         if (missed.length > 0) void refresh();
+       };

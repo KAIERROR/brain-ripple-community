@@ -1,0 +1,14 @@
+# test: apps/bridge/test/claude-process.test.ts
+# expect-red: a key that arrives in two parts leaves no half
+diff --git a/apps/bridge/src/claude-process.ts b/apps/bridge/src/claude-process.ts
+--- a/apps/bridge/src/claude-process.ts
++++ b/apps/bridge/src/claude-process.ts
+@@ -37,7 +37,7 @@
+   private cut = false;
+ 
+   add(chunk: string) {
+-    this.text += chunk;
++    this.text += maskSecrets(chunk, {}).value;
+     if (this.text.length <= keptStderrChars) return;
+     this.text = this.text.slice(-keptStderrChars);
+     this.cut = true;

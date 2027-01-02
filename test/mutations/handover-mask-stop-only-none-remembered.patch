@@ -1,0 +1,20 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: are masked in a prompt in a time that grows with its length only
+# expect-red: are masked in the settings in a time that grows with their length only
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -122,9 +122,12 @@
+   });
+   const marks = marksOf.get(path);
+   const mark = new RegExp(marks?.join('|') ?? '(?!)', 'g');
+-  const markedLine = forward((from) => {
++  let none = false;
++  const markedLine = ((from: number) => {
++    if (none) return null;
+     mark.lastIndex = from;
+     const found = mark.exec(text);
++    none = !found;
+     if (!found) return null;
+     const end = text.indexOf('\n', found.index);
+     // `from` is the start of a line, so this never goes back past it.

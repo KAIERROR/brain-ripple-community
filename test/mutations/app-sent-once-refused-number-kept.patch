@@ -1,0 +1,13 @@
+# test: apps/web/src/sent-once.test.tsx
+# expect-red: a channel message whose number the server has for something else stays in the box and goes out as a new one
+diff --git a/apps/web/src/sent-once.ts b/apps/web/src/sent-once.ts
+index a6f4e1ff62..840e91ee61 100644
+--- a/apps/web/src/sent-once.ts
++++ b/apps/web/src/sent-once.ts
+@@ -25,6 +25,5 @@ export const sentDifferently = (problem: unknown) => problem instanceof ApiFailu
+ /** Gives a message that was refused that way another number: sent once more, it goes out as a new one. */
+ export function renewRefused(number: Numbered, problem: unknown) {
+   if (!sentDifferently(problem)) return;
+-  number.key = crypto.randomUUID();
+   delete number.again;
+ }

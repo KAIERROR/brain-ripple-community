@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: two that change only the same file further down leave two versions of it
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -254,7 +254,7 @@
+   const levels: [string, Entry][][] = [];
+   for (const each of copied) (levels[each[0].split('/').length] ??= []).push(each);
+   // Some are not there: all that is new may be in a folder that was copied before.
+-  for (const level of levels.filter(Boolean)) {
++  for (const level of levels.slice(1)) {
+     await inBatches(level, 64, async ([path, entry]) => {
+       if (wrong.has(parentOf(path))) wrong.add(path);
+       else if (!await isCopyOf(join(folder, path), entry)) {

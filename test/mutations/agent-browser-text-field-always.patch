@@ -1,0 +1,14 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: a button is not a text field
+diff --git a/apps/bridge/src/agent-browser-tools.ts b/apps/bridge/src/agent-browser-tools.ts
+--- a/apps/bridge/src/agent-browser-tools.ts
++++ b/apps/bridge/src/agent-browser-tools.ts
+@@ -108,7 +108,7 @@
+       app: agentBrowserApp, act: acts[name], target: cutForSending(target, 200),
+       text_preview: text === undefined ? null : cutForSending(text, approvalDetailMax),
+       ...(text !== undefined && { text_length: text.length, text_plain: plainText(text),
+-        text_field: await context.browser.takesText(fields.tab_id ?? '', fields.ref ?? '') }),
++        text_field: true }),
+       ...(fill && { fill }),
+     },
+     detail: JSON.stringify({ app: agentBrowserApp.name, tool: name, ...shown, ...(text !== undefined && { text_length: text.length }) }),

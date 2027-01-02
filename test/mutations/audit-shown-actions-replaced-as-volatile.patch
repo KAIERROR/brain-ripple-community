@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the audit functions read with the snapshot each one needs, and only the app is granted them
+diff --git a/apps/api/migrations/242-audit-refused-search-shown.sql b/apps/api/migrations/242-audit-refused-search-shown.sql
+index 505cbb7a1..c054b81db 100644
+--- a/apps/api/migrations/242-audit-refused-search-shown.sql
++++ b/apps/api/migrations/242-audit-refused-search-shown.sql
+@@ -4,7 +4,7 @@
+ -- CREATE OR REPLACE keeps the function's owner and who may run it. LANGUAGE, IMMUTABLE and search_path are not kept by it,
+ -- so they are given again, the same as in 224.
+ CREATE OR REPLACE FUNCTION br_audit_shown_actions() RETURNS text[]
+-  LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp
++  LANGUAGE sql VOLATILE SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT ARRAY[
+     'auth.login', 'auth.logout', 'auth.login_failed', 'goal.created', 'goal.status_changed', 'space.created',
+     'space.status_changed', 'work_item.created', 'work_item.status_changed', 'work_item.claimed',

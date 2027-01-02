@@ -1,0 +1,13 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: gets no tool any more, not even one that it may use without asking
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -397,7 +397,6 @@
+ }
+ 
+ async function toolDecision(input: Run, toolName: string, toolInput: unknown, onReject: () => void, toolUseId?: string): Promise<ToolDecision> {
+-  if (input.tools.signal.aborted) return { allow: false, reason: 'This task was stopped.', code: 'not_allowed' };
+   // As written by the model: the SDK drops a field the tool does not have, so an extra one is only seen here.
+   if (toolName === askToolId) {
+     if (!input.asks) return { allow: false, reason: 'This tool is not allowed for this task.', code: 'not_allowed' };

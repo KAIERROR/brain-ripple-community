@@ -1,0 +1,18 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a second key that begins on the line of a mark is masked up to the next mark
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -148,9 +148,11 @@
+     }
+     return null;
+   });
++  let kept: ReturnType<typeof markedLine> = null;
+   return (range: SecretRange, { markerEnd, closed }: NonNullable<SecretRange['key']>) => {
+     const lineEnd = newline(markerEnd)?.at ?? text.length;
+-    const stop = markedLine(Math.min(lineEnd + 1, text.length));
++    kept = kept && kept.at >= range.from ? kept : markedLine(Math.min(lineEnd + 1, text.length));
++    const stop = kept;
+     const stopEnd = stop?.end ?? text.length;
+     if (closed && range.to <= stopEnd) return range.to;
+     // The line break in front of the mark stays: the mark is still on a line of its own.

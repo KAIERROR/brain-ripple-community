@@ -15,7 +15,7 @@ import {
   eventsResponse, fallbackReasonLabels, heartbeatRequest, heartbeatResponse,
 } from '@brain-ripple/contracts/bridge';
 import type { BridgeEvent } from '@brain-ripple/contracts/bridge';
-import { agentMessageLock } from '@brain-ripple/contracts/chat';
+import { agentMessageLock, keyRefusalMessages } from '@brain-ripple/contracts/chat';
 import { bridgeNotMemberError, bridgeTask } from '@brain-ripple/contracts/bridge';
 import { asksEachTime } from '@brain-ripple/contracts/desktop';
 import {
@@ -39,8 +39,8 @@ import {
   endGrants, grantMade, grantsEnded, makeGrant, makeMcpGrant, requireCardProof, requireDesktopProof,
 } from './computer-use.ts';
 import { mcpCallLevel, mcpCardHolds } from './mcp-accepted.ts';
-import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
-import { mcpCallTarget } from './mcp-risk-table.ts';
+import { mcpArgsText, mcpCardDetail, mcpLevelFor, mcpMatchText, mcpNoCard, mcpRefusal, mcpToolBridges, saysMcp } from './mcp-calls.ts';
+import { detailFits, maskDetail, stepFits } from './card-text.ts';
 import { mayPrepareDrafts } from './change-drafts.ts';
 import type { DbSession, DbTransaction } from './db.ts';
 import { ApiError, errorBody, readBody } from './http.ts';
@@ -53,6 +53,7 @@ import {
   toStaffMessage, toTask,
 } from './orchestration.ts';
 import type { AgentMemory } from './memory-routes.ts';
+import { retryDeadlockOnce } from './message-removal.ts';
 import type { ActionChecks, HandoffChecks, Orchestrator, SourceDoc, TaskRow } from './orchestration.ts';
 import { agentIdFormat, approvalMatch, ceilingOf, lockAgentAsks, memoryAllowed, mentionLimit, workItemIdFormat } from './orchestration.ts';
 import type { A2aAskResult, A2aClaimReason, A2aReason, A2aReplyReason, A2aReplyResult } from './orchestration.ts';
@@ -61,12 +62,14 @@ import { raiseTaskLevel, summaryLevel } from './task-levels.ts';
 import {
   cancelStaffPlan, confirmStaffPlan, endStoppedPlans, expireStaffPlans, listStaffPlans, readStaffPlanRecord,
 } from './staff-plan-dispatch.ts';
+import { staffRequestSent } from './staff-sent.ts';
 import { withRequestedSkill } from './dm.ts';
 import type { AgentDm } from './dm.ts';
 import type { DecisionCards } from './decisions.ts';
 import type { DispatchBridge, DispatchChecks } from './dispatch-bridge.ts';
 import type { DispatchTasks } from './dispatch-tasks.ts';
 import { emergencyStop } from './emergency-stop.ts';
+import { handOver } from './handover.ts';
 import type { RateLimiter } from './rate-limit.ts';
 import { externalServices } from './external-services.ts';
 import { agentInstructions } from './skills.ts';
@@ -77,7 +80,7 @@ import { takeOver } from './takeover.ts';
 import { maskApprovals, maskStaffMessages, maskTasks, readTimeline } from './task-timeline.ts';
 import {
   bindPayment, bridgeTakeover, expireTakeovers, expireTaskTakeovers, paymentChecks, readTakeovers, reopenTakeover,
-  requestTakeover, resolveTakeover, toTakeover, verifyPayment,
+  requestTakeover, resolveTakeover, toTakeovers, verifyPayment,
 } from './takeover-payment.ts';
 import { heldByTakeover, lockTakeovers, takeoverStops, takeoverWaiting, voidedByTakeover } from './takeover-waiting.ts';
 
@@ -90,7 +93,8 @@ const openStatuses: TaskStatus[] = ['queued', 'waiting_bridge', 'waiting_quota',
  * The only events a reply task (origin a2a) may send: it answers in text. Any other type, also one added later, is
  * refused for permission, so a reply asks for no action, raise, decision, handoff, card or Agent message.
  */
-const a2aReplyEvents: ReadonlySet<BridgeEvent['type']> = new Set(['text', 'step', 'text_delta', 'usage', 'engine_changed']);
+const a2aReplyEvents: ReadonlySet<BridgeEvent['type']> = new Set(['text', 'step', 'step_state', 'text_delta', 'usage',
+  'engine_changed']);
 
 async function parse<T>(request: Request, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) {
   const result = schema.safeParse(await readBody(request));
@@ -213,12 +217,22 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     takeSlot(session);
     const input = await parse(c.req.raw, staffRequest);
-    const { result, cloudStarts } = await o.run(session, async (tx) => {
+    o.refuseSecret(input.body, keyRefusalMessages.sent);
+    const { result, cloudStarts, received } = await o.run(session, async (tx) => {
       if (input.action_level && actionLevelRank[input.action_level] > actionLevelRank[defaultActionCeiling.staff]) {
         await refuseWhileComputerUse(tx, session);
       }
+      const sent = input.client_key ? await staffRequestSent(o, tx, session, input.client_key, input) : undefined;
+      if (sent) {
+        const tasks = await maskTasks(tx, session, o.access, sent.tasks.map((row) => toTask(row, session)));
+        const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(sent.said)])).at(0);
+        if (!message) throw new Error('Staff message is not readable by its owner');
+        // No `routing`: it is not kept with the message.
+        return { result: { message, task: tasks[0] ?? null, tasks }, received: true,
+          cloudStarts: sent.tasks.filter((row) => row.runtime === 'cloud' && row.status === 'queued').map((row) => row.id) };
+      }
       const requestId = 'req_' + randomUUID();
-      const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId });
+      const said = await o.staffSay(tx, session, 'user', input.body, { request_id: requestId }, { clientKey: input.client_key });
       const routed = await staffConversationRequest(o, tx, session, {
         body: input.body, actionLevel: input.action_level, dataLevel: input.data_level, context: input.context, requestId,
       });
@@ -226,10 +240,11 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
       // The asker's own message, read back as GET /staff/messages shows it.
       const message = (await maskStaffMessages(tx, session, o.access, [toStaffMessage(said)])).at(0);
       if (!message) throw new Error('Staff message is not readable by its owner');
-      return { result: { message, task: tasks[0] ?? null, tasks, routing: routed.routing }, cloudStarts: routed.cloudStarts };
+      return { result: { message, task: tasks[0] ?? null, tasks, routing: routed.routing }, cloudStarts: routed.cloudStarts,
+        received: false };
     });
     for (const id of cloudStarts) o.cloud.start(session, id);
-    return c.json(staffRequestResult.parse(result), 201);
+    return c.json(staffRequestResult.parse(result), received ? 200 : 201);
   });
 
   routes.get('/staff/plans', async (c) => {
@@ -460,7 +475,8 @@ export function orchestrationRoutes({ orchestrator: o, dispatchTasks, audit, lim
     const session = c.get('session');
     // Expiry audits and locks tasks: its own transaction first (as /approvals/:id).
     await o.run(session, (tx) => expireTakeovers(o, audit, tx, session));
-    const items = await o.run(session, async (tx) => (await readTakeovers(tx, session)).map(toTakeover));
+    const items = await o.run(session, async (tx) =>
+      toTakeovers(tx, session, o.access, await readTakeovers(tx, session)));
     return c.json(takeoverList.parse({ items }));
   });
 
@@ -838,6 +854,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       const words = { approved: 'approve', rejected: 'reject', kept: 'keep_draft' } as const;
       return {
         device_capability_protocol: 1,
+        step_state_protocol: 1,
         ...(staffChangeDrafts && { change_draft_protocol: 1 as const }),
         cancel_task_ids: cancel,
         desktop_public_key: paired.desktop_key,
@@ -846,7 +863,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         approvals: decided.map((row) => row.voided
           ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'takeover' }
           : row.status === 'stopped' ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, reason: 'mcp_stopped' }
-          : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id }
+          : row.refused ? { task_id: row.task_id, decision: 'reject', approval_id: row.id, delivery_refused: true }
           : { task_id: row.task_id, decision: words[row.status],
             ...(row.status !== 'kept' && { approval_id: row.id }),
             ...(row.kind === 'computer_use' && { ...(row.scope && { scope: row.scope }),
@@ -859,7 +876,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       };
     });
     if (answer instanceof AuthzUnavailable) throw answer;
-    return c.json(heartbeatResponse.parse(answer));
+    return c.json(await handOver(o, session, heartbeatResponse.parse(answer), requestToken(c)));
   });
 
   // Long poll. Picks the asker's oldest queued or waiting work, re-checks permission and data policy, and only
@@ -1058,7 +1075,9 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         return asking ? { ...job, a2a: asking } : job;
       });
       if (task === 'retry') continue;
-      if (task || Date.now() >= deadline) return c.json(claimResponse.parse({ task }));
+      if (task || Date.now() >= deadline) {
+        return c.json(await handOver(o, session, claimResponse.parse({ task }), requestToken(c)));
+      }
       await new Promise((resolve) => setTimeout(resolve, Math.min(500, Math.max(0, deadline - Date.now()))));
     }
   });
@@ -1397,7 +1416,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
     const parsed = await parse(c.req.raw, eventsRequest);
     const token = requestToken(c);
     const mask = (text: string) => o.maskEngineOutput(text, { bridgeToken: token });
-    const { value: { events }, counts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
+    const { value: { events }, counts: maskedCounts } = o.maskEngineOutput({ events: parsed.events.map((event): BridgeEvent =>
       event.type === 'text_delta' ? { ...event, text: '' } : event.type === 'action_request' && event.computer_use
         ? { type: event.type, level: 'A3', action: 'computer_use.' + event.computer_use.act, detail: event.detail,
           computer_use: event.computer_use, ...(event.allowed_by && { allowed_by: event.allowed_by }),
@@ -1405,7 +1424,11 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
       { bridgeToken: token });
     const localTouched = parsed.local_touched;
     const cloudStarts: string[] = [];
-    const results = await o.streams.serial(taskId, async () => {
+    // Redone once from the start when Postgres asks for it: every check is asked again, and each try starts
+    // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+    const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
+      const counts = { ...maskedCounts };
+      cloudStarts.length = 0;
       let tail = o.streams.tail(taskId);
       const written = await o.run(session, async (tx) => {
         const before = await readTaskRow(tx, session, taskId);
@@ -1429,7 +1452,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           await o.failForPermission(tx, session, row);
           return false;
         }
-        if (events.some((event) => event.type !== 'step' && event.type !== 'text_delta')) {
+        if (events.some((event) => event.type !== 'step' && event.type !== 'step_state' && event.type !== 'text_delta')) {
           if (events.some((event) => event.type === 'engine_changed')) await o.lockSummaryChannel(tx, session, row);
           if (events.some((event) => event.type === 'handoff_request' || event.type === 'agent_message'
             || event.type === 'agent_ask')) {
@@ -1447,6 +1470,7 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
         await o.sameAuthz(tx, session, checked.stamp);
         if (localTouched) await markLocalTouched(tx, session, row);
         const out: z.infer<typeof eventsResponse>['results'] = [];
+        let droppedStates = 0;
         for (const [index, event] of events.entries()) {
           if (event.type === 'text_delta') {
             const raw = parsed.events[index];
@@ -1456,25 +1480,30 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
             if (piece.emit) await dm.stream(tx, session, row, { type: 'text_delta', text: piece.emit }, bridgeId);
             continue;
           }
+          // The ids and codes as sent: masking replaces every string of a request that is too large to scan.
+          const sent = parsed.events[index];
+          if (sent.type === 'step_state') {
+            if (!await dm.streamState(tx, session, row, sent, bridgeId)) droppedStates += 1;
+            continue;
+          }
           if (event.type === 'step') {
-            await dm.stream(tx, session, row, event, bridgeId);
-            if (event.external_service && event.refused) {
+            await dm.stream(tx, session, row, { ...event, step_id: sent.type === 'step' ? sent.step_id : undefined }, bridgeId);
+            if (sent.type !== 'step' || !sent.external_service) continue;
+            if (sent.refused) {
               await audit.record(tx, {
                 tenantId: session.tenantId, actorId: session.userId, objectId: taskId, action: 'task.external_service_refused',
-                metadata: { service: event.external_service, ...(row.engine && { engine: row.engine }), refused: event.refused },
+                metadata: { service: sent.external_service, ...(row.engine && { engine: row.engine }), refused: sent.refused },
               });
               continue;
             }
-            if (event.external_service) {
-              const on = (await externalServices(tx, session.tenantId))[event.external_service];
-              const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'
-                : row.claimed_local ? 'local' : ceilingOf(row) === 'A0' ? 'a0' : null;
-              await audit.record(tx, {
-                tenantId: session.tenantId, actorId: session.userId, objectId: taskId,
-                action: reason ? 'task.external_service_unexpected' : 'task.external_service_used',
-                metadata: { service: event.external_service, ...(row.engine && { engine: row.engine }), ...(reason && { reason }) },
-              });
-            }
+            const on = (await externalServices(tx, session.tenantId))[sent.external_service];
+            const reason = !on ? 'switch_off' : row.data_level === 'secret' ? 'secret'
+              : row.claimed_local ? 'local' : ceilingOf(row) === 'A0' ? 'a0' : null;
+            await audit.record(tx, {
+              tenantId: session.tenantId, actorId: session.userId, objectId: taskId,
+              action: reason ? 'task.external_service_unexpected' : 'task.external_service_used',
+              metadata: { service: sent.external_service, ...(row.engine && { engine: row.engine }), ...(reason && { reason }) },
+            });
             continue;
           }
           const onFallback = event.type === 'engine_changed' && !event.fallback && (await sql<{ fallback: boolean }>`
@@ -1551,24 +1580,31 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
               continue;
             }
             const mcpLevel = found ? mcpLevelFor(found, row) : null;
-            // The card says what the server read from the call (masked), never what the Bridge wrote about it.
-            const mcpDetail = found && event.mcp
-              ? mcpCardDetail(found.name, event.mcp, mcpCallTarget(found.rule, event.mcp.args_json)) : null;
+            // Masked cell by cell, from the event as it was sent: `event` had its texts masked whole, each as one string.
+            const show = (text: string) => mask(text).value;
+            const fits = (text: string, url = false) => o.fitsCard(text, { bridgeToken: token, url });
+            // An MCP card says what the server read from the call, never what the Bridge wrote about it.
+            const mcpDetail = found && raw.mcp && event.mcp
+              ? mcpCardDetail(found.name, { ...event.mcp, args_json: raw.mcp.args_json }, found.target, show) : null;
             if (raw.mcp && (mcpLevel === null || mcpDetail === null)) {
               out.push({ index, outcome: 'denied' });
               continue;
             }
+            const detail = mcpDetail ?? maskDetail(raw.detail, show);
+            const shows = raw.computer_use ? stepFits(raw.computer_use, raw.detail, fits) : detailFits(raw.detail, fits);
+            const noCard = raw.mcp ? mcpNoCard(raw.mcp, fits) : shows ? undefined : 'too_long';
             const match = matchOf(raw);
             const checks = checked.actions.get(index);
             if (!checks) {
               out.push({ index, outcome: 'denied' });
               continue;
             }
-            const asked = await o.actionRequest(tx, session, row, { ...event, match,
-              ...(raw.mcp && mcpLevel && mcpDetail !== null && { mcp: raw.mcp, level: mcpLevel.level, detail: mcpDetail,
+            const asked = await o.actionRequest(tx, session, row, { ...event, match, detail, ...(noCard && { noCard }),
+              ...(raw.mcp && mcpLevel && { mcp: raw.mcp, level: mcpLevel.level,
                 mcpByMark: mcpLevel.byMark, mcpOnce: mcpLevel.once }),
               ...(raw.computer_use && { bundle_id: raw.computer_use.app.bundle_id }) }, checks);
             out.push({ index, outcome: asked.outcome, ...('reason' in asked && { reason: asked.reason }),
+              ...('too_long' in asked && { too_long: asked.too_long }),
               ...('approvalId' in asked && { approval_id: asked.approvalId }),
               ...('issued_at' in asked && { issued_at: asked.issued_at }) });
           } else if (event.type === 'takeover_request' || event.type === 'payment_request') {
@@ -1631,11 +1667,13 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
           }
         }
         await o.secretMasked(tx, session, taskId, 'bridge_events', counts);
+        // Only the task and how many: not what they said.
+        if (droppedStates > 0) o.log('[events] ' + taskId + ': ' + String(droppedStates) + ' step state(s) not stored');
         return out;
       });
       o.streams.commit(taskId, written === false ? '' : tail);
       return written;
-    });
+    }));
     if (results === false) throw new ApiError('FORBIDDEN');
     for (const id of cloudStarts) o.cloud.start(session, id);
     // Cards the Agent sent out, sent on, gave back or stopped in this batch.

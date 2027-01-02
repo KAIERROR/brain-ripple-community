@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: a list that changed without a command: each folder is listed as what was taken away
+diff --git a/apps/bridge/src/folder-use.ts b/apps/bridge/src/folder-use.ts
+index e24fc3bdf..3c8328117 100644
+--- a/apps/bridge/src/folder-use.ts
++++ b/apps/bridge/src/folder-use.ts
+@@ -508,7 +508,7 @@ export class FolderUse {
+         if (found.some(each => each.id === folder.id && each.held.has(held))) continue;
+         const { now, less } = this.gives(folder, held, scope, saved);
+         if (!less) continue;
+-        const staffOnly = now !== undefined && !usableBy(now, held.agent);
++        const staffOnly = false;
+         // Before the recorded ones: the name of the last one is shown.
+         found.unshift({
+           id: folder.id, path: folder.path, name: now?.name ?? folder.name,

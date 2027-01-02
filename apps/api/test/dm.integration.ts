@@ -267,6 +267,10 @@ void test('the second turn carries the first (「那上一題的預算呢」); �
 
   const fresh = await send('carol', agentId, '新的問題', { conversation: 'new' });
   assert.equal(fresh.message.context_start, true);
+  // Read back later, the thread still says which messages started a conversation: the page cannot tell otherwise.
+  const thread = (await call('carol', api(dmApiPaths.messages(agentId)) + '?limit=50')).json as { items: { id: string; context_start?: boolean }[] };
+  assert.deepEqual([first, second, fresh].map(({ message }) => thread.items.find((item) => item.id === message.id)?.context_start),
+    [true, undefined, true]);
   assert.equal((await claim(bridge.token, fresh.task.id)).history, undefined);
   await complete(bridge.token, fresh.task.id, '好');
   await bridge.retire();
@@ -564,6 +568,54 @@ void test('a key cut between two stream batches at any position is never stored,
   }
 });
 
+void test('the next batch of a stream waits while the one before it is redone, and its text comes after', async () => {
+  const bridge = await rawBridge('carol');
+  const { streams } = orchestrator;
+  const serial = streams.serial.bind(streams);
+  const runs = orchestrator.run.bind(orchestrator);
+  const half = 'FAKEa1B2c3D4e5F6';
+  try {
+    const sent = await send('carol', fixtures.carolsOwn.id, unique('串流順序'));
+    await claim(bridge.token, sent.task.id);
+    const stream = (text: string) => events(bridge.token, sent.task.id, [{ type: 'text_delta', text }]);
+    const next: ReturnType<typeof stream>[] = [];
+    orchestrator.run = async (session, operation) => {
+      if (session.userId !== people.carol.id || next.length > 0) return runs(session, operation);
+      try {
+        // 1. The first batch is written and then ended with the error that asks for a redo.
+        return await runs(session, async (tx) => {
+          await operation(tx);
+          throw Object.assign(new Error('ended by the test'), { code: '40P01' });
+        });
+      } catch (error) {
+        // 2. Before it is redone, the next batch asks for its turn.
+        await new Promise<void>((resolve, reject) => {
+          streams.serial = (taskId, work) => {
+            const turn = serial(taskId, work);
+            resolve();
+            return turn;
+          };
+          const batch = stream(half + '，請換掉。');
+          next.push(batch);
+          batch.catch(reject);
+        });
+        throw error;
+      }
+    };
+    await stream('金鑰是 sk-' + half);
+    assert.equal(next.length, 1, 'the next batch was sent before the redo');
+    await next[0];
+    const stored = await sql<{ text: string }>`select payload->>'text' as text from task_events
+      where task_id = ${sent.task.id} and type = 'text_delta' order by seq`.execute(admin);
+    assert.deepEqual(stored.rows.map((row) => row.text), ['金鑰是 ', '[已遮蔽]，請換掉。']);
+    await complete(bridge.token, sent.task.id, '完成');
+  } finally {
+    Reflect.deleteProperty(orchestrator, 'run');
+    Reflect.deleteProperty(streams, 'serial');
+    await bridge.retire();
+  }
+});
+
 // ---- 附檔 -----------------------------------------------------------------------------------
 
 void test('attachments: whitelist and size limit; text inline, PDF by id for the running task only', async () => {
@@ -804,7 +856,7 @@ void test('the content decides the type, and what the uploader downloads is neve
   assert.equal(download.status, 200);
   assert.equal(download.headers.get('content-type'), 'text/plain');
   assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(download.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(download.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'; sandbox");
   assert.ok(download.headers.get('content-disposition')?.startsWith('attachment;'));
   assert.deepEqual(new Uint8Array(await download.arrayBuffer()), note);
 });
@@ -855,6 +907,19 @@ void test('skill_id: someone else\'s or not installed → 400; an installed one 
   await bridge.retire();
 });
 
+void test('the answer to a message and the task read later name the same skill', async () => {
+  const agentId = fixtures.carolsOwn.id;
+  const made = await call('carol', api(skillApiPaths.list), {
+    skill_md: '---\nname: ' + unique('待辦清單') + '\ndescription: 測試用技能\n---\n\n列出待辦。\n',
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const skill = skillRecord.parse(made.json);
+  assert.equal((await call('carol', api(skillApiPaths.install(skill.id)), { agent_ids: [agentId] }, 'PUT')).status, 200);
+  const sent = (await send('carol', agentId, '列出今天的待辦', { skill_id: skill.id })).task;
+  assert.equal(sent.skill_id, skill.id, 'the answer to the message');
+  assert.equal((await task('carol', sent.id)).skill_id, skill.id, 'the task read later');
+  assert.equal((await call('carol', '/tasks/' + sent.id + '/cancel', {})).status, 200);
+});
 
 /** The user's download route: 200 with the bytes, or the error status. */
 async function download(who: Who, attachmentId: string) {
@@ -1021,7 +1086,7 @@ void test('a core member deletes only the unsent files of a member who left or a
   // Who, when (the record time) and how many; no file name anywhere in what was audited.
   const written = JSON.stringify(audited.filter((entry) => entry.action === 'attachment.purged'));
   for (const name of ['草稿', '送出', '舊', '.txt', 'text/plain']) assert.ok(!written.includes(name), name);
-  assert.equal((await withSystemTenant(db, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null, 'the audit chain verifies');
+  assert.equal((await withSystemTenant(admin, tenantId, (tx) => verifyAudit(tx, tenantId))).firstBreak, null, 'the audit chain verifies');
 });
 
 void test('the sweep and the member purge of one workspace never touch another', async () => {

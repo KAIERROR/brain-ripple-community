@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: may be made again behind a link to the folder, but not lead to another place in it
+diff --git a/apps/bridge/src/package-marks.ts b/apps/bridge/src/package-marks.ts
+--- a/apps/bridge/src/package-marks.ts
++++ b/apps/bridge/src/package-marks.ts
+@@ -122,7 +122,7 @@
+       if (!onTheWay(there.path)) {
+         for (const [index, { id }] of folders.entries()) if (inAny(located[index]?.above ?? [])(there)) ids.add(id);
+       }
+-      const anew = read().emptied.find(one => one.place === place && sameName(one.path) === sameName(there.path));
++      const anew = read().emptied.find(one => one.place === place);
+       return [...ids].some(id => !anew?.folders.includes(id));
+     }));
+     return places.filter((_, index) => isLinked[index]);

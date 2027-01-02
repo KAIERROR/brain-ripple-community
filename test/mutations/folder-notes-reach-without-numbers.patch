@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-notes.test.ts
+# expect-red: have their path and every number they had
+diff --git a/apps/bridge/src/folder-notes.ts b/apps/bridge/src/folder-notes.ts
+index 85198ffd7..5287daf21 100644
+--- a/apps/bridge/src/folder-notes.ts
++++ b/apps/bridge/src/folder-notes.ts
+@@ -130,7 +130,7 @@ export function folderNotes(dir: string, { run = thisRun, now = () => new Date()
+         // The paths are still right.
+       }
+       return rows.flatMap(row => [{ path: row.path },
+-        ...notes.filter(isOf(row)).flatMap(({ path, numbers }) => (numbers ? [{ path, ...numbers }] : []))]);
++        ...notes.filter(isOf(row)).flatMap(({ path, numbers }) => (numbers ? [] : []))]);
+     },
+   };
+ }

@@ -1,19 +1,21 @@
 # test: apps/bridge/test/web-search-switch.test.ts
 # expect-red: Claude: the hook and canUseTool asking about one search send one record; another search sends its own
 # expect-red: Claude: the hook and canUseTool asking about one search at the same time send one record
+# expect-red: Claude, steps of the run: one search asked about by the hook, then by canUseTool, has one record
+# expect-red: Claude, steps of the run: one search asked about by both at the same time has one record
 diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
-index 3b6e1edd..0665a169 100644
+index 20681463..6c317c52 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
-@@ -353,11 +353,6 @@ async function auditSearchOnce(input: Run, toolUseId: string | undefined, step:
+@@ -403,11 +403,6 @@ async function auditSearchOnce(input: Run, toolUseId: string | undefined, step:
      sent = new Map();
-     searchesAudited.set(input, sent);
+     searchesAudited.set(run, sent);
    }
 -  const earlier = sent.get(toolUseId);
 -  if (earlier) {
 -    await earlier;
 -    return;
 -  }
-   const sending = input.tools.emit([step]);
+   const sending = send();
    sent.set(toolUseId, sending);
    try {

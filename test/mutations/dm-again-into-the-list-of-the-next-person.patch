@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry whose skill is read after signing out does not come into the list of the next person
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..e3dbb2cc4c 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -492,7 +492,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+     const waits = goesAfter();
+     if (direct && back.notes.length === 0) {
+       if (waits !== undefined && back.skill) back = { ...back, skill: { ...back.skill, name: await skillName(back.skill.id) } };
+-      if (!same()) return;
+       // Looked at last, after everything was read: the same retry may have come into the list meanwhile.
+       if (underWay(back)) return;
+       if (waits !== undefined) {

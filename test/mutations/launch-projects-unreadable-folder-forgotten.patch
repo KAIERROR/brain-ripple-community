@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-projects.test.ts
+# expect-red: knows by its name where a folder is that cannot be read
+diff --git a/apps/bridge/src/launch-projects.ts b/apps/bridge/src/launch-projects.ts
+index 17435972a..aafad6ff7 100644
+--- a/apps/bridge/src/launch-projects.ts
++++ b/apps/bridge/src/launch-projects.ts
+@@ -36,7 +36,6 @@ export const locate = (folders: readonly WritableFolder[], disk: Disk): Promise<
+     await walk(folder.path, place => { above.push(place); return false; }, disk);
+   } catch (problem) {
+     if (!(problem instanceof CannotWalk)) throw problem;
+-    above.push(folder, ...foldersAbove(folder.path).map(path => ({ path })));
+   }
+   return { folder, above };
+ }));

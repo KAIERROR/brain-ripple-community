@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/dm-queue.test.tsx
+# expect-red: a retry waits behind the same words with an attachment in the list
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index b1ff3f4173..50b8e36a93 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -459,7 +459,7 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       && other.action === settings.action
+       && other.data === settings.data
+       && other.channel === settings.channel;
+-    if (readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && entry.files.length === 0 && same(entry))) return true;
++    if (readQueue(draftStore.get(queueKey)).some(entry => entry.state !== 'held' && same(entry))) return true;
+     const said = latest.current.shown;
+     return said.some(item => {
+       const work = item.role === 'user' && item.task_id ? tasksNow.current.get(item.task_id) : undefined;

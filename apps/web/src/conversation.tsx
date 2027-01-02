@@ -6,10 +6,13 @@ import type { DmFile, DmFileUpload, DmMessage, Member, Message, MessageRemoval, 
 import { matchAgents, matchOwnStaff, mentionUse, ownStaffWritten } from './agent-mentions.ts';
 import type { Agent } from './agents-api.ts';
 import { ApiFailure, RateLimited } from './api.ts';
+import { renewRefused } from './sent-once.ts';
+import type { Numbered } from './sent-once.ts';
 import { RateLimitNotice, useRateLimit } from './rate-limit.tsx';
 import type { ChatApi, Page, Topic } from './chat-api.ts';
+import { AgentReply } from './agent-reply/agent-reply.tsx';
 import { AgentText } from './agent-text.tsx';
-import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendDraft, unreadDividerIndex, useDraft } from './mentions.tsx';
+import { channelDraftKey, draftStore, matchMembers, menuMembers, MessageBody, sendNumbered, unreadDividerIndex, useDraft } from './mentions.tsx';
 import { asFarAs, lateChanges, merge, newestOnly, reachesBack, removedByAdmin, wentTo } from './message-merge.ts';
 import { maybeStale, rereadWithRetries } from './reread.ts';
 import type { TopicRename } from './message-merge.ts';
@@ -18,7 +21,7 @@ import type { MessageRemovalApi, RemovalDecision } from './message-removal.tsx';
 import { AutoSpeakWords, autoSpeakOf, ChannelMoreMenu, startedTopic, startTopic, TopicMenu } from './conversation-header.tsx';
 import { MessageMenu } from './message-menu.tsx';
 import type { MessageAction } from './message-menu.tsx';
-import { PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
+import { pressesRow, PromoteBar, PromoteForm, promoteInput, promoteLabel, PromoteResult, promoteSource, togglePick } from './promote-dialog.tsx';
 import type { PromoteDraft } from './promote-dialog.tsx';
 import { DmPromotions } from './cards/promotion-card.tsx';
 import type { PromotionRequests } from './cards/use-promotions.ts';
@@ -28,13 +31,18 @@ import { defaultTierLabels } from '@brain-ripple/contracts/members';
 import type { Tier } from '@brain-ripple/contracts/members';
 import { holdsOpening, renamedFrom, renameLines } from './topic-rename.ts';
 import type { ChatState } from './use-chat.ts';
+import { BackToText, pastedFiles, PastedNote, useKeptPastes } from './composer/pasted-text.tsx';
 import { RichInput } from './composer/rich-input.tsx';
 import type { MentionCandidate } from './composer/rich-input.tsx';
 import { AgentAvatar } from './agent-avatar/agent-avatar.tsx';
 import { AgentAskStatus, AgentMessageMeta, AgentMessageText, AgentReplyTo, agentFields, isAgentMessage } from './agent-messages.tsx';
 import type { AgentMessageFields } from './agent-messages.tsx';
+import { calledTasks, CalledAgents } from './called-agents.tsx';
+import type { CalledAgentsState } from './called-agents.tsx';
+import { KeepEnd, nearBottom } from './keep-end.ts';
 import { ChannelAgentSettings, channelAgentState, pauseCandidatesOf } from './channel-agent-settings.tsx';
 import { ChannelThreadNotice } from './personal-ai-notice.tsx';
+import { FileLink } from './file-view/file-viewer.tsx';
 import { deletedLabel, dmChangeLimit, dmDeleteQuestion, dmTooManyFiles, fileProblem, fileSize, isDeleted, isImage, rejectionText } from './dm-changes.ts';
 import { offersTakeover } from './takeover.ts';
 import { TakeoverButton } from './takeover-button.tsx';
@@ -104,6 +112,11 @@ export function AgentLine({ line, focused, ownerName, agentName, me, repliedAuth
   );
 }
 
+/** The words of a result an Agent handed back to the channel: laid out, or only the tombstone once it was removed. */
+export function SummaryText({ line, me }: { line: Pick<Line, 'body' | 'deleted_by'>; me: string }) {
+  return line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentReply text={line.body} me={me} />;
+}
+
 export function fromChannel(message: Message): Line {
   if (isAgentMessage(message)) {
     const { id, topic, body, author_id, mentions, created_at, edited_at, deleted_at, deleted_by } = message;
@@ -131,6 +144,8 @@ export interface ConversationProps {
   agentNames?: ReadonlyMap<string, string>;
   agentOptions?: readonly Agent[];
   staffAgent?: Agent | undefined;
+  /** A channel's: the rows under a message, one for each of the reader's own tasks from it. */
+  agents?: CalledAgentsState | undefined;
   focus?: string | undefined;
   removal?: MessageRemovalApi | undefined;
   tierName?: (tier: Tier) => string;
@@ -163,12 +178,12 @@ export function Conversation(props: ConversationProps) {
     setRemoved={setRemoved} />;
 }
 
-function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNames, agentOptions, staffAgent, focus, removal, onForbidden,
+function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNames, agentOptions, staffAgent, agents, focus, removal, onForbidden,
   headerExtra, onInvite, closed, tierName = tier => defaultTierLabels[tier], tier, requests, removed, setRemoved }: ConversationProps & { removed: Removed | undefined; setRemoved: (next: Removed | undefined) => void }) {
   const { me, memberMap, members, subscribe, resync, markRead, fail } = chat;
   const [lines, setLines] = useState<Line[]>([]);
   const linesRef = useRef<Line[]>([]);
-  useEffect(() => { linesRef.current = lines; }, [lines]);
+  useLayoutEffect(() => { linesRef.current = lines; }, [lines]);
   // The workspace passes a new onTopic on every render; a ref keeps the realtime subscription from being redone.
   const onTopicRef = useRef(onTopic);
   useEffect(() => { onTopicRef.current = onTopic; }, [onTopic]);
@@ -489,9 +504,14 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const [promoteError, setPromoteError] = useState('');
   const [promoted, setPromoted] = useState<PromotionMade | PromotionResult>();
 
+  const agentTasks = agents?.tasks;
+  const called = useMemo(() => agentTasks && calledTasks(agentTasks.values(), me), [agentTasks, me]);
+
   const newest = lines.at(-1);
   const firstResync = useRef(resync);
-  useEffect(() => {
+  // In the same step as the drawing, as `linesRef` is. Later, the first page could come in between: it would be shown,
+  // and then this read would take the list for an empty one and put the reader back at the end.
+  useLayoutEffect(() => {
     if (resync === firstResync.current && reloads === 0) return;
     reconnects.current += 1;
     const since = reconnects.current;
@@ -620,13 +640,13 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
     }
   }
 
-  async function send(body: string, sendTopic: string, fileIds: readonly string[] = []) {
+  async function send(body: string, sendTopic: string, fileIds: readonly string[], number: Numbered) {
     setError('');
     try {
       const line = kind === 'channel'
         ? fromChannel(await (channelFiles && fileIds.length > 0
-          ? channelFiles.send(id, sendTopic, body, fileIds) : api.sendMessage(id, sendTopic, body)))
-        : fromDm(await (dmChanges ? dmChanges.send(id, body, fileIds) : api.sendDm(id, body)));
+          ? channelFiles.send(id, sendTopic, body, fileIds, number.key) : api.sendMessage(id, sendTopic, body, number.key)))
+        : fromDm(await (dmChanges ? dmChanges.send(id, body, fileIds, number.key) : api.sendDm(id, body, number.key)));
       scrollMode.current = { kind: 'bottom' };
       setLines(current => merge(current, [line]));
       if (kind === 'channel' && topic && sendTopic !== topic) onTopic(sendTopic);
@@ -636,6 +656,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
       return true;
     } catch (problem) {
       if (problem instanceof RateLimited) throw problem;
+      renewRefused(number, problem);
       if (kind === 'dm' && peerLeftFailure(problem)) { setPeerGone(id); return false; }
       handle(problem);
       return false;
@@ -807,8 +828,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   );
   const pickRow = (line: Line) => ticked && !promoting && pickable(line) ? {
     onClick: (event: MouseEvent<HTMLLIElement>) => {
-      if (event.target instanceof Element && event.target.closest('a, button, input, label')) return;
-      setPicked(togglePick(new Set(pickedIds), line.id));
+      if (pressesRow(event.currentTarget, event.target)) setPicked(togglePick(new Set(pickedIds), line.id));
     },
   } : {};
   const pickClass = (line: Line) => !ticked || !pickable(line) ? '' : ticked.has(line.id) ? ' picking picked' : ' picking';
@@ -818,7 +838,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
   const removalControls = (line: Line) => {
     if (!removal || kind !== 'channel' || line.deleted_by) return { menu: menuFor(line, []), panel: null };
     const open = removals.find(item => item.message_id === line.id);
-    const author = name(line.author_id);
+    const author = speaker(line);
     return {
       menu: menuFor(line, open || removing === line.id ? []
         : [{ label: `以${tierName('core')}身分移除`, danger: true, onPick: () => { setRemovalError(''); setRemoving(line.id); } }]),
@@ -868,6 +888,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
               }} onClose={() => { setRemoved(undefined); }} />
           )}
           {promoted && <PromoteResult answer={promoted} onClose={() => { setPromoted(undefined); }} />}
+          <KeepEnd list={list} rows={called} />
           <ol className="messages" ref={list} aria-label="訊息" aria-busy={loading}
             onScroll={event => { if (event.currentTarget.scrollTop < 60) void loadOlder(); }}>
             {hasMore && <li className="older"><button disabled={olderLoading} onClick={() => { void loadOlder(); }}>
@@ -878,6 +899,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
               const mentionsMe = line.mentions.includes(me);
               const showTopic = kind === 'channel' && !topic && line.topic !== lines[index - 1]?.topic;
               const controls = removalControls(line);
+              const calls = line.kind === 'user' ? called?.get(line.id) : undefined;
               return [
                 index === dividerIndex && <li key="divider" className="unread-divider" role="separator">以下是新訊息</li>,
                 showTopic && <li key={`topic-${line.id}`} className="topic-mark">
@@ -899,7 +921,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                       {controls.menu}
                     </div>
                     {controls.panel}
-                    {line.deleted_by ? <p className="removed">{messageRemovedLabel}</p> : <AgentText text={line.body} me={me} />}
+                    <SummaryText line={line} me={me} />
                     {canTakeOver && offersTakeover(line, me) && (
                       <TakeoverButton asker={name(line.author_id)}
                         onTakeOver={() => api.takeOver?.(id, line.id) ?? Promise.reject(new Error('沒有送出，請再試一次。'))} />
@@ -966,6 +988,7 @@ function ConversationView({ api, chat, kind, id, topic, title, onTopic, agentNam
                     <DmFiles files={line.files} url={file => fileUrl(file.id)} />
                   )}
                   {kind === 'dm' && <FilesExpiredNote count={line.files_expired} />}
+                  {agents && calls && <CalledAgents agents={agents} tasks={calls} />}
                 </li>,
               ];
             })}
@@ -999,10 +1022,6 @@ const membersFreshMs = 30_000;
 function cachedMembers(key: string) {
   const entry = memberCache.get(key);
   return entry && Date.now() - entry.at < membersFreshMs ? entry.ids : undefined;
-}
-
-function nearBottom(element: HTMLElement | null) {
-  return !element || element.scrollHeight - element.scrollTop - element.clientHeight < 120;
 }
 
 export function peerLeft(dmMembers: readonly string[], me: string, members: readonly { id: string }[], dm?: object) {
@@ -1048,7 +1067,7 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
   defaultTopic: string;
   /** Set in 「全部主題」: the destination is said under the box, and kept from the first letter typed. */
   destination?: Destination | undefined;
-  onSend: (body: string, topic: string, fileIds?: readonly string[]) => Promise<boolean>;
+  onSend: (body: string, topic: string, fileIds: readonly string[], number: Numbered) => Promise<boolean>;
   onMenuOpen?: (() => void) | undefined;
   files?: ComposerFiles | undefined;
 }) {
@@ -1082,8 +1101,9 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     if (limit.limited && Date.now() < limit.limited.retryAt) return;
     setSending(true);
     limit.clear();
+    let sent = false;
     try {
-      const sent = await sendDraft(draftKey, text, () => onSend(body, sendTopic, ready));
+      sent = await sendNumbered(draftKey, text, { topic: sendTopic, body, files: ready }, number => onSend(body, sendTopic, ready, number));
       if (sent) {
         draftStore.set(topicDraftKey(draftKey), '');
         // Sent files belong to that message now; refused ones stay listed until removed.
@@ -1093,16 +1113,17 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
       if (!limit.take(problem)) throw problem;
     } finally {
       setSending(false);
+      answered(sent ? pending.filter(item => item.status === 'ready') : []);
     }
   }
 
-  function attach(chosen: FileList | null) {
-    if (!files || !chosen) return;
-    const room = dmPersonMaxFiles - pending.filter(item => item.status !== 'rejected').length;
-    [...chosen].forEach((file, index) => {
+  const room = dmPersonMaxFiles - pending.filter(item => item.status !== 'rejected').length;
+  function attach(chosen: readonly File[], pastes: readonly string[] = []) {
+    if (!files) return;
+    chosen.forEach((file, index) => {
       const key = `${file.name}:${String(Date.now())}:${String(index)}`;
       const problem = index >= room ? dmTooManyFiles : fileProblem(file);
-      setPending(current => [...current, { key, name: file.name, status: problem ? 'rejected' : 'uploading', reason: problem ?? undefined }]);
+      setPending(current => [...current, { key, name: file.name, status: problem ? 'rejected' : 'uploading', reason: problem ?? undefined, pasted: pastes[index] }]);
       if (problem) return;
       files.upload(file).then(
         result => {
@@ -1122,6 +1143,26 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
     });
   }
 
+  /**
+   * The paste is typed as before with no room for one more file, with a message on its way that clears them,
+   * and in a channel: the Agents mentioned there read the text of a message, not its files.
+   */
+  function attachPaste(pasted: string) {
+    if (kind !== 'dm' || !files || sending || room < 1) return false;
+    attachPastes([pasted]);
+    return true;
+  }
+
+  function attachPastes(pastes: readonly string[]) { attach(pastedFiles(pastes, pending), pastes); }
+
+  function remove(item: PendingFile) {
+    // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
+    if (files && item.record) void files.discard(item.record.id).catch(() => undefined);
+    if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
+    setPending(current => current.filter(other => other.key !== item.key));
+  }
+  const answered = useKeptPastes(draftKey, pending, sending, attachPastes, remove);
+
   return (
     <form className="composer" aria-label="發送訊息" onSubmit={event => { event.preventDefault(); void submit(); }}>
       {pending.length > 0 && (
@@ -1130,30 +1171,31 @@ export function Composer({ kind, draftKey, members, defaultTopic, destination, o
             <li key={item.key} className={item.status}>
               📎 {item.name}{' '}
               <small>{item.status === 'uploading' ? '上傳中…' : item.status === 'ready' && item.record ? fileSize(item.record.size) : item.reason}</small>
-              <button type="button" className="link" aria-label={'移除 ' + item.name}
-                onClick={() => {
-                  // An uploaded file that is not sent is dropped on the server too (best effort; it expires anyway).
-                  if (files && item.record) void files.discard(item.record.id).catch(() => undefined);
-                  if (item.status === 'uploading') removedWhileUploading.current.add(item.key);
-                  setPending(current => current.filter(other => other.key !== item.key));
-                }}>移除</button>
+              {item.pasted !== undefined && (
+                <BackToText name={item.name} pasted={item.pasted} typed={text} limit={limits.body} disabled={sending} onBack={back => {
+                  remove(item);
+                  draftStore.set(draftKey, back);
+                }} />
+              )}{' '}
+              <button type="button" className="link" aria-label={'移除 ' + item.name} onClick={() => { remove(item); }}>移除</button>
             </li>
           ))}
         </ul>
       )}
+      <PastedNote files={pending} />
       {files && <FilesAudience seenBy={files.seenBy} files={pending} />}
       <div className="composer-input">
-        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="輸入訊息，按 Enter 送出；打 @ 可以提及成員"
+        <RichInput draftKey={draftKey} ariaLabel="訊息" placeholder="按 Enter 送出，打 @ 提及成員"
           maxLength={limits.body} candidates={candidates}
           emptyHint={kind === 'dm' ? '要找私訊外的人，請到頻道 @ 對方' : undefined}
-          onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} />
+          onEnter={() => { void submit(); }} onMenuOpen={onMenuOpen} onLongPaste={attachPaste} />
       </div>
       <div className="composer-row">
         {files && (
           <label className="attach-button" aria-label="附檔" title="附加檔案（文字、Markdown、PDF、圖片，每個最多 10 MB，一次最多 5 個）">
             <span aria-hidden="true">＋</span>
             <input type="file" multiple aria-label="附加檔案" accept=".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.gif,.webp"
-              onChange={event => { attach(event.currentTarget.files); event.currentTarget.value = ''; }} />
+              onChange={event => { attach([...(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
           </label>
         )}
         {destination && (gone
@@ -1191,6 +1233,8 @@ interface PendingFile {
   status: 'uploading' | 'ready' | 'rejected';
   record?: DmFile | undefined;
   reason?: string | undefined;
+  /** The text, when this file was made from a paste. */
+  pasted?: string | undefined;
 }
 
 /** Said once a file is picked, before it is sent: who will see it. Refused files are not sent, so they need no word. */
@@ -1203,16 +1247,15 @@ export function FilesExpiredNote({ count }: { count: number | undefined }) {
   return count ? <p className="files-expired" role="note">{dmFilesExpiredLabel}</p> : null;
 }
 
-/** Files of a DM message: images show a small preview; every file downloads (the server sends it as an attachment). */
+/** Files of a DM message: images show a small preview. FileLink opens the ones the app can show; every file can be downloaded. */
 export function DmFiles({ files, url }: { files: readonly DmFile[]; url: (file: DmFile) => string }) {
   return (
     <ul className="dm-files" aria-label="附檔">
       {files.map(file => (
         <li key={file.id}>
-          <a href={url(file)} download={file.name}>
+          <FileLink file={file} url={url(file)} note={<small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>}>
             {isImage(file) ? <img src={url(file)} alt={file.name} loading="lazy" /> : <>📎 {file.name}</>}
-          </a>
-          <small>{isImage(file) ? file.name + ' · ' : ''}{fileSize(file.size)}</small>
+          </FileLink>
         </li>
       ))}
     </ul>

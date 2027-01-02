@@ -1,0 +1,24 @@
+# test: apps/api/test/s5b1-03a-review-db.integration.ts
+# expect-red: a write by the app role that leaves a rollup note without a named writer is refused, also when it clears the note
+diff --git a/apps/api/migrations/215-rollup-note-inner.sql b/apps/api/migrations/215-rollup-note-inner.sql
+index d140cad..6d47697 100644
+--- a/apps/api/migrations/215-rollup-note-inner.sql
++++ b/apps/api/migrations/215-rollup-note-inner.sql
+@@ -15,7 +15,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_rollup_guard() RETURNS trigger
+     IF me IS NULL THEN
+       RAISE EXCEPTION 'only a signed-in session writes a rollup note' USING ERRCODE = '42501';
+     END IF;
+-    IF ((NEW.note_by_kind = 'user' AND NEW.note_by_id = me AND coalesce(public.br_read_rank() >= 3, false) AND (
++    IF NOT ((NEW.note_by_kind = 'user' AND NEW.note_by_id = me AND coalesce(public.br_read_rank() >= 3, false) AND (
+           EXISTS (SELECT FROM work_items w WHERE w.tenant_id = OLD.tenant_id AND w.id = OLD.parent_work_item_id AND w.owner_id = me)
+           OR EXISTS (SELECT FROM dispatch_cards c WHERE c.tenant_id = OLD.tenant_id AND c.parent_work_item_id = OLD.parent_work_item_id
+             AND c.dispatcher_kind = 'user' AND c.dispatcher_id = me)))
+@@ -23,7 +23,7 @@ CREATE OR REPLACE FUNCTION br_dispatch_rollup_guard() RETURNS trigger
+           SELECT FROM dispatch_cards c WHERE c.tenant_id = OLD.tenant_id
+           AND c.parent_work_item_id = OLD.parent_work_item_id AND c.dispatcher_kind = 'agent' AND c.dispatcher_id = NEW.note_by_id
+           AND (c.origin_user_id = me OR EXISTS (SELECT FROM agents a WHERE a.tenant_id = c.tenant_id AND a.id = c.dispatcher_id
+-            AND a.owner_id = me))))) IS NOT TRUE THEN
++            AND a.owner_id = me))))) THEN
+       RAISE EXCEPTION 'only the parent work''s owner or a dispatcher of its work writes the rollup note' USING ERRCODE = '42501';
+     END IF;
+     NEW.version := OLD.version + 1;

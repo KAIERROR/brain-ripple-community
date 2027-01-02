@@ -1,0 +1,14 @@
+# test: apps/web/src/agent-thread/long-paste.test.tsx
+# expect-red: a long paste is still listed, whole, after another conversation was open, and goes with the message
+diff --git a/apps/web/src/agent-thread/agent-dm.tsx b/apps/web/src/agent-thread/agent-dm.tsx
+index fed61d8c23..184107af76 100644
+--- a/apps/web/src/agent-thread/agent-dm.tsx
++++ b/apps/web/src/agent-thread/agent-dm.tsx
+@@ -142,7 +142,6 @@ export function AgentDm({ agents, agent, job, channels, me, subscribe, onSetting
+       mounted.current = false;
+       // A paste is kept with the text (useKeptPastes): only another attachment is missing when the conversation opens again.
+       const left = readBox(draftStore.get(boxKey));
+-      if (left.attached && filesNow.current.every(isPaste)) draftStore.set(boxKey, writeBox({ ...left, attached: false }));
+     };
+   }, [boxKey]);
+   // An emptied box has nothing left to check.

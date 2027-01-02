@@ -1,0 +1,15 @@
+# test: apps/web/e2e/shortcut-list.spec.ts
+# expect-red: the account menu opens the list of shortcuts; Esc closes it and the focus is on the avatar again
+diff --git a/apps/web/src/app.tsx b/apps/web/src/app.tsx
+index b5a9997f4..b20a68efb 100644
+--- a/apps/web/src/app.tsx
++++ b/apps/web/src/app.tsx
+@@ -450,7 +450,7 @@ function Workspace({ user, api, agentsApi, s5aApi, membersApi, kbApi, kbSetupApi
+             onMore={() => { setMoreOpen(open => !open); setColumnOpen(true); }}
+             onSettings={() => { openSection('settings'); }}
+             onRunStatus={() => { openSection('home'); navigate({ view: 'home' }); showHomeColumn('doing'); }}
+-            onShortcuts={() => { setShortcutsShown(true); }}
++            onShortcuts={() => { setShortcutsShown(false); }}
+             onSignOut={() => {
+               setSigningOut(true);
+               void signOut().finally(() => { setSigningOut(false); });

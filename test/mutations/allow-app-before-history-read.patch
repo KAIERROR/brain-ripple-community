@@ -1,0 +1,15 @@
+# test: apps/web/src/agent-thread/agent-dm.test.tsx
+# expect-red: back in the DM, no step card may be allowed for the whole conversation until the history is read
+diff --git a/apps/web/src/cards/card-rules.ts b/apps/web/src/cards/card-rules.ts
+index b75aa4d04..1750858d4 100644
+--- a/apps/web/src/cards/card-rules.ts
++++ b/apps/web/src/cards/card-rules.ts
+@@ -255,7 +255,7 @@ export function currentMessages(
+   shown: readonly { id: string; role: string }[], extras: ReadonlyMap<string, { context_start?: boolean | undefined }>,
+ ): ReadonlySet<string> {
+   const asked = shown.filter(item => item.role === 'user').map(item => ({ id: item.id, context_start: extras.get(item.id)?.context_start }));
+-  return new Set(asked.filter((item, at) => asked.slice(at).every(later => extras.has(later.id)) && inCurrentConversation(asked, item.id))
++  return new Set(asked.filter((item, at) => (extras.size === 0 || asked.slice(at).every(later => extras.has(later.id))) && inCurrentConversation(asked, item.id))
+     .map(item => item.id));
+ }
+ 

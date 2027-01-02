@@ -1,0 +1,14 @@
+# test: apps/bridge/test/launch-before.test.ts
+# expect-red: a server that is in it does not start, also one that nobody had in the settings then
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -95,7 +95,7 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       const always = await alwaysWritable(user, workBase(roots));
+       const former = await formerly([...current, ...old], given, noneGiven);
+       // Last of what takes time: the server starts right after it.
+-      const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always, before: former?.before ?? [] }, user);
++      const checked = await checkLaunch({ ...launch, path: pathOf(launch.env) }, { given, always, before: [] }, user);
+       if (!checked.ok && checked.reason === 'writable') return { ...checked, earlier: earlier.includes(checked.folder) };
+       if (!former || !from) return { ok: false, reason: 'unreadable' };
+       if (!checked.ok && checked.reason !== 'not_found') return checked;

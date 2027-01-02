@@ -1,0 +1,15 @@
+# test: apps/api/test/rls-audit-functions.integration.ts
+# expect-red: the actions whose content the database gives are the shown actions of the program, no more and no fewer
+diff --git a/apps/api/migrations/242-audit-refused-search-shown.sql b/apps/api/migrations/242-audit-refused-search-shown.sql
+index 505cbb7a1..e5b3250e9 100644
+--- a/apps/api/migrations/242-audit-refused-search-shown.sql
++++ b/apps/api/migrations/242-audit-refused-search-shown.sql
+@@ -6,7 +6,7 @@
+ CREATE OR REPLACE FUNCTION br_audit_shown_actions() RETURNS text[]
+   LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp
+   AS $$ SELECT ARRAY[
+-    'auth.login', 'auth.logout', 'auth.login_failed', 'goal.created', 'goal.status_changed', 'space.created',
++    'auth.login', 'auth.login_failed', 'goal.created', 'goal.status_changed', 'space.created',
+     'space.status_changed', 'work_item.created', 'work_item.status_changed', 'work_item.claimed',
+     'work_item.released', 'wait.created', 'wait.status_changed', 'decision.created', 'decision.status_changed',
+     'source.created', 'run_record.created', 'run_record.status_changed', 'channel.created', 'channel.member_added',

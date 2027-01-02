@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { agentKind } from './agents.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType } from './attachments.ts';
 import { agentAskCode } from './bridge.ts';
-import { AgentId, ChannelId, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId, WorkItemId } from './ids.ts';
+import {
+  AgentId, ChannelId, ClientKey, DmId, DmMessageId, MessageId, OrgUnitId, TaskId, TenantId, UserId, WorkItemId,
+} from './ids.ts';
 import { dataLevel } from './policy.ts';
 import { promotionMaxMessages } from './promotions.ts';
 import { messageRef, refInputs, refMaxPerMessage } from './refs.ts';
@@ -123,6 +125,9 @@ export const messageCreate = z.strictObject({
   /** Uploaded to this channel by the sender with channelFilePaths.files, status ready, not yet sent. */
   file_ids: AttachmentId.array().max(messageMaxFiles).default([]),
   refs: refInputs.default([]),
+  /** The same key again: the message already received comes back (200), or 409 SENT_DIFFERENTLY when it is not the
+   *  same. One that was edited or deleted since is not compared, and comes back. */
+  client_key: ClientKey.optional(),
 }).refine((message) => message.body.length > 0 || message.file_ids.length > 0, { message: 'body or files required' })
   .refine((message) => new Set(message.file_ids).size === message.file_ids.length, { message: 'duplicate file' });
 export type MessageCreate = z.input<typeof messageCreate>;
@@ -230,6 +235,16 @@ export const dmList = z.object({ items: dmRecord.array() });
 export const channelArchivedMessage = '頻道已封存，只能讀，不能再發言、上傳檔案或編輯訊息。';
 /** The step on a task's page, for its asker, when its channel is archived and takes no line of it. */
 export const channelArchivedStep = '頻道封存期間，這項工作的狀態和結果不會貼到頻道，請在這裡看。';
+/**
+ * 400 KEY_IN_TEXT: the text of this request holds what looks like a key or a password; nothing is stored. Each sentence
+ * says what did not happen. Neither the text nor the kind of key is ever part of an answer or a record.
+ */
+export const keyRefusalMessages = {
+  sent: '這段文字裡有像金鑰或密碼的字，沒有送出。請先刪掉那一段。',
+  edited: '這段文字裡有像金鑰或密碼的字，沒有儲存。請先刪掉那一段。',
+  schedule: '排程的標題或指示裡有像金鑰或密碼的字，沒有儲存。請先刪掉那一段。',
+  cardStop: '停止的原因裡有像金鑰或密碼的字，這張卡還沒有停止。請先刪掉那一段。',
+} as const;
 
 export const dmPersonMaxFiles = 5;
 
@@ -260,6 +275,9 @@ export const dmMessageCreate = z.strictObject({
   /** Uploaded to this DM by the sender with dmPersonPaths.files, status ready, not yet sent. */
   file_ids: AttachmentId.array().max(dmPersonMaxFiles).default([]),
   refs: refInputs.default([]),
+  /** The same key again: the message already received comes back (200), or 409 SENT_DIFFERENTLY when it is not the
+   *  same. One that was edited or deleted since is not compared, and comes back. */
+  client_key: ClientKey.optional(),
 }).refine((message) => message.body.length > 0 || message.file_ids.length > 0, { message: 'body or files required' })
   .refine((message) => new Set(message.file_ids).size === message.file_ids.length, { message: 'duplicate file' });
 export type DmMessageCreate = z.input<typeof dmMessageCreate>;
@@ -422,6 +440,8 @@ export const chatApiError = z.strictObject({
       'ABOVE_OWNER_LEVEL',
       'UPLOAD_LIMIT_MEMBER', 'UPLOAD_LIMIT_WORKSPACE', 'DOCUMENT_LIMIT_MEMBER',
       'NOT_AWAITING', 'PREVIEW_REQUIRED', 'PREVIEW_STALE', 'PREVIEW_EXPIRED', 'UNCONFIRMED',
+      'KEY_IN_TEXT',
+      'SENT_DIFFERENTLY',
     ]),
     message: z.string(),
     retryable: z.boolean(),

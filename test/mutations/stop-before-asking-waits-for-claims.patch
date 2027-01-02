@@ -1,0 +1,14 @@
+# test: apps/bridge-mock/test/bridge.test.ts
+# expect-red: can be stopped before it has asked anything
+diff --git a/apps/bridge-mock/src/bridge.ts b/apps/bridge-mock/src/bridge.ts
+--- a/apps/bridge-mock/src/bridge.ts
++++ b/apps/bridge-mock/src/bridge.ts
+@@ -1071,7 +1071,7 @@ export function startBridge(options: BridgeOptions): RunningBridge {
+   }
+ 
+   const claimLoop = (async () => {
+-    await mayBegin(claiming.signal);
++    await mayBegin(lifetime.signal);
+     let failures = 0;
+     while (!claiming.signal.aborted) {
+       if (running.size >= maxTasks) {

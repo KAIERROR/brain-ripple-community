@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: a picture keeps the type the server stored, and is not read past the largest file
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -90,7 +90,7 @@
+ export async function readPicture(url: string, type: string, signal: AbortSignal): Promise<Blob> {
+   const response = await openFile(url, signal);
+   const pieces: Uint8Array<ArrayBuffer>[] = [];
+-  const more = await readPieces(response, attachmentMaxBytes, piece => {
++  const more = await readPieces(response, attachmentMaxBytes * 2, piece => {
+     pieces.push(piece);
+     return true;
+   });

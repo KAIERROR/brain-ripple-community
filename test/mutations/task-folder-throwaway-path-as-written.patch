@@ -1,0 +1,14 @@
+# test: apps/bridge/test/real-task-folder.test.ts
+# expect-red: any other run gets the real path of its throwaway folder, which is gone afterwards
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -428,7 +428,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         };
+       }
+       // A run gets the real path of its task folder.
+-      const cwd = paths ? await realpath(paths.cwd) : await makeTempFolder('task', await realpath(tmpdir()));
++      const cwd = paths ? await realpath(paths.cwd) : await makeTempFolder('task');
+       const denied = await otherScopeFolders(scope, localSetup?.roots);
+       try {
+         for (const file of files.values()) {

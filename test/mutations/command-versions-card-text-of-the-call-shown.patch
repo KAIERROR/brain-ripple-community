@@ -1,0 +1,14 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: a command that can write to no authorized folder: a field of the call does not say on the card that they are kept
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -482,7 +482,7 @@
+   }
+   const keeper = toolName === 'Bash' ? input.keeper : undefined;
+   const kept = await keeper?.willKeep(input.sandbox?.available === true);
+-  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false, toolName === 'Bash' ? kept ?? null : undefined);
++  const detail = approvalDetail(toolInput, toolName === 'Bash' && input.sandbox?.available === false, kept);
+   if (detail.length > approvalDetailMax) {
+     return { allow: false, reason: 'This action is too long to show on an approval card. Use a shorter command.', code: 'too_long' };
+   }

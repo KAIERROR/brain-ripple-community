@@ -1,0 +1,14 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: has these servers, and it stops and forgets them in this order
+diff --git a/apps/bridge/src/cli.ts b/apps/bridge/src/cli.ts
+index 1dd6a2aab..3f41e4ac3 100644
+--- a/apps/bridge/src/cli.ts
++++ b/apps/bridge/src/cli.ts
+@@ -257,7 +257,6 @@ try {
+   await extensions?.stop();
+   knowledge.abort();
+   await kbSync;
+-  await marks?.settled();
+   // The desktop app keeps stdin open for folder commands; an open stdin would keep this ended Bridge running.
+   if (stdinLines) process.stdin.destroy();
+ }

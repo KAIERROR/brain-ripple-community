@@ -1,0 +1,14 @@
+# test: apps/bridge/test/git-folders.test.ts
+# expect-red: the file is too long: the folder is read only, and the one next to it is not
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -30,7 +30,7 @@ const gitTextMax = 1_000_000;
+ export async function gitText(path: string) {
+   try {
+     const found = await stat(path);
+-    if (!found.isFile() || found.size > gitTextMax) throw new Error('not a small file');
++    if (!found.isFile()) throw new Error('not a small file');
+     return await readFile(path, 'utf8');
+   } catch (problem) {
+     if (['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '')) return null;

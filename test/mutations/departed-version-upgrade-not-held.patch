@@ -1,0 +1,15 @@
+# test: apps/api/test/kb-level-ceiling.integration.ts
+# expect-red: for those who left before it, migration 201 gives only what was and is public, and counts the rest of that day
+diff --git a/apps/api/migrations/201-kb-departed-export-version.sql b/apps/api/migrations/201-kb-departed-export-version.sql
+index 2de9f566..7ed501e0 100644
+--- a/apps/api/migrations/201-kb-departed-export-version.sql
++++ b/apps/api/migrations/201-kb-departed-export-version.sql
+@@ -50,7 +50,7 @@ CREATE TRIGGER kb_docs_departed_rev_update BEFORE UPDATE ON kb_docs
+ -- that clears vectors and relations of a held document still runs.
+ ALTER TABLE kb_docs DISABLE TRIGGER kb_docs_hold_update;
+ UPDATE kb_docs d
+-  SET departed_rev = v.rev, held = d.held OR NOT v.given,
++  SET departed_rev = v.rev, held = d.held,
+       held_since = CASE WHEN d.held OR v.given THEN d.held_since ELSE now() END
+   FROM (
+     SELECT DISTINCT ON (r.tenant_id, r.doc_id) r.tenant_id, r.doc_id, r.rev,

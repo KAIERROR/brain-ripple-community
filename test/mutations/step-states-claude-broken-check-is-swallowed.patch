@@ -1,0 +1,15 @@
+# test: apps/bridge/test/step-states.test.ts
+# expect-red: a check that goes wrong interrupts its step and passes the same error on, and says nothing about it
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -408,7 +408,8 @@
+     },
+   }) } }, toolName, toolInput, onReject, toolUseId).catch((error: unknown) => {
+     steps.change(toolUseId, { state: 'interrupted' }); // the check itself went wrong: the call does not run, and why is not said
+-    throw error;
++    void error;
++    return { allow: false, reason: '', code: 'not_allowed' } as const;
+   });
+   const waitsFor = personTools[toolName];
+   if (!decision.allow) {

@@ -1,0 +1,13 @@
+# test: apps/api/test/task-events-redo.integration.ts
+# expect-red: a redone batch starts the cloud Agent it hands work to once
+diff --git a/apps/api/src/orchestration-routes.ts b/apps/api/src/orchestration-routes.ts
+--- a/apps/api/src/orchestration-routes.ts
++++ b/apps/api/src/orchestration-routes.ts
+@@ -1410,7 +1410,6 @@ export function bridgeRoutes({ orchestrator: o, dm, cards, memory, agentSpeechGa
+     // from the same masked counts and kept text, with no cloud start. Inside the task's turn: no later batch comes between.
+     const results = await o.streams.serial(taskId, () => retryDeadlockOnce(async () => {
+       const counts = { ...maskedCounts };
+-      cloudStarts.length = 0;
+       let tail = o.streams.tail(taskId);
+       const written = await o.run(session, async (tx) => {
+         const before = await readTaskRow(tx, session, taskId);

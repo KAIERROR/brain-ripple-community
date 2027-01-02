@@ -1,0 +1,16 @@
+# test: apps/bridge/test/web-search-switch.test.ts
+# expect-red: Claude, steps of the run: one search asked about by the hook, then by canUseTool, has one record
+# expect-red: Claude, steps of the run: one search asked about by both at the same time has one record
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 20681463..cdabf61a 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -397,7 +397,7 @@ async function auditSearchOnce(input: Run, toolUseId: string | undefined, step:
+     await send();
+     return;
+   }
+-  const run = input.steps ?? input;
++  const run = input;
+   let sent = searchesAudited.get(run);
+   if (!sent) {
+     sent = new Map();

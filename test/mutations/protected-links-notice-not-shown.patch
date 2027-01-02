@@ -1,0 +1,13 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: says why a folder is read only, writes it down, and starts
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1172,7 +1172,6 @@
+       const links = local && await checkLinks({ cwd: input.cwd, folders: local.folders });
+       signal.throwIfAborted();
+       if (links?.refusal) throw new EngineFailure('blocked', 'A link in the way of this run', undefined, null, links.refusal);
+-      for (const label of links?.notices ?? []) await input.tools.emit([{ type: 'step', label }]);
+       for (const note of links?.notes ?? []) await local?.folders?.log?.(note).catch(() => undefined);
+       const keeper = local?.folders && local.use && keeperFor(input.task.task_id, local.folders, links, signal, options.copies ?? copyDisk);
+       let resume = local ? await local.sessions.get(local.conversationId) : undefined;

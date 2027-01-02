@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-run.test.ts
+# expect-red: no Claude Code starts when that fails
+diff --git a/apps/bridge/src/claude.ts b/apps/bridge/src/claude.ts
+index 608e81d6a..c7e99e1b4 100644
+--- a/apps/bridge/src/claude.ts
++++ b/apps/bridge/src/claude.ts
+@@ -1078,7 +1078,7 @@ export function claudeEngine(bin = 'claude', run?: ClaudeQuery, options: ClaudeE
+           failure = undefined;
+           try {
+             signal.throwIfAborted();
+-            await local?.use?.opening((userMcps?.servers.length ?? 0) > 0);
++            await local?.use?.opening((userMcps?.servers.length ?? 0) > 0).catch(() => undefined);
+             signal.throwIfAborted();
+             for await (const message of ask({ prompt, options: sdkOptions }, claude => { local?.use?.started(claude); })) {
+               session ??= sessionOf(message);

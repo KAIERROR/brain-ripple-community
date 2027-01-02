@@ -1,0 +1,14 @@
+# test: apps/web/src/this-mac/this-mac.test.tsx
+# expect-red: the data level of a folder is a label: the form says that nothing is stopped and nobody is reminded
+diff --git a/apps/web/src/this-mac/folders.tsx b/apps/web/src/this-mac/folders.tsx
+--- a/apps/web/src/this-mac/folders.tsx
++++ b/apps/web/src/this-mac/folders.tsx
+@@ -221,7 +221,7 @@
+         ))}
+         <small className="muted">檔案工具覆寫會留舊版 7 天；用指令改或刪檔案，執行前會先問你，卡片上會寫會不會先留一份舊的</small>
+       </fieldset>
+-      <label>資料等級
++      <label>最高資料等級
+         <select value={level} onChange={event => { setLevel(event.currentTarget.value as Level); }}>
+           {(['public', 'internal', 'confidential'] as const).map(value => <option key={value} value={value}>{levelWords[value]}</option>)}
+         </select>

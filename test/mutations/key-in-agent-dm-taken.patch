@@ -1,0 +1,12 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a direct message to an Agent with a key in it is refused before anything is stored; an ordinary one is sent
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..07cac407ca 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -297,5 +297,4 @@ export class AgentDm {
+   async send(tx: DbTransaction, session: DbSession, agentId: string, input: DmSendInput) {
+     const found = await this.agent(tx, session, agentId);
+-    this.o.refuseSecret(input.body, keyRefusalMessages.sent);
+     const { sent, key } = await this.sentBefore(tx, session, agentId, input);
+     if (sent) return { ...sent, received: true };

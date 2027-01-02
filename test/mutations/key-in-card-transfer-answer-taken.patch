@@ -1,0 +1,14 @@
+# test: apps/api/test/key-in-text.integration.ts
+# expect-red: a note on a card with a key in it is refused and leaves the card as it was; an ordinary one goes through
+diff --git a/apps/api/src/dispatch-routes.ts b/apps/api/src/dispatch-routes.ts
+index 6588196..dc1ddbe 100644
+--- a/apps/api/src/dispatch-routes.ts
++++ b/apps/api/src/dispatch-routes.ts
+@@ -615,7 +615,6 @@ export function dispatchRoutes(db: Db, audit: Audit, deps: DispatchDeps & { limi
+       const decider = card.dispatcher_kind === 'user' ? card.dispatcher_id === session.userId : card.origin_user_id === session.userId;
+       if (!decider) throw new ApiError('FORBIDDEN');
+       const request = await pendingRequest(tx, card, rid);
+-      refuseKeys();
+       if (!input.approve) {
+         await sql`update dispatch_transfer_requests set status = 'rejected', decided_by_kind = 'user'
+           where tenant_id = ${card.tenant_id} and id = ${rid}`.execute(tx);

@@ -1,0 +1,13 @@
+# test: apps/bridge/test/local-scope.test.ts
+# expect-red: a local run holds the folders it may write until it ends, also when it fails
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -403,7 +403,6 @@
+         }
+         // Before anything else is waited for: from here on this run can write there, also when a person takes a folder
+         // back. writableFolders() only leaves some of these out.
+-        hold([paths.cwd, ...folders.filter(folder => writableBy(folder, scope.agent)).map(({ path }) => path), '/tmp/claude']);
+         const problem = await privateFolderProblem(paths.cwd,
+           [...folders, ...(await localSetup?.authorizedFolders?.() ?? []).map(path => ({ path, name: basename(path) }))]);
+         localSetup?.onWorkFolder?.(problem);

@@ -1,0 +1,15 @@
+# test: apps/api/test/card-text.integration.ts
+# expect-red: a page card keeps both values when two names are masked alike
+diff --git a/apps/api/src/card-text.ts b/apps/api/src/card-text.ts
+index 66014a727e..958305b4ca 100644
+--- a/apps/api/src/card-text.ts
++++ b/apps/api/src/card-text.ts
+@@ -78,7 +78,7 @@ export function maskDetail(detail: string, mask: MaskText) {
+   const cells = cellsOf(detail);
+   let shown = mask(detail);
+   if (cells) {
+-    const each = maskedCells(cells, mask);
++    const each = JSON.stringify(JSON.parse(maskedCells(cells, mask)));
+     const asSent = '{' + cells.map(([name, value]) => JSON.stringify(name) + ':' + JSON.stringify(value)).join(',') + '}';
+     // A name written twice is two in the text and one cell here, so the text itself must have nothing to hide either.
+     shown = shown === detail && each === asSent ? detail : each;

@@ -1,0 +1,14 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: a key that begins on the last line is masked to the end, not from an earlier mark
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -150,7 +150,7 @@
+   });
+   return (range: SecretRange, { markerEnd, closed }: NonNullable<SecretRange['key']>) => {
+     const lineEnd = newline(markerEnd)?.at ?? text.length;
+-    const stop = markedLine(Math.min(lineEnd + 1, text.length));
++    const stop = markedLine((newline(markerEnd)?.at ?? -1) + 1);
+     const stopEnd = stop?.end ?? text.length;
+     if (closed && range.to <= stopEnd) return range.to;
+     // The line break in front of the mark stays: the mark is still on a line of its own.

@@ -1,0 +1,15 @@
+# test: packages/audit/src/visibility.test.ts
+# expect-red: counts a refused web search as blocked, and gives only its service and a reason code
+diff --git a/packages/audit/src/visibility.ts b/packages/audit/src/visibility.ts
+index 18c3a58b1..ab0729285 100644
+--- a/packages/audit/src/visibility.ts
++++ b/packages/audit/src/visibility.ts
+@@ -308,7 +308,7 @@ export const shownAuditActions = (Object.keys(auditVisibility) as AuditAction[])
+ const blockedActions: readonly string[] = [
+   'auth.login_failed', 'access.denied', 'approval.reaction_refused', 'approval.delivery_refused', 'task.local_refused',
+   'computer_use.step_voided', 'mcp.call_voided', 'authz.agent_refused', 'dispatch.cap_blocked', 'dispatch.task_refused',
+-  'payment.voided', 'change_draft.refused', 'task.external_service_refused',
++  'payment.voided', 'change_draft.refused',
+ ] satisfies AuditAction[];
+ 
+ /** blocked: a refusal or voiding listed here. other: every other record, even a decline or a return. It does not mean success. */

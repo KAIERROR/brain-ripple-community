@@ -4,6 +4,7 @@ import { attachmentRetentionDays } from './attachment-retention.ts';
 import { databaseUrlSettings } from './deployment-guard.ts';
 import { memberRequestKeep } from './member-requests.ts';
 import type { MemberRequestKeep } from './member-requests.ts';
+import { onCallNotifier, onCallSecrets } from './on-call.ts';
 import { takeoverApprovalWait } from './orchestration.ts';
 
 /** What server.ts builds before the app: the permission client, the Bridge token key and the schedules. */
@@ -14,6 +15,7 @@ export function serverAppOptions(env: NodeJS.ProcessEnv, parts: ServerParts): Ap
     memberRequestKeep: memberRequestKeep(env),
     staffChangeDrafts: onOrOff('STAFF_CHANGE_DRAFTS', env.STAFF_CHANGE_DRAFTS),
     serverSecrets: serverSecrets(env, parts.bridgeTokenPepper),
+    notifyOnCall: onCallNotifier(env.ON_CALL_WEBHOOK_URL),
     sourceEmailHmacKey: env.KB_SOURCE_EMAIL_HMAC_KEY,
     // AGENT_QUESTIONS stays off in production until a task can ask only once: before that, a task that is claimed again
     // may post its question a second time.
@@ -44,6 +46,7 @@ export function serverSecrets(env: NodeJS.ProcessEnv, bridgeTokenPepper?: string
     try { return value ? decodeURIComponent(new URL(value).password) : ''; } catch { return ''; }
   };
   const values = [env.BETTER_AUTH_SECRET, env.BRIDGE_TOKEN_PEPPER, bridgeTokenPepper, env.KB_SOURCE_EMAIL_HMAC_KEY, env.GOOGLE_CLIENT_SECRET,
-    env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name]))];
+    env.GITHUB_CLIENT_SECRET, env.OPENFGA_API_TOKEN, ...databaseUrlSettings.map((name) => password(env[name])),
+    ...onCallSecrets(env.ON_CALL_WEBHOOK_URL)];
   return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length >= minExactLength))];
 }

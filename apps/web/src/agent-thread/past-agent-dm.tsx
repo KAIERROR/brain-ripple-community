@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { DmPastAgent, DmThreadMessage } from '@brain-ripple/contracts/dm';
 import type { ServerEvent } from '@brain-ripple/contracts/realtime';
 
+import { AgentReply } from '../agent-reply/agent-reply.tsx';
 import { AgentText } from '../agent-text.tsx';
 import type { AgentsApi } from '../agents-api.ts';
+import { CardMessage } from '../cards/plain-detail.tsx';
 import { httpDmApi } from './dm-api.ts';
 import type { DmApi } from './dm-api.ts';
-import { shownFileName } from '../removal-words.ts';
+import { SentFile } from './sent-file.tsx';
 import type { AgentsState } from '../use-agents.ts';
 import { RemovalEntry } from '../work-removal.tsx';
 import { pastAgentLabel, pastAgentNotice, whenThreadChanges } from './past-agents.ts';
@@ -72,12 +74,13 @@ export function PastThread({ items, more, agents }: {
               <strong>{item.role === 'user' ? '我' : pastAgentLabel}</strong>
               <time dateTime={item.created_at}>{timeFormat.format(new Date(item.created_at))}</time>
             </div>
-            <AgentText text={item.body} />
+            {item.approval_id ? <CardMessage text={item.body} />
+              : item.role === 'user' ? <AgentText text={item.body} /> : <AgentReply text={item.body} />}
             {item.attachments && item.attachments.length > 0 && (
               <ul className="dm-sent-files" aria-label="這則的附檔">
                 {item.attachments.map(file => (
                   <li key={file.id}>
-                    📎 {shownFileName(file)}
+                    <SentFile file={file} />
                     {file.status === 'ready' && <> <RemovalEntry target="attachment" id={file.id} what={file.name} agents={agents} /></>}
                   </li>
                 ))}

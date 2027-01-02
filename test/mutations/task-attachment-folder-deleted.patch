@@ -1,0 +1,15 @@
+# test: apps/bridge/test/task-attachments.test.ts
+# expect-red: the engine does not start when a folder has the name of an attachment, and the file in the folder stays as it was
+diff --git a/apps/bridge/src/engine.ts b/apps/bridge/src/engine.ts
+index 1c8b7cb..9ad898e 100644
+--- a/apps/bridge/src/engine.ts
++++ b/apps/bridge/src/engine.ts
+@@ -370,7 +370,7 @@ export function executeWithEngines(engines: readonly LocalEngine[], order: Reado
+         for (const file of files.values()) {
+           const path = join(cwd, file.name);
+           // Deletes a link itself, not what it points to; 'wx' then fails if anything has the name again.
+-          await rm(path, { force: true });
++          await rm(path, { recursive: true, force: true });
+           await writeFile(path, file.bytes, { mode: 0o600, flag: 'wx' });
+         }
+         const result = await engine.run({ model, cwd, task, tools: attemptTools, saved, denied, ...(local && { local }), ...(effort && { effort }),

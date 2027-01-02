@@ -1,0 +1,14 @@
+# test: apps/api/test/message-client-key.integration.ts
+# expect-red: a channel message: another company may use the same key
+diff --git a/apps/api/migrations/241-message-client-key.sql b/apps/api/migrations/241-message-client-key.sql
+--- a/apps/api/migrations/241-message-client-key.sql
++++ b/apps/api/migrations/241-message-client-key.sql
+@@ -22,7 +22,7 @@
+   NULLS NOT DISTINCT
+   WHERE client_key IS NOT NULL;
+ CREATE UNIQUE INDEX messages_client_key
+-  ON messages (tenant_id, channel_id, author_id, client_key)
++  ON messages (channel_id, author_id, client_key)
+   WHERE client_key IS NOT NULL;
+ CREATE UNIQUE INDEX dm_messages_client_key
+   ON dm_messages (tenant_id, dm_id, author_id, client_key)

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: a button is not a text field
+diff --git a/apps/bridge/src/agent-browser.ts b/apps/bridge/src/agent-browser.ts
+index c69754ac6..de774358c 100644
+--- a/apps/bridge/src/agent-browser.ts
++++ b/apps/bridge/src/agent-browser.ts
+@@ -131,8 +131,7 @@ export type BrowserKey = keyof typeof browserKeys;
+ const words = (field: z.infer<typeof axText>) => (typeof field?.value === 'string' || typeof field?.value === 'number' ? String(field.value) : '');
+ 
+ /** A text field that can be typed into. A closed list (`<select>`) has a text field's role and is not editable. */
+-const takesText = (node: AxNode) => textFields.has(words(node.role))
+-  && node.properties?.some(({ name, value }) => name === 'editable' && ['plaintext', 'richtext'].includes(words(value))) === true;
++const takesText = (node: AxNode) => node.properties?.some(({ name, value }) => name === 'editable' && ['plaintext', 'richtext'].includes(words(value))) === true;
+ 
+ /** One frame's accessibility tree → text lines; the refs it names go into `refs`, and `editable` when they take text. */
+ function treeLines(nodes: readonly AxNode[], documentId: number, refs: Set<number>, editable: Set<number>): string[] {

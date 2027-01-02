@@ -5,8 +5,8 @@ index 68e61a8cd..df766824b 100644
 --- a/apps/bridge/src/claude.ts
 +++ b/apps/bridge/src/claude.ts
 @@ -714,7 +714,7 @@ export async function claudeOptions(input: Run, abortController: AbortController
-     cwd: input.cwd,
-     additionalDirectories: usable,
+     // Only what the agent may write to. The gate and the sandbox (`readable`) open the read-only folders for reading.
+     additionalDirectories: await localWritable(input),
      env,
 -    settingSources: [],
 +    settingSources: ['user'],

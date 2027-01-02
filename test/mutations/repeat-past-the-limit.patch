@@ -2,15 +2,15 @@
 # expect-red: a completion that is always refused ends after 10 repeats, and so does its failure report
 # expect-red: a question that is always refused ends after 5 repeats, each wait at most 5 seconds
 diff --git a/apps/bridge/src/send-again.ts b/apps/bridge/src/send-again.ts
-index 8fea68f..30dfc2c 100644
+index 5160c46..6182987 100644
 --- a/apps/bridge/src/send-again.ts
 +++ b/apps/bridge/src/send-again.ts
-@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
-  */
- export async function sendAgain(send: () => Promise<Response>, signal: AbortSignal, times: number) {
+@@ -20,7 +20,7 @@
+ export async function sendAgain(send: () => Promise<Response>, signal: AbortSignal, policy: RetryPolicy) {
+   let waitedMs = 0;
    let sent = await send();
--  for (let again = 0; sent.status === 429 && sent.headers.has('retry-after') && again < times; again += 1) {
-+  for (let again = 0; sent.status === 429 && sent.headers.has('retry-after') && again < times + 20; again += 1) {
-     await sent.body?.cancel();
-     const asked = Number(sent.headers.get('retry-after')) * 1000 || 0;
-     await delay(Math.min(5000, Math.max(1000 * 2 ** again, asked)), undefined, { signal });
+-  for (let again = 0; again < policy.maxRetries; again += 1) {
++  for (let again = 0; again < policy.maxRetries + 20; again += 1) {
+     const requested = retryAfter(sent);
+     if (requested === null) break;
+     const askedMs = Number(requested) * 1000 || 0;

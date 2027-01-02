@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: it cannot be deleted from a copy that was stopped: nothing where it leads is deleted
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -475,7 +475,7 @@
+       return missing + wrong.size;
+     } catch (problem) {
+       // Never what is in one of them: when it cannot be deleted, it may be a link.
+-      await inBatches(outermost, 64, path => remove(path).catch(() => undefined));
++      await inBatches([...wanted.keys()], 64, path => unlink(join(bases, at, path)).catch(() => undefined));
+       throw problem;
+     }
+   }

@@ -18,7 +18,7 @@ export interface DmChangesApi {
   /** Drops an uploaded file that was not sent. */
   discard(dmId: string, fileId: string): Promise<void>;
   /** A message may be files only (body ''), never empty. */
-  send(dmId: string, body: string, fileIds: readonly string[]): Promise<DmMessage>;
+  send(dmId: string, body: string, fileIds: readonly string[], key?: string): Promise<DmMessage>;
   /** Download address (attachment headers, nosniff, sandbox; both people only). */
   fileUrl(dmId: string, fileId: string): string;
 }
@@ -47,9 +47,9 @@ export const httpDmChanges: DmChangesApi = {
   async discard(dmId, fileId) {
     await request(dmPersonPaths.file(id(dmId), id(fileId)), undefined, 'DELETE', dmMessages);
   },
-  async send(dmId, body, fileIds) {
+  async send(dmId, body, fileIds, key) {
     return dmMessageRecord.parse(await request(dmPersonPaths.messages(id(dmId)),
-      dmMessageCreate.parse({ body, file_ids: [...fileIds] }), 'POST', dmWriteMessages));
+      dmMessageCreate.parse({ body, file_ids: [...fileIds], client_key: key }), 'POST', dmWriteMessages));
   },
   fileUrl: (dmId, fileId) => dmPersonPaths.file(id(dmId), id(fileId)),
 };

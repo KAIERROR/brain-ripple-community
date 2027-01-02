@@ -1,0 +1,14 @@
+# test: apps/bridge/test/user-texts.test.ts
+# expect-red: from before the mark gets the mark of the pairing it is first tidied under, and with another one they are off
+diff --git a/apps/bridge/src/extensions-file.ts b/apps/bridge/src/extensions-file.ts
+--- a/apps/bridge/src/extensions-file.ts
++++ b/apps/bridge/src/extensions-file.ts
+@@ -111,7 +111,7 @@
+     const mine = (mode & 0o077) === 0 && uid === process.getuid?.();
+     if (!mine || (version === 2 && mark !== pairing)) return { state: allOff(written), own: false, damaged: false };
+     const state = onlyConfirmed(written, version);
+-    return { state, own: version === 2 && state === written, damaged: false };
++    return { state, own: state === written, damaged: false };
+   } catch (problem) {
+     // Only the code is looked at: the problem may quote the file. These two: there is no file, or no folder for one.
+     const missing = ['ENOENT', 'ENOTDIR'].includes((problem as NodeJS.ErrnoException).code ?? '');

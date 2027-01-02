@@ -1,0 +1,15 @@
+# test: packages/audit/src/stream-mask.test.ts
+# expect-red: a private key longer than the hold, written on one line: what is kept of it stays short
+diff --git a/packages/audit/src/secret-mask.ts b/packages/audit/src/secret-mask.ts
+--- a/packages/audit/src/secret-mask.ts
++++ b/packages/audit/src/secret-mask.ts
+@@ -342,7 +342,8 @@
+ export function longHoldTail(held: string): string {
+   const open = findSecrets(held).ranges.find((range) => range.key?.closed === false);
+   if (!open?.key) return '';
+-  return held.slice(open.from, open.key.markerEnd) + held.slice(Math.max(open.key.markerEnd, held.length - keyTail));
++  const lineEnd = held.indexOf('\n', open.key.markerEnd);
++  return held.slice(open.from, lineEnd < 0 ? held.length : lineEnd) + held.slice(Math.max(open.key.markerEnd, held.length - keyTail));
+ }
+ 
+ export function exactHold(exact: readonly string[]) {

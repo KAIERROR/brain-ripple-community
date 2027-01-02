@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
 import {
-  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId, RunId,
-  SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
+  AgentId, ApprovalId, InputAgentId, BridgeId, ChannelId, ClientKey, DispatchCardId, HandoffId, MessageId, NotificationId, RequestId,
+  RunId, SourceId, StaffPlanId, TaskId, TenantId, UserId, WorkItemId,
 } from './ids.ts';
 import { actionLevel, aiAccountKind, dataLevel, maxFanOut, maxHops, maxTasksPerRequest } from './policy.ts';
 import { engineId } from './agents.ts';
 import { computerUseRequest, desktopProof, McpChangeId, mcpAcceptChange, mcpAcceptedTool, McpServerKey } from './desktop.ts';
 import { notificationKind, notificationRecord } from './notifications.ts';
+import { SkillId } from './skills.ts';
+import { approvalDetailMax } from './text.ts';
 
 const timestamp = z.iso.datetime({ offset: true });
 
@@ -65,6 +67,8 @@ export const staffRequest = z.strictObject({
     .describe("Omitted: each agent's task starts at A1, or at A0 where the asker may only ask that agent. Send A0 to keep every task read-only."),
   data_level: dataLevel.optional(),
   context: handoffContext.default({ message_ids: [], source_ids: [] }),
+  /** The same key again: the request already received comes back (200), or 409 SENT_DIFFERENTLY when it cannot be told to be the same. */
+  client_key: ClientKey.optional(),
 });
 
 export const staffMessageRecord = z.object({
@@ -218,6 +222,16 @@ export const taskRecord = z.object({
   computer_use_possible: z.boolean().optional(),
   taken_over_by: UserId.nullable().optional(),
   taken_over_from_user_id: UserId.nullable().optional(),
+  /** When the task first ran, without the time it waited; null before that. Only the original asker gets this field and the
+   *  next; for anyone else they are absent, not null. Both are null while `hidden` is set. */
+  started_at: timestamp.nullable().optional(),
+  /** When the Agent last reported a step, in this run or an earlier one. Text it writes does not move it. Null when there is
+   *  none, or none is kept any more. An old time does not say that the Agent stopped. */
+  last_step_at: timestamp.nullable().optional(),
+  /** Whether the asker chose handoff.action_level, or it was the automatic one, and the skill the message named. Only the
+   *  original asker gets these two; for anyone else, and while `hidden` is set, they are absent. */
+  action_level_chosen: z.boolean().optional(),
+  skill_id: SkillId.nullable().optional(),
 });
 export type AgentTask = z.infer<typeof taskRecord>;
 export { hiddenAgentId, hiddenUserId } from './ids.ts';
@@ -274,7 +288,7 @@ export const agentApiPaths = {
   mcpServerOff: (serverKey: string) => `/api/mcp/servers/${serverKey}/off`, // POST nothing → mcpServerOffResult; no proof, off only
   staffMessages: '/api/staff/messages', // GET staffMessageListQuery → staffMessagePage
   agentDm: (agentId: string) => `/api/agents/${agentId}/direct-messages`,
-  staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult
+  staffRequests: '/api/staff/requests', // POST staffRequest → 201 staffRequestResult, 200 already received
   staffPlans: '/api/staff/plans',
   staffPlan: (planId: string) => `/api/staff/plans/${planId}`, // GET → staffPlanRecord (404 unless the owner)
   staffPlanConfirm: (planId: string) => `/api/staff/plans/${planId}/confirm`, // POST staffPlanConfirm → staffPlanConfirmResult
@@ -308,7 +322,7 @@ export const agentApiPaths = {
 // ---- Approval cards (A3) -------------------------------------------------
 // Created when an executor asks for an A3 action. Sent back to the ORIGINAL asker through their 幕僚.
 // Only someone with use level `approve` on the agent (normally the asker) can decide.
-export const approvalDetailMax = 4000;
+export { approvalDetailMax };
 
 export const approvalRecord = z.object({
   id: ApprovalId,

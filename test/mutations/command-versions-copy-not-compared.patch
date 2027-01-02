@@ -1,0 +1,14 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: a folder that became a link after it was listed: nothing from where it leads is kept
+diff --git a/apps/bridge/src/version-disk.ts b/apps/bridge/src/version-disk.ts
+--- a/apps/bridge/src/version-disk.ts
++++ b/apps/bridge/src/version-disk.ts
+@@ -257,7 +257,7 @@
+   for (const level of levels.filter(Boolean)) {
+     await inBatches(level, 64, async ([path, entry]) => {
+       if (wrong.has(parentOf(path))) wrong.add(path);
+-      else if (!await isCopyOf(join(folder, path), entry)) {
++      else if (!await isCopyOf(join(folder, path), entry) && entry.kind !== 'file') {
+         wrong.add(path);
+         outermost.push(path);
+       }

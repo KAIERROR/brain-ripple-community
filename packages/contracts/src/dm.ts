@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
-import { handoffContext, staffMessageRecord, taskRecord } from './a2a.ts';
+import { finalTaskStatuses, handoffContext, staffMessageRecord, taskRecord } from './a2a.ts';
+import type { TaskStatus } from './a2a.ts';
 import { AttachmentId, attachmentMaxBytes, attachmentName, attachmentType, attachmentUploadMaxBytes } from './attachments.ts';
+import { StepId, stepReason, stepState, stepWaitingFor } from './bridge.ts';
+import type { StepReason, StepState } from './bridge.ts';
 import { messageRemovalReason } from './chat.ts';
 import { desktopProof } from './desktop.ts';
-import { AgentId, TaskId, UserId } from './ids.ts';
+import { AgentId, ApprovalId, ClientKey, TaskId, UserId } from './ids.ts';
 import { SkillId } from './skills.ts';
 import { actionLevel, actionLevelRank, dataLevel, dataLevelRank, defaultActionCeiling, entryCeiling, useLevel } from './policy.ts';
 import type { ActionLevel, DataLevel, UseLevel } from './policy.ts';
@@ -90,7 +93,11 @@ export const dmSend = z.strictObject({
   conversation: z.enum(['continue', 'new']).default('continue'),
   advanced: dmAdvanced.optional(),
   skill_id: SkillId.optional(),
-});
+  /** The same key again: the message already received comes back (200), or 409 SENT_DIFFERENTLY when it is not the same. */
+  client_key: ClientKey.optional(),
+  /** Another attempt at this task (「重試」). While an attempt made with this has not ended, that one comes back (200), or 409 when this is not the same. */
+  retry_of: TaskId.optional(),
+}).refine((message) => !(message.client_key && message.retry_of), { message: 'client_key or retry_of, not both' });
 export type DmSend = z.input<typeof dmSend>;
 
 /** Why a message was refused before any task existed (400 with this code in `error.message` details). */
@@ -209,7 +216,14 @@ export const instructionResult = z.object({
 export type InstructionResult = z.infer<typeof instructionResult>;
 
 export const taskStreamEvent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('step'), seq: z.number().int().positive(), label: z.string().max(200), at: timestamp }),
+  z.object({
+    type: z.literal('step'), seq: z.number().int().positive(), label: z.string().max(200), at: timestamp,
+    // The latest state is part of the step. Absent: a Bridge that does not report it.
+    step_id: StepId.optional(), state: stepState.optional(), reason: stepReason.optional(),
+    waiting_for: stepWaitingFor.optional(), approval_id: ApprovalId.optional(), state_at: timestamp.optional(),
+    /** seq of the latest state: a client that already has the step takes the state with the larger one. */
+    state_seq: z.number().int().positive().optional(),
+  }),
   z.object({ type: z.literal('text_delta'), seq: z.number().int().positive(), text: z.string().max(20000), at: timestamp }),
 ]);
 export type TaskStreamEvent = z.infer<typeof taskStreamEvent>;
@@ -218,6 +232,21 @@ export const taskStreamQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 export const taskStreamPage = z.object({ items: taskStreamEvent.array(), has_more: z.boolean() });
+/** What to draw. No state (older Bridge, or its last report never came): null, drawn as 「·」, never as done. */
+export function shownStepState(state: StepState | undefined, task: TaskStatus): StepState | null {
+  if (state === undefined) return null;
+  if (state !== 'running' && state !== 'waiting') return state;
+  if (task === 'succeeded') return null;
+  return finalTaskStatuses.includes(task) ? 'interrupted' : state;
+}
+/** The sentence for each reason code. not_allowed does not say which setting or limit it was. */
+export const stepReasonLabels: Readonly<Record<StepReason, string>> = {
+  rejected: '你沒有同意這一步。',
+  not_allowed: '目前的權限或設定不允許這個動作。',
+  too_long: '這個動作沒辦法在核准卡上完整顯示，所以沒有執行。',
+  taken_over: '有人接手瀏覽器，這一步停下來了。',
+  tool_error: '工具執行失敗，詳細訊息只留在執行工作的那台電腦。',
+};
 
 export const taskRemovedLabel = '已由管理員移除';
 export const taskRemovalCreate = z.strictObject({ reason: messageRemovalReason });

@@ -1,0 +1,14 @@
+# test: apps/bridge/test/file-tools-git-data.test.ts
+# expect-red: a .git put into a repository's folder does not open it
+diff --git a/apps/bridge/src/git-data.ts b/apps/bridge/src/git-data.ts
+--- a/apps/bridge/src/git-data.ts
++++ b/apps/bridge/src/git-data.ts
+@@ -19,7 +19,7 @@ async function holdsRepository(folder: string) {
+ export async function inGitData(root: string, written: string, real: string) {
+   if ([written, real].some(path => plainName(path).split(sep).includes('.git'))) return true;
+   for (let place = real; ; place = dirname(place)) {
+-    if (await holdsRepository(place)) return true;
++    if (!await there(join(place, '.git')) && await holdsRepository(place)) return true;
+     if (place === root || place === dirname(place) || await there(join(place, '.git'))) return false;
+   }
+ }

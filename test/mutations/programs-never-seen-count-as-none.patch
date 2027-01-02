@@ -1,0 +1,15 @@
+# test: apps/bridge/test/folder-use.test.ts
+# expect-red: ps never answered: it still counts, and the folder is closed
+diff --git a/apps/bridge/src/programs.ts b/apps/bridge/src/programs.ts
+index 69d6cda90..b5174f647 100644
+--- a/apps/bridge/src/programs.ts
++++ b/apps/bridge/src/programs.ts
+@@ -133,7 +133,7 @@ export class Programs {
+ 
+   get ended() {
+     if (!this.claude.gone()) return false;
+-    if (!this.former && this.allowedAt === -Infinity && this.seenAt === -Infinity) return true;
++    if (!this.former && this.seenAt === -Infinity) return true;
+     return !this.unsure && this.readAt > this.goneAt && !this.left;
+   }
+ 

@@ -1,0 +1,16 @@
+# test: apps/bridge/test/extensions.test.ts
+# expect-red: that is on says so in every list, also after the folder is taken back, and stays on
+# expect-red: that cannot be checked says that the lists cannot be read, and nothing of its settings goes along
+diff --git a/apps/bridge/src/extensions.ts b/apps/bridge/src/extensions.ts
+index de4821ebf..0561c4365 100644
+--- a/apps/bridge/src/extensions.ts
++++ b/apps/bridge/src/extensions.ts
+@@ -234,7 +234,7 @@ export function userExtensions({ store, pairing, person, roots = {}, files = use
+           target: source.target.length > maxTarget ? cutText(source.target, maxTarget - 1) + '…' : source.target,
+           has_headers: source.has_keys, key_names: source.key_names.slice(0, 500).map(name => cutText(name, 100)),
+           enabled, changed: entry.changed, ...(entry.reopen && { reopen: entry.reopen }),
+-          status: why ? 'error' as const : last?.status ?? (enabled ? 'ok' as const : 'off' as const),
++          status: last?.status ?? (enabled ? 'ok' as const : 'off' as const),
+           ...(why && { not_started: why }),
+           tools: tools.map(({ tool }) => tool),
+         }];

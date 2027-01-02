@@ -1,0 +1,15 @@
+# test: apps/bridge/test/launch-guard.test.ts
+# expect-red: does not start when the check itself fails, and the problem goes nowhere
+diff --git a/apps/bridge/src/launch-guard.ts b/apps/bridge/src/launch-guard.ts
+--- a/apps/bridge/src/launch-guard.ts
++++ b/apps/bridge/src/launch-guard.ts
+@@ -102,7 +102,8 @@ export function launchGuard({ roots = {}, pairing, inUse = foldersInUse, user =
+       if (hasServerMark(dir, from)) return { ok: false, reason: 'was_used' };
+       const [name] = former.marked;
+       return name === undefined ? checked : { ok: false, reason: 'packages', name: '~/' + name };
+-    } catch {
++    } catch (problem) {
++      if (problem instanceof Error) throw problem;
+       // Nobody could look, so nobody knows. The problem can quote a path or a key: dropped.
+       return { ok: false, reason: 'unreadable' };
+     }

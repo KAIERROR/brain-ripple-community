@@ -9,6 +9,18 @@ test('validates the tenant and work-item prefixes', () => {
   expect(WorkItemId.safeParse('wi_../escape').success).toBe(false);
 });
 
+test('the session answer refuses a malformed company id, and may have none', async () => {
+  const { sessionView } = await import('./auth.ts');
+  const session = (activeOrganizationId?: unknown) =>
+    sessionView.safeParse({ user: { id: 'usr_alice', name: 'Alice' }, session: { activeOrganizationId } }).success;
+  for (const id of ['', 'tnt_', 'belltech', 'usr_belltech', 'TNT_belltech', ' tnt_belltech', 'tnt_belltech ', 'tnt_bell tech', 'tnt_../belltech',
+    'tnt_' + 'a'.repeat(65), 7, {}]) {
+    expect(session(id), JSON.stringify(id)).toBe(false);
+  }
+  for (const id of ['tnt_belltech', null, undefined]) expect(session(id), String(id)).toBe(true);
+  expect(sessionView.parse(null)).toBeNull();
+});
+
 // an Agent's channel message as the Bridge sends it. The Bridge names only the asked Agents, the text and the
 // reply fields; who speaks (agent_id) and whose Agent it is (owner_id) come from the task on the server, never from
 // the Bridge, so a strict object refuses them.
@@ -181,6 +193,26 @@ test('taking a dispatch card back: the yes to local content is true or left out,
   expect(chatApiError.safeParse({ error: { code, message: '請先確認', retryable: false } }).success).toBe(true);
 });
 
+test('text refused for a key in it is a known error', async () => {
+  const { chatApiError, keyRefusalMessages } = await import('./chat.ts');
+  for (const message of Object.values(keyRefusalMessages)) {
+    expect(chatApiError.safeParse({ error: { code: 'KEY_IN_TEXT', message, retryable: false } }).success).toBe(true);
+  }
+});
+
+test('a message sent differently is a known error', async () => {
+  const { chatApiError } = await import('./chat.ts');
+  const error = { code: 'SENT_DIFFERENTLY', message: '這則訊息之前可能已經送到，系統無法確認是不是同一則，這次沒有再送。請先看對話裡有沒有；確定要再送一次，再按送出。', retryable: false };
+  expect(chatApiError.safeParse({ error }).success).toBe(true);
+});
+
+test('a dispatch route may refuse text for a key in it, each refusal with its own sentence', async () => {
+  const { dispatchErrorCode } = await import('./dispatch.ts');
+  const { keyRefusalMessages } = await import('./chat.ts');
+  expect(dispatchErrorCode.safeParse('KEY_IN_TEXT').success).toBe(true);
+  expect(new Set(Object.values(keyRefusalMessages)).size).toBe(Object.keys(keyRefusalMessages).length);
+});
+
 // The Bridge sends a code and an item id, never a word of the question.
 test('agent_ask event: strict shape, loose strings, and answers only for the four server questions', async () => {
   const { agentAskAnswer, agentAskCode, bridgeEvent, eventsResponse } = await import('./bridge.ts');
@@ -255,6 +287,15 @@ test('a posted question says how many Agents it did not reach: a whole number fr
   for (const bad of [-1, 1.5, '1', null, true, ['agt_b'], { count: 1 }, { agt_b: 'not_accepting' }]) {
     expect(accepts(bad), JSON.stringify(bad)).toBe(false);
   }
+});
+
+test('a refused action says when a card could not show it; a Bridge reads past a word it does not know', async () => {
+  const { eventsResponse } = await import('./bridge.ts');
+  const denied = { index: 0, outcome: 'denied' };
+  expect(eventsResponse.parse({ results: [{ ...denied, too_long: true }] }).results).toEqual([{ ...denied, too_long: true }]);
+  expect(eventsResponse.safeParse({ results: [{ ...denied, too_long: false }] }).success).toBe(false);
+  // What an older Bridge does with too_long, and this one with whatever comes next.
+  expect(eventsResponse.parse({ results: [{ ...denied, told_later: true }] }).results).toEqual([denied]);
 });
 
 test('message mark and question card: optional for older servers, the release request takes no list', async () => {

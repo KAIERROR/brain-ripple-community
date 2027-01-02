@@ -1,0 +1,16 @@
+# test: apps/bridge/test/local-withdrawn.test.ts
+# expect-red: a folder that is made read only is changed all the same
+# expect-red: a folder that is kept from the personal agent is changed all the same
+# expect-red: a folder that is given less confidential data is changed all the same
+diff --git a/apps/bridge/src/folders.ts b/apps/bridge/src/folders.ts
+--- a/apps/bridge/src/folders.ts
++++ b/apps/bridge/src/folders.ts
+@@ -314,7 +314,7 @@
+     try {
+       if (hooks.saving) await hooks.saving();
+       now = look();
+-      if (now.gives && hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
++      if (hooks.allowed?.() === false) throw new FolderFailure('local_not_allowed');
+       note(now);
+       save(now.saved);
+     } catch (problem) {

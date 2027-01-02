@@ -1,0 +1,13 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: when the last look fails, all of the base is kept, and the next clean-up does not delete it
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -106,7 +106,6 @@
+     if ((await readdir(tree)).length === 0) continue;
+     const folder = await keptFolder(versions, found.name);
+     // Deleted by the age of this folder, and it still has the one of the folder that it is a copy of.
+-    await utimes(tree, new Date(), new Date());
+     await writeManifest(folder, stamp, { task, commands, sure: false, whole: true, entries: [] });
+     const [from, to] = [await folderIn(bases, name + '/' + found.name), await placeIn(versions, found.name + '/' + stamp)];
+     if (disk) await move(from, to, true, disk);

@@ -1,0 +1,15 @@
+# test: apps/api/test/message-sent-once.integration.ts
+# expect-red: a message to an Agent sent again is the one already received
+diff --git a/apps/api/src/dm.ts b/apps/api/src/dm.ts
+index 00bcdabf6f..7497f9234b 100644
+--- a/apps/api/src/dm.ts
++++ b/apps/api/src/dm.ts
+@@ -242,7 +242,7 @@ export class AgentDm {
+     if (input.client_key) {
+       await lockSent(tx, session, agentId, input.client_key);
+       const row = await one(sql`client_key = ${input.client_key}`);
+-      return row ? { sent: await this.sameMessage(tx, session, agentId, input, row) } : { key: input.client_key };
++      return row && !input.client_key ? { sent: await this.sameMessage(tx, session, agentId, input, row) } : { key: input.client_key };
+     }
+     if (!input.retry_of) return {};
+     const named = await one(asked(input.retry_of));

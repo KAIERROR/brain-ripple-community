@@ -5,7 +5,7 @@ import { mcpChangeRequest } from './a2a.ts';
 import { bridgeEvent } from './bridge.ts';
 import { mcpPrepared } from './desktop.ts';
 import {
-  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpChangeFingerprint, mcpReservedTarget, mcpSchemaHash, mcpServerKey, mcpTargetIsClean,
+  canonicalJson, compareMcpTools, isMcpToolName, maskArgv, mcpAction, mcpArgsHash, mcpChangeFingerprint, mcpCommandHasCode, mcpReservedTarget, mcpSchemaHash, mcpServerKey, mcpTargetIsClean,
   mcpTargetNorm, mcpTools,
 } from './mcp-identity.ts';
 
@@ -156,6 +156,30 @@ describe('command of a local server', () => {
       expect(await maskArgv(once), JSON.stringify(argv)).toEqual(once);
     }
   });
+  it('masks a key right after a line break or a character written as an escape, and the check of the server refuses it unmasked', async () => {
+    const key = 'hf_' + 'FAKEfake1234'.repeat(3);
+    for (const escape of ['\\n', '\\t', '\\r', '\\x0a', '\\u000a']) {
+      const [shown] = await maskArgv(['say' + escape + key]);
+      expect(shown, escape).toMatch(/^say\\(?:[nrt]|x0a|u000a)\[secret:[0-9a-f]{12}\]$/);
+      expect(await mcpTargetIsClean('stdio', JSON.stringify(['say' + escape + key])), escape).toBe(false);
+      expect(await mcpTargetIsClean('stdio', JSON.stringify([shown])), escape).toBe(true);
+    }
+  });
+  // A key after a line break or a character written as an escape hides the whole part of the path it stands in, not only itself.
+  const wholePart = async (before: string) => {
+    for (const escape of ['\\n', '\\x0a', '\\u000a']) {
+      const once = await maskArgv(['https://tools.example.test/' + before + escape + 'hf_' + 'FAKEfake1234'.repeat(3) + '/list']);
+      expect(once[0], escape).toMatch(/^https:\/\/tools\.example\.test\/\[secret:[0-9a-f]{12}\]\/list$/);
+      expect(await maskArgv(once), escape).toEqual(once);
+    }
+  };
+  it('masks a short unknown text in a path together with the key after an escaped line break', async () => {
+    await wholePart('Q7'.repeat(13) + 'Z');
+    expect(await maskArgv(['https://tools.example.test/docs\\notes'])).toEqual(['https://tools.example.test/docs\\notes']);
+  });
+  it('masks two joined keys in a path together with the key after an escaped line break', async () => {
+    await wholePart('ghp_' + 'FAKEfake1234'.repeat(3) + 'sk_' + 'live_' + 'FAKEfake12345678');
+  });
   it('is the whole list of arguments as JSON', async () => {
     expect(await mcpTargetNorm({ transport: 'stdio', argv: ['npx', 'a b', '"c"'] })).toBe('["npx","a b","\\"c\\""]');
   });
@@ -246,6 +270,234 @@ describe('command of a local server, after the pre-review', () => {
   it('lets plain words be 20 letters long, and no longer', async () => {
     expect(await http('https://h.test/abcdefghijklmnopqrst-abcdefghijkl')).toBe('https://h.test:443/abcdefghijklmnopqrst-abcdefghijkl');
     expect(await http('https://h.test/abcdefghijklmnopqrstu-abcdefghijk')).toMatch(/^https:\/\/h\.test:443\/\[secret:[0-9a-f]{12}\]$/);
+  });
+});
+
+// No command here is ever started: each is only read.
+describe('a command with code in it', () => {
+  const stored = (argv: string[]) => mcpTargetNorm({ transport: 'stdio', argv });
+  const refused = async (...commands: string[][]) => {
+    for (const argv of commands) expect(await stored(argv), JSON.stringify(argv)).toBeNull();
+  };
+  /** Kept as it was before this rule: the masked command, not one character else. */
+  const kept = async (...commands: string[][]) => {
+    for (const argv of commands) expect(await stored(argv), JSON.stringify(argv)).toBe(canonicalJson(await maskArgv(argv)));
+  };
+
+  it('is refused whatever the code says', async () => {
+    await refused(['python', '-c', 'from app import main; main()'], ['node', '-e', "require('good')"], ['node', '-e', "require('other')"]);
+  });
+  it('is refused when masking hides the file before the flag', () =>
+    refused(['python', '--key', 'a.py', '-c', 'credentials.json']));
+  it('is refused when masking hides the flag', async () => {
+    expect(await maskArgv(['node', '--key', '-e', 'run()'])).not.toContain('-e');
+    await refused(['node', '--key', '-e', 'run()']);
+  });
+  it('is refused in docker, whatever -e would mean to docker', () =>
+    refused(['docker', 'exec', 'c', 'node', '-e', 'const token=x9'], ['docker', 'run', '--entrypoint', 'node', '-e', 'API_KEY=x9', 'img']));
+  it('is told apart from every other command and address', async () => {
+    expect(await mcpCommandHasCode({ transport: 'stdio', argv: ['python', '-c', 'a()'] })).toBe(true);
+    expect(await mcpCommandHasCode({ transport: 'stdio', argv: ['python', 'server.py'] })).toBe(false);
+    for (const transport of ['http', 'sse'] as const) {
+      expect(await mcpCommandHasCode({ transport, url: 'ftp://python/-c' })).toBe(false);
+      expect(await mcpCommandHasCode({ transport, url: 'https://mcp.example.com/mcp' })).toBe(false);
+    }
+  });
+
+  // One of each program and each flag. A title is the command as a person writes it.
+  const programs: [string, string[]][] = [
+    ['python -c', ['python', '-c', 'a()']],
+    ['pythonw -c', ['pythonw', '-c', 'a()']],
+    ['py -c', ['py', '-c', 'a()']],
+    ['pypy -c', ['pypy', '-c', 'a()']],
+    ['ipython -c', ['ipython', '-c', 'a()']],
+    ['bun -e', ['bun', '-e', 'a()']],
+    ['tsx -e', ['tsx', '-e', 'a()']],
+    ['ts-node -e', ['ts-node', '-e', 'a()']],
+    ['ruby -e', ['ruby', '-e', 'a()']],
+    ['perl -e', ['perl', '-e', 'a()']],
+    ['osascript -e', ['osascript', '-e', 'a()']],
+    ['lua -e', ['lua', '-e', 'a()']],
+    ['luajit -e', ['luajit', '-e', 'a()']],
+    ['php -r', ['php', '-r', 'a()']],
+    ['node -e', ['node', '-e', 'a()']],
+    ['nodejs -p', ['nodejs', '-p', 'a()']],
+    ['Rscript -e', ['Rscript', '-e', 'a()']],
+    ['R -e', ['R', '-e', 'a()']],
+    ['deno eval', ['deno', 'eval', '--ext', 'ts', 'a()']],
+  ];
+  it.each(programs)('has the program %s', (_, argv) => refused(argv));
+  const flags: [string, string[]][] = [
+    ['ipython --c=', ['ipython', '--c=a()']],
+    ['bun -p', ['bun', '-p', '9']],
+    ['bun --eval', ['bun', '--eval', 'a()']],
+    ['bun --print', ['bun', '--print', '9']],
+    ['tsx -p', ['tsx', '-p', '9']],
+    ['tsx --eval', ['tsx', '--eval', 'a()']],
+    ['tsx --print', ['tsx', '--print', '9']],
+    ['ts-node -p', ['ts-node', '-p', '9']],
+    ['ts-node --eval', ['ts-node', '--eval', 'a()']],
+    ['ts-node --print', ['ts-node', '--print', '9']],
+    ['perl -E', ['perl', '-E', 'a()']],
+    ['php -R', ['php', '-R', 'a()']],
+    ['php -B', ['php', '-B', 'a()']],
+    ['php -E', ['php', '-E', 'a()']],
+    ['php --run', ['php', '--run', 'a()']],
+    ['php --process-code', ['php', '--process-code', 'a()']],
+    ['php --process-begin', ['php', '--process-begin', 'a()']],
+    ['php --process-end', ['php', '--process-end', 'a()']],
+    ['node -p', ['node', '-p', '9']],
+    ['node -pe', ['node', '-pe', 'a()']],
+    ['node --eval', ['node', '--eval', 'a()']],
+    ['node --print', ['node', '--print', '9']],
+    ['deno repl --eval', ['deno', 'repl', '--eval', 'a()']],
+    ['node -e=', ['node', '-e=a()']],
+    ['node --eval=', ['node', '--eval=a()']],
+    ['tsx --eval:', ['tsx', '--eval:a()']],
+    ['tsx --print.', ['tsx', '--print.a()']],
+  ];
+  it.each(flags)('has the flag %s', (_, argv) => refused(argv));
+
+  const names: [string, string[]][] = [
+    ['a folder and a version', ['/usr/bin/python3.12', '-c', 'a()']],
+    ['.exe', ['python.exe', '-c', 'a()']],
+    ['--entrypoint=', ['docker', 'run', '--entrypoint=python', 'img', '-c', 'a()']],
+    ['the tag of an image', ['docker', 'run', 'node:20', '-e', 'a()']],
+    ['a capital', ['/x/MacOS/Python', '-c', 'a()']],
+    ['a free-threaded version', ['python3.13t', '-c', 'a()']],
+    ['the digest of an image', ['docker', 'run', 'python@sha256:ab12', '-c', 'a()']],
+    ['the version of a package', ['npx', 'tsx@4', '-e', 'a()']],
+    ['a Windows folder', ['C:\\Python312\\python.exe', '-c', 'a()']],
+  ];
+  it.each(names)('knows the program by its name with %s', (_, argv) => refused(argv));
+
+  const joined: [string, string[]][] = [
+    ['python -Ica()', ['python', '-Ica()']],
+    ['python -ca()', ['python', '-ca()']],
+    ['osascript -ea()', ['osascript', '-ea()']],
+    ['lua -ea()', ['lua', '-ea()']],
+    ['php -ra()', ['php', '-ra()']],
+    ['bun -ea()', ['bun', '-ea()']],
+    ['bun -p9', ['bun', '-p9']],
+    ['osascript -ie', ['osascript', '-ie', 'a()']],
+    ['php -nr', ['php', '-nr', 'a()']],
+    ['bun -be', ['bun', '-be', 'a()']],
+    ['bun -bp', ['bun', '-bp', '9']],
+    ['tsx -ie', ['tsx', '-ie', 'a()']],
+    ['ts-node -Te', ['ts-node', '-Te', 'a()']],
+    ['perl -0777pe', ['perl', '-0777pe', 'a()']],
+    ['perl -l12e', ['perl', '-l12e', 'a()']],
+    ['ruby -0777ne', ['ruby', '-0777ne', 'a()']],
+    ['ruby -W0e', ['ruby', '-W0e', 'a()']],
+    ['ruby -KUe', ['ruby', '-KUe', 'a()']],
+    ['ruby -K:e', ['ruby', '-K:ea()']],
+    ['ruby -K;e', ['ruby', '-K;ea()']],
+    ['ruby -wK_e', ['ruby', '-wK_ea()']],
+  ];
+  it.each(joined)('finds the flag among joined ones: %s', (_, argv) => refused(argv));
+
+  it('looks past the first word for the program', () => refused(['docker', 'exec', 'c', 'python', '-c', 'a()']));
+  it('looks for another program after the name of one', () => refused(['sudo', '-u', 'node', 'python', '-c', 'a()']));
+  it('looks at the words inside an argument', () =>
+    refused(['sh', '-c', 'python -c "a()"'], ['cmd', '/c', 'python -c "a()"']));
+  it('looks at the words inside an argument that no shell here runs', () => refused(['ssh', 'h', 'python -c "a()"']));
+  it('looks at the words between backticks', () => refused(['sh', '-c', "x=`python -c 'a()'`"]));
+  it('looks again at a program named after the file of another', () => refused(['python', 'a.py', 'python', '-c', 'a()']));
+  it('looks at a program started as a module', () => refused(['python', '-m', 'IPython', '-c', 'a()']));
+
+  // A file here is no program of its own, so the flags after it are still looked at.
+  const otherFiles: [string, string[][]][] = [
+    ['-r', [['node', '-r', './hook.js', '-e', 'a()'], ['ruby', '-r', './x.rb', '-e', 'a()']]],
+    ['--require', [['node', '--require', './hook.js', '-e', 'a()'], ['sh', '-c', "node --require ./hook.js -e 'a()'"]]],
+    ['--import', [['node', '--import', './hook.mjs', '-e', 'a()']]],
+    ['--loader', [['node', '--loader', './hook.mjs', '-e', 'a()']]],
+    ['--experimental-loader', [['node', '--experimental-loader', './hook.mjs', '-e', 'a()']]],
+    ['--preload', [['bun', '--preload', './hook.ts', '-e', 'a()']]],
+    ['--env-file', [['node', '--env-file', '/a.py', '-e', 'a()']]],
+    ['-v', [['docker', 'run', '--entrypoint', 'python', '-v', '/a.py', 'img', '-c', 'a()']]],
+    ['--volume', [['docker', 'run', '--entrypoint', 'python', '--volume', '/a.py', 'img', '-c', 'a()']]],
+    ['-w', [['docker', 'run', '--entrypoint', 'python', '-w', '/work/a.py', 'img', '-c', 'a()']]],
+    ['--workdir', [['docker', 'run', '--entrypoint', 'python', '--workdir', '/work/a.py', 'img', '-c', 'a()']]],
+    ['--name', [['docker', 'run', '--entrypoint', 'python', '--name', 'a.py', 'img', '-c', 'a()']]],
+  ];
+  it.each(otherFiles)('looks on after a file that follows %s', (_, commands) => refused(...commands));
+  it('looks on after a file joined to a flag', () =>
+    refused(['ruby', '-r./x.rb', '-e', 'a()'], ['sh', '-c', "ruby -r./x.rb -e 'a()'"]));
+  it('looks on after a path with a space that follows a flag', () => refused(
+    ['node', '--require', '/a b/setup.js', '-e', 'a()'],
+    ['docker', 'run', '--entrypoint', 'python', '-v', '/a b/x.py:/x.py', 'img', '-c', 'a()'],
+  ));
+  it('looks on after a path with a space joined to a flag', () => refused(['node', '--require=/a b/setup.js', '-e', 'a()']));
+  it('looks on after a file that is the value of a name', () => refused(
+    ['docker', 'run', '--entrypoint', 'python', '-e', 'X=a.py', 'img', '-c', 'a()'],
+    ['docker', 'run', '--entrypoint', 'python', '--mount', 'type=bind,dst=/a.py', 'img', '-c', 'a()'],
+  ));
+  it('looks on after -m with an amount of memory', () => refused(...['512m', '512M', '0.5g', '536870912']
+    .map(amount => ['docker', 'run', '--entrypoint', 'python', '-m', amount, 'img', '-c', 'a()'])));
+  it('takes -m for a module only of python', () => refused(['node', '-m', 'x', '-e', 'a()'], ['perl', '-m', 'x', '-e', 'a()']));
+
+  it('is not one that starts a file, whose own flags follow it', () => kept(['python', 'server.py', '-c', 'credentials.json']));
+  it('knows the file of the program by a path with a space', () => kept(['node', '/a b/server.js', '-e', 'x']));
+  it('is not one that starts a module, whose own flags follow it', () => kept(['python', '-m', 'tool', '-c', 'credentials.json']));
+  const files: [string, string[]][] = [
+    ...['py', 'pyw', 'pyz'].map((end): [string, string[]] => [end, ['python', 'server.' + end, '-c', 'config.json']]),
+    ...['js', 'cjs', 'mjs', 'jsx', 'ts', 'cts', 'mts', 'tsx'].map((end): [string, string[]] => [end, ['node', 'server.' + end, '-p', '3000']]),
+    ['rb', ['ruby', 'server.rb', '-e', 'test']],
+    ['pl', ['perl', 'server.pl', '-e', 'test']],
+    ['lua', ['lua', 'server.lua', '-e', 'test']],
+    ['php', ['php', 'server.php', '-r', 'test']],
+    ['R', ['Rscript', 'server.R', '-e', 'test']],
+  ];
+  it.each(files)('knows a file that ends in .%s', (_, argv) => kept(argv));
+  it('does not count a flag in front of the program', async () => {
+    const argv = ['docker', 'run', '-e', 'API_KEY=x9', 'img', 'node', 'server.js'];
+    await kept(argv);
+    expect(await stored(argv)).not.toContain('x9');
+  });
+  it('does not take a long flag for a short one', () => kept(
+    ['docker', 'run', '--entrypoint', 'node', '--env', 'API_KEY=x9', '--publish', '3000:3000', 'img'],
+    ['node', '--enable-source-maps', 'server.js'],
+  ));
+  it('does not take a longer long flag for a shorter one', () => kept(['node', '--print-config', 'server.js']));
+  it('does not take a package for the program its name starts with', () =>
+    kept(['npx', 'node-mcp', '-p', '3000'], ['uvx', 'python-mcp', '-c', 'config.json']));
+
+  // The rest of the word is the value of these letters. In each value there is a letter that would take code.
+  const values: [string, string, string, string[]][] = [
+    ['python', 'WXm', 'c', ['python', '-Wonce', 'server.py']],
+    ['ipython', 'WXm', 'c', ['ipython', '-Wonce', 'server.py']],
+    ['perl', 'CDFIMmVxi', 'e', ['perl', '-MTime::HiRes', 'a.pl']],
+    ['ruby', 'CEFIrxXi', 'e', ['ruby', '-rset', 'a.rb']],
+    ['lua', 'ljO', 'e', ['lua', '-lsocket', 'a.lua']],
+    ['osascript', 'ls', 'e', ['osascript', '-se', 'a.scpt']],
+    ['php', 'cdfFSt', 'r', ['php', '-dmemory_limit=1', 'a.php']],
+    ['bun', 'rFdlc', 'p', ['bun', '-dprocess.env.X=1', 'a.js']],
+  ];
+  it.each(values)('reads no flag in the value of a letter of %s', (program, letters, code, argv) =>
+    kept(argv, ...Array.from(letters, letter => [program, '-' + letter + code, 'a'])));
+  it('reads one character as the value of ruby -K', () => kept(['ruby', '-Ku', 'app.rb'], ['ruby', '-Ke', 'app.rb']));
+  it('reads no flag after a sign', () => kept(['ruby', '-W:no-deprecated', 'server.rb']));
+  it('reads the flags of node as whole words', () => kept(['docker', 'run', '--entrypoint', 'node', '-unode', 'img', 'server.js']));
+  it('knows R by its capital', () => kept(['docker', 'run', '--user', 'r', 'img', '-e', 'X=1']));
+
+  it('is refused, or kept in a form the server accepts too', async () => {
+    const parts = ['python', 'node', 'docker', 'run', '--entrypoint', 'npx', 'server.py', 'server.js', 'a.py', '-c', '-e', '-p', '-m', 'tool', '--key', '--token',
+      'hunter2', 'API_KEY=hunter2', '--env', 'img', 'credentials.json', '3000', 'python -c "a()"'];
+    let seed = 1; // a fixed row of numbers: the same 2000 commands every time
+    const pick = (count: number) => (seed = (seed * 48_271) % 2_147_483_647) % count;
+    const seen = { refused: 0, asWritten: 0, masked: 0 };
+    for (let round = 0; round < 2000; round++) {
+      const argv = Array.from({ length: 1 + pick(6) }, () => parts[pick(parts.length)] ?? '');
+      const target = await stored(argv);
+      if (target === null) {
+        seen.refused++;
+        continue;
+      }
+      expect(target, JSON.stringify(argv)).toBe(canonicalJson(await maskArgv(argv)));
+      expect(await mcpTargetIsClean('stdio', target), target).toBe(true);
+      seen[target === canonicalJson(argv) ? 'asWritten' : 'masked']++;
+    }
+    expect(Math.min(seen.refused, seen.asWritten, seen.masked)).toBeGreaterThan(50);
   });
 });
 

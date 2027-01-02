@@ -1,0 +1,16 @@
+# test: apps/bridge/test/command-versions.test.ts
+# expect-red: version-bases is one: the card does not say that the files are kept, and a command with a yes does not run
+# expect-red: versions is one: the card does not say that the files are kept, and a command with a yes does not run
+# expect-red: versions/fld_app is one: the card does not say that the files are kept, and a command with a yes does not run
+diff --git a/apps/bridge/src/command-versions.ts b/apps/bridge/src/command-versions.ts
+--- a/apps/bridge/src/command-versions.ts
++++ b/apps/bridge/src/command-versions.ts
+@@ -193,8 +193,6 @@
+   /** Whether there is a place with space for a base, and one for what is kept. */
+   private async hasSpace(disk: CopyDisk) {
+     const { bases, versions } = this.options;
+-    const places = [...foldersToCheck(bases), ...foldersToCheck(versions), ...this.roots.map(({ id }) => join(versions, id))];
+-    if (await firstNotFolder(bases, places) !== undefined) return false;
+     return await disk.free(await nearest(bases)) >= this.limits.free;
+   }
+ 

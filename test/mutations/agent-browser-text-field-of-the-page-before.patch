@@ -1,0 +1,23 @@
+# test: apps/bridge/test/agent-browser-tools.test.ts
+# expect-red: a field of the document before is not a text field of this one
+diff --git a/apps/bridge/src/agent-browser.ts b/apps/bridge/src/agent-browser.ts
+--- a/apps/bridge/src/agent-browser.ts
++++ b/apps/bridge/src/agent-browser.ts
+@@ -170,7 +170,7 @@
+ }
+ 
+ /** What the agent knows of a document it has not read. */
+-const unread = (): Pick<Tab, 'refs' | 'editable' | 'seen' | 'logins'> => ({ refs: new Set(), editable: new Set(), seen: false, logins: new Map() });
++const unread = (): Pick<Tab, 'refs' | 'editable' | 'seen' | 'logins'> => ({ refs: new Set(), seen: false, logins: new Map() } as ReturnType<typeof unread>);
+ 
+ type Blocked = (url: string) => boolean;
+ 
+@@ -359,7 +359,7 @@
+   async takesText(tabId: string, ref: string) {
+     const tab = this.#tabs.get(tabId);
+     const at = refParts(ref);
+-    if (at === undefined || at.doc !== tab?.doc || !tab.editable.has(at.node)) return false;
++    if (at === undefined || !tab?.editable.has(at.node)) return false;
+     try {
+       return !fieldMark.parse(await this.#ask(() => this.#link.secretField(tabId, at.doc, at.node))).secret;
+     } catch {

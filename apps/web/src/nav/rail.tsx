@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { RippleMark } from '../brand/brain-ripple-logo.tsx';
+import { CompanyName } from '../company-name.tsx';
 import type { Route } from '../route.ts';
 import type { KnownCount } from '../stop-work.tsx';
 import type { Category, Section } from './nav-model.ts';
@@ -52,6 +53,34 @@ export function RunRing({ running, quotaOut, onOpen }: { running: KnownCount; qu
 
 const firstCharacter = (text: string) => new Intl.Segmenter().segment(text)[Symbol.iterator]().next().value?.segment ?? '我';
 
+/** The keys of the account menu while it is open: Escape closes it and the avatar takes the focus, the arrows move through
+ * its buttons, past one that cannot take the focus (hidden on a phone, or disabled). Opening it moves no focus. Listens
+ * on the page: in Safari a pressed button does not take the focus. */
+function useAccountKeys(open: boolean, close: () => void, box: RefObject<HTMLElement | null>) {
+  const latest = useRef(close);
+  useEffect(() => { latest.current = close; });
+  useEffect(() => {
+    if (!open) return;
+    const press = (event: KeyboardEvent) => {
+      const at = document.activeElement;
+      // In the menu, or nowhere: on the page around it. A key pressed in another box belongs to that box.
+      if (at && !box.current?.contains(at) && !at.contains(box.current)) return;
+      if (event.key === 'Escape') {
+        event.stopPropagation(); // the column beside it stays open
+        latest.current();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const items = [...box.current?.querySelectorAll<HTMLElement>('.account-menu button') ?? []];
+        if (event.key === 'ArrowUp') items.reverse();
+        const from = items.findIndex(item => item === at) + 1;
+        [...items.slice(from), ...items.slice(0, from)].some(item => { item.focus(); return document.activeElement === item; });
+      }
+    };
+    document.addEventListener('keydown', press, true);
+    return () => { document.removeEventListener('keydown', press, true); };
+  }, [open, box]);
+}
+
 export interface RailProps {
   pins: readonly Category[];
   section: Section;
@@ -68,14 +97,18 @@ export interface RailProps {
   onMore: () => void;
   onSettings: () => void;
   onRunStatus: () => void;
+  onShortcuts: () => void;
   onSignOut: () => void;
 }
 
 export function Rail({
   pins, section, moreOpen, counts, running, quotaOut, userName, signingOut, stop, onCategory, onHome, onMore, onSettings,
-  onRunStatus, onSignOut,
+  onRunStatus, onShortcuts, onSignOut,
 }: RailProps) {
   const [account, setAccount] = useState(false);
+  const avatar = useRef<HTMLButtonElement>(null);
+  const accountBox = useRef<HTMLDivElement>(null);
+  useAccountKeys(account, () => { avatar.current?.focus(); setAccount(false); }, accountBox);
   const countOf = (keys: readonly Category[]) => keys.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
   const listed = moreCategories(pins);
   // The phone's bottom bar has the fixed ones only, so there 「更多」 also stands for the pinned ones.
@@ -107,12 +140,18 @@ export function Rail({
         <button type="button" className="rail-item" aria-current={section === 'settings' ? 'page' : undefined} onClick={onSettings}>
           <Icon name="settings" /><span className="rail-label">設定</span>
         </button>
-        <div className="rail-account">
-          <button type="button" className="avatar" aria-label={'帳號：' + userName} aria-expanded={account}
+        <div className="rail-account" ref={accountBox}>
+          <button type="button" className="avatar" ref={avatar} aria-label={'帳號：' + userName} aria-expanded={account}
             onClick={() => { setAccount(open => !open); }}>{firstCharacter(userName)}</button>
           {account && (
             <div className="account-menu" role="group" aria-label="帳號">
               <strong>{userName}</strong>
+              {/* The menu closes, so the avatar takes the focus: closing the list gives it back there. */}
+              <button type="button" className="shortcut-entry" onClick={() => {
+                avatar.current?.focus();
+                setAccount(false);
+                onShortcuts();
+              }}>快捷鍵</button>
               <button type="button" disabled={signingOut} onClick={onSignOut}>登出</button>
             </div>
           )}
@@ -151,12 +190,14 @@ function MoreRow({ name, label, note, count = 0, current, onClick }: {
 
 /** 「更多」: what is not fixed on the rail, the pinned ones first (a phone has no other place for them). The pin button
  *  says whether a row is pinned. Pins can be moved up and down (keyboard too). */
-export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, problem }: {
+export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, onJump, problem }: {
   pins: readonly Category[]; section: Section;
   /** The page on screen. */
   view: Route['view'];
   counts: Partial<Record<Category, number>>;
   onOpen: (key: Category) => void; onPage: (view: 'skills' | 'decisions') => void; onPins: (next: Category[]) => void;
+  /** Opens the jump menu: a phone has no key for it. */
+  onJump: () => void;
   problem?: string | undefined;
 }) {
   const pinned = pins.filter(canPin);
@@ -167,8 +208,9 @@ export function MoreList({ pins, section, view, counts, onOpen, onPage, onPins, 
   const page = morePages.find(item => item.views.some(each => each === view));
   return (
     <div className="sidebar-nav more-list">
-      <div className="org">Bell Tech</div>
+      <CompanyName />
       <h2 className="section-title">更多</h2>
+      <button type="button" className="nav-item jump-entry" onClick={onJump}>跳到頁面或對話</button>
       <ul aria-label="更多項目">
         {rows.map((key) => {
           const label = categoryLabel(key);

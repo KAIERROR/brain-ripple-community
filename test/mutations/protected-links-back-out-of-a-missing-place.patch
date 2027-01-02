@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: back out of a place that is not there
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -39,7 +39,7 @@ export async function walkPath(from: string, value: string): Promise<Walk> {
+       if (target === null) current = await realpath(path);
+     } catch (problem) {
+       steps.push({ path, link: false });
+-      const missing = (problem as NodeJS.ErrnoException).code === 'ENOENT' && !rest.includes('..');
++      const missing = (problem as NodeJS.ErrnoException).code === 'ENOENT';
+       return { steps, end: missing ? join(path, ...rest) : null, there: false };
+     }
+     steps.push({ path: target === null ? current : path, link: target !== null });

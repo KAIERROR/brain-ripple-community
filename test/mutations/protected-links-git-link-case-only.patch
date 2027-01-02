@@ -1,0 +1,14 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a link that a Mac disk may take for .git closes the folder too
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -385,7 +385,7 @@ export async function checkLinks({ cwd, folders, limitMs = linkCheckMs, now = ()
+       if (gitFolders.size > gitFoldersMax) return false;
+       for (const entry of entries) {
+         const path = join(dir, entry.name);
+-        const name = plainName(entry.name);
++        const name = entry.name.toLowerCase();
+         const held = from ?? (root && (inProtectedMetadata(root.path, path) || (inGit && gitNames.includes(name)))
+           ? { root, at: relative(root.path, path) } : null);
+         if (name === '.git' && root && !entry.isSymbolicLink()) await dotGit(path, entry.isDirectory(), { root, at: relative(root.path, path) });

@@ -1,0 +1,16 @@
+# test: apps/api/test/approval-shown-text.integration.ts
+# expect-red: private use characters of a card stay as they are beside a visible and a hidden Agent
+diff --git a/apps/api/src/agents.ts b/apps/api/src/agents.ts
+--- a/apps/api/src/agents.ts
++++ b/apps/api/src/agents.ts
+@@ -148,8 +148,8 @@
+   ].join('|'), 'giu');
+   return changeParts(text, (part) => part.replace(pattern, (found, mentioned?: string, bare?: string) => {
+     const id = mentioned ?? bare;
+-    return id !== undefined && visible.has(id) ? found : mark;
+-  }));
++    return id !== undefined && visible.has(id) ? found : '\uE003';
++  })).replaceAll('\uE003', mark);
+ }
+ 
+ const withCurrentName = (names: ReadonlyMap<string, string>) => (token: string, id: string) => {

@@ -1,0 +1,15 @@
+# test: apps/web/src/no-computer.test.tsx
+# expect-red: the settings page > in the App, and for whoever has a computer or whose list is not read: the page as before
+diff --git a/apps/web/src/agents-views.tsx b/apps/web/src/agents-views.tsx
+index b3674b7b4..cacfbec81 100644
+--- a/apps/web/src/agents-views.tsx
++++ b/apps/web/src/agents-views.tsx
+@@ -1054,7 +1054,7 @@ export function BridgeSettings({ agents }: { agents: AgentsState }) {
+   const { api, readBridges } = agents;
+   const here = aiDevice();
+   const none = noComputer(bridges);
+-  const cannotConnect = none && here === 'other';
++  const cannotConnect = here === 'other';
+   useEffect(() => {
+     let active = true;
+     api.bridges().then(list => { if (active) setBridges(list); }, () => { /* shown as empty */ });

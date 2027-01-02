@@ -12,7 +12,7 @@ import {
 import { tierChangeRecord } from './members.ts';
 import { serverEvent } from './realtime.ts';
 import {
-  cronFieldsValid, scheduleApiPaths, scheduleCreate, scheduleRecord, scheduleUpdate, webhookTokenResult,
+  cronFieldsValid, cronShape, scheduleApiPaths, scheduleCreate, scheduleRecord, scheduleUpdate, webhookTokenResult,
 } from './schedules.ts';
 import { parseSkillMd, skillCreate, skillInstall, skillMaxChars } from './skills.ts';
 
@@ -136,7 +136,7 @@ describe('attachments', () => {
       'Content-Type': 'application/pdf',
       'Content-Disposition': "attachment; filename=\"att_1.pdf\"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%20%281%29%27.pdf",
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': 'sandbox',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
       'Cache-Control': 'private, no-store',
     });
   });
@@ -179,6 +179,12 @@ describe('stream (M-1: asker only)', () => {
     expect(taskStreamEvent.parse({ type: 'text_delta', seq: 2, text: '部分', at }).type).toBe('text_delta');
     expect(taskStreamQuery.parse({})).toEqual({ after: 0, limit: 200 });
     expect(bridgeEvent.parse({ type: 'text_delta', text: '片段' }).type).toBe('text_delta');
+  });
+  test('the state of a step is pushed as an event of its own, with no place for text', () => {
+    const id = 'stp_0123456789abcdef';
+    const pushed = { type: 'task.step_state', task_id: 'tsk_1', seq: 4, step_id: id, state: 'denied', reason: 'rejected', at };
+    expect(serverEvent.parse({ ...pushed, label: '讀取檔案', text: 'x', error: 'x' })).toEqual(pushed);
+    expect(serverEvent.parse({ type: 'task.step', task_id: 'tsk_1', seq: 1, label: '讀取檔案', step_id: id })).toMatchObject({ step_id: id });
   });
   test('Bridge task carries history, attachments and stream flag (all optional for older servers)', () => {
     const base = { task_id: 'tsk_1', agent: { name: 'a', system_prompt: '', model: { engine: 'claude', model: '' } },
@@ -291,6 +297,38 @@ describe('schedules', () => {
     expect(scheduleRecord.parse({ ...record, last_run: { ...record.last_run, status: 'waiting_owner', location: null } }).last_run?.status).toBe('waiting_owner');
     expect(webhookTokenResult.safeParse({ token: 'short', url: 'x' }).success).toBe(false);
     expect(scheduleApiPaths.hook('sch_1')).toBe('/api/hooks/schedules/sch_1');
+  });
+
+  test('cronShape names the five common shapes, with their hour and minute', () => {
+    expect(cronShape('0 * * * *')).toEqual({ kind: 'hourly', minute: 0 });
+    expect(cronShape(' 59  *  * * * ')).toEqual({ kind: 'hourly', minute: 59 });
+    expect(cronShape('05 9 * * *')).toEqual({ kind: 'daily', hour: 9, minute: 5 });
+    expect(cronShape('0 0 * * *')).toEqual({ kind: 'daily', hour: 0, minute: 0 });
+    expect(cronShape('30 18 * * 1-5')).toEqual({ kind: 'weekdays', hour: 18, minute: 30 });
+    expect(cronShape('0 9 * * 1')).toEqual({ kind: 'weekly', weekday: 1, hour: 9, minute: 0 });
+    expect(cronShape('15 23 * * 6')).toEqual({ kind: 'weekly', weekday: 6, hour: 23, minute: 15 });
+    expect(cronShape('0 9 1 * *')).toEqual({ kind: 'monthly', day: 1, hour: 9, minute: 0 });
+  });
+
+  test('cronShape reads both 0 and 7 as Sunday', () => {
+    expect(cronShape('0 9 * * 0')).toEqual({ kind: 'weekly', weekday: 0, hour: 9, minute: 0 });
+    expect(cronShape('0 9 * * 7')).toEqual({ kind: 'weekly', weekday: 0, hour: 9, minute: 0 });
+  });
+
+  test('cronShape reads every day of a month, also 29 to 31, as monthly', () => {
+    for (let day = 1; day <= 31; day += 1) {
+      expect(cronShape(`20 7 ${String(day)} * *`)).toEqual({ kind: 'monthly', day, hour: 7, minute: 20 });
+    }
+  });
+
+  test('cronShape gives null for any other cron: lists, steps, other ranges, a set month, two day fields, out of range', () => {
+    for (const cron of [
+      '* * * * *', '*/5 * * * *', '0,30 * * * *', '0-10 * * * *', '0 */2 * * *', '0 9,18 * * *', '0 9-18 * * *', '* 9 * * *',
+      '0 * * * 1-5', '0 * * * 1', '0 * 1 * *', '0 0 1,15 * *', '0 0 1-7 * *', '0 0 */2 * *', '0 0 1 * 1', '0 0 1 * 1-5',
+      '0 0 1 1 *', '0 9 * 6 *', '0 * * 6 *', '0 9 * * 1,3', '0 9 * * 0-6', '0 9 * * 1-6', '0 9 * * */2', '0 9 * * 01',
+      '60 * * * *', '0 24 * * *', '0 0 0 * *', '0 0 32 * *', '0 9 * * 8', '99 99 * * *',
+      '', '0 9 * *', '0 9 * * * *', '@hourly', 'FREQ=HOURLY',
+    ]) expect({ cron, shape: cronShape(cron) }).toEqual({ cron, shape: null });
   });
 });
 

@@ -18,36 +18,18 @@ import { ApiFailure } from './api.ts';
 import { when } from './cards/card-rules.ts';
 import { errorMessage } from './home.tsx';
 import { useLoad } from './hooks/use-resource.ts';
+import { cronWords, scheduleStateWords, startWords, weekdays } from './schedule-words.ts';
 import { notOpenYet } from './s5a-api.ts';
 import type { S5aApi, Schedule, ScheduleCreateInput, ScheduleRun, WebhookToken } from './s5a-api.ts';
 
 // ---- Words -------------------------------------------------------------------------------------------
 
-const weekdays = ['日', '一', '二', '三', '四', '五', '六', '日'];
-const pad = (value: string) => value.padStart(2, '0');
-
-/** A cron in plain words for the common shapes; anything else is shown as is. */
-export function cronWords(cron: string): string {
-  const [minute = '', hour = '', day = '', month = '', weekday = ''] = cron.trim().split(/\s+/);
-  const plain = /^\d{1,2}$/;
-  if (!plain.test(minute) || !plain.test(hour) || day !== '*' || month !== '*') return `自訂時間（${cron}）`;
-  const time = `${pad(hour)}:${pad(minute)}`;
-  if (weekday === '*') return `每天 ${time}`;
-  if (weekday === '1-5') return `平日（週一到週五） ${time}`;
-  if (/^[0-7]$/.test(weekday)) return `每週${weekdays[Number(weekday)] ?? ''} ${time}`;
-  return `自訂時間（${cron}）`;
-}
-
-const eventWords = {
-  'work_item.status_changed': '工作項狀態改變時', 'decision.superseded': '決策被取代時', 'task.succeeded': 'Agent 工作完成時',
-} as const;
 export function triggerWords(trigger: Schedule['trigger']): string {
   switch (trigger.kind) {
     case 'cron': return cronWords(trigger.cron);
-    case 'event': return eventWords[trigger.event];
-    case 'condition':
-      return (trigger.condition === 'work_item.done' ? '指定的工作項完成時' : '空間裡的工作項都完成時') + `（每 ${String(trigger.every_minutes)} 分鐘檢查一次）`;
-    case 'webhook': return '收到 Webhook 時（只在你的電腦上）';
+    case 'event': return startWords(trigger);
+    case 'condition': return startWords(trigger) + `（每 ${String(trigger.every_minutes)} 分鐘檢查一次）`;
+    case 'webhook': return startWords(trigger) + '（只在你的電腦上）';
   }
 }
 
@@ -64,18 +46,6 @@ export function lastRunWords(run: ScheduleRun | null): { text: string; tone: 'qu
   return { text: words, tone: run.status === 'succeeded' ? 'ok' : 'quiet' };
 }
 
-const disabledWords: Record<NonNullable<Schedule['disabled_reason']>, string> = {
-  by_person: '已關閉', completed: '已達完成條件，自動停用', owner_lost_access: '設定的人已經沒有權限，自動停用',
-  emergency_stop: '按停止時暫停，要設定的人按恢復',
-};
-/** A schedule 「停止」 paused stays off until its owner turns it back on; the owner is told it is theirs to do. */
-export function scheduleStateWords(schedule: Pick<Schedule, 'enabled' | 'disabled_reason' | 'completed_at'>, mine: boolean) {
-  if (schedule.enabled) return '開啟中';
-  if (schedule.completed_at) return disabledWords.completed;
-  if (schedule.disabled_reason === 'emergency_stop' && mine) return '按停止時暫停，需要你按恢復';
-  return disabledWords[schedule.disabled_reason ?? 'by_person'];
-}
-
 /** The server refuses (409 CONFLICT) a test run of a schedule 「停止」 paused. Its row already says so, so say to press 恢復
  *  instead of 「refresh」, which would not help; every other refusal keeps its own words. */
 export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabled' | 'disabled_reason'>): unknown {
@@ -85,7 +55,7 @@ export function testRunFailure(problem: unknown, schedule: Pick<Schedule, 'enabl
     : problem;
 }
 
-/** Turning a schedule 「停止」 paused back on: what happens next (asked before it is sent). An event or condition
+/** Turning a schedule 「停止」 paused back on: what happens next (on its card while it is paused). An event or condition
  *  schedule only looks at what is new: what happened while paused, or a condition that already holds, does not run;
  *  the owner can press 立即試跑 to run it once. The others go on from their next time. */
 export function resumeWords(trigger: Schedule['trigger']): string {
@@ -131,9 +101,9 @@ function TokenBox({ revealed, onDismiss }: { revealed: RevealedToken; onDismiss:
   );
 }
 
-const confirmLabel = { delete: '確認刪除', rotate: '確認重新產生權杖', resume: '確認恢復排程' } as const;
+const confirmLabel = { delete: '確認刪除', rotate: '確認重新產生權杖' } as const;
 const confirmWords = { delete: '刪除後這個排程不會再執行。', rotate: '重新產生後，舊的權杖立刻失效，用舊權杖的呼叫都會被拒絕。' } as const;
-const confirmButton = { delete: '確定刪除', rotate: '確定重新產生', resume: '確定恢復' } as const;
+const confirmButton = { delete: '確定刪除', rotate: '確定重新產生' } as const;
 
 // ---- Rows --------------------------------------------------------------------------------------------
 
@@ -145,7 +115,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const [confirm, setConfirm] = useState<'delete' | 'rotate' | 'resume'>();
+  const [confirm, setConfirm] = useState<'delete' | 'rotate'>();
   const run = (action: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -162,15 +132,15 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
           <button type="button" className="switch" aria-pressed={schedule.enabled} disabled={busy}
             aria-label={(schedule.enabled ? '關閉排程：' : '開啟排程：') + schedule.title}
             onClick={() => {
-              if (pausedByStop(schedule)) setConfirm('resume');
-              else run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
+              run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: !schedule.enabled })); });
             }}>
             {schedule.enabled ? '開' : '關'}
           </button>
         )}
         {/* Only the owner turns a paused schedule back on; the server refuses anyone else, so no one else gets the button. */}
-        {mine && !schedule.enabled && schedule.disabled_reason === 'emergency_stop' && (
-          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title} onClick={() => { setConfirm('resume'); }}>
+        {mine && pausedByStop(schedule) && (
+          <button type="button" disabled={busy} aria-label={'恢復排程：' + schedule.title}
+            onClick={() => { run(async () => { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); }); }}>
             恢復
           </button>
         )}
@@ -189,6 +159,7 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
         <div><dt>上次結果</dt><dd className={'run-' + last.tone}>{last.text}</dd></div>
         {webhook && <div><dt>權杖</dt><dd>{schedule.has_webhook_token ? '已設定（只在產生時顯示過一次，不會再顯示）' : '還沒有權杖'}</dd></div>}
       </dl>
+      {mine && pausedByStop(schedule) && <p className="muted">{resumeWords(schedule.trigger)}</p>}
       {mine && (
         <div className="form-actions">
           <button type="button" disabled={busy} onClick={() => {
@@ -209,13 +180,12 @@ function ScheduleRow({ schedule, agentName, mine, canStop, api, onChanged, onDel
       )}
       {confirm && (
         <div className="confirm" role="group" aria-label={confirmLabel[confirm]}>
-          <p>{confirm === 'resume' ? resumeWords(schedule.trigger) : confirmWords[confirm]}</p>
+          <p>{confirmWords[confirm]}</p>
           <button type="button" className="danger" disabled={busy} onClick={() => {
             const kind = confirm;
             setConfirm(undefined);
             run(async () => {
               if (kind === 'delete') { await api.deleteSchedule(schedule.id); onDeleted(); return; }
-              if (kind === 'resume') { onChanged(await api.updateSchedule(schedule.id, { enabled: true })); return; }
               onToken(await api.rotateWebhookToken(schedule.id));
               onChanged({ ...schedule, has_webhook_token: true });
             });
@@ -323,7 +293,7 @@ function ScheduleForm({ agents, onSubmit, onCancel }: {
         </label>
         <label>次數（選「指定次數」時）<input type="number" name="runs" min={1} max={1000} defaultValue={10} /></label>
       </div>
-      <p className="muted">對外或不能復原的動作（A3）每次都會跳核准卡給你，排程不能跳過。只會在完成、需要你決定、或同一步連續失敗兩次時通知你。</p>
+      <p className="muted">對外動作（A3）沒有你核准就不會執行，排程不能跳過。只會在完成、需要你決定、或同一步連續失敗兩次時通知你。</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-actions">
         <button className="primary" type="submit" disabled={busy || agents.length === 0}>建立排程</button>

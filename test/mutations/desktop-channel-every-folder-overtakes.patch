@@ -1,0 +1,14 @@
+# test: apps/bridge/test/desktop-waiting.test.ts
+# expect-red: takes nothing back when it is about another folder
+diff --git a/apps/bridge/src/desktop-channel.ts b/apps/bridge/src/desktop-channel.ts
+--- a/apps/bridge/src/desktop-channel.ts
++++ b/apps/bridge/src/desktop-channel.ts
+@@ -291,7 +291,7 @@
+ /** What the person pressed last wins, also when what they pressed before is still waiting. */
+ function overtakes(later: Asked['request'], earlier: Entry['asked']['request']) {
+   if (!later) return false;
+-  const sameFolder = named(later).id === named(earlier).id;
++  const sameFolder = true;
+   if (later.command === 'folder_revoke') {
+     // A folder that is only being added has no id yet: it may be the one that was meant.
+     return earlier.command === 'folder_add' || (earlier.command === 'folder_update' && (sameFolder || named(later).all === true));

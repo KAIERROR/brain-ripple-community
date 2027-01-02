@@ -1,0 +1,15 @@
+# test: apps/api/test/message-client-key.integration.ts
+# expect-red: a message to an Agent: the key is a UUID, or an attempt at a task
+diff --git a/apps/api/migrations/241-message-client-key.sql b/apps/api/migrations/241-message-client-key.sql
+--- a/apps/api/migrations/241-message-client-key.sql
++++ b/apps/api/migrations/241-message-client-key.sql
+@@ -8,9 +8,6 @@
+ 
+ -- In staff_messages the key may also be that of another attempt at a task: it names the task and the number of the
+ -- attempt. It is never a UUID, so the two kinds of key cannot be taken for each other.
+-ALTER TABLE staff_messages ADD CONSTRAINT staff_messages_client_key_shape CHECK (
+-  client_key ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+-  OR client_key ~ '^retry:tsk_[A-Za-z0-9_-]{1,64}:[1-9][0-9]{0,8}$');
+ ALTER TABLE messages ADD CONSTRAINT messages_client_key_shape CHECK (
+   client_key ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+ ALTER TABLE dm_messages ADD CONSTRAINT dm_messages_client_key_shape CHECK (

@@ -1,0 +1,14 @@
+# test: apps/web/src/staff-today-page.test.tsx
+# expect-red: Home: work with an approval for me to answer waits for me
+diff --git a/apps/web/src/home-board.tsx b/apps/web/src/home-board.tsx
+--- a/apps/web/src/home-board.tsx
++++ b/apps/web/src/home-board.tsx
+@@ -143,7 +143,7 @@
+   useEffect(() => { readBridges(); }, [readBridges]);
+   const { work, failed, reload, busy, problem, change } = useWork();
+   const answerable = { approvals: agents.approvals, kept: inbox.kept, cards: inbox.cards, raises };
+-  const staffDay = useStaffToday(agents, user.id, workWaitingOnMe({ ...answerable, takeovers: inbox.takeovers }, useNow()));
++  const staffDay = useStaffToday(agents, user.id, workWaitingOnMe({ ...answerable, approvals: [], takeovers: inbox.takeovers }, useNow()));
+   const [showDay, setShowDay] = useState(false);
+   // Kept here, not in the card: the card goes as soon as the request is decided, also by somebody else.
+   const [openRequest, setOpenRequest] = useState<OpenRequest>();

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/temp-folders.test.ts
+# expect-red: a temporary folder that cannot be listed is no error
+diff --git a/apps/bridge/src/temp-folders.ts b/apps/bridge/src/temp-folders.ts
+index 4aff07c..8a4327a 100644
+--- a/apps/bridge/src/temp-folders.ts
++++ b/apps/bridge/src/temp-folders.ts
+@@ -66,7 +66,7 @@ async function hasProgram(name: string) {
+  *  later call tries again. Once `signal` is aborted it checks no further folder. */
+ export async function sweepTempFolders(root = tmpdir(), uid = process.getuid?.(), now = Date.now(), signal?: AbortSignal) {
+   let left = 0;
+-  for (const name of await readdir(root).catch(() => [])) {
++  for (const name of await readdir(root)) {
+     if (signal?.aborted) break;
+     const match = ownName.exec(name);
+     if (!match) continue;

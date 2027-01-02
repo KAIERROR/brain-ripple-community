@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: bytes that are not UTF-8 are not shown, also when only the last character is broken
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -56,7 +56,7 @@
+ export async function readText(url: string, signal: AbortSignal): Promise<FileText> {
+   const response = await openFile(url, signal);
+   // Its errors are TypeErrors, as those of a lost connection are, so they are told apart here.
+-  const decoder = new TextDecoder('utf-8', { fatal: true });
++  const decoder = new TextDecoder('utf-8');
+   const decode = (piece?: Uint8Array<ArrayBuffer>) => {
+     try {
+       return piece ? decoder.decode(piece, { stream: true }) : decoder.decode();

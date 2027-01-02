@@ -1,0 +1,14 @@
+# test: apps/web/src/file-view/read-file.test.ts
+# expect-red: only the three routes that hand out a file are ever read
+diff --git a/apps/web/src/file-view/read-file.ts b/apps/web/src/file-view/read-file.ts
+--- a/apps/web/src/file-view/read-file.ts
++++ b/apps/web/src/file-view/read-file.ts
+@@ -15,7 +15,7 @@
+ 
+ async function openFile(url: string, signal: AbortSignal) {
+   if (!fileRoute.test(url)) throw new NotShowable('not a file of ours');
+-  const response = await fetchWithLimits(url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
++  const response = await fetchWithLimits(url, { credentials: 'same-origin', redirect: 'error', signal });
+   if (!response.ok) throw apiFailure(response.status);
+   return response;
+ }

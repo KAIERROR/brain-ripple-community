@@ -2,6 +2,7 @@ import { dispatchStatusLabels } from '@brain-ripple/contracts/dispatch';
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiFailure } from './api.ts';
+import { keyRefusal } from './dispatch-api.ts';
 import type { DispatchApi, DispatchRollup } from './dispatch-api.ts';
 
 const taipei = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei' });
@@ -44,7 +45,8 @@ export function RollupPanel({ api, workItemId }: { api: DispatchApi; workItemId:
         setEditing(false);
         setAttempt(current => current + 1);
       } else {
-        setError(failure instanceof ApiFailure && failure.status === 403 ? '你不能改這份總整理。' : '沒有存成功。請再試一次。');
+        setError(keyRefusal(failure)
+          ?? (failure instanceof ApiFailure && failure.status === 403 ? '你不能改這份總整理。' : '沒有存成功。請再試一次。'));
       }
     } finally {
       locked.current = false;

@@ -1,0 +1,15 @@
+# test: apps/bridge/test/protected-links.test.ts
+# expect-red: a place in another folder, through a second link: that folder too
+# expect-red: a place in another folder, to nothing yet: that folder too
+diff --git a/apps/bridge/src/protected-links.ts b/apps/bridge/src/protected-links.ts
+--- a/apps/bridge/src/protected-links.ts
++++ b/apps/bridge/src/protected-links.ts
+@@ -225,7 +225,7 @@
+   }
+   /** Closes every folder that one of `passed` lies in. `named`: what the person reads instead of the place. */
+   function closeOnTheWay(passed: readonly string[], kind: Unsure, link: Place, named = link.at) {
+-    const touched = new Set(passed.map(path => smallest(roots, path)).filter(root => root !== undefined));
++    const touched = new Set(passed.map(() => link.root));
+     const ofGit = kind === 'git' || kind === 'submodule' || kind === 'old submodule';
+     if (link.root === task) {
+       if (kind === 'submodule') throw new NoRun(texts.taskSubmodule(named));

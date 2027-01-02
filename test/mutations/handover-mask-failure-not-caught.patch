@@ -1,0 +1,16 @@
+# test: packages/audit/src/handover-mask.test.ts
+# expect-red: is replaced whole, the others are masked as usual, and only the field is told
+# expect-red: settings that cannot be masked become a fixed text that tells the Agent to stop, and nothing of them is handed over
+diff --git a/packages/audit/src/handover-mask.ts b/packages/audit/src/handover-mask.ts
+--- a/packages/audit/src/handover-mask.ts
++++ b/packages/audit/src/handover-mask.ts
+@@ -220,7 +220,8 @@
+         for (const [code, count] of Object.entries(counts) as [keyof Counts, number][]) total[code] = (total[code] ?? 0) + count;
+         if (Object.keys(total).length > 0) masked.set(taskId, total);
+         return text;
+-      } catch {
++      } catch (error) {
++        if (error) throw error;
+         failed.push(path);
+         return replacedWhole(path);
+       }
